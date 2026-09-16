@@ -1,14 +1,22 @@
 import SwiftUI
 
 struct TimelineView: View {
+    private struct DayGroup: Identifiable {
+        let date: Date
+        let moments: [Moment]
+        var id: Date { date }
+    }
+
     @EnvironmentObject private var store: MomentsStore
 
-    private var groupedMoments: [(Date, [Moment])] {
+    private var groupedMoments: [DayGroup] {
         let calendar = Calendar.current
         let groups = Dictionary(grouping: store.moments) { moment in
             calendar.startOfDay(for: moment.occurredAt)
         }
-        return groups.keys.sorted(by: >).map { ($0, groups[$0] ?? []) }
+        return groups.keys
+            .sorted(by: >)
+            .map { DayGroup(date: $0, moments: groups[$0] ?? []) }
     }
 
     var body: some View {
@@ -19,11 +27,11 @@ struct TimelineView: View {
                 if store.moments.isEmpty {
                     emptyState
                 } else {
-                    ForEach(groupedMoments, id: \.0) { day, moments in
+                    ForEach(groupedMoments) { group in
                         VStack(alignment: .leading, spacing: 12) {
-                            dayHeader(day)
+                            dayHeader(group.date)
 
-                            ForEach(moments) { moment in
+                            ForEach(group.moments) { moment in
                                 MomentCard(moment: moment)
                             }
                         }
