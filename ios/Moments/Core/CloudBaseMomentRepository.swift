@@ -46,7 +46,7 @@ actor CloudBaseMomentRepository: MomentRepository {
         method: String,
         body: Body
     ) async throws -> Response {
-        var request = URLRequest(url: baseURL.appending(path: path))
+        var request = URLRequest(url: endpoint(path))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -61,13 +61,19 @@ actor CloudBaseMomentRepository: MomentRepository {
         path: String,
         method: String
     ) async throws -> Response {
-        var request = URLRequest(url: baseURL.appending(path: path))
+        var request = URLRequest(url: endpoint(path))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token = await tokenProvider(), !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         return try await execute(request)
+    }
+
+    private func endpoint(_ path: String) -> URL {
+        path.split(separator: "/").reduce(baseURL) { partial, component in
+            partial.appendingPathComponent(String(component))
+        }
     }
 
     private func execute<Response: Decodable>(_ request: URLRequest) async throws -> Response {
@@ -80,12 +86,5 @@ actor CloudBaseMomentRepository: MomentRepository {
             throw RepositoryError.server(statusCode: http.statusCode, message: message)
         }
         return try JSONDecoder.moments.decode(Response.self, from: data)
-    }
-}
-
-private extension URL {
-    func appending(path: String) -> URL {
-        guard let url = URL(string: path, relativeTo: self)?.absoluteURL else { return self }
-        return url
     }
 }
