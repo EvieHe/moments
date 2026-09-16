@@ -6,6 +6,7 @@ const cloudbase = require('@cloudbase/node-sdk');
 
 const PORT = Number(process.env.PORT || 9000);
 const ENV_ID = process.env.CLOUDBASE_ENV_ID;
+const GATEWAY_PREFIX = '/moments';
 
 if (!ENV_ID) {
   throw new Error('CLOUDBASE_ENV_ID is required');
@@ -13,7 +14,6 @@ if (!ENV_ID) {
 
 const app = cloudbase.init({ env: ENV_ID });
 const db = app.database();
-const command = db.command;
 const auth = app.auth();
 
 const COLLECTIONS = {
@@ -82,6 +82,15 @@ function asISODate(value, fallback = new Date()) {
     throw new HttpError(400, 'Invalid date');
   }
   return date.toISOString();
+}
+
+function normalizeGatewayPath(pathname) {
+  let path = pathname.replace(/\/$/, '') || '/';
+  if (path === GATEWAY_PREFIX) return '/';
+  if (path.startsWith(`${GATEWAY_PREFIX}/`)) {
+    path = path.slice(GATEWAY_PREFIX.length);
+  }
+  return path || '/';
 }
 
 function serializeSpace(document, memberCount) {
@@ -326,7 +335,7 @@ async function joinInvitation(code, userId) {
 
 async function router(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const path = url.pathname.replace(/\/$/, '') || '/';
+  const path = normalizeGatewayPath(url.pathname);
 
   if (req.method === 'GET' && path === '/health') {
     return sendJson(res, 200, { data: { ok: true, envId: ENV_ID } });
