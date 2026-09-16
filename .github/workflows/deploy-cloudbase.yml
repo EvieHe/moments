@@ -66,7 +66,7 @@ jobs:
       - name: Verify PostgreSQL schema
         if: steps.credential.outputs.ready == 'true'
         run: |
-          tcb db execute -e "$CLOUDBASE_ENV_ID" --role cloudbase_read_only_user --sql \
+          tcb db execute -e "$CLOUDBASE_ENV_ID" --sql \
             "select table_name from information_schema.tables where table_schema='public' and table_name in ('profiles','spaces','space_members','moments','moment_media','invitations') order by table_name" --json
 
       - name: Deploy Moments API
