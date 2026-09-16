@@ -1,0 +1,41 @@
+name: Deploy CloudBase backend
+
+on:
+  workflow_dispatch:
+
+env:
+  CLOUDBASE_ENV_ID: ${{ secrets.CLOUDBASE_ENV_ID }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install CloudBase CLI
+        run: npm install -g @cloudbase/cli@latest
+
+      - name: Install backend dependencies
+        working-directory: backend/functions/moments-api
+        run: npm install --omit=dev
+
+      - name: Prepare HTTP bootstrap
+        run: chmod +x backend/functions/moments-api/scf_bootstrap
+
+      - name: Render CloudBase config
+        run: node scripts/prepare-cloudbase-config.mjs
+
+      - name: Login to CloudBase
+        run: tcb login --cloudbase-api-key "${{ secrets.CLOUDBASE_API_KEY }}" -e "$CLOUDBASE_ENV_ID"
+
+      - name: Deploy Moments API
+        run: tcb fn deploy moments-api --force --yes -e "$CLOUDBASE_ENV_ID"
