@@ -1,84 +1,109 @@
 # CloudBase Setup
 
-Moments uses Tencent CloudBase as the China-first backend.
+Moments uses Tencent CloudBase PostgreSQL as the China-first backend.
 
-## 1. Create a mainland China CloudBase environment
+## Environment
 
-Create a CloudBase environment in the Tencent Cloud console and enable:
+The current development environment is:
 
-- Document Database (NoSQL)
-- Cloud Functions / HTTP Functions
-- Cloud Storage (needed by the next media-upload milestone)
+```text
+moments1-d0ginpt1r80945f2c
+```
 
-Keep the canonical full `EnvId`. Do not use an alias in deployment config.
+It is safe to commit the EnvId. The server API Key is **not** safe to commit.
 
-## 2. Create database collections
+## 1. PostgreSQL schema
 
-Create these collections once:
+The schema is versioned in:
 
+```text
+cloudbase/migrations/
+```
+
+The initial migration creates:
+
+- `profiles`
 - `spaces`
 - `space_members`
 - `moments`
+- `moment_media`
 - `invitations`
 
-Recommended indexes for MVP:
+It also creates indexes, foreign keys, constraints and RLS policies. Business identity uses CloudBase `auth.uid()`; the backend uses the server API Key (`service_role`) and still performs explicit membership/author checks before private reads and writes.
 
-- `space_members`: `(userId)` and `(spaceId, userId)`
-- `moments`: `(spaceId, occurredAt desc)`
-- `invitations`: `(code, status)`
+## 2. Authentication
 
-The API always checks `space_members` before returning or mutating private content.
+For the first deployable MVP, iOS signs in anonymously through CloudBase HTTP Auth:
 
-## 3. Create an environment-level API key for CI
+```text
+POST /auth/v1/signin/anonymously
+```
 
-Prefer a CloudBase environment-level API key instead of a Tencent Cloud account-level SecretId/SecretKey.
+The generated device ID and tokens are persisted locally; expired sessions are refreshed through `/auth/v1/token`. This gives every installation a real CloudBase user identity immediately, so Shared Space can be tested before Sign in with Apple is implemented.
 
-Add two GitHub Actions secrets to `EvieHe/moments`:
+Before first use, ensure **Anonymous Login** is enabled in CloudBase -> Authentication -> Login Methods.
 
-- `CLOUDBASE_ENV_ID`
-- `CLOUDBASE_API_KEY`
+Sign in with Apple will later be bound to the same CloudBase account rather than replacing the data model.
 
-No credentials are committed to the repository.
+## 3. Server API Key
 
-## 4. Deploy the backend
+The CloudBase server API Key maps to PostgreSQL `service_role` and bypasses RLS. It must never appear in iOS code, repository files, screenshots or logs.
+
+In GitHub, add exactly one Actions secret:
+
+```text
+Settings -> Secrets and variables -> Actions
+CLOUDBASE_API_KEY=<server API Key>
+```
+
+The workflow maps that secret to `CLOUDBASE_APIKEY`, which is the environment-variable name read by the CloudBase Node SDK.
+
+If a service-role key has been pasted into a chat or other non-secret surface, rotate/revoke it after the environment is successfully connected.
+
+## 4. Deploy
 
 Run the GitHub Actions workflow:
 
-`Deploy CloudBase backend`
-
-The workflow will:
-
-1. install Node.js 24;
-2. install the CloudBase CLI;
-3. bundle HTTP-function dependencies;
-4. render the canonical EnvId into `cloudbaserc.json`;
-5. authenticate with the environment-level API key;
-6. deploy the `moments-api` HTTP function;
-7. configure the authenticated gateway path `/moments`.
-
-The HTTP function listens on port `9000` as required by CloudBase.
-
-## 5. Obtain the HTTP Gateway URL
-
-After deployment, open CloudBase -> HTTP Gateway and locate the route for `/moments`.
-
-The iOS base URL should end at the gateway prefix, for example:
-
 ```text
-https://<your-cloudbase-domain>/moments
+Deploy CloudBase backend
 ```
 
-The iOS client appends paths such as `/v1/spaces` and sends the CloudBase user AccessToken as a Bearer token.
+It performs:
 
-## 6. Authentication
+1. install Node.js and the latest CloudBase CLI;
+2. authenticate to `moments1-d0ginpt1r80945f2c` with the environment API Key;
+3. dry-run PostgreSQL migrations;
+4. apply pending migrations;
+5. verify the six public tables;
+6. deploy `moments-api` as an authenticated HTTP Function;
+7. call the health endpoint.
 
-Production requests are rejected with HTTP 401 when CloudBase does not provide a user identity.
+The function listens on port `9000` and is exposed at gateway path `/moments`.
 
-For local backend-only development, `MOMENTS_DEV_USER_ID` may be set only when `NODE_ENV != production`. Never configure this variable in production.
+## 5. Runtime architecture
 
-Sign in with Apple is the intended App Store login provider. The client-side provider configuration and token acquisition are a separate milestone from the app shell and API resource deployment.
+```text
+iOS SwiftUI
+   |
+   | CloudBase access_token
+   v
+CloudBase HTTP Gateway /moments
+   |
+   v
+moments-api (HTTP Function)
+   |
+   | CLOUDBASE_APIKEY / service_role
+   v
+CloudBase PostgreSQL
+```
 
-## 7. Current backend endpoints
+The iOS API base URL is already configured as:
+
+```text
+https://moments1-d0ginpt1r80945f2c.api.tcloudbasegateway.com/moments
+```
+
+## 6. Current endpoints
 
 ```text
 GET    /health
@@ -91,4 +116,4 @@ POST   /v1/spaces/:spaceId/invitations
 POST   /v1/invitations/:code/join
 ```
 
-Photo upload is intentionally not exposed through a temporary base64 endpoint. It will use private CloudBase Storage in the next milestone.
+Photo metadata already has a relational table (`moment_media`). Actual private Storage upload/download is the next milestone; do not introduce a temporary public/base64 media endpoint.
