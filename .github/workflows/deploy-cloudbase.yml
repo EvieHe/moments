@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
 
 env:
-  CLOUDBASE_ENV_ID: ${{ secrets.CLOUDBASE_ENV_ID }}
+  CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
+  CLOUDBASE_APIKEY: ${{ secrets.CLOUDBASE_API_KEY }}
 
 jobs:
   deploy:
@@ -31,11 +32,25 @@ jobs:
       - name: Prepare HTTP bootstrap
         run: chmod +x backend/functions/moments-api/scf_bootstrap
 
-      - name: Render CloudBase config
-        run: node scripts/prepare-cloudbase-config.mjs
-
       - name: Login to CloudBase
-        run: tcb login --cloudbase-api-key "${{ secrets.CLOUDBASE_API_KEY }}" -e "$CLOUDBASE_ENV_ID"
+        run: tcb login --cloudbase-api-key "$CLOUDBASE_APIKEY" -e "$CLOUDBASE_ENV_ID"
+
+      - name: Preview PostgreSQL migrations
+        run: tcb db pg migration up -e "$CLOUDBASE_ENV_ID" --dry-run
+
+      - name: Apply PostgreSQL migrations
+        run: tcb db pg migration up -e "$CLOUDBASE_ENV_ID"
+
+      - name: Verify PostgreSQL schema
+        run: |
+          tcb db execute -e "$CLOUDBASE_ENV_ID" --role cloudbase_read_only_user --sql \
+            "select table_name from information_schema.tables where table_schema='public' and table_name in ('profiles','spaces','space_members','moments','moment_media','invitations') order by table_name" --json
 
       - name: Deploy Moments API
         run: tcb fn deploy moments-api --force --yes -e "$CLOUDBASE_ENV_ID"
+
+      - name: Verify API health
+        run: |
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDBASE_APIKEY" \
+            "https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com/moments/health"
