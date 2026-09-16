@@ -1,0 +1,124 @@
+import SwiftUI
+
+struct TimelineView: View {
+    @EnvironmentObject private var store: MomentsStore
+
+    private var groupedMoments: [(Date, [Moment])] {
+        let calendar = Calendar.current
+        let groups = Dictionary(grouping: store.moments) { moment in
+            calendar.startOfDay(for: moment.occurredAt)
+        }
+        return groups.keys.sorted(by: >).map { ($0, groups[$0] ?? []) }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 28) {
+                header
+
+                if store.moments.isEmpty {
+                    emptyState
+                } else {
+                    ForEach(groupedMoments, id: \.0) { day, moments in
+                        VStack(alignment: .leading, spacing: 12) {
+                            dayHeader(day)
+
+                            ForEach(moments) { moment in
+                                MomentCard(moment: moment)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 120)
+        }
+        .background(MomentsDesign.page)
+        .navigationBarHidden(true)
+        .refreshable {
+            await store.reloadMoments()
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(Date.now.formatted(.dateTime.month(.wide).year()))
+                .font(MomentsDesign.editorialTitle(34))
+                .foregroundStyle(MomentsDesign.ink)
+
+            Text("A quiet archive of ordinary days.")
+                .font(.system(size: 15, design: .serif))
+                .foregroundStyle(MomentsDesign.secondaryInk)
+        }
+        .padding(.bottom, 6)
+    }
+
+    private var emptyState: some View {
+        PaperCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Nothing here yet")
+                    .font(MomentsDesign.editorialTitle(24))
+                Text("Add one small thing from today — a sentence is enough.")
+                    .font(.system(size: 16, design: .serif))
+                    .foregroundStyle(MomentsDesign.secondaryInk)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func dayHeader(_ date: Date) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(date.formatted(.dateTime.day()))
+                .font(MomentsDesign.editorialTitle(34))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(date.formatted(.dateTime.weekday(.wide)).uppercased())
+                Text(date.formatted(.dateTime.month(.abbreviated)).uppercased())
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(1.2)
+            .foregroundStyle(MomentsDesign.secondaryInk)
+        }
+        .foregroundStyle(MomentsDesign.ink)
+    }
+}
+
+private struct MomentCard: View {
+    let moment: Moment
+
+    var body: some View {
+        PaperCard {
+            VStack(alignment: .leading, spacing: 14) {
+                if !moment.media.isEmpty {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.black.opacity(0.06))
+                        .frame(height: 210)
+                        .overlay {
+                            Image(systemName: "photo")
+                                .font(.system(size: 30, weight: .light))
+                                .foregroundStyle(MomentsDesign.secondaryInk)
+                        }
+                }
+
+                Text(moment.text)
+                    .font(.system(size: 18, weight: .regular, design: .serif))
+                    .foregroundStyle(MomentsDesign.ink)
+                    .lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 10) {
+                    if let mood = moment.mood {
+                        Text("\(mood.emoji) \(mood.title)")
+                    }
+                    Spacer()
+                    Text(moment.occurredAt.formatted(.dateTime.hour().minute()))
+                    if let authorName = moment.authorName {
+                        Text("· \(authorName)")
+                    }
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(MomentsDesign.secondaryInk)
+            }
+        }
+    }
+}
