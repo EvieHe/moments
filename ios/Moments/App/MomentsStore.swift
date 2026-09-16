@@ -77,15 +77,19 @@ enum AppEnvironment {
     static func makeRepository(bundle: Bundle = .main) -> any MomentRepository {
         let rawURL = (bundle.object(forInfoDictionaryKey: "MOMENTS_API_BASE_URL") as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let environmentId = (bundle.object(forInfoDictionaryKey: "CLOUDBASE_ENV_ID") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         guard !rawURL.isEmpty,
               !rawURL.contains("$("),
+              !environmentId.isEmpty,
               let url = URL(string: rawURL) else {
             return LocalMomentRepository()
         }
 
+        let authClient = CloudBaseAuthClient(environmentId: environmentId)
         return CloudBaseMomentRepository(baseURL: url) {
-            UserDefaults.standard.string(forKey: "moments.cloudbaseAccessToken")
+            try? await authClient.accessToken()
         }
     }
 }
