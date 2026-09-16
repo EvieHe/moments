@@ -15,7 +15,7 @@
       "memorySize": 512,
       "buildStrategy": "zip",
       "installDependency": false,
-      "public": false,
+      "public": true,
       "gatewayPath": "/moments",
       "envVariables": {
         "NODE_ENV": "production",
