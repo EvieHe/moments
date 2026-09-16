@@ -10,6 +10,9 @@
       "timeout": 60,
       "memorySize": 512,
       "buildStrategy": "zip",
+      "installDependency": false,
+      "public": false,
+      "gatewayPath": "/moments",
       "envVariables": {
         "NODE_ENV": "production",
         "CLOUDBASE_ENV_ID": "__CLOUDBASE_ENV_ID__"
