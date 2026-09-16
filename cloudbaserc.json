@@ -1,0 +1,7 @@
+{
+  "envId": "${CLOUDBASE_ENV_ID}",
+  "framework": {
+    "name": "moments",
+    "plugins": {}
+  }
+}
