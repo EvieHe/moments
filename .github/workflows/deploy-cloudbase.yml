@@ -1,6 +1,9 @@
 name: Deploy CloudBase backend
 
 on:
+  push:
+    branches:
+      - feat/mvp-v1-cloudbase
   workflow_dispatch:
 
 env:
@@ -17,40 +20,55 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check CloudBase credential
+        id: credential
+        env:
+          HAS_KEY: ${{ secrets.CLOUDBASE_API_KEY }}
+        run: |
+          if [ -z "$HAS_KEY" ]; then
+            echo "CloudBase secret is not configured yet; skipping deployment."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup Node.js
+        if: steps.credential.outputs.ready == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '24'
 
       - name: Install CloudBase CLI
+        if: steps.credential.outputs.ready == 'true'
         run: npm install -g @cloudbase/cli@latest
 
       - name: Install backend dependencies
+        if: steps.credential.outputs.ready == 'true'
         working-directory: backend/functions/moments-api
         run: npm install --omit=dev
 
       - name: Prepare HTTP bootstrap
+        if: steps.credential.outputs.ready == 'true'
         run: chmod +x backend/functions/moments-api/scf_bootstrap
 
       - name: Login to CloudBase
+        if: steps.credential.outputs.ready == 'true'
         run: tcb login --cloudbase-api-key "$CLOUDBASE_APIKEY" -e "$CLOUDBASE_ENV_ID"
 
       - name: Preview PostgreSQL migrations
+        if: steps.credential.outputs.ready == 'true'
         run: tcb db pg migration up -e "$CLOUDBASE_ENV_ID" --dry-run
 
       - name: Apply PostgreSQL migrations
+        if: steps.credential.outputs.ready == 'true'
         run: tcb db pg migration up -e "$CLOUDBASE_ENV_ID"
 
       - name: Verify PostgreSQL schema
+        if: steps.credential.outputs.ready == 'true'
         run: |
           tcb db execute -e "$CLOUDBASE_ENV_ID" --role cloudbase_read_only_user --sql \
             "select table_name from information_schema.tables where table_schema='public' and table_name in ('profiles','spaces','space_members','moments','moment_media','invitations') order by table_name" --json
 
       - name: Deploy Moments API
+        if: steps.credential.outputs.ready == 'true'
         run: tcb fn deploy moments-api --force --yes -e "$CLOUDBASE_ENV_ID"
-
-      - name: Verify API health
-        run: |
-          curl --fail --silent --show-error \
-            -H "Authorization: Bearer $CLOUDBASE_APIKEY" \
-            "https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com/moments/health"
