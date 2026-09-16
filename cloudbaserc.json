@@ -1,6 +1,10 @@
 {
-  "envId": "__CLOUDBASE_ENV_ID__",
+  "envId": "moments1-d0ginpt1r80945f2c",
   "functionRoot": "./backend/functions",
+  "database": {
+    "type": "postgresql",
+    "migrations": "./cloudbase/migrations"
+  },
   "functions": [
     {
       "name": "moments-api",
@@ -15,7 +19,8 @@
       "gatewayPath": "/moments",
       "envVariables": {
         "NODE_ENV": "production",
-        "CLOUDBASE_ENV_ID": "__CLOUDBASE_ENV_ID__"
+        "CLOUDBASE_ENV_ID": "moments1-d0ginpt1r80945f2c",
+        "CLOUDBASE_APIKEY": "{{env.CLOUDBASE_APIKEY}}"
       },
       "ignore": [
         ".git/**",
