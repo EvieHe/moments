@@ -8,7 +8,6 @@
   "functions": [
     {
       "name": "moments-api",
-      "dir": "moments-api",
       "type": "HTTP",
       "runtime": "Nodejs24.11",
       "timeout": 60,
