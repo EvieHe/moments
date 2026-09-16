@@ -18,7 +18,9 @@
     <dict/>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Moments uses your photo library so you can add photos to your private life records.</string>
+    <key>CLOUDBASE_ENV_ID</key>
+    <string>moments1-d0ginpt1r80945f2c</string>
     <key>MOMENTS_API_BASE_URL</key>
-    <string>$(MOMENTS_API_BASE_URL)</string>
+    <string>https://moments1-d0ginpt1r80945f2c.api.tcloudbasegateway.com/moments</string>
 </dict>
 </plist>
