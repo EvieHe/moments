@@ -1,4 +1,4 @@
-name: CloudBase storage smoke
+name: CloudBase PG storage smoke
 
 on:
   push:
@@ -6,10 +6,12 @@ on:
       - feat/mvp-v1-cloudbase
     paths:
       - '.github/workflows/storage-smoke.yml'
+      - 'cloudbase/migrations/**'
   workflow_dispatch:
 
 env:
   CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
+  MOMENTS_MEDIA_BUCKET: moments-media
 
 jobs:
   storage:
@@ -18,20 +20,24 @@ jobs:
       contents: read
 
     steps:
-      - name: Exercise authenticated upload download delete
+      - name: Exercise authenticated PG upload read delete
         run: |
           set -euo pipefail
           GATEWAY="https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com"
+          API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/moments"
           DEVICE_ID="github-actions-storage-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          OBJECT_ID="ci/moments-storage-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
-          PAYLOAD="Moments storage smoke ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
-          fail_response() {
+          safe_error() {
             local phase="$1"
             local status="$2"
             local file="$3"
             echo "$phase failed with HTTP $status"
-            cat "$file" || true
+            if jq -e . "$file" >/dev/null 2>&1; then
+              jq -c '{code: (.code // .error.code // null), message: (.message // .error.message // null)}' "$file" || true
+            else
+              head -c 500 "$file" || true
+              echo
+            fi
             exit 1
           }
 
@@ -40,62 +46,84 @@ jobs:
             -H 'Content-Type: application/json' \
             -H "x-device-id: $DEVICE_ID" \
             -d '{}')"
-          test "$AUTH_STATUS" = "200" || fail_response "Anonymous auth" "$AUTH_STATUS" /tmp/auth.json
+          test "$AUTH_STATUS" = "200" || safe_error "Anonymous auth" "$AUTH_STATUS" /tmp/auth.json
           ACCESS_TOKEN="$(jq -r '.access_token // empty' /tmp/auth.json)"
           test -n "$ACCESS_TOKEN"
           echo "Anonymous auth succeeded."
 
-          UPLOAD_INFO_STATUS="$(curl --silent --show-error -o /tmp/upload-info.json -w '%{http_code}' \
-            -X POST "$GATEWAY/v1/storages/get-objects-upload-info" \
+          SPACE_STATUS="$(curl --silent --show-error -o /tmp/spaces.json -w '%{http_code}' \
+            "$API_BASE/v1/spaces" \
+            -H "Authorization: Bearer $ACCESS_TOKEN")"
+          test "$SPACE_STATUS" = "200" || safe_error "List spaces" "$SPACE_STATUS" /tmp/spaces.json
+          SPACE_ID="$(jq -r '.data[0].id // empty' /tmp/spaces.json)"
+          test -n "$SPACE_ID"
+
+          OCCURRED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          CREATE_STATUS="$(curl --silent --show-error -o /tmp/moment.json -w '%{http_code}' \
+            -X POST "$API_BASE/v1/spaces/$SPACE_ID/moments" \
             -H "Authorization: Bearer $ACCESS_TOKEN" \
             -H 'Content-Type: application/json' \
-            -d "[{\"objectId\":\"$OBJECT_ID\"}]")"
-          test "$UPLOAD_INFO_STATUS" = "200" || fail_response "Upload-info request" "$UPLOAD_INFO_STATUS" /tmp/upload-info.json
-          echo "Upload-info keys:"
-          jq -c 'if type == "array" then (.[0] | keys) else keys end' /tmp/upload-info.json
+            -d "{\"text\":\"PG storage smoke $GITHUB_RUN_ID\",\"mood\":\"calm\",\"occurredAt\":\"$OCCURRED_AT\"}")"
+          test "$CREATE_STATUS" = "201" || safe_error "Create Moment" "$CREATE_STATUS" /tmp/moment.json
+          MOMENT_ID="$(jq -r '.data.id // empty' /tmp/moment.json)"
+          test -n "$MOMENT_ID"
 
-          UPLOAD_URL="$(jq -r '.[0].uploadUrl // empty' /tmp/upload-info.json)"
-          UPLOAD_AUTH="$(jq -r '.[0].authorization // empty' /tmp/upload-info.json)"
-          SECURITY_TOKEN="$(jq -r '.[0].token // empty' /tmp/upload-info.json)"
-          FILE_META="$(jq -r '.[0].cloudObjectMeta // empty' /tmp/upload-info.json)"
-          CLOUD_OBJECT_ID="$(jq -r '.[0].cloudObjectId // empty' /tmp/upload-info.json)"
-          if [ -z "$UPLOAD_URL" ] || [ -z "$UPLOAD_AUTH" ] || [ -z "$SECURITY_TOKEN" ] || [ -z "$FILE_META" ] || [ -z "$CLOUD_OBJECT_ID" ]; then
-            echo "Upload-info response is missing required fields."
+          OBJECT_NAME="$SPACE_ID/$MOMENT_ID/ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.png"
+          STORAGE_OBJECT_URL="$GATEWAY/v1/storages/object/$MOMENTS_MEDIA_BUCKET/$OBJECT_NAME"
+
+          # 1x1 PNG. Using a real image MIME exercises the production bucket restrictions.
+          printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' | base64 --decode > /tmp/payload.png
+
+          # Migration deployment can overlap a push-triggered smoke run. Retry only the
+          # expected "bucket not ready" case; authorization and validation errors fail fast.
+          UPLOAD_STATUS=""
+          for attempt in $(seq 1 30); do
+            UPLOAD_STATUS="$(curl --silent --show-error -o /tmp/upload.json -w '%{http_code}' \
+              -X POST "$STORAGE_OBJECT_URL" \
+              -H "Authorization: Bearer $ACCESS_TOKEN" \
+              -H 'Content-Type: image/png' \
+              --data-binary @/tmp/payload.png)"
+            if [ "$UPLOAD_STATUS" = "200" ] || [ "$UPLOAD_STATUS" = "201" ]; then
+              break
+            fi
+            if [ "$UPLOAD_STATUS" = "404" ]; then
+              echo "moments-media bucket is not ready yet; retrying."
+              sleep 10
+              continue
+            fi
+            safe_error "PG object upload" "$UPLOAD_STATUS" /tmp/upload.json
+          done
+          if [ "$UPLOAD_STATUS" != "200" ] && [ "$UPLOAD_STATUS" != "201" ]; then
+            safe_error "PG object upload" "$UPLOAD_STATUS" /tmp/upload.json
+          fi
+          echo "PG object upload succeeded."
+
+          SIGN_STATUS="$(curl --silent --show-error -o /tmp/signed.json -w '%{http_code}' \
+            -X POST "$GATEWAY/v1/storages/object/sign/$MOMENTS_MEDIA_BUCKET/$OBJECT_NAME" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d '{"expiresIn":300}')"
+          test "$SIGN_STATUS" = "200" || safe_error "Create signed download URL" "$SIGN_STATUS" /tmp/signed.json
+          SIGNED_URL="$(jq -r '.url // .signedURL // .signedUrl // .data.url // .data.signedURL // .data.signedUrl // empty' /tmp/signed.json)"
+          if [ -z "$SIGNED_URL" ]; then
+            echo "Signed URL response keys:"
+            jq -c 'keys' /tmp/signed.json
             exit 1
           fi
 
-          printf '%s' "$PAYLOAD" > /tmp/payload.txt
-          UPLOAD_STATUS="$(curl --silent --show-error -o /tmp/upload-response.txt -w '%{http_code}' \
-            -X PUT "$UPLOAD_URL" \
-            -H "Authorization: $UPLOAD_AUTH" \
-            -H "X-Cos-Security-Token: $SECURITY_TOKEN" \
-            -H "X-Cos-Meta-Fileid: $FILE_META" \
-            -H 'Content-Type: text/plain' \
-            --data-binary @/tmp/payload.txt)"
-          case "$UPLOAD_STATUS" in
-            200|201|204) echo "Upload succeeded with HTTP $UPLOAD_STATUS." ;;
-            *) fail_response "Object upload" "$UPLOAD_STATUS" /tmp/upload-response.txt ;;
-          esac
-
-          DOWNLOAD_INFO_STATUS="$(curl --silent --show-error -o /tmp/download-info.json -w '%{http_code}' \
-            -X POST "$GATEWAY/v1/storages/get-objects-download-info" \
-            -H "Authorization: Bearer $ACCESS_TOKEN" \
-            -H 'Content-Type: application/json' \
-            -d "[{\"cloudObjectId\":\"$CLOUD_OBJECT_ID\"}]")"
-          test "$DOWNLOAD_INFO_STATUS" = "200" || fail_response "Download-info request" "$DOWNLOAD_INFO_STATUS" /tmp/download-info.json
-          echo "Download-info keys:"
-          jq -c 'if type == "array" then (.[0] | keys) else keys end' /tmp/download-info.json
-          DOWNLOAD_URL="$(jq -r '.[0].downloadUrl // empty' /tmp/download-info.json)"
-          test -n "$DOWNLOAD_URL"
-          curl --fail --silent --show-error "$DOWNLOAD_URL" -o /tmp/downloaded.txt
-          test "$(cat /tmp/downloaded.txt)" = "$PAYLOAD"
-          echo "Download verification succeeded."
+          curl --fail --silent --show-error "$SIGNED_URL" -o /tmp/downloaded.png
+          cmp /tmp/payload.png /tmp/downloaded.png
+          echo "Signed download round-trip succeeded."
 
           DELETE_STATUS="$(curl --silent --show-error -o /tmp/delete.json -w '%{http_code}' \
-            -X POST "$GATEWAY/v1/storages/delete-objects" \
-            -H "Authorization: Bearer $ACCESS_TOKEN" \
-            -H 'Content-Type: application/json' \
-            -d "[{\"cloudObjectId\":\"$CLOUD_OBJECT_ID\"}]")"
-          test "$DELETE_STATUS" = "200" || fail_response "Delete request" "$DELETE_STATUS" /tmp/delete.json
+            -X DELETE "$STORAGE_OBJECT_URL" \
+            -H "Authorization: Bearer $ACCESS_TOKEN")"
+          test "$DELETE_STATUS" = "200" || safe_error "PG object delete" "$DELETE_STATUS" /tmp/delete.json
+          echo "PG object delete succeeded."
 
-          echo "CloudBase authenticated storage upload/download/delete succeeded."
+          MOMENT_DELETE_STATUS="$(curl --silent --show-error -o /tmp/moment-delete.json -w '%{http_code}' \
+            -X DELETE "$API_BASE/v1/moments/$MOMENT_ID" \
+            -H "Authorization: Bearer $ACCESS_TOKEN")"
+          test "$MOMENT_DELETE_STATUS" = "200" || safe_error "Cleanup Moment" "$MOMENT_DELETE_STATUS" /tmp/moment-delete.json
+
+          echo "CloudBase PostgreSQL-native photo storage upload/read/delete succeeded."
