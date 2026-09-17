@@ -84,12 +84,12 @@ enum AppEnvironment {
               !rawURL.contains("$("),
               !environmentId.isEmpty,
               let url = URL(string: rawURL) else {
-            return LocalMomentRepository()
+            return UnavailableMomentRepository()
         }
 
         let authClient = CloudBaseAuthClient(environmentId: environmentId)
         return CloudBaseMomentRepository(baseURL: url) {
-            try? await authClient.accessToken()
+            try await authClient.accessToken()
         }
     }
 }
