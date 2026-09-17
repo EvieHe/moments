@@ -54,6 +54,11 @@ jobs:
         if: steps.credential.outputs.ready == 'true'
         run: tcb login --cloudbase-api-key "$CLOUDBASE_APIKEY" -e "$CLOUDBASE_ENV_ID"
 
+      - name: Ensure anonymous login is enabled
+        if: steps.credential.outputs.ready == 'true'
+        run: |
+          tcb env login set -e "$CLOUDBASE_ENV_ID" --anonymous-login true --json
+
       - name: Preview PostgreSQL migrations
         if: steps.credential.outputs.ready == 'true'
         run: tcb db pg migration up -e "$CLOUDBASE_ENV_ID" --dry-run
@@ -117,19 +122,24 @@ jobs:
           API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/moments"
           DEVICE_ID="github-actions-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
-          curl --fail --silent --show-error \
+          AUTH_STATUS="$(curl --silent --show-error \
+            -o /tmp/auth.json \
+            -w '%{http_code}' \
             -X POST "$AUTH_BASE/auth/v1/signin/anonymously" \
             -H 'Content-Type: application/json' \
             -H "x-device-id: $DEVICE_ID" \
-            -d '{}' \
-            | tee /tmp/auth.json
+            -d '{}')"
+          cat /tmp/auth.json
+          test "$AUTH_STATUS" = "200"
 
           ACCESS_TOKEN="$(jq -r '.access_token // empty' /tmp/auth.json)"
           test -n "$ACCESS_TOKEN"
 
-          curl --fail --silent --show-error \
+          SPACE_STATUS="$(curl --silent --show-error \
+            -o /tmp/spaces.json \
+            -w '%{http_code}' \
             "$API_BASE/v1/spaces" \
-            -H "Authorization: Bearer $ACCESS_TOKEN" \
-            | tee /tmp/spaces.json
-
+            -H "Authorization: Bearer $ACCESS_TOKEN")"
+          cat /tmp/spaces.json
+          test "$SPACE_STATUS" = "200"
           jq -e '.data | type == "array"' /tmp/spaces.json
