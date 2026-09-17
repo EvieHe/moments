@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 struct CalendarView: View {
@@ -22,6 +23,7 @@ struct CalendarView: View {
         }
         .background(MomentsDesign.page)
         .navigationBarHidden(true)
+        .accessibilityIdentifier("calendar.screen")
     }
 
     private var monthHeader: some View {
@@ -125,6 +127,8 @@ struct CalendarView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("calendar.day.\(dayKey(date))")
+        .accessibilityValue(hasMoment ? "has-moment" : "empty")
     }
 
     private func monthButton(systemName: String, delta: Int) -> some View {
@@ -145,6 +149,16 @@ struct CalendarView: View {
 
     private func moments(on date: Date) -> [Moment] {
         store.moments.filter { Calendar.current.isDate($0.occurredAt, inSameDayAs: date) }
+    }
+
+    private func dayKey(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(
+            format: "%04d-%02d-%02d",
+            parts.year ?? 0,
+            parts.month ?? 0,
+            parts.day ?? 0
+        )
     }
 
     private func calendarCells(for month: Date) -> [Date?] {
