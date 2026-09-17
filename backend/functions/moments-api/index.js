@@ -6,6 +6,7 @@ const cloudbase = require('@cloudbase/node-sdk');
 
 const PORT = Number(process.env.PORT || 9000);
 const ENV_ID = process.env.CLOUDBASE_ENV_ID;
+const AUTH_BASE_URL = ENV_ID ? `https://${ENV_ID}.api.tcloudbasegateway.com` : null;
 
 if (!ENV_ID) {
   throw new Error('CLOUDBASE_ENV_ID is required');
@@ -15,7 +16,6 @@ if (!ENV_ID) {
 // CLOUDBASE_APIKEY. This key must stay server-side only.
 const app = cloudbase.init({ env: ENV_ID });
 const db = app.rdb();
-const auth = app.auth();
 
 const VALID_MOODS = new Set(['happy', 'calm', 'loved', 'tired', 'sad', 'angry']);
 
@@ -55,15 +55,45 @@ async function readJson(req) {
   }
 }
 
-function currentUserId() {
+async function currentUserId(req) {
   if (process.env.NODE_ENV !== 'production' && process.env.MOMENTS_DEV_USER_ID) {
     return process.env.MOMENTS_DEV_USER_ID;
   }
 
-  const user = auth.getUserInfo();
-  const userId = user && (user.uid || user.customUserId);
-  if (!userId) throw new HttpError(401, 'Authentication required');
-  return userId;
+  const authorization = String(req.headers.authorization || '').trim();
+  if (!/^Bearer\s+\S+$/i.test(authorization)) {
+    throw new HttpError(401, 'Authentication required');
+  }
+
+  let response;
+  try {
+    response = await fetch(`${AUTH_BASE_URL}/auth/v1/token/introspect`, {
+      method: 'GET',
+      headers: {
+        Authorization: authorization,
+        Accept: 'application/json'
+      }
+    });
+  } catch (error) {
+    console.error('CloudBase token introspection request failed:', error);
+    throw new HttpError(503, 'Authentication service unavailable');
+  }
+
+  let payload = {};
+  try {
+    payload = await response.json();
+  } catch {
+    payload = {};
+  }
+
+  if (!response.ok) {
+    console.warn('CloudBase token introspection rejected request:', response.status, payload);
+    throw new HttpError(401, 'Invalid or expired access token');
+  }
+
+  const userId = payload && (payload.sub || payload.user_id);
+  if (!userId) throw new HttpError(401, 'Invalid or expired access token');
+  return String(userId);
 }
 
 function asISODate(value, fallback = new Date()) {
@@ -423,7 +453,7 @@ async function router(req, res) {
     return sendJson(res, 200, { data: { ok: true, envId: ENV_ID, database: 'postgresql' } });
   }
 
-  const userId = currentUserId();
+  const userId = await currentUserId(req);
 
   if (req.method === 'GET' && path === '/v1/spaces') {
     return sendJson(res, 200, { data: await listSpaces(userId) });
