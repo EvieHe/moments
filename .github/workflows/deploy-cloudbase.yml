@@ -130,10 +130,10 @@ jobs:
             -H 'Content-Type: application/json' \
             -H "x-device-id: $DEVICE_ID" \
             -d '{}')"
-          cat /tmp/auth.json
           test "$AUTH_STATUS" = "200"
           ACCESS_TOKEN="$(jq -r '.access_token // empty' /tmp/auth.json)"
           test -n "$ACCESS_TOKEN"
+          echo "Anonymous auth succeeded."
 
           SPACE_STATUS="$(curl --silent --show-error -o /tmp/spaces.json -w '%{http_code}' \
             "$API_BASE/v1/spaces" \
@@ -167,3 +167,82 @@ jobs:
           cat /tmp/deleted.json
           test "$DELETE_STATUS" = "200"
           jq -e '.data.deleted == true' /tmp/deleted.json
+
+      - name: Smoke test Shared Space two-user flow
+        if: steps.credential.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          AUTH_BASE="https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com"
+          API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/moments"
+
+          sign_in() {
+            local device_id="$1"
+            local output="$2"
+            local status
+            status="$(curl --silent --show-error -o "$output" -w '%{http_code}' \
+              -X POST "$AUTH_BASE/auth/v1/signin/anonymously" \
+              -H 'Content-Type: application/json' \
+              -H "x-device-id: $device_id" \
+              -d '{}')"
+            test "$status" = "200"
+            jq -e '.access_token | type == "string" and length > 0' "$output" >/dev/null
+          }
+
+          sign_in "github-actions-shared-a-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" /tmp/auth-a.json
+          sign_in "github-actions-shared-b-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" /tmp/auth-b.json
+          TOKEN_A="$(jq -r '.access_token' /tmp/auth-a.json)"
+          TOKEN_B="$(jq -r '.access_token' /tmp/auth-b.json)"
+          echo "Two anonymous users authenticated."
+
+          CREATE_SPACE_STATUS="$(curl --silent --show-error -o /tmp/shared-space.json -w '%{http_code}' \
+            -X POST "$API_BASE/v1/spaces" \
+            -H "Authorization: Bearer $TOKEN_A" \
+            -H 'Content-Type: application/json' \
+            -d "{\"name\":\"CI Shared Space $GITHUB_RUN_ID\"}")"
+          test "$CREATE_SPACE_STATUS" = "201"
+          SHARED_SPACE_ID="$(jq -r '.data.id // empty' /tmp/shared-space.json)"
+          test -n "$SHARED_SPACE_ID"
+          jq -e '.data.kind == "shared" and .data.memberCount == 1' /tmp/shared-space.json >/dev/null
+
+          INVITE_STATUS="$(curl --silent --show-error -o /tmp/invite.json -w '%{http_code}' \
+            -X POST "$API_BASE/v1/spaces/$SHARED_SPACE_ID/invitations" \
+            -H "Authorization: Bearer $TOKEN_A")"
+          test "$INVITE_STATUS" = "201"
+          INVITE_CODE="$(jq -r '.data.code // empty' /tmp/invite.json)"
+          test -n "$INVITE_CODE"
+
+          JOIN_STATUS="$(curl --silent --show-error -o /tmp/join.json -w '%{http_code}' \
+            -X POST "$API_BASE/v1/invitations/$INVITE_CODE/join" \
+            -H "Authorization: Bearer $TOKEN_B")"
+          test "$JOIN_STATUS" = "200"
+          jq -e --arg id "$SHARED_SPACE_ID" '.data.id == $id and .data.kind == "shared" and .data.memberCount == 2' /tmp/join.json >/dev/null
+
+          B_SPACES_STATUS="$(curl --silent --show-error -o /tmp/b-spaces.json -w '%{http_code}' \
+            "$API_BASE/v1/spaces" \
+            -H "Authorization: Bearer $TOKEN_B")"
+          test "$B_SPACES_STATUS" = "200"
+          jq -e --arg id "$SHARED_SPACE_ID" '.data | any(.id == $id and .kind == "shared" and .memberCount == 2)' /tmp/b-spaces.json >/dev/null
+
+          CREATED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          B_CREATE_STATUS="$(curl --silent --show-error -o /tmp/b-created.json -w '%{http_code}' \
+            -X POST "$API_BASE/v1/spaces/$SHARED_SPACE_ID/moments" \
+            -H "Authorization: Bearer $TOKEN_B" \
+            -H 'Content-Type: application/json' \
+            -d "{\"text\":\"Shared smoke moment $GITHUB_RUN_ID\",\"mood\":\"loved\",\"occurredAt\":\"$CREATED_AT\"}")"
+          test "$B_CREATE_STATUS" = "201"
+          SHARED_MOMENT_ID="$(jq -r '.data.id // empty' /tmp/b-created.json)"
+          test -n "$SHARED_MOMENT_ID"
+
+          A_LIST_STATUS="$(curl --silent --show-error -o /tmp/a-shared-moments.json -w '%{http_code}' \
+            "$API_BASE/v1/spaces/$SHARED_SPACE_ID/moments" \
+            -H "Authorization: Bearer $TOKEN_A")"
+          test "$A_LIST_STATUS" = "200"
+          jq -e --arg id "$SHARED_MOMENT_ID" '.data | any(.id == $id)' /tmp/a-shared-moments.json >/dev/null
+
+          B_DELETE_STATUS="$(curl --silent --show-error -o /tmp/b-deleted.json -w '%{http_code}' \
+            -X DELETE "$API_BASE/v1/moments/$SHARED_MOMENT_ID" \
+            -H "Authorization: Bearer $TOKEN_B")"
+          test "$B_DELETE_STATUS" = "200"
+          jq -e '.data.deleted == true' /tmp/b-deleted.json >/dev/null
+
+          echo "Shared Space two-user invite, join, cross-user read, and author delete succeeded."
