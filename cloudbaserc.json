@@ -9,11 +9,11 @@
     {
       "name": "moments-api",
       "type": "HTTP",
-      "runtime": "Nodejs24.11",
+      "runtime": "Nodejs20.19",
       "timeout": 60,
       "memorySize": 512,
       "buildStrategy": "zip",
-      "installDependency": false,
+      "installDependency": true,
       "public": true,
       "gatewayPath": "/moments",
       "envVariables": {
