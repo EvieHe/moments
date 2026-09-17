@@ -4,7 +4,7 @@
   "private": true,
   "type": "commonjs",
   "engines": {
-    "node": ">=24"
+    "node": ">=20 <21"
   },
   "scripts": {
     "start": "node index.js"
