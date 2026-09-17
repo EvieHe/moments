@@ -48,21 +48,6 @@ struct SpaceView: View {
                     }
                     .buttonStyle(.plain)
                 }
-
-                PaperCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Shared Space")
-                            .font(MomentsDesign.editorialTitle(22))
-                        Text("Invite codes are the next backend milestone. The UI and authorization boundary are already modeled around spaces.")
-                            .font(.system(size: 15, design: .serif))
-                            .foregroundStyle(MomentsDesign.secondaryInk)
-                        Button("Invite someone") { }
-                            .buttonStyle(.borderedProminent)
-                            .tint(MomentsDesign.ink)
-                            .disabled(true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
