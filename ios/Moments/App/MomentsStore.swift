@@ -8,6 +8,7 @@ final class MomentsStore: ObservableObject {
     @Published var selectedSpaceId: String?
     @Published var isCreatePresented = false
     @Published var isLoading = false
+    @Published private(set) var isSpaceActionLoading = false
     @Published var errorMessage: String?
 
     private let repository: any MomentRepository
@@ -52,6 +53,54 @@ final class MomentsStore: ObservableObject {
         await reloadMoments()
     }
 
+    func createSharedSpace(name: String) async -> Space? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        isSpaceActionLoading = true
+        defer { isSpaceActionLoading = false }
+        do {
+            let space = try await repository.createSpace(name: trimmed)
+            upsert(space: space)
+            selectedSpaceId = space.id
+            moments = []
+            return space
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func createInvitation(spaceId: String) async -> SpaceInvitation? {
+        isSpaceActionLoading = true
+        defer { isSpaceActionLoading = false }
+        do {
+            return try await repository.createInvitation(spaceId: spaceId)
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func joinSharedSpace(code: String) async -> Space? {
+        let normalizedCode = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !normalizedCode.isEmpty else { return nil }
+
+        isSpaceActionLoading = true
+        defer { isSpaceActionLoading = false }
+        do {
+            let joined = try await repository.joinInvitation(code: normalizedCode)
+            spaces = try await repository.listSpaces()
+            upsert(space: joined)
+            selectedSpaceId = joined.id
+            moments = try await repository.listMoments(spaceId: joined.id)
+            return joined
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
     func createMoment(text: String, mood: Mood?, occurredAt: Date) async -> Bool {
         guard let selectedSpaceId else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -68,6 +117,14 @@ final class MomentsStore: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
             return false
+        }
+    }
+
+    private func upsert(space: Space) {
+        if let index = spaces.firstIndex(where: { $0.id == space.id }) {
+            spaces[index] = space
+        } else {
+            spaces.append(space)
         }
     }
 }
