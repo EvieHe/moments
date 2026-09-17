@@ -2,6 +2,9 @@ import Foundation
 
 protocol MomentRepository: Sendable {
     func listSpaces() async throws -> [Space]
+    func createSpace(name: String) async throws -> Space
+    func createInvitation(spaceId: String) async throws -> SpaceInvitation
+    func joinInvitation(code: String) async throws -> Space
     func listMoments(spaceId: String) async throws -> [Moment]
     func createMoment(spaceId: String, draft: MomentDraft) async throws -> Moment
 }
@@ -14,6 +17,18 @@ struct UnavailableMomentRepository: MomentRepository {
     }
 
     func listSpaces() async throws -> [Space] {
+        throw reason
+    }
+
+    func createSpace(name: String) async throws -> Space {
+        throw reason
+    }
+
+    func createInvitation(spaceId: String) async throws -> SpaceInvitation {
+        throw reason
+    }
+
+    func joinInvitation(code: String) async throws -> Space {
         throw reason
     }
 
