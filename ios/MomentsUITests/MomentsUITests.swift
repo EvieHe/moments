@@ -60,6 +60,36 @@ final class MomentsUITests: XCTestCase {
         )
     }
 
+    func testCanCreateSharedSpaceAndGenerateInviteCode() throws {
+        let spaceTab = app.tabBars.buttons["Space"]
+        XCTAssertTrue(spaceTab.waitForExistence(timeout: 30), "Space tab did not appear")
+        spaceTab.tap()
+
+        let createSharedButton = app.buttons["space.create-shared"]
+        XCTAssertTrue(createSharedButton.waitForExistence(timeout: 30), "Shared-space action did not appear")
+        createSharedButton.tap()
+
+        let nameField = app.textFields["space.shared-name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 10), "Shared-space name field did not appear")
+
+        let createButton = app.buttons["space.shared-create"]
+        XCTAssertTrue(createButton.waitForExistence(timeout: 10), "Create shared space button did not appear")
+        waitUntilEnabled(createButton, timeout: 10)
+        createButton.tap()
+
+        let inviteCode = app.staticTexts["space.invite-code"]
+        XCTAssertTrue(inviteCode.waitForExistence(timeout: 30), "Invite code did not appear after creating a shared space")
+
+        let code = inviteCode.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertEqual(code.count, 6, "Invite code should contain six characters")
+        XCTAssertTrue(
+            code.allSatisfy { $0.isUppercase || $0.isNumber },
+            "Invite code should contain uppercase letters and numbers"
+        )
+
+        XCTAssertTrue(app.buttons["space.invite-share"].exists, "Share invite action did not appear")
+    }
+
     private func waitUntilEnabled(_ element: XCUIElement, timeout: TimeInterval) {
         let expectation = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isEnabled == true"),
