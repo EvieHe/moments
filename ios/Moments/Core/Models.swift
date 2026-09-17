@@ -81,3 +81,12 @@ struct Space: Identifiable, Codable, Hashable {
     let kind: Kind
     let memberCount: Int
 }
+
+struct SpaceInvitation: Codable, Hashable {
+    let code: String
+    let expiresAt: Date
+}
+
+struct CreateSpaceRequest: Codable {
+    let name: String
+}
