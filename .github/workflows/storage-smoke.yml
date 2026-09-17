@@ -1,0 +1,87 @@
+name: CloudBase storage smoke
+
+on:
+  push:
+    branches:
+      - feat/mvp-v1-cloudbase
+    paths:
+      - '.github/workflows/storage-smoke.yml'
+  workflow_dispatch:
+
+env:
+  CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
+
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Exercise authenticated upload download delete
+        run: |
+          set -euo pipefail
+          GATEWAY="https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com"
+          DEVICE_ID="github-actions-storage-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          OBJECT_ID="ci/moments-storage-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
+          PAYLOAD="Moments storage smoke ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          AUTH_STATUS="$(curl --silent --show-error -o /tmp/auth.json -w '%{http_code}' \
+            -X POST "$GATEWAY/auth/v1/signin/anonymously" \
+            -H 'Content-Type: application/json' \
+            -H "x-device-id: $DEVICE_ID" \
+            -d '{}')"
+          test "$AUTH_STATUS" = "200"
+          ACCESS_TOKEN="$(jq -r '.access_token // empty' /tmp/auth.json)"
+          test -n "$ACCESS_TOKEN"
+
+          UPLOAD_INFO_STATUS="$(curl --silent --show-error -o /tmp/upload-info.json -w '%{http_code}' \
+            -X POST "$GATEWAY/v1/storages/get-objects-upload-info" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d "[{\"objectId\":\"$OBJECT_ID\"}]")"
+          test "$UPLOAD_INFO_STATUS" = "200"
+
+          UPLOAD_URL="$(jq -r '.[0].uploadUrl // empty' /tmp/upload-info.json)"
+          UPLOAD_AUTH="$(jq -r '.[0].authorization // empty' /tmp/upload-info.json)"
+          SECURITY_TOKEN="$(jq -r '.[0].token // empty' /tmp/upload-info.json)"
+          FILE_META="$(jq -r '.[0].cloudObjectMeta // empty' /tmp/upload-info.json)"
+          CLOUD_OBJECT_ID="$(jq -r '.[0].cloudObjectId // empty' /tmp/upload-info.json)"
+          test -n "$UPLOAD_URL"
+          test -n "$UPLOAD_AUTH"
+          test -n "$SECURITY_TOKEN"
+          test -n "$FILE_META"
+          test -n "$CLOUD_OBJECT_ID"
+
+          printf '%s' "$PAYLOAD" > /tmp/payload.txt
+          UPLOAD_STATUS="$(curl --silent --show-error -o /tmp/upload-response.txt -w '%{http_code}' \
+            -X PUT "$UPLOAD_URL" \
+            -H "Authorization: $UPLOAD_AUTH" \
+            -H "X-Cos-Security-Token: $SECURITY_TOKEN" \
+            -H "X-Cos-Meta-Fileid: $FILE_META" \
+            -H 'Content-Type: text/plain' \
+            --data-binary @/tmp/payload.txt)"
+          case "$UPLOAD_STATUS" in
+            200|201|204) ;;
+            *) cat /tmp/upload-response.txt; exit 1 ;;
+          esac
+
+          DOWNLOAD_INFO_STATUS="$(curl --silent --show-error -o /tmp/download-info.json -w '%{http_code}' \
+            -X POST "$GATEWAY/v1/storages/get-objects-download-info" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d "[{\"cloudObjectId\":\"$CLOUD_OBJECT_ID\"}]")"
+          test "$DOWNLOAD_INFO_STATUS" = "200"
+          DOWNLOAD_URL="$(jq -r '.[0].downloadUrl // empty' /tmp/download-info.json)"
+          test -n "$DOWNLOAD_URL"
+          curl --fail --silent --show-error "$DOWNLOAD_URL" -o /tmp/downloaded.txt
+          test "$(cat /tmp/downloaded.txt)" = "$PAYLOAD"
+
+          DELETE_STATUS="$(curl --silent --show-error -o /tmp/delete.json -w '%{http_code}' \
+            -X POST "$GATEWAY/v1/storages/delete-objects" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d "[{\"cloudObjectId\":\"$CLOUD_OBJECT_ID\"}]")"
+          test "$DELETE_STATUS" = "200"
+
+          echo "CloudBase authenticated storage upload/download/delete succeeded."
