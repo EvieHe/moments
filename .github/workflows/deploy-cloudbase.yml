@@ -6,6 +6,10 @@ on:
       - feat/mvp-v1-cloudbase
   workflow_dispatch:
 
+concurrency:
+  group: cloudbase-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
   CLOUDBASE_APIKEY: ${{ secrets.CLOUDBASE_API_KEY }}
@@ -73,15 +77,31 @@ jobs:
       - name: Deploy Moments API
         if: steps.credential.outputs.ready == 'true'
         run: |
-          tcb fn deploy moments-api \
-            --dir backend/functions/moments-api \
-            --httpFn \
-            --path /moments \
-            --deployMode zip \
-            --install-dependency true \
-            --force \
-            --yes \
-            -e "$CLOUDBASE_ENV_ID"
+          set -o pipefail
+          for attempt in 1 2 3 4 5; do
+            echo "Deploy attempt $attempt/5"
+            if tcb fn deploy moments-api \
+              --dir backend/functions/moments-api \
+              --httpFn \
+              --path /moments \
+              --deployMode zip \
+              --install-dependency true \
+              --force \
+              --yes \
+              -e "$CLOUDBASE_ENV_ID" 2>&1 | tee /tmp/deploy.log; then
+              exit 0
+            fi
+
+            if grep -q 'Updating状态' /tmp/deploy.log || grep -q 'Updating' /tmp/deploy.log; then
+              echo "Function is still updating; waiting before retry..."
+              sleep 15
+              continue
+            fi
+
+            exit 1
+          done
+          echo "Function stayed in Updating state after all retries."
+          exit 1
 
       - name: Smoke test health
         if: steps.credential.outputs.ready == 'true'
