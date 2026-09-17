@@ -24,6 +24,32 @@ actor CloudBaseMomentRepository: MomentRepository {
         return response.data
     }
 
+    func createSpace(name: String) async throws -> Space {
+        let response: APIList<Space> = try await request(
+            path: "/v1/spaces",
+            method: "POST",
+            body: CreateSpaceRequest(name: name)
+        )
+        return response.data
+    }
+
+    func createInvitation(spaceId: String) async throws -> SpaceInvitation {
+        let response: APIList<SpaceInvitation> = try await request(
+            path: "/v1/spaces/\(spaceId)/invitations",
+            method: "POST"
+        )
+        return response.data
+    }
+
+    func joinInvitation(code: String) async throws -> Space {
+        let normalizedCode = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let response: APIList<Space> = try await request(
+            path: "/v1/invitations/\(normalizedCode)/join",
+            method: "POST"
+        )
+        return response.data
+    }
+
     func listMoments(spaceId: String) async throws -> [Moment] {
         let response: APIList<[Moment]> = try await request(
             path: "/v1/spaces/\(spaceId)/moments",
