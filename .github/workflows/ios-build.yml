@@ -42,6 +42,19 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Verify embedded online configuration
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          APP_PLIST="build-simulator/Build/Products/Debug-iphonesimulator/Moments.app/Info.plist"
+          test -f "$APP_PLIST"
+
+          ENV_ID="$(/usr/libexec/PlistBuddy -c 'Print :CLOUDBASE_ENV_ID' "$APP_PLIST")"
+          BASE_URL="$(/usr/libexec/PlistBuddy -c 'Print :MOMENTS_API_BASE_URL' "$APP_PLIST")"
+
+          test "$ENV_ID" = "moments1-d0ginpt1r80945f2c"
+          test "$BASE_URL" = "https://moments1-d0ginpt1r80945f2c.service.tcloudbase.com/moments"
+
       - name: Build Moments for iPhoneOS
         working-directory: ios
         run: |
@@ -84,6 +97,16 @@ jobs:
             -derivedDataPath build-ui-tests \
             -resultBundlePath "$RUNNER_TEMP/MomentsUITests.xcresult" \
             test
+
+      - name: Summarize UI test result
+        if: failure()
+        working-directory: ios
+        run: |
+          RESULT="$RUNNER_TEMP/MomentsUITests.xcresult"
+          if [ -d "$RESULT" ]; then
+            xcrun xcresulttool get test-results summary --path "$RESULT" || \
+              xcrun xcresulttool get --legacy --path "$RESULT" --format json || true
+          fi
 
       - name: Upload UI test result bundle
         if: always()
