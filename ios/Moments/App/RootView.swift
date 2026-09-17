@@ -42,7 +42,24 @@ struct RootView: View {
             }
             .padding(.trailing, 20)
             .padding(.bottom, 76)
+            .disabled(store.isLoading || store.selectedSpaceId == nil)
+            .opacity(store.selectedSpaceId == nil ? 0.45 : 1)
             .accessibilityLabel("Create moment")
+
+            if store.isLoading && store.spaces.isEmpty {
+                ZStack {
+                    MomentsDesign.page.opacity(0.92)
+                        .ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .tint(MomentsDesign.ink)
+                        Text("Opening your space…")
+                            .font(.system(size: 15, design: .serif))
+                            .foregroundStyle(MomentsDesign.secondaryInk)
+                    }
+                }
+                .transition(.opacity)
+            }
         }
         .background(MomentsDesign.page.ignoresSafeArea())
         .task {
@@ -53,11 +70,15 @@ struct RootView: View {
                 .environmentObject(store)
                 .presentationDetents([.large])
         }
-        .alert("Something went wrong", isPresented: Binding(
+        .alert("Couldn’t load Moments", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } }
         )) {
-            Button("OK", role: .cancel) {
+            Button("Retry") {
+                store.errorMessage = nil
+                Task { await store.reloadSpaces() }
+            }
+            Button("Dismiss", role: .cancel) {
                 store.errorMessage = nil
             }
         } message: {
