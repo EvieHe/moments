@@ -26,32 +26,43 @@ jobs:
           OBJECT_ID="ci/moments-storage-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
           PAYLOAD="Moments storage smoke ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
+          fail_response() {
+            local phase="$1"
+            local status="$2"
+            local file="$3"
+            echo "$phase failed with HTTP $status"
+            cat "$file" || true
+            exit 1
+          }
+
           AUTH_STATUS="$(curl --silent --show-error -o /tmp/auth.json -w '%{http_code}' \
             -X POST "$GATEWAY/auth/v1/signin/anonymously" \
             -H 'Content-Type: application/json' \
             -H "x-device-id: $DEVICE_ID" \
             -d '{}')"
-          test "$AUTH_STATUS" = "200"
+          test "$AUTH_STATUS" = "200" || fail_response "Anonymous auth" "$AUTH_STATUS" /tmp/auth.json
           ACCESS_TOKEN="$(jq -r '.access_token // empty' /tmp/auth.json)"
           test -n "$ACCESS_TOKEN"
+          echo "Anonymous auth succeeded."
 
           UPLOAD_INFO_STATUS="$(curl --silent --show-error -o /tmp/upload-info.json -w '%{http_code}' \
             -X POST "$GATEWAY/v1/storages/get-objects-upload-info" \
             -H "Authorization: Bearer $ACCESS_TOKEN" \
             -H 'Content-Type: application/json' \
             -d "[{\"objectId\":\"$OBJECT_ID\"}]")"
-          test "$UPLOAD_INFO_STATUS" = "200"
+          test "$UPLOAD_INFO_STATUS" = "200" || fail_response "Upload-info request" "$UPLOAD_INFO_STATUS" /tmp/upload-info.json
+          echo "Upload-info keys:"
+          jq -c 'if type == "array" then (.[0] | keys) else keys end' /tmp/upload-info.json
 
           UPLOAD_URL="$(jq -r '.[0].uploadUrl // empty' /tmp/upload-info.json)"
           UPLOAD_AUTH="$(jq -r '.[0].authorization // empty' /tmp/upload-info.json)"
           SECURITY_TOKEN="$(jq -r '.[0].token // empty' /tmp/upload-info.json)"
           FILE_META="$(jq -r '.[0].cloudObjectMeta // empty' /tmp/upload-info.json)"
           CLOUD_OBJECT_ID="$(jq -r '.[0].cloudObjectId // empty' /tmp/upload-info.json)"
-          test -n "$UPLOAD_URL"
-          test -n "$UPLOAD_AUTH"
-          test -n "$SECURITY_TOKEN"
-          test -n "$FILE_META"
-          test -n "$CLOUD_OBJECT_ID"
+          if [ -z "$UPLOAD_URL" ] || [ -z "$UPLOAD_AUTH" ] || [ -z "$SECURITY_TOKEN" ] || [ -z "$FILE_META" ] || [ -z "$CLOUD_OBJECT_ID" ]; then
+            echo "Upload-info response is missing required fields."
+            exit 1
+          fi
 
           printf '%s' "$PAYLOAD" > /tmp/payload.txt
           UPLOAD_STATUS="$(curl --silent --show-error -o /tmp/upload-response.txt -w '%{http_code}' \
@@ -62,8 +73,8 @@ jobs:
             -H 'Content-Type: text/plain' \
             --data-binary @/tmp/payload.txt)"
           case "$UPLOAD_STATUS" in
-            200|201|204) ;;
-            *) cat /tmp/upload-response.txt; exit 1 ;;
+            200|201|204) echo "Upload succeeded with HTTP $UPLOAD_STATUS." ;;
+            *) fail_response "Object upload" "$UPLOAD_STATUS" /tmp/upload-response.txt ;;
           esac
 
           DOWNLOAD_INFO_STATUS="$(curl --silent --show-error -o /tmp/download-info.json -w '%{http_code}' \
@@ -71,17 +82,20 @@ jobs:
             -H "Authorization: Bearer $ACCESS_TOKEN" \
             -H 'Content-Type: application/json' \
             -d "[{\"cloudObjectId\":\"$CLOUD_OBJECT_ID\"}]")"
-          test "$DOWNLOAD_INFO_STATUS" = "200"
+          test "$DOWNLOAD_INFO_STATUS" = "200" || fail_response "Download-info request" "$DOWNLOAD_INFO_STATUS" /tmp/download-info.json
+          echo "Download-info keys:"
+          jq -c 'if type == "array" then (.[0] | keys) else keys end' /tmp/download-info.json
           DOWNLOAD_URL="$(jq -r '.[0].downloadUrl // empty' /tmp/download-info.json)"
           test -n "$DOWNLOAD_URL"
           curl --fail --silent --show-error "$DOWNLOAD_URL" -o /tmp/downloaded.txt
           test "$(cat /tmp/downloaded.txt)" = "$PAYLOAD"
+          echo "Download verification succeeded."
 
           DELETE_STATUS="$(curl --silent --show-error -o /tmp/delete.json -w '%{http_code}' \
             -X POST "$GATEWAY/v1/storages/delete-objects" \
             -H "Authorization: Bearer $ACCESS_TOKEN" \
             -H 'Content-Type: application/json' \
             -d "[{\"cloudObjectId\":\"$CLOUD_OBJECT_ID\"}]")"
-          test "$DELETE_STATUS" = "200"
+          test "$DELETE_STATUS" = "200" || fail_response "Delete request" "$DELETE_STATUS" /tmp/delete.json
 
           echo "CloudBase authenticated storage upload/download/delete succeeded."
