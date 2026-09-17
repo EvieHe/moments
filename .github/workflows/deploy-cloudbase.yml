@@ -56,8 +56,7 @@ jobs:
 
       - name: Ensure anonymous login is enabled
         if: steps.credential.outputs.ready == 'true'
-        run: |
-          tcb env login set -e "$CLOUDBASE_ENV_ID" --anonymous-login true --json
+        run: tcb env login set -e "$CLOUDBASE_ENV_ID" --anonymous-login true --json
 
       - name: Preview PostgreSQL migrations
         if: steps.credential.outputs.ready == 'true'
@@ -96,13 +95,11 @@ jobs:
               -e "$CLOUDBASE_ENV_ID" 2>&1 | tee /tmp/deploy.log; then
               exit 0
             fi
-
             if grep -q 'Updating状态' /tmp/deploy.log || grep -q 'Updating' /tmp/deploy.log; then
               echo "Function is still updating; waiting before retry..."
               sleep 15
               continue
             fi
-
             exit 1
           done
           echo "Function stayed in Updating state after all retries."
@@ -115,31 +112,53 @@ jobs:
           curl --fail --silent --show-error "$API_BASE/health" | tee /tmp/health.json
           jq -e '.data.ok == true and .data.database == "postgresql"' /tmp/health.json
 
-      - name: Smoke test authenticated spaces API
+      - name: Smoke test core Moments flow
         if: steps.credential.outputs.ready == 'true'
         run: |
+          set -euo pipefail
           AUTH_BASE="https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com"
           API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/moments"
           DEVICE_ID="github-actions-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
-          AUTH_STATUS="$(curl --silent --show-error \
-            -o /tmp/auth.json \
-            -w '%{http_code}' \
+          AUTH_STATUS="$(curl --silent --show-error -o /tmp/auth.json -w '%{http_code}' \
             -X POST "$AUTH_BASE/auth/v1/signin/anonymously" \
             -H 'Content-Type: application/json' \
             -H "x-device-id: $DEVICE_ID" \
             -d '{}')"
           cat /tmp/auth.json
           test "$AUTH_STATUS" = "200"
-
           ACCESS_TOKEN="$(jq -r '.access_token // empty' /tmp/auth.json)"
           test -n "$ACCESS_TOKEN"
 
-          SPACE_STATUS="$(curl --silent --show-error \
-            -o /tmp/spaces.json \
-            -w '%{http_code}' \
+          SPACE_STATUS="$(curl --silent --show-error -o /tmp/spaces.json -w '%{http_code}' \
             "$API_BASE/v1/spaces" \
             -H "Authorization: Bearer $ACCESS_TOKEN")"
           cat /tmp/spaces.json
           test "$SPACE_STATUS" = "200"
-          jq -e '.data | type == "array"' /tmp/spaces.json
+          SPACE_ID="$(jq -r '.data[0].id // empty' /tmp/spaces.json)"
+          test -n "$SPACE_ID"
+
+          CREATED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          CREATE_STATUS="$(curl --silent --show-error -o /tmp/created.json -w '%{http_code}' \
+            -X POST "$API_BASE/v1/spaces/$SPACE_ID/moments" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d "{\"text\":\"CI smoke moment $GITHUB_RUN_ID\",\"mood\":\"calm\",\"occurredAt\":\"$CREATED_AT\"}")"
+          cat /tmp/created.json
+          test "$CREATE_STATUS" = "201"
+          MOMENT_ID="$(jq -r '.data.id // empty' /tmp/created.json)"
+          test -n "$MOMENT_ID"
+
+          LIST_STATUS="$(curl --silent --show-error -o /tmp/moments.json -w '%{http_code}' \
+            "$API_BASE/v1/spaces/$SPACE_ID/moments" \
+            -H "Authorization: Bearer $ACCESS_TOKEN")"
+          cat /tmp/moments.json
+          test "$LIST_STATUS" = "200"
+          jq -e --arg id "$MOMENT_ID" '.data | map(.id) | index($id) != null' /tmp/moments.json
+
+          DELETE_STATUS="$(curl --silent --show-error -o /tmp/deleted.json -w '%{http_code}' \
+            -X DELETE "$API_BASE/v1/moments/$MOMENT_ID" \
+            -H "Authorization: Bearer $ACCESS_TOKEN")"
+          cat /tmp/deleted.json
+          test "$DELETE_STATUS" = "200"
+          jq -e '.data.deleted == true' /tmp/deleted.json
