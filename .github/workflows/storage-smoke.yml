@@ -104,7 +104,7 @@ jobs:
             -H 'Content-Type: application/json' \
             -d '{"expiresIn":300}')"
           test "$SIGN_STATUS" = "200" || safe_error "Create signed download URL" "$SIGN_STATUS" /tmp/signed.json
-          SIGNED_URL="$(jq -r '.url // .signedURL // .signedUrl // .data.url // .data.signedURL // .data.signedUrl // empty' /tmp/signed.json)"
+          SIGNED_URL="$(jq -r '.fullSignedURL // .fullSignedUrl // .data.fullSignedURL // .data.fullSignedUrl // .url // .signedURL // .signedUrl // .data.url // .data.signedURL // .data.signedUrl // empty' /tmp/signed.json)"
           if [ -z "$SIGNED_URL" ]; then
             echo "Signed URL response keys:"
             jq -c 'keys' /tmp/signed.json
