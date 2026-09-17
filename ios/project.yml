@@ -6,7 +6,6 @@ options:
 settings:
   base:
     SWIFT_VERSION: 5.0
-    DEVELOPMENT_TEAM: ""
 targets:
   Moments:
     type: application
