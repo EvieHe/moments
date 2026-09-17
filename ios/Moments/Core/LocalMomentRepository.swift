@@ -30,6 +30,26 @@ actor LocalMomentRepository: MomentRepository {
         snapshot.spaces
     }
 
+    func createSpace(name: String) async throws -> Space {
+        let space = Space(
+            id: "local-\(UUID().uuidString)",
+            name: name,
+            kind: .shared,
+            memberCount: 1
+        )
+        snapshot.spaces.append(space)
+        try persist()
+        return space
+    }
+
+    func createInvitation(spaceId: String) async throws -> SpaceInvitation {
+        throw RepositoryError.server(statusCode: 501, message: "Invitations require the online service.")
+    }
+
+    func joinInvitation(code: String) async throws -> Space {
+        throw RepositoryError.server(statusCode: 501, message: "Joining a shared space requires the online service.")
+    }
+
     func listMoments(spaceId: String) async throws -> [Moment] {
         snapshot.moments
             .filter { $0.spaceId == spaceId }
