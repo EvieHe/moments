@@ -6,13 +6,13 @@ actor CloudBaseMomentRepository: MomentRepository {
     }
 
     private let baseURL: URL
-    private let tokenProvider: @Sendable () async -> String?
+    private let tokenProvider: @Sendable () async throws -> String
     private let session: URLSession
 
     init(
         baseURL: URL,
         session: URLSession = .shared,
-        tokenProvider: @escaping @Sendable () async -> String?
+        tokenProvider: @escaping @Sendable () async throws -> String
     ) {
         self.baseURL = baseURL
         self.session = session
@@ -50,9 +50,8 @@ actor CloudBaseMomentRepository: MomentRepository {
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let token = await tokenProvider(), !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
+        let token = try await tokenProvider()
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder.moments.encode(body)
         return try await execute(request)
     }
@@ -64,9 +63,8 @@ actor CloudBaseMomentRepository: MomentRepository {
         var request = URLRequest(url: endpoint(path))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let token = await tokenProvider(), !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
+        let token = try await tokenProvider()
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return try await execute(request)
     }
 
