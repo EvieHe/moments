@@ -1,6 +1,4 @@
-import PhotosUI
 import SwiftUI
-import UIKit
 
 struct CreateMomentView: View {
     @Environment(\.dismiss) private var dismiss
@@ -9,8 +7,6 @@ struct CreateMomentView: View {
     @State private var text = ""
     @State private var mood: Mood? = .calm
     @State private var occurredAt = Date.now
-    @State private var selectedItems: [PhotosPickerItem] = []
-    @State private var previews: [UIImage] = []
     @State private var isSaving = false
 
     var body: some View {
@@ -18,7 +14,6 @@ struct CreateMomentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     intro
-                    photoSection
                     textSection
                     moodSection
                     dateSection
@@ -32,17 +27,22 @@ struct CreateMomentView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button {
                         Task { await save() }
+                    } label: {
+                        if isSaving {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Text("Save")
+                        }
                     }
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving)
                 }
             }
-        }
-        .onChange(of: selectedItems) { _, newItems in
-            Task { await loadPreviews(from: newItems) }
         }
     }
 
@@ -51,57 +51,9 @@ struct CreateMomentView: View {
             Text("Keep one thing from today.")
                 .font(MomentsDesign.editorialTitle(30))
                 .foregroundStyle(MomentsDesign.ink)
-            Text("A photo, a sentence, a feeling — it does not need to become an essay.")
+            Text("A sentence and a feeling are enough.")
                 .font(.system(size: 15, design: .serif))
                 .foregroundStyle(MomentsDesign.secondaryInk)
-        }
-    }
-
-    private var photoSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionLabel("PHOTOS")
-
-            if previews.isEmpty {
-                PhotosPicker(selection: $selectedItems, maxSelectionCount: 6, matching: .images) {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(MomentsDesign.paper)
-                        .frame(height: 150)
-                        .overlay {
-                            VStack(spacing: 8) {
-                                Image(systemName: "photo.badge.plus")
-                                    .font(.system(size: 26, weight: .light))
-                                Text("Choose photos")
-                                    .font(.system(size: 14, weight: .medium))
-                            }
-                            .foregroundStyle(MomentsDesign.secondaryInk)
-                        }
-                }
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(Array(previews.enumerated()), id: \.offset) { _, image in
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 138, height: 170)
-                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        }
-
-                        PhotosPicker(selection: $selectedItems, maxSelectionCount: 6, matching: .images) {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .strokeBorder(MomentsDesign.line)
-                                .frame(width: 88, height: 170)
-                                .overlay {
-                                    Image(systemName: "plus")
-                                        .foregroundStyle(MomentsDesign.secondaryInk)
-                                }
-                        }
-                    }
-                }
-                Text("Photo upload will sync when CloudBase Storage is connected; text, mood and time already persist locally.")
-                    .font(.caption)
-                    .foregroundStyle(MomentsDesign.secondaryInk)
-            }
         }
     }
 
@@ -111,7 +63,7 @@ struct CreateMomentView: View {
             TextEditor(text: $text)
                 .font(.system(size: 18, design: .serif))
                 .scrollContentBackground(.hidden)
-                .frame(minHeight: 130)
+                .frame(minHeight: 160)
                 .padding(14)
                 .background(MomentsDesign.paper)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -163,18 +115,6 @@ struct CreateMomentView: View {
             .font(.system(size: 11, weight: .semibold))
             .tracking(1.4)
             .foregroundStyle(MomentsDesign.secondaryInk)
-    }
-
-    private func loadPreviews(from items: [PhotosPickerItem]) async {
-        var images: [UIImage] = []
-        for item in items {
-            guard let data = try? await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data) else { continue }
-            images.append(image)
-        }
-        await MainActor.run {
-            previews = images
-        }
     }
 
     @MainActor
