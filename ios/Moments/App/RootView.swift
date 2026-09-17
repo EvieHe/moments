@@ -45,6 +45,7 @@ struct RootView: View {
             .disabled(store.isLoading || store.selectedSpaceId == nil)
             .opacity(store.selectedSpaceId == nil ? 0.45 : 1)
             .accessibilityLabel("Create moment")
+            .accessibilityIdentifier("create.moment.button")
 
             if store.isLoading && store.spaces.isEmpty {
                 ZStack {
