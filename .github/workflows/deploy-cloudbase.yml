@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - feat/mvp-v1-cloudbase
+    paths:
+      - 'backend/**'
+      - 'cloudbase/**'
+      - 'cloudbaserc.json'
+      - '.github/workflows/deploy-cloudbase.yml'
   workflow_dispatch:
 
 concurrency:
