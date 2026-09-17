@@ -42,11 +42,6 @@ jobs:
         if: steps.credential.outputs.ready == 'true'
         run: npm install -g @cloudbase/cli@latest
 
-      - name: Install backend dependencies
-        if: steps.credential.outputs.ready == 'true'
-        working-directory: backend/functions/moments-api
-        run: npm install --omit=dev
-
       - name: Prepare HTTP bootstrap
         if: steps.credential.outputs.ready == 'true'
         run: chmod +x backend/functions/moments-api/scf_bootstrap
@@ -69,6 +64,21 @@ jobs:
           tcb db execute -e "$CLOUDBASE_ENV_ID" --sql \
             "select table_name from information_schema.tables where table_schema='public' and table_name in ('profiles','spaces','space_members','moments','moment_media','invitations') order by table_name" --json
 
+      - name: Inspect function source package
+        if: steps.credential.outputs.ready == 'true'
+        run: |
+          du -sh backend/functions/moments-api
+          find backend/functions/moments-api -maxdepth 2 -type f -printf '%p\n' | sort
+
       - name: Deploy Moments API
         if: steps.credential.outputs.ready == 'true'
-        run: tcb fn deploy moments-api --force --yes -e "$CLOUDBASE_ENV_ID"
+        run: |
+          tcb fn deploy moments-api \
+            --dir backend/functions/moments-api \
+            --httpFn \
+            --path /moments \
+            --deployMode zip \
+            --install-dependency true \
+            --force \
+            --yes \
+            -e "$CLOUDBASE_ENV_ID"
