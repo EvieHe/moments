@@ -54,6 +54,37 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Run online UI smoke test
+        working-directory: ios
+        run: |
+          set -euo pipefail
+
+          RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable == true and (.name | startswith("iOS")))][-1].identifier')"
+          DEVICE_TYPE="$(xcrun simctl list devicetypes -j | jq -r '([.devicetypes[] | select(.name == "iPhone 16 Pro")][0].identifier) // ([.devicetypes[] | select(.name | startswith("iPhone"))][0].identifier)')"
+
+          test -n "$RUNTIME"
+          test "$RUNTIME" != "null"
+          test -n "$DEVICE_TYPE"
+          test "$DEVICE_TYPE" != "null"
+
+          UDID="$(xcrun simctl create Moments-CI "$DEVICE_TYPE" "$RUNTIME")"
+          cleanup() {
+            xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+            xcrun simctl delete "$UDID" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+          xcodebuild \
+            -project Moments.xcodeproj \
+            -scheme Moments \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath build-ui-tests \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+
       - name: Package build artifacts
         working-directory: ios
         run: |
