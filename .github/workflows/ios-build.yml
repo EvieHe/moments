@@ -9,6 +9,10 @@ on:
       - '.github/workflows/ios-build.yml'
   workflow_dispatch:
 
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-latest
@@ -34,20 +38,42 @@ jobs:
             -scheme Moments \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build \
+            -derivedDataPath build-simulator \
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Package simulator app
+      - name: Build Moments for iPhoneOS
         working-directory: ios
         run: |
-          APP_PATH="build/Build/Products/Debug-iphonesimulator/Moments.app"
-          test -d "$APP_PATH"
-          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" Moments-simulator.zip
+          xcodebuild \
+            -project Moments.xcodeproj \
+            -scheme Moments \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package build artifacts
+        working-directory: ios
+        run: |
+          SIM_APP="build-simulator/Build/Products/Debug-iphonesimulator/Moments.app"
+          DEVICE_APP="build-device/Build/Products/Debug-iphoneos/Moments.app"
+          test -d "$SIM_APP"
+          test -d "$DEVICE_APP"
+          ditto -c -k --sequesterRsrc --keepParent "$SIM_APP" Moments-simulator.zip
+          ditto -c -k --sequesterRsrc --keepParent "$DEVICE_APP" Moments-device-unsigned.zip
 
       - name: Upload simulator app
         uses: actions/upload-artifact@v4
         with:
           name: Moments-simulator
           path: ios/Moments-simulator.zip
+          if-no-files-found: error
+
+      - name: Upload unsigned device app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Moments-device-unsigned
+          path: ios/Moments-device-unsigned.zip
           if-no-files-found: error
