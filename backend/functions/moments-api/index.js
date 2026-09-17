@@ -2,20 +2,14 @@
 
 const http = require('http');
 const crypto = require('crypto');
-const cloudbase = require('@cloudbase/node-sdk');
 
 const PORT = Number(process.env.PORT || 9000);
 const ENV_ID = process.env.CLOUDBASE_ENV_ID;
-const AUTH_BASE_URL = ENV_ID ? `https://${ENV_ID}.api.tcloudbasegateway.com` : null;
+const SERVICE_API_KEY = process.env.CLOUDBASE_APIKEY;
+const GATEWAY_BASE_URL = ENV_ID ? `https://${ENV_ID}.api.tcloudbasegateway.com` : null;
 
-if (!ENV_ID) {
-  throw new Error('CLOUDBASE_ENV_ID is required');
-}
-
-// For HTTP Functions, CloudBase Node SDK reads the server API key from
-// CLOUDBASE_APIKEY. This key must stay server-side only.
-const app = cloudbase.init({ env: ENV_ID });
-const db = app.rdb();
+if (!ENV_ID) throw new Error('CLOUDBASE_ENV_ID is required');
+if (!SERVICE_API_KEY) throw new Error('CLOUDBASE_APIKEY is required');
 
 const VALID_MOODS = new Set(['happy', 'calm', 'loved', 'tired', 'sad', 'angry']);
 
@@ -39,15 +33,12 @@ function sendJson(res, status, payload) {
 async function readJson(req) {
   const chunks = [];
   let size = 0;
-
   for await (const chunk of req) {
     size += chunk.length;
     if (size > 1024 * 1024) throw new HttpError(413, 'Request body is too large');
     chunks.push(chunk);
   }
-
   if (chunks.length === 0) return {};
-
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
@@ -67,25 +58,16 @@ async function currentUserId(req) {
 
   let response;
   try {
-    response = await fetch(`${AUTH_BASE_URL}/auth/v1/token/introspect`, {
+    response = await fetch(`${GATEWAY_BASE_URL}/auth/v1/token/introspect`, {
       method: 'GET',
-      headers: {
-        Authorization: authorization,
-        Accept: 'application/json'
-      }
+      headers: { Authorization: authorization, Accept: 'application/json' }
     });
   } catch (error) {
     console.error('CloudBase token introspection request failed:', error);
     throw new HttpError(503, 'Authentication service unavailable');
   }
 
-  let payload = {};
-  try {
-    payload = await response.json();
-  } catch {
-    payload = {};
-  }
-
+  const payload = await parseResponseJson(response);
   if (!response.ok) {
     console.warn('CloudBase token introspection rejected request:', response.status, payload);
     throw new HttpError(401, 'Invalid or expired access token');
@@ -94,6 +76,103 @@ async function currentUserId(req) {
   const userId = payload && (payload.sub || payload.user_id);
   if (!userId) throw new HttpError(401, 'Invalid or expired access token');
   return String(userId);
+}
+
+async function parseResponseJson(response) {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { message: text };
+  }
+}
+
+function rdbURL(table, query = {}) {
+  const url = new URL(`${GATEWAY_BASE_URL}/v1/rdb/rest/${encodeURIComponent(table)}`);
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+  }
+  return url;
+}
+
+async function rdbRequest(table, { method = 'GET', query = {}, body, prefer } = {}) {
+  const headers = {
+    Authorization: `Bearer ${SERVICE_API_KEY}`,
+    Accept: 'application/json'
+  };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (prefer) headers.Prefer = prefer;
+
+  let response;
+  try {
+    response = await fetch(rdbURL(table, query), {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  } catch (error) {
+    console.error(`CloudBase PostgreSQL REST ${method} ${table} failed:`, error);
+    throw new HttpError(503, 'Database service unavailable');
+  }
+
+  const payload = await parseResponseJson(response);
+  if (!response.ok) {
+    const message = payload && (payload.message || payload.error || payload.hint);
+    console.error(`CloudBase PostgreSQL REST ${method} ${table} rejected:`, response.status, payload);
+    throw new HttpError(500, message || 'Database operation failed');
+  }
+  return payload;
+}
+
+function eq(value) {
+  return `eq.${value}`;
+}
+
+function inList(values) {
+  return `in.(${values.join(',')})`;
+}
+
+async function selectRows(table, filters = {}, options = {}) {
+  const query = { select: options.select || '*' };
+  for (const [column, value] of Object.entries(filters)) query[column] = eq(value);
+  if (options.in) query[options.in.column] = inList(options.in.values);
+  if (options.order) query.order = `${options.order.column}.${options.order.ascending === false ? 'desc' : 'asc'}`;
+  if (options.limit) query.limit = options.limit;
+  const payload = await rdbRequest(table, { query });
+  if (!Array.isArray(payload)) throw new HttpError(500, 'Unexpected database response');
+  return payload;
+}
+
+async function insertRow(table, value, fallbackMessage) {
+  try {
+    await rdbRequest(table, { method: 'POST', body: value, prefer: 'return=minimal' });
+  } catch (error) {
+    if (error instanceof HttpError && error.status >= 500) error.message = error.message || fallbackMessage;
+    throw error;
+  }
+}
+
+async function updateRows(table, value, filters, fallbackMessage) {
+  const query = {};
+  for (const [column, filterValue] of Object.entries(filters)) query[column] = eq(filterValue);
+  try {
+    await rdbRequest(table, { method: 'PATCH', query, body: value, prefer: 'return=minimal' });
+  } catch (error) {
+    if (error instanceof HttpError && error.status >= 500) error.message = error.message || fallbackMessage;
+    throw error;
+  }
+}
+
+async function deleteRows(table, filters, fallbackMessage) {
+  const query = {};
+  for (const [column, filterValue] of Object.entries(filters)) query[column] = eq(filterValue);
+  try {
+    await rdbRequest(table, { method: 'DELETE', query, prefer: 'return=minimal' });
+  } catch (error) {
+    if (error instanceof HttpError && error.status >= 500) error.message = error.message || fallbackMessage;
+    throw error;
+  }
 }
 
 function asISODate(value, fallback = new Date()) {
@@ -106,21 +185,8 @@ function randomId(prefix) {
   return `${prefix}_${crypto.randomUUID()}`;
 }
 
-function assertDb(result, fallbackMessage = 'Database operation failed') {
-  if (result && result.error) {
-    console.error('CloudBase PostgreSQL error:', result.error);
-    throw new HttpError(500, result.error.message || fallbackMessage);
-  }
-  return (result && result.data) || [];
-}
-
-function serializeSpace(row, memberCount) {
-  return {
-    id: row.id,
-    name: row.name,
-    kind: row.kind,
-    memberCount
-  };
+function serializeSpace(row, memberCountValue) {
+  return { id: row.id, name: row.name, kind: row.kind, memberCount: memberCountValue };
 }
 
 function serializeMedia(row) {
@@ -147,26 +213,13 @@ function serializeMoment(row, media = []) {
   };
 }
 
-async function selectRows(table, buildQuery, fallbackMessage) {
-  const query = buildQuery(db.from(table).select('*'));
-  return assertDb(await query, fallbackMessage);
-}
-
 async function getSpace(spaceId) {
-  const rows = await selectRows(
-    'spaces',
-    (q) => q.eq('id', spaceId).limit(1),
-    'Failed to load space'
-  );
+  const rows = await selectRows('spaces', { id: spaceId }, { limit: 1 });
   return rows[0] || null;
 }
 
 async function findMembership(spaceId, userId) {
-  const rows = await selectRows(
-    'space_members',
-    (q) => q.eq('space_id', spaceId).eq('user_id', userId).limit(1),
-    'Failed to load membership'
-  );
+  const rows = await selectRows('space_members', { space_id: spaceId, user_id: userId }, { limit: 1 });
   return rows[0] || null;
 }
 
@@ -177,27 +230,8 @@ async function assertMember(spaceId, userId) {
 }
 
 async function memberCount(spaceId) {
-  const rows = await selectRows(
-    'space_members',
-    (q) => q.eq('space_id', spaceId),
-    'Failed to count members'
-  );
+  const rows = await selectRows('space_members', { space_id: spaceId });
   return rows.length;
-}
-
-async function insertRow(table, value, fallbackMessage) {
-  const result = await db.from(table).insert(value);
-  assertDb(result, fallbackMessage);
-}
-
-async function updateRows(table, value, buildQuery, fallbackMessage) {
-  const query = buildQuery(db.from(table).update(value));
-  assertDb(await query, fallbackMessage);
-}
-
-async function deleteRows(table, buildQuery, fallbackMessage) {
-  const query = buildQuery(db.from(table).delete());
-  assertDb(await query, fallbackMessage);
 }
 
 async function createSpaceForUser(userId, { name, kind }) {
@@ -223,12 +257,7 @@ async function createSpaceForUser(userId, { name, kind }) {
 }
 
 async function ensurePersonalSpace(userId) {
-  const rows = await selectRows(
-    'spaces',
-    (q) => q.eq('owner_id', userId).eq('kind', 'personal').limit(1),
-    'Failed to load personal space'
-  );
-
+  const rows = await selectRows('spaces', { owner_id: userId, kind: 'personal' }, { limit: 1 });
   if (rows[0]) {
     const membership = await findMembership(rows[0].id, userId);
     if (!membership) {
@@ -241,31 +270,22 @@ async function ensurePersonalSpace(userId) {
     }
     return;
   }
-
   await createSpaceForUser(userId, { name: 'My Space', kind: 'personal' });
 }
 
 async function listSpaces(userId) {
   await ensurePersonalSpace(userId);
-
-  const memberships = await selectRows(
-    'space_members',
-    (q) => q.eq('user_id', userId),
-    'Failed to load memberships'
-  );
-
+  const memberships = await selectRows('space_members', { user_id: userId });
   const spaces = await Promise.all(memberships.map(async (membership) => {
     const space = await getSpace(membership.space_id);
     if (!space) return null;
     return serializeSpace(space, await memberCount(space.id));
   }));
-
   return spaces.filter(Boolean);
 }
 
 async function createMoment(spaceId, userId, body) {
   await assertMember(spaceId, userId);
-
   const text = String(body.text || '').trim();
   if (!text) throw new HttpError(400, 'text is required');
   if (text.length > 4000) throw new HttpError(400, 'text is too long');
@@ -285,29 +305,24 @@ async function createMoment(spaceId, userId, body) {
     created_at: now,
     updated_at: now
   };
-
   await insertRow('moments', row, 'Failed to create moment');
   return serializeMoment(row, []);
 }
 
 async function listMoments(spaceId, userId) {
   await assertMember(spaceId, userId);
-
-  const rows = await selectRows(
-    'moments',
-    (q) => q.eq('space_id', spaceId).order('occurred_at', { ascending: false }).limit(200),
-    'Failed to load moments'
-  );
+  const rows = await selectRows('moments', { space_id: spaceId }, {
+    order: { column: 'occurred_at', ascending: false },
+    limit: 200
+  });
 
   const momentIds = rows.map((row) => row.id);
   let mediaRows = [];
   if (momentIds.length > 0) {
-    const mediaResult = await db
-      .from('moment_media')
-      .select('*')
-      .in('moment_id', momentIds)
-      .order('sort_order', { ascending: true });
-    mediaRows = assertDb(mediaResult, 'Failed to load media');
+    mediaRows = await selectRows('moment_media', {}, {
+      in: { column: 'moment_id', values: momentIds },
+      order: { column: 'sort_order', ascending: true }
+    });
   }
 
   const mediaByMoment = new Map();
@@ -316,25 +331,16 @@ async function listMoments(spaceId, userId) {
     list.push(serializeMedia(media));
     mediaByMoment.set(media.moment_id, list);
   }
-
   return rows.map((row) => serializeMoment(row, mediaByMoment.get(row.id) || []));
 }
 
 async function deleteMoment(momentId, userId) {
-  const rows = await selectRows(
-    'moments',
-    (q) => q.eq('id', momentId).limit(1),
-    'Failed to load moment'
-  );
+  const rows = await selectRows('moments', { id: momentId }, { limit: 1 });
   const moment = rows[0];
   if (!moment) throw new HttpError(404, 'Moment not found');
-
   await assertMember(moment.space_id, userId);
-  if (moment.author_id !== userId) {
-    throw new HttpError(403, 'Only the author can delete this moment');
-  }
-
-  await deleteRows('moments', (q) => q.eq('id', momentId), 'Failed to delete moment');
+  if (moment.author_id !== userId) throw new HttpError(403, 'Only the author can delete this moment');
+  await deleteRows('moments', { id: momentId }, 'Failed to delete moment');
   return { deleted: true };
 }
 
@@ -348,21 +354,15 @@ function createInviteCode() {
 
 async function createInvitation(spaceId, userId) {
   await assertMember(spaceId, userId);
-
   let code;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const candidate = createInviteCode();
-    const rows = await selectRows(
-      'invitations',
-      (q) => q.eq('code', candidate).eq('status', 'active').limit(1),
-      'Failed to validate invite code'
-    );
+    const rows = await selectRows('invitations', { code: candidate, status: 'active' }, { limit: 1 });
     if (rows.length === 0) {
       code = candidate;
       break;
     }
   }
-
   if (!code) throw new HttpError(503, 'Could not allocate invite code');
 
   const now = new Date();
@@ -376,26 +376,16 @@ async function createInvitation(spaceId, userId) {
     created_at: now.toISOString(),
     expires_at: expiresAt
   }, 'Failed to create invitation');
-
   return { code, expiresAt };
 }
 
 async function joinInvitation(code, userId) {
-  const rows = await selectRows(
-    'invitations',
-    (q) => q.eq('code', code.toUpperCase()).eq('status', 'active').limit(1),
-    'Failed to load invite code'
-  );
+  const rows = await selectRows('invitations', { code: code.toUpperCase(), status: 'active' }, { limit: 1 });
   const invitation = rows[0];
-
   if (!invitation) throw new HttpError(404, 'Invite code not found');
+
   if (new Date(invitation.expires_at).getTime() <= Date.now()) {
-    await updateRows(
-      'invitations',
-      { status: 'expired' },
-      (q) => q.eq('id', invitation.id),
-      'Failed to expire invitation'
-    );
+    await updateRows('invitations', { status: 'expired' }, { id: invitation.id }, 'Failed to expire invitation');
     throw new HttpError(410, 'Invite code expired');
   }
 
@@ -409,39 +399,25 @@ async function joinInvitation(code, userId) {
     }, 'Failed to join shared space');
   }
 
-  await updateRows(
-    'invitations',
-    {
-      status: 'used',
-      used_by: userId,
-      used_at: new Date().toISOString()
-    },
-    (q) => q.eq('id', invitation.id),
-    'Failed to consume invitation'
-  );
+  await updateRows('invitations', {
+    status: 'used',
+    used_by: userId,
+    used_at: new Date().toISOString()
+  }, { id: invitation.id }, 'Failed to consume invitation');
 
   const space = await getSpace(invitation.space_id);
   if (!space) throw new HttpError(404, 'Space not found');
-
   if (space.kind !== 'shared') {
-    await updateRows(
-      'spaces',
-      { kind: 'shared', updated_at: new Date().toISOString() },
-      (q) => q.eq('id', invitation.space_id),
-      'Failed to update shared space'
-    );
+    await updateRows('spaces', { kind: 'shared', updated_at: new Date().toISOString() }, { id: invitation.space_id }, 'Failed to update shared space');
     space.kind = 'shared';
   }
-
   return serializeSpace(space, await memberCount(space.id));
 }
 
 function normalizeGatewayPath(pathname) {
   const withoutTrailingSlash = pathname.replace(/\/$/, '') || '/';
   if (withoutTrailingSlash === '/moments') return '/';
-  if (withoutTrailingSlash.startsWith('/moments/')) {
-    return withoutTrailingSlash.slice('/moments'.length) || '/';
-  }
+  if (withoutTrailingSlash.startsWith('/moments/')) return withoutTrailingSlash.slice('/moments'.length) || '/';
   return withoutTrailingSlash;
 }
 
