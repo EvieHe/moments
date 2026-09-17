@@ -41,6 +41,7 @@ struct CreateMomentView: View {
                         }
                     }
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving)
+                    .accessibilityIdentifier("moment.save")
                 }
             }
         }
@@ -71,6 +72,7 @@ struct CreateMomentView: View {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .stroke(MomentsDesign.line)
                 }
+                .accessibilityIdentifier("moment.text")
         }
     }
 
