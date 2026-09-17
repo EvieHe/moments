@@ -82,3 +82,34 @@ jobs:
             --force \
             --yes \
             -e "$CLOUDBASE_ENV_ID"
+
+      - name: Smoke test health
+        if: steps.credential.outputs.ready == 'true'
+        run: |
+          API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/moments"
+          curl --fail --silent --show-error "$API_BASE/health" | tee /tmp/health.json
+          jq -e '.data.ok == true and .data.database == "postgresql"' /tmp/health.json
+
+      - name: Smoke test authenticated spaces API
+        if: steps.credential.outputs.ready == 'true'
+        run: |
+          AUTH_BASE="https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com"
+          API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/moments"
+          DEVICE_ID="github-actions-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          curl --fail --silent --show-error \
+            -X POST "$AUTH_BASE/auth/v1/signin/anonymously" \
+            -H 'Content-Type: application/json' \
+            -H "x-device-id: $DEVICE_ID" \
+            -d '{}' \
+            | tee /tmp/auth.json
+
+          ACCESS_TOKEN="$(jq -r '.access_token // empty' /tmp/auth.json)"
+          test -n "$ACCESS_TOKEN"
+
+          curl --fail --silent --show-error \
+            "$API_BASE/v1/spaces" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            | tee /tmp/spaces.json
+
+          jq -e '.data | type == "array"' /tmp/spaces.json
