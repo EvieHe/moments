@@ -91,6 +91,99 @@ final class MomentsUITests: XCTestCase {
     }
 
 
+    func testPhotoMomentPersistsAcrossRelaunchCalendarAndDelete() throws {
+        let runID = UUID().uuidString.lowercased()
+        let deviceID = "ui-photo-\(runID)"
+        let uniqueText = "Photo UI \(runID.prefix(8))"
+        let tinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+        relaunch(
+            deviceID: deviceID,
+            extraEnvironment: ["MOMENTS_UI_TEST_PHOTO_BASE64": tinyPNG]
+        )
+
+        let createButton = app.buttons["create.moment.button"]
+        XCTAssertTrue(createButton.waitForExistence(timeout: 30), "Create button never appeared for photo test")
+        waitUntilEnabled(createButton, timeout: 30)
+        createButton.tap()
+
+        XCTAssertTrue(
+            app.images["moment.photo.preview"].waitForExistence(timeout: 10) ||
+            app.otherElements["moment.photo.preview"].waitForExistence(timeout: 2),
+            "Injected photo preview did not appear"
+        )
+
+        let editor = app.textViews["moment.text"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.tap()
+        editor.typeText(uniqueText)
+
+        let save = app.buttons["moment.save"]
+        waitUntilEnabled(save, timeout: 10)
+        save.tap()
+
+        XCTAssertTrue(
+            app.staticTexts[uniqueText].waitForExistence(timeout: 30),
+            "Photo Moment did not appear in Timeline"
+        )
+        XCTAssertTrue(
+            waitForElementIdentifier(prefix: "moment.media.", timeout: 30),
+            "Uploaded photo did not render in Timeline"
+        )
+
+        relaunch(deviceID: deviceID)
+
+        XCTAssertTrue(
+            app.staticTexts[uniqueText].waitForExistence(timeout: 30),
+            "Photo Moment did not persist after relaunch"
+        )
+        XCTAssertTrue(
+            waitForElementIdentifier(prefix: "moment.media.", timeout: 30),
+            "Persisted photo did not render after relaunch"
+        )
+
+        let calendarTab = app.tabBars.buttons["Calendar"]
+        XCTAssertTrue(calendarTab.waitForExistence(timeout: 10))
+        calendarTab.tap()
+
+        let today = app.buttons["calendar.day.\(todayKey())"]
+        XCTAssertTrue(today.waitForExistence(timeout: 10))
+        today.tap()
+
+        XCTAssertTrue(
+            app.staticTexts[uniqueText].waitForExistence(timeout: 10),
+            "Photo Moment text did not appear in Calendar"
+        )
+        XCTAssertTrue(
+            app.otherElements["calendar.moment.media"].waitForExistence(timeout: 15) ||
+            app.images["calendar.moment.media"].waitForExistence(timeout: 2),
+            "Photo did not appear in Calendar"
+        )
+
+        let timelineTab = app.tabBars.buttons["Timeline"]
+        timelineTab.tap()
+        let momentText = app.staticTexts[uniqueText]
+        XCTAssertTrue(momentText.waitForExistence(timeout: 10))
+        momentText.press(forDuration: 1.0)
+
+        let delete = app.buttons["Delete Moment"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "Delete action did not appear")
+        delete.tap()
+
+        XCTAssertTrue(
+            waitForDisappearance(momentText, timeout: 30),
+            "Photo Moment did not disappear after deletion"
+        )
+
+        app.terminate()
+        app.launchEnvironment["MOMENTS_TEST_DEVICE_ID"] = deviceID
+        app.launch()
+        XCTAssertFalse(
+            app.staticTexts[uniqueText].waitForExistence(timeout: 10),
+            "Deleted photo Moment reappeared after relaunch"
+        )
+    }
+
     func testSharedSpaceTwoUserRoundTrip() throws {
         let runID = UUID().uuidString.lowercased()
         let deviceA = "ui-shared-a-\(runID)"
@@ -205,10 +298,37 @@ final class MomentsUITests: XCTestCase {
         }
     }
 
-    private func relaunch(deviceID: String) {
+    private func relaunch(
+        deviceID: String,
+        extraEnvironment: [String: String] = [:]
+    ) {
         app.terminate()
-        app.launchEnvironment["MOMENTS_TEST_DEVICE_ID"] = deviceID
+        app.launchEnvironment = ["MOMENTS_TEST_DEVICE_ID": deviceID]
+        for (key, value) in extraEnvironment {
+            app.launchEnvironment[key] = value
+        }
         app.launch()
+    }
+
+    private func waitForElementIdentifier(prefix: String, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        let predicate = NSPredicate(format: "identifier BEGINSWITH %@", prefix)
+        while Date() < deadline {
+            let elements = app.descendants(matching: .any).matching(predicate)
+            if elements.count > 0 {
+                return true
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return false
+    }
+
+    private func waitForDisappearance(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: element
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
     private func currentSpaceSelectionIdentifiers() -> Set<String> {

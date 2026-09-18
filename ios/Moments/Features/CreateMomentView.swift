@@ -59,6 +59,9 @@ struct CreateMomentView: View {
         .onChange(of: pickerItem) { _, _ in
             Task { await loadSelectedPhoto() }
         }
+        .task {
+            await loadInjectedTestPhotoIfPresent()
+        }
     }
 
     private var intro: some View {
@@ -85,6 +88,7 @@ struct CreateMomentView: View {
                         .frame(height: 240)
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .accessibilityIdentifier("moment.photo.preview")
 
                     Button {
                         pickerItem = nil
@@ -191,6 +195,26 @@ struct CreateMomentView: View {
             .font(.system(size: 11, weight: .semibold))
             .tracking(1.4)
             .foregroundStyle(MomentsDesign.secondaryInk)
+    }
+
+    @MainActor
+    private func loadInjectedTestPhotoIfPresent() async {
+        guard preparedPhoto == nil,
+              previewImage == nil,
+              let raw = ProcessInfo.processInfo.environment["MOMENTS_UI_TEST_PHOTO_BASE64"],
+              !raw.isEmpty,
+              let data = Data(base64Encoded: raw),
+              let image = UIImage(data: data) else {
+            return
+        }
+
+        do {
+            let prepared = try prepareJPEG(image)
+            previewImage = prepared.preview
+            preparedPhoto = prepared.draft
+        } catch {
+            store.errorMessage = "Couldn’t prepare the UI test photo."
+        }
     }
 
     @MainActor

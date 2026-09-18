@@ -89,6 +89,7 @@ struct CalendarView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     if let media = moment.media.first {
                                         MomentRemotePhoto(media: media, height: 170)
+                                            .accessibilityIdentifier("calendar.moment.media")
                                     }
                                     Text(moment.text)
                                         .font(.system(size: 16, design: .serif))
