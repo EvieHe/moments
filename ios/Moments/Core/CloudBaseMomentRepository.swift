@@ -148,9 +148,13 @@ actor CloudBaseMomentRepository: MomentRepository {
         }
     }
 
-    func deleteMoment(momentId: String) async throws {
+    func deleteMoment(_ moment: Moment) async throws {
+        let token = try await tokenProvider()
+        for media in moment.media {
+            try await deleteObject(path: media.storagePath, token: token)
+        }
         let _: APIList<DeleteMomentResponse> = try await request(
-            path: "/v1/moments/\(momentId)",
+            path: "/v1/moments/\(moment.id)",
             method: "DELETE"
         )
     }
