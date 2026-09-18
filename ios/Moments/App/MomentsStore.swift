@@ -120,10 +120,20 @@ final class MomentsStore: ObservableObject {
             created = moment
 
             if let photo {
-                _ = try await repository.uploadMedia(
+                let media = try await repository.uploadMedia(
                     spaceId: selectedSpaceId,
                     momentId: moment.id,
                     photo: photo
+                )
+                created = Moment(
+                    id: moment.id,
+                    spaceId: moment.spaceId,
+                    authorId: moment.authorId,
+                    authorName: moment.authorName,
+                    text: moment.text,
+                    mood: moment.mood,
+                    occurredAt: moment.occurredAt,
+                    media: [media]
                 )
                 moments = try await repository.listMoments(spaceId: selectedSpaceId)
             } else {

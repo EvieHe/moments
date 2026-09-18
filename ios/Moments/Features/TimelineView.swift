@@ -163,6 +163,8 @@ struct MomentRemotePhoto: View {
         .frame(height: height)
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Moment photograph")
     }
 
     private func placeholder(systemName: String) -> some View {
