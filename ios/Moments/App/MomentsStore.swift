@@ -173,7 +173,14 @@ enum AppEnvironment {
             return UnavailableMomentRepository()
         }
 
-        let authClient = CloudBaseAuthClient(environmentId: environmentId)
+        let testDeviceId = ProcessInfo.processInfo.environment["MOMENTS_TEST_DEVICE_ID"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let credentialStore = KeychainCredentialStore(serviceSuffix: testDeviceId)
+        let authClient = CloudBaseAuthClient(
+            environmentId: environmentId,
+            credentialStore: credentialStore,
+            deviceIdOverride: testDeviceId
+        )
         return CloudBaseMomentRepository(baseURL: url, environmentId: environmentId) {
             try await authClient.accessToken()
         }
