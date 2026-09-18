@@ -72,13 +72,12 @@ Paste only the command output into `APP_STORE_CONNECT_PRIVATE_KEY_B64`.
 
 ## First TestFlight delivery
 
-After the four secrets are configured:
+After the four secrets are configured, delivery can be started in either of two ways:
 
-1. open GitHub Actions;
-2. choose **Upload Moments to TestFlight**;
-3. choose **Run workflow** on `feat/mvp-v1-cloudbase`;
-4. keep `marketing_version` at `1.0.0` for the first build;
-5. run the workflow.
+1. manually run **Upload Moments to TestFlight** from GitHub Actions; or
+2. update the repository root file `.testflight-trigger` on `feat/mvp-v1-cloudbase`.
+
+The second option exists so the connected GitHub workflow can be triggered without asking the tester to operate Xcode or repeat release steps. Push-triggered builds use marketing version `1.0.0`; manual dispatch can override the marketing version.
 
 A successful run means the archive was signed and submitted to App Store Connect. Apple still needs to process the uploaded build before it becomes visible in TestFlight.
 
@@ -90,7 +89,7 @@ For subsequent acceptance builds the desired process is:
 code change
 → backend CI + iOS CI
 → automatic regression checks
-→ manually trigger TestFlight delivery for an acceptance candidate
+→ trigger TestFlight delivery for an acceptance candidate (workflow dispatch or `.testflight-trigger`)
 → GitHub Actions signs and uploads
 → tester installs/updates from TestFlight
 ```
