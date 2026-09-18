@@ -79,6 +79,9 @@ jobs:
           curl --fail --silent --show-error "$SIGNED_URL" -o /tmp/downloaded.png
           cmp /tmp/photo.png /tmp/downloaded.png
 
+          STORAGE_DELETE_STATUS="$(curl --silent --show-error -o /tmp/storage-delete.json -w '%{http_code}'             -X DELETE "$OBJECT_URL"             -H "Authorization: Bearer $TOKEN")"
+          test "$STORAGE_DELETE_STATUS" = "200" || fail_json "Delete photo object" "$STORAGE_DELETE_STATUS" /tmp/storage-delete.json
+
           DELETE_STATUS="$(curl --silent --show-error -o /tmp/delete.json -w '%{http_code}'             -X DELETE "$API_BASE/v1/moments/$MOMENT_ID"             -H "Authorization: Bearer $TOKEN")"
           test "$DELETE_STATUS" = "200" || fail_json "Delete Moment" "$DELETE_STATUS" /tmp/delete.json
           jq -e '.data.deleted == true and .data.deletedMediaCount == 1' /tmp/delete.json >/dev/null
