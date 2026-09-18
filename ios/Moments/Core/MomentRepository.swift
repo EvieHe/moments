@@ -7,6 +7,8 @@ protocol MomentRepository: Sendable {
     func joinInvitation(code: String) async throws -> Space
     func listMoments(spaceId: String) async throws -> [Moment]
     func createMoment(spaceId: String, draft: MomentDraft) async throws -> Moment
+    func uploadMedia(spaceId: String, momentId: String, photo: MomentPhotoDraft) async throws -> MomentMedia
+    func deleteMoment(momentId: String) async throws
 }
 
 struct UnavailableMomentRepository: MomentRepository {
@@ -37,6 +39,14 @@ struct UnavailableMomentRepository: MomentRepository {
     }
 
     func createMoment(spaceId: String, draft: MomentDraft) async throws -> Moment {
+        throw reason
+    }
+
+    func uploadMedia(spaceId: String, momentId: String, photo: MomentPhotoDraft) async throws -> MomentMedia {
+        throw reason
+    }
+
+    func deleteMoment(momentId: String) async throws {
         throw reason
     }
 }
