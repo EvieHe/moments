@@ -63,7 +63,20 @@ jobs:
           OBJECT_URL="$GATEWAY/v1/storages/object/$MOMENTS_MEDIA_BUCKET/$OBJECT_NAME"
           printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' | base64 --decode > /tmp/photo.png
 
-          UPLOAD_STATUS="$(curl --silent --show-error -o /tmp/upload.json -w '%{http_code}'             -X POST "$OBJECT_URL" -H "Authorization: Bearer $TOKEN"             -H 'Content-Type: image/png' --data-binary @/tmp/photo.png)"
+          UPLOAD_STATUS=""
+          for attempt in $(seq 1 8); do
+            UPLOAD_STATUS="$(curl --silent --show-error -o /tmp/upload.json -w '%{http_code}'             -X POST "$OBJECT_URL" -H "Authorization: Bearer $TOKEN"             -H 'Content-Type: image/png' --data-binary @/tmp/photo.png)"
+            if [ "$UPLOAD_STATUS" = "200" ] || [ "$UPLOAD_STATUS" = "201" ]; then
+              break
+            fi
+            STORAGE_CODE="$(jq -r '.code // .error.code // empty' /tmp/upload.json 2>/dev/null || true)"
+            if [ "$UPLOAD_STATUS" = "502" ] && [ "$STORAGE_CODE" = "STORAGE_S3_ERROR" ]; then
+              echo "Transient PG Storage upload failure; retrying attempt $attempt/8."
+              sleep 5
+              continue
+            fi
+            fail_json "Upload photo" "$UPLOAD_STATUS" /tmp/upload.json
+          done
           if [ "$UPLOAD_STATUS" != "200" ] && [ "$UPLOAD_STATUS" != "201" ]; then
             fail_json "Upload photo" "$UPLOAD_STATUS" /tmp/upload.json
           fi
@@ -83,7 +96,20 @@ jobs:
           curl --fail --silent --show-error "$SIGNED_URL" -o /tmp/downloaded.png
           cmp /tmp/photo.png /tmp/downloaded.png
 
-          STORAGE_DELETE_STATUS="$(curl --silent --show-error -o /tmp/storage-delete.json -w '%{http_code}'             -X DELETE "$OBJECT_URL"             -H "Authorization: Bearer $TOKEN")"
+          STORAGE_DELETE_STATUS=""
+          for attempt in $(seq 1 8); do
+            STORAGE_DELETE_STATUS="$(curl --silent --show-error -o /tmp/storage-delete.json -w '%{http_code}'             -X DELETE "$OBJECT_URL"             -H "Authorization: Bearer $TOKEN")"
+            if [ "$STORAGE_DELETE_STATUS" = "200" ]; then
+              break
+            fi
+            STORAGE_CODE="$(jq -r '.code // .error.code // empty' /tmp/storage-delete.json 2>/dev/null || true)"
+            if [ "$STORAGE_DELETE_STATUS" = "502" ] && [ "$STORAGE_CODE" = "STORAGE_S3_ERROR" ]; then
+              echo "Transient PG Storage delete failure; retrying attempt $attempt/8."
+              sleep 5
+              continue
+            fi
+            fail_json "Delete photo object" "$STORAGE_DELETE_STATUS" /tmp/storage-delete.json
+          done
           test "$STORAGE_DELETE_STATUS" = "200" || fail_json "Delete photo object" "$STORAGE_DELETE_STATUS" /tmp/storage-delete.json
 
           DELETE_STATUS="$(curl --silent --show-error -o /tmp/delete.json -w '%{http_code}'             -X DELETE "$API_BASE/v1/moments/$MOMENT_ID"             -H "Authorization: Bearer $TOKEN")"
