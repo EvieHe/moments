@@ -7,6 +7,11 @@ on:
         description: Marketing version, for example 1.0.0
         required: true
         default: 1.0.0
+  push:
+    branches:
+      - feat/mvp-v1-cloudbase
+    paths:
+      - '.testflight-trigger'
 
 concurrency:
   group: moments-testflight-${{ github.ref }}
@@ -22,6 +27,7 @@ jobs:
       APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
       APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
       APP_STORE_CONNECT_PRIVATE_KEY_B64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_B64 }}
+      MOMENTS_MARKETING_VERSION: ${{ inputs.marketing_version || '1.0.0' }}
 
     steps:
       - name: Checkout
@@ -102,7 +108,7 @@ jobs:
             -archivePath "$RUNNER_TEMP/Moments.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
-            MARKETING_VERSION='${{ inputs.marketing_version }}' \
+            MARKETING_VERSION="$MOMENTS_MARKETING_VERSION" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$APP_STORE_CONNECT_KEY_PATH" \
@@ -129,7 +135,7 @@ jobs:
           {
             echo '## Moments TestFlight delivery'
             echo
-            echo "- Version: ${{ inputs.marketing_version }}"
+            echo "- Version: $MOMENTS_MARKETING_VERSION"
             echo "- Build: $GITHUB_RUN_NUMBER"
             echo '- Bundle ID: com.eviehe.moments'
             echo '- Archive: signed with Xcode automatic cloud signing'
