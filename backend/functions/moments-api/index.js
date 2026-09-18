@@ -407,6 +407,9 @@ async function deleteMoment(momentId, userId, authorization) {
     await deleteStorageObject(media.storage_path, authorization);
   }
 
+  if (mediaRows.length > 0) {
+    await deleteRows('moment_media', { moment_id: momentId }, 'Failed to delete moment media metadata');
+  }
   await deleteRows('moments', { id: momentId }, 'Failed to delete moment');
   return { deleted: true, deletedMediaCount: mediaRows.length };
 }
