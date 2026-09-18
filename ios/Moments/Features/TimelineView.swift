@@ -92,20 +92,15 @@ struct TimelineView: View {
 }
 
 private struct MomentCard: View {
+    @EnvironmentObject private var store: MomentsStore
     let moment: Moment
 
     var body: some View {
         PaperCard {
             VStack(alignment: .leading, spacing: 14) {
-                if !moment.media.isEmpty {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.black.opacity(0.06))
-                        .frame(height: 210)
-                        .overlay {
-                            Image(systemName: "photo")
-                                .font(.system(size: 30, weight: .light))
-                                .foregroundStyle(MomentsDesign.secondaryInk)
-                        }
+                if let media = moment.media.first {
+                    MomentRemotePhoto(media: media, height: 240)
+                        .accessibilityIdentifier("moment.media.\(moment.id)")
                 }
 
                 Text(moment.text)
@@ -127,6 +122,55 @@ private struct MomentCard: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(MomentsDesign.secondaryInk)
             }
+        }
+        .contextMenu {
+            Button(role: .destructive) {
+                Task { await store.deleteMoment(moment) }
+            } label: {
+                Label("Delete Moment", systemImage: "trash")
+            }
+        }
+    }
+}
+
+struct MomentRemotePhoto: View {
+    let media: MomentMedia
+    var height: CGFloat = 220
+
+    var body: some View {
+        Group {
+            if let url = media.downloadURL {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case let .success(image):
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    case .failure:
+                        placeholder(systemName: "exclamationmark.triangle")
+                    default:
+                        ZStack {
+                            Color.black.opacity(0.04)
+                            ProgressView()
+                        }
+                    }
+                }
+            } else {
+                placeholder(systemName: "photo")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func placeholder(systemName: String) -> some View {
+        ZStack {
+            Color.black.opacity(0.06)
+            Image(systemName: systemName)
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(MomentsDesign.secondaryInk)
         }
     }
 }
