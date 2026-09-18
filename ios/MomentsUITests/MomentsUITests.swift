@@ -10,7 +10,9 @@ final class MomentsUITests: XCTestCase {
     }
 
     func testOnlineMomentPersistsAcrossRelaunchAndCalendar() throws {
-        let uniqueText = "UI smoke \(UUID().uuidString.prefix(8))"
+        let runID = UUID().uuidString.lowercased()
+        relaunch(deviceID: "ui-single-\(runID)")
+        let uniqueText = "UI smoke \(runID.prefix(8))"
 
         let createButton = app.buttons["create.moment.button"]
         XCTAssertTrue(createButton.waitForExistence(timeout: 30), "Create button never appeared")
@@ -61,6 +63,8 @@ final class MomentsUITests: XCTestCase {
     }
 
     func testCanCreateSharedSpaceAndGenerateInviteCode() throws {
+        relaunch(deviceID: "ui-invite-\(UUID().uuidString.lowercased())")
+
         let spaceTab = app.tabBars.buttons["Space"]
         XCTAssertTrue(spaceTab.waitForExistence(timeout: 30), "Space tab did not appear")
         spaceTab.tap()
@@ -155,8 +159,7 @@ final class MomentsUITests: XCTestCase {
             "Photo Moment text did not appear in Calendar"
         )
         XCTAssertTrue(
-            app.otherElements["calendar.moment.media"].waitForExistence(timeout: 15) ||
-            app.images["calendar.moment.media"].waitForExistence(timeout: 2),
+            waitForElementIdentifier(prefix: "calendar.moment.media", timeout: 15),
             "Photo did not appear in Calendar"
         )
 
