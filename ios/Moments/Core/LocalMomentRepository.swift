@@ -74,8 +74,8 @@ actor LocalMomentRepository: MomentRepository {
         throw RepositoryError.server(statusCode: 501, message: "Photo upload requires the online service.")
     }
 
-    func deleteMoment(momentId: String) async throws {
-        snapshot.moments.removeAll { $0.id == momentId }
+    func deleteMoment(_ moment: Moment) async throws {
+        snapshot.moments.removeAll { $0.id == moment.id }
         try persist()
     }
 
