@@ -5,14 +5,6 @@ actor CloudBaseMomentRepository: MomentRepository {
         let data: T
     }
 
-    private struct SignedURLResponse: Decodable {
-        let fullSignedURL: URL?
-
-        enum CodingKeys: String, CodingKey {
-            case fullSignedURL
-        }
-    }
-
     private let baseURL: URL
     private let gatewayBaseURL: URL
     private let tokenProvider: @Sendable () async throws -> String
@@ -184,16 +176,15 @@ actor CloudBaseMomentRepository: MomentRepository {
     }
 
     private func signedURL(for path: String, token: String) async throws -> URL {
-        let encodedPath = path.split(separator: "/").map(String.init).map {
-            $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? $0
-        }.joined(separator: "/")
-        let url = gatewayBaseURL
+        let base = gatewayBaseURL
             .appendingPathComponent("v1")
             .appendingPathComponent("storages")
             .appendingPathComponent("object")
             .appendingPathComponent("sign")
             .appendingPathComponent(mediaBucket)
-            .appendingPathComponent(encodedPath)
+        let url = path.split(separator: "/").reduce(base) { partial, component in
+            partial.appendingPathComponent(String(component))
+        }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
