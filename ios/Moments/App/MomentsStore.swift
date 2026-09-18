@@ -133,7 +133,7 @@ final class MomentsStore: ObservableObject {
             return true
         } catch {
             if let created {
-                try? await repository.deleteMoment(momentId: created.id)
+                try? await repository.deleteMoment(created)
             }
             errorMessage = error.localizedDescription
             return false
@@ -142,7 +142,7 @@ final class MomentsStore: ObservableObject {
 
     func deleteMoment(_ moment: Moment) async {
         do {
-            try await repository.deleteMoment(momentId: moment.id)
+            try await repository.deleteMoment(moment)
             moments.removeAll { $0.id == moment.id }
         } catch {
             errorMessage = error.localizedDescription
