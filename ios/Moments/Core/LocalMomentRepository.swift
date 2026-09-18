@@ -70,6 +70,15 @@ actor LocalMomentRepository: MomentRepository {
         return moment
     }
 
+    func uploadMedia(spaceId: String, momentId: String, photo: MomentPhotoDraft) async throws -> MomentMedia {
+        throw RepositoryError.server(statusCode: 501, message: "Photo upload requires the online service.")
+    }
+
+    func deleteMoment(momentId: String) async throws {
+        snapshot.moments.removeAll { $0.id == momentId }
+        try persist()
+    }
+
     private func persist() throws {
         let data = try JSONEncoder.moments.encode(snapshot)
         try data.write(to: fileURL, options: .atomic)
