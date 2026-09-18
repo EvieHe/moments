@@ -101,22 +101,51 @@ final class MomentsStore: ObservableObject {
         }
     }
 
-    func createMoment(text: String, mood: Mood?, occurredAt: Date) async -> Bool {
+    func createMoment(
+        text: String,
+        mood: Mood?,
+        occurredAt: Date,
+        photo: MomentPhotoDraft? = nil
+    ) async -> Bool {
         guard let selectedSpaceId else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
 
+        var created: Moment?
         do {
-            let created = try await repository.createMoment(
+            let moment = try await repository.createMoment(
                 spaceId: selectedSpaceId,
                 draft: MomentDraft(text: trimmed, mood: mood, occurredAt: occurredAt)
             )
-            moments.insert(created, at: 0)
-            moments.sort { $0.occurredAt > $1.occurredAt }
+            created = moment
+
+            if let photo {
+                _ = try await repository.uploadMedia(
+                    spaceId: selectedSpaceId,
+                    momentId: moment.id,
+                    photo: photo
+                )
+                moments = try await repository.listMoments(spaceId: selectedSpaceId)
+            } else {
+                moments.insert(moment, at: 0)
+                moments.sort { $0.occurredAt > $1.occurredAt }
+            }
             return true
         } catch {
+            if let created {
+                try? await repository.deleteMoment(momentId: created.id)
+            }
             errorMessage = error.localizedDescription
             return false
+        }
+    }
+
+    func deleteMoment(_ moment: Moment) async {
+        do {
+            try await repository.deleteMoment(momentId: moment.id)
+            moments.removeAll { $0.id == moment.id }
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -145,7 +174,7 @@ enum AppEnvironment {
         }
 
         let authClient = CloudBaseAuthClient(environmentId: environmentId)
-        return CloudBaseMomentRepository(baseURL: url) {
+        return CloudBaseMomentRepository(baseURL: url, environmentId: environmentId) {
             try await authClient.accessToken()
         }
     }
