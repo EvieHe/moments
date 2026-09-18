@@ -1,0 +1,92 @@
+name: Photo Moment smoke
+
+on:
+  push:
+    branches:
+      - feat/mvp-v1-cloudbase
+    paths:
+      - 'backend/**'
+      - 'ios/**'
+      - '.github/workflows/photo-smoke.yml'
+      - 'cloudbase/migrations/**'
+  workflow_dispatch:
+
+env:
+  CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
+  MOMENTS_MEDIA_BUCKET: moments-media
+
+jobs:
+  photo:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Exercise photo create register read and cleanup
+        run: |
+          set -euo pipefail
+          GATEWAY="https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com"
+          API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/moments"
+          DEVICE_ID="github-actions-photo-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          fail_json() {
+            local phase="$1" status="$2" file="$3"
+            echo "$phase failed with HTTP $status"
+            if jq -e . "$file" >/dev/null 2>&1; then
+              jq -c '{code: (.code // .error.code // null), message: (.message // .error.message // null)}' "$file" || true
+            else
+              head -c 500 "$file" || true
+              echo
+            fi
+            exit 1
+          }
+
+          AUTH_STATUS="$(curl --silent --show-error -o /tmp/auth.json -w '%{http_code}'             -X POST "$GATEWAY/auth/v1/signin/anonymously"             -H 'Content-Type: application/json'             -H "x-device-id: $DEVICE_ID" -d '{}')"
+          test "$AUTH_STATUS" = "200" || fail_json "Anonymous auth" "$AUTH_STATUS" /tmp/auth.json
+          TOKEN="$(jq -r '.access_token // empty' /tmp/auth.json)"
+          test -n "$TOKEN"
+
+          curl --fail --silent --show-error "$API_BASE/v1/spaces"             -H "Authorization: Bearer $TOKEN" -o /tmp/spaces.json
+          SPACE_ID="$(jq -r '.data[0].id // empty' /tmp/spaces.json)"
+          test -n "$SPACE_ID"
+
+          NOW="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          CREATE_STATUS="$(curl --silent --show-error -o /tmp/moment.json -w '%{http_code}'             -X POST "$API_BASE/v1/spaces/$SPACE_ID/moments"             -H "Authorization: Bearer $TOKEN"             -H 'Content-Type: application/json'             -d "{\"text\":\"Photo smoke $GITHUB_RUN_ID\",\"mood\":\"calm\",\"occurredAt\":\"$NOW\"}")"
+          test "$CREATE_STATUS" = "201" || fail_json "Create Moment" "$CREATE_STATUS" /tmp/moment.json
+          MOMENT_ID="$(jq -r '.data.id // empty' /tmp/moment.json)"
+          test -n "$MOMENT_ID"
+
+          OBJECT_NAME="$SPACE_ID/$MOMENT_ID/photo-smoke.png"
+          OBJECT_URL="$GATEWAY/v1/storages/object/$MOMENTS_MEDIA_BUCKET/$OBJECT_NAME"
+          printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' | base64 --decode > /tmp/photo.png
+
+          UPLOAD_STATUS="$(curl --silent --show-error -o /tmp/upload.json -w '%{http_code}'             -X POST "$OBJECT_URL" -H "Authorization: Bearer $TOKEN"             -H 'Content-Type: image/png' --data-binary @/tmp/photo.png)"
+          if [ "$UPLOAD_STATUS" != "200" ] && [ "$UPLOAD_STATUS" != "201" ]; then
+            fail_json "Upload photo" "$UPLOAD_STATUS" /tmp/upload.json
+          fi
+
+          MEDIA_STATUS="$(curl --silent --show-error -o /tmp/media.json -w '%{http_code}'             -X POST "$API_BASE/v1/moments/$MOMENT_ID/media"             -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json'             -d "{\"storagePath\":\"$OBJECT_NAME\",\"mimeType\":\"image/png\",\"width\":1,\"height\":1,\"sortOrder\":0}")"
+          test "$MEDIA_STATUS" = "201" || fail_json "Register media" "$MEDIA_STATUS" /tmp/media.json
+          MEDIA_ID="$(jq -r '.data.id // empty' /tmp/media.json)"
+          test -n "$MEDIA_ID"
+
+          curl --fail --silent --show-error "$API_BASE/v1/spaces/$SPACE_ID/moments"             -H "Authorization: Bearer $TOKEN" -o /tmp/list.json
+          jq -e --arg moment "$MOMENT_ID" --arg media "$MEDIA_ID"             '.data | any(.id == $moment and (.media | any(.id == $media and .mimeType == "image/png")))' /tmp/list.json >/dev/null
+
+          SIGN_STATUS="$(curl --silent --show-error -o /tmp/signed.json -w '%{http_code}'             -X POST "$GATEWAY/v1/storages/object/sign/$MOMENTS_MEDIA_BUCKET/$OBJECT_NAME"             -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"expiresIn":300}')"
+          test "$SIGN_STATUS" = "200" || fail_json "Sign photo" "$SIGN_STATUS" /tmp/signed.json
+          SIGNED_URL="$(jq -r '.fullSignedURL // .fullSignedUrl // .data.fullSignedURL // .data.fullSignedUrl // .url // .signedURL // .signedUrl // .data.url // .data.signedURL // .data.signedUrl // empty' /tmp/signed.json)"
+          test -n "$SIGNED_URL"
+          curl --fail --silent --show-error "$SIGNED_URL" -o /tmp/downloaded.png
+          cmp /tmp/photo.png /tmp/downloaded.png
+
+          DELETE_STATUS="$(curl --silent --show-error -o /tmp/delete.json -w '%{http_code}'             -X DELETE "$API_BASE/v1/moments/$MOMENT_ID"             -H "Authorization: Bearer $TOKEN")"
+          test "$DELETE_STATUS" = "200" || fail_json "Delete Moment" "$DELETE_STATUS" /tmp/delete.json
+          jq -e '.data.deleted == true and .data.deletedMediaCount == 1' /tmp/delete.json >/dev/null
+
+          OBJECT_STATUS="$(curl --silent --show-error -o /tmp/object-after.json -w '%{http_code}'             "$OBJECT_URL" -H "Authorization: Bearer $TOKEN")"
+          test "$OBJECT_STATUS" = "404"
+
+          curl --fail --silent --show-error "$API_BASE/v1/spaces/$SPACE_ID/moments"             -H "Authorization: Bearer $TOKEN" -o /tmp/list-after.json
+          jq -e --arg moment "$MOMENT_ID" '.data | all(.id != $moment)' /tmp/list-after.json >/dev/null
+
+          echo "Photo Moment upload, registration, persistence, read, and cleanup succeeded."
