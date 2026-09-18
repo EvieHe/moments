@@ -374,11 +374,17 @@ async function registerMomentMedia(momentId, userId, body) {
 }
 
 async function deleteStorageObject(storagePath, authorization) {
-  const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
-  const response = await fetch(`${GATEWAY_BASE_URL}/v1/storages/object/moments-media/${encodedPath}`, {
-    method: 'DELETE',
-    headers: { Authorization, Accept: 'application/json' }
-  });
+  const encodedPath = storagePath.split('/').map((part) => encodeURIComponent(part)).join('/');
+  let response;
+  try {
+    response = await fetch(`${GATEWAY_BASE_URL}/v1/storages/object/moments-media/${encodedPath}`, {
+      method: 'DELETE',
+      headers: { Authorization, Accept: 'application/json' }
+    });
+  } catch (error) {
+    console.error('CloudBase PG storage delete request failed:', error);
+    throw new HttpError(502, 'Media storage unavailable during deletion');
+  }
   if (response.status === 404) return;
   if (!response.ok) {
     const payload = await parseResponseJson(response);
