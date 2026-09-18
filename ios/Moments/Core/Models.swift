@@ -29,8 +29,29 @@ enum Mood: String, CaseIterable, Codable, Identifiable {
 struct MomentMedia: Identifiable, Codable, Hashable {
     let id: String
     let storagePath: String
+    let mimeType: String?
     let width: Int?
     let height: Int?
+    let sortOrder: Int
+    let downloadURL: URL?
+
+    init(
+        id: String,
+        storagePath: String,
+        mimeType: String? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        sortOrder: Int = 0,
+        downloadURL: URL? = nil
+    ) {
+        self.id = id
+        self.storagePath = storagePath
+        self.mimeType = mimeType
+        self.width = width
+        self.height = height
+        self.sortOrder = sortOrder
+        self.downloadURL = downloadURL
+    }
 }
 
 struct Moment: Identifiable, Codable, Hashable {
@@ -68,6 +89,13 @@ struct MomentDraft: Codable {
     let text: String
     let mood: Mood?
     let occurredAt: Date
+}
+
+struct MomentPhotoDraft: Sendable {
+    let data: Data
+    let mimeType: String
+    let width: Int
+    let height: Int
 }
 
 struct Space: Identifiable, Codable, Hashable {
