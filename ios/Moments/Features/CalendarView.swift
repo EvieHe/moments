@@ -87,6 +87,9 @@ struct CalendarView: View {
                         ForEach(dayMoments) { moment in
                             PaperCard {
                                 VStack(alignment: .leading, spacing: 8) {
+                                    if let media = moment.media.first {
+                                        MomentRemotePhoto(media: media, height: 170)
+                                    }
                                     Text(moment.text)
                                         .font(.system(size: 16, design: .serif))
                                     HStack {
