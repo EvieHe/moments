@@ -36,17 +36,22 @@ actor CloudBaseAuthClient {
     init(
         environmentId: String,
         session: URLSession = .shared,
-        credentialStore: KeychainCredentialStore = .init()
+        credentialStore: KeychainCredentialStore = .init(),
+        deviceIdOverride: String? = nil
     ) {
         self.environmentId = environmentId
         self.gatewayBaseURL = URL(string: "https://\(environmentId).api.tcloudbasegateway.com")!
         self.session = session
         self.credentialStore = credentialStore
-        self.deviceId = credentialStore.loadDeviceId() ?? {
-            let generated = UUID().uuidString.lowercased()
-            credentialStore.saveDeviceId(generated)
-            return generated
-        }()
+        if let deviceIdOverride, !deviceIdOverride.isEmpty {
+            self.deviceId = deviceIdOverride
+        } else {
+            self.deviceId = credentialStore.loadDeviceId() ?? {
+                let generated = UUID().uuidString.lowercased()
+                credentialStore.saveDeviceId(generated)
+                return generated
+            }()
+        }
     }
 
     func accessToken() async throws -> String {
@@ -129,9 +134,22 @@ enum AuthError: LocalizedError {
 }
 
 final class KeychainCredentialStore: @unchecked Sendable {
-    private let service = "com.eviehe.moments.cloudbase"
+    private let service: String
     private let sessionAccount = "session"
     private let deviceAccount = "device-id"
+
+    init(serviceSuffix: String? = nil) {
+        let base = "com.eviehe.moments.cloudbase"
+        if let serviceSuffix, !serviceSuffix.isEmpty {
+            let safeSuffix = serviceSuffix
+                .lowercased()
+                .map { $0.isLetter || $0.isNumber ? String($0) : "-" }
+                .joined()
+            self.service = "\(base).\(safeSuffix)"
+        } else {
+            self.service = base
+        }
+    }
 
     func loadSession() -> CloudBaseAuthClient.Session? {
         guard let data = read(account: sessionAccount) else { return nil }
