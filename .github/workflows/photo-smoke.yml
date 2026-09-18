@@ -11,6 +11,10 @@ on:
       - 'cloudbase/migrations/**'
   workflow_dispatch:
 
+concurrency:
+  group: photo-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
   MOMENTS_MEDIA_BUCKET: moments-media
