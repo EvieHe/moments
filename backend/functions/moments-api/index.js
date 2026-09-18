@@ -334,14 +334,75 @@ async function listMoments(spaceId, userId) {
   return rows.map((row) => serializeMoment(row, mediaByMoment.get(row.id) || []));
 }
 
-async function deleteMoment(momentId, userId) {
+async function registerMomentMedia(momentId, userId, body) {
+  const rows = await selectRows('moments', { id: momentId }, { limit: 1 });
+  const moment = rows[0];
+  if (!moment) throw new HttpError(404, 'Moment not found');
+  await assertMember(moment.space_id, userId);
+  if (moment.author_id !== userId) throw new HttpError(403, 'Only the author can add media');
+
+  const storagePath = String(body.storagePath || '').trim();
+  const expectedPrefix = `${moment.space_id}/${moment.id}/`;
+  if (!storagePath.startsWith(expectedPrefix) || storagePath.length <= expectedPrefix.length) {
+    throw new HttpError(400, 'Invalid media storage path');
+  }
+
+  const mimeType = body.mimeType == null ? null : String(body.mimeType).slice(0, 128);
+  if (mimeType && !['image/jpeg', 'image/png'].includes(mimeType)) {
+    throw new HttpError(400, 'Unsupported media type');
+  }
+
+  const width = body.width == null ? null : Number(body.width);
+  const height = body.height == null ? null : Number(body.height);
+  const sortOrder = body.sortOrder == null ? 0 : Number(body.sortOrder);
+  if (width != null && (!Number.isInteger(width) || width <= 0)) throw new HttpError(400, 'Invalid media width');
+  if (height != null && (!Number.isInteger(height) || height <= 0)) throw new HttpError(400, 'Invalid media height');
+  if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 99) throw new HttpError(400, 'Invalid media sort order');
+
+  const row = {
+    id: randomId('media'),
+    moment_id: moment.id,
+    storage_path: storagePath,
+    mime_type: mimeType,
+    width,
+    height,
+    sort_order: sortOrder,
+    created_at: new Date().toISOString()
+  };
+  await insertRow('moment_media', row, 'Failed to register media');
+  return serializeMedia(row);
+}
+
+async function deleteStorageObject(storagePath, authorization) {
+  const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(`${GATEWAY_BASE_URL}/v1/storages/object/moments-media/${encodedPath}`, {
+    method: 'DELETE',
+    headers: { Authorization, Accept: 'application/json' }
+  });
+  if (response.status === 404) return;
+  if (!response.ok) {
+    const payload = await parseResponseJson(response);
+    console.error('CloudBase PG storage delete rejected:', response.status, payload);
+    throw new HttpError(502, 'Failed to delete media object');
+  }
+}
+
+async function deleteMoment(momentId, userId, authorization) {
   const rows = await selectRows('moments', { id: momentId }, { limit: 1 });
   const moment = rows[0];
   if (!moment) throw new HttpError(404, 'Moment not found');
   await assertMember(moment.space_id, userId);
   if (moment.author_id !== userId) throw new HttpError(403, 'Only the author can delete this moment');
+
+  const mediaRows = await selectRows('moment_media', { moment_id: momentId }, {
+    order: { column: 'sort_order', ascending: true }
+  });
+  for (const media of mediaRows) {
+    await deleteStorageObject(media.storage_path, authorization);
+  }
+
   await deleteRows('moments', { id: momentId }, 'Failed to delete moment');
-  return { deleted: true };
+  return { deleted: true, deletedMediaCount: mediaRows.length };
 }
 
 function createInviteCode() {
@@ -450,9 +511,16 @@ async function router(req, res) {
     return sendJson(res, 201, { data: await createMoment(momentCollectionMatch[1], userId, body) });
   }
 
+  const mediaMatch = path.match(/^\/v1\/moments\/([^/]+)\/media$/);
+  if (mediaMatch && req.method === 'POST') {
+    const body = await readJson(req);
+    return sendJson(res, 201, { data: await registerMomentMedia(mediaMatch[1], userId, body) });
+  }
+
   const momentMatch = path.match(/^\/v1\/moments\/([^/]+)$/);
   if (momentMatch && req.method === 'DELETE') {
-    return sendJson(res, 200, { data: await deleteMoment(momentMatch[1], userId) });
+    const authorization = String(req.headers.authorization || '').trim();
+    return sendJson(res, 200, { data: await deleteMoment(momentMatch[1], userId, authorization) });
   }
 
   const inviteMatch = path.match(/^\/v1\/spaces\/([^/]+)\/invitations$/);
