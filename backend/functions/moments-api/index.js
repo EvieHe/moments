@@ -130,12 +130,35 @@ function eq(value) {
   return `eq.${value}`;
 }
 
-function requireGardenService(req) {
-  const provided = String(req.headers['x-garden-service-key'] || '');
-  if (!provided || !SERVICE_API_KEY) throw new HttpError(401, 'Garden service authentication required');
-  const a = Buffer.from(provided);
-  const b = Buffer.from(SERVICE_API_KEY);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new HttpError(401, 'Garden service authentication required');
+async function requireGardenService(req) {
+  const provided = String(req.headers['x-garden-service-key'] || '').trim();
+  if (!provided) throw new HttpError(401, 'Garden service authentication required');
+
+  // Fast path for the deployment key used by this function.
+  if (SERVICE_API_KEY) {
+    const a = Buffer.from(provided);
+    const b = Buffer.from(SERVICE_API_KEY);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return;
+  }
+
+  // Theo Garden may deliberately use a separate Server API Key. Validate it
+  // against this CloudBase environment instead of coupling services to one
+  // literal secret value.
+  let response;
+  try {
+    const url = rdbURL('garden_entries', { select: 'id', limit: 1 });
+    response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${provided}`,
+        Accept: 'application/json'
+      }
+    });
+  } catch (error) {
+    console.error('Garden service key validation failed:', error);
+    throw new HttpError(503, 'Garden authentication service unavailable');
+  }
+  if (!response.ok) throw new HttpError(401, 'Garden service authentication required');
 }
 
 async function upsertRows(table, rows, conflictColumn = 'id') {
@@ -615,7 +638,7 @@ async function router(req, res) {
   }
 
   if (path.startsWith('/v1/garden/')) {
-    requireGardenService(req);
+    await requireGardenService(req);
     if (req.method === 'GET' && path === '/v1/garden/notes') {
       return sendJson(res, 200, { data: await listGardenNotes(url) });
     }
