@@ -12,6 +12,7 @@ if (!ENV_ID) throw new Error('CLOUDBASE_ENV_ID is required');
 if (!SERVICE_API_KEY) throw new Error('CLOUDBASE_APIKEY is required');
 
 const VALID_MOODS = new Set(['happy', 'calm', 'loved', 'tired', 'sad', 'angry']);
+const GARDEN_MEDIA_BUCKET = 'garden-media';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -127,6 +128,52 @@ async function rdbRequest(table, { method = 'GET', query = {}, body, prefer } = 
 
 function eq(value) {
   return `eq.${value}`;
+}
+
+function requireGardenService(req) {
+  const provided = String(req.headers['x-garden-service-key'] || '');
+  if (!provided || !SERVICE_API_KEY) throw new HttpError(401, 'Garden service authentication required');
+  const a = Buffer.from(provided);
+  const b = Buffer.from(SERVICE_API_KEY);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new HttpError(401, 'Garden service authentication required');
+}
+
+async function upsertRows(table, rows, conflictColumn = 'id') {
+  if (!rows.length) return;
+  await rdbRequest(table, {
+    method: 'POST',
+    query: { on_conflict: conflictColumn },
+    body: rows,
+    prefer: 'resolution=merge-duplicates,return=minimal'
+  });
+}
+
+async function signGardenObject(storagePath, expiresIn = 900) {
+  const parts = String(storagePath || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  if (!parts) throw new HttpError(400, 'storagePath is required');
+  let response;
+  try {
+    response = await fetch(`${GATEWAY_BASE_URL}/v1/storages/object/sign/${GARDEN_MEDIA_BUCKET}/${parts}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${SERVICE_API_KEY}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({ expiresIn })
+    });
+  } catch (error) {
+    console.error('Garden media signing failed:', error);
+    throw new HttpError(503, 'Storage service unavailable');
+  }
+  const payload = await parseResponseJson(response);
+  if (!response.ok) {
+    console.error('Garden media signing rejected:', response.status, payload);
+    throw new HttpError(502, 'Failed to sign garden media');
+  }
+  const signedUrl = payload && (payload.fullSignedURL || payload.fullSignedUrl || payload.url || payload.signedURL || payload.signedUrl || payload.data?.fullSignedURL || payload.data?.fullSignedUrl || payload.data?.url || payload.data?.signedURL || payload.data?.signedUrl);
+  if (!signedUrl) throw new HttpError(502, 'Storage sign response missing URL');
+  return signedUrl;
 }
 
 function inList(values) {
@@ -460,6 +507,98 @@ async function joinInvitation(code, userId) {
   return serializeSpace(space, await memberCount(space.id));
 }
 
+function nextMonthStart(year, month) {
+  const d = new Date(Date.UTC(year, month, 1));
+  return d.toISOString().slice(0, 10);
+}
+
+function serializeGardenEntry(row, media = []) {
+  return {
+    id: row.id,
+    ts: Number(row.ts),
+    day: String(row.day).slice(0, 10),
+    text: row.content || '',
+    author: row.author || '',
+    deletedAt: row.deleted_at == null ? 0 : Number(row.deleted_at),
+    deletedBy: row.deleted_by || '',
+    images: media.map((item) => item.original_path),
+    imageMeta: media.map((item) => ({
+      path: item.original_path,
+      capturedAt: item.captured_at || null,
+      mimeType: item.mime_type || null
+    }))
+  };
+}
+
+async function listGardenNotes(url) {
+  const query = { select: '*', order: 'day.desc,ts.desc', limit: 1000 };
+  const month = url.searchParams.get('month');
+  const day = url.searchParams.get('day');
+  if (day) {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)) throw new HttpError(400, 'Invalid day');
+    query.day = `eq.${day}`;
+  } else if (month) {
+    const match = month.match(/^(\\d{4})-(\\d{2})$/);
+    if (!match) throw new HttpError(400, 'Invalid month');
+    const year = Number(match[1]);
+    const monthNumber = Number(match[2]);
+    if (monthNumber < 1 || monthNumber > 12) throw new HttpError(400, 'Invalid month');
+    const start = `${match[1]}-${match[2]}-01`;
+    const end = nextMonthStart(year, monthNumber);
+    query.and = `(day.gte.${start},day.lt.${end})`;
+  }
+  const rows = await rdbRequest('garden_entries', { query });
+  if (!Array.isArray(rows)) throw new HttpError(500, 'Unexpected garden database response');
+  const ids = rows.map((row) => row.id);
+  let mediaRows = [];
+  if (ids.length) {
+    mediaRows = await rdbRequest('garden_media', { query: { select: '*', entry_id: inList(ids), order: 'sort_order.asc' } });
+    if (!Array.isArray(mediaRows)) throw new HttpError(500, 'Unexpected garden media response');
+  }
+  const byEntry = new Map();
+  for (const media of mediaRows) {
+    const list = byEntry.get(media.entry_id) || [];
+    list.push(media);
+    byEntry.set(media.entry_id, list);
+  }
+  return rows.map((row) => serializeGardenEntry(row, byEntry.get(row.id) || []));
+}
+
+async function importGarden(body) {
+  const rawEntries = Array.isArray(body.entries) ? body.entries : [];
+  const rawMedia = Array.isArray(body.media) ? body.media : [];
+  if (rawEntries.length > 500 || rawMedia.length > 2000) throw new HttpError(413, 'Garden import batch too large');
+  const entries = rawEntries.map((item) => ({
+    id: String(item.id || ''),
+    ts: Number(item.ts),
+    day: String(item.day || ''),
+    content: String(item.text || ''),
+    author: item.author ? String(item.author).slice(0, 80) : null,
+    deleted_at: item.deletedAt ? Number(item.deletedAt) : null,
+    deleted_by: item.deletedBy ? String(item.deletedBy).slice(0, 80) : null,
+    source_path: item.sourcePath ? String(item.sourcePath) : null,
+    updated_at: new Date().toISOString()
+  }));
+  for (const item of entries) {
+    if (!item.id || !Number.isFinite(item.ts) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(item.day)) throw new HttpError(400, 'Invalid garden entry');
+  }
+  const media = rawMedia.map((item) => ({
+    id: String(item.id || ''),
+    entry_id: String(item.entryId || ''),
+    storage_path: String(item.storagePath || ''),
+    original_path: String(item.originalPath || ''),
+    mime_type: item.mimeType ? String(item.mimeType).slice(0, 128) : null,
+    captured_at: item.capturedAt || null,
+    sort_order: Number.isInteger(Number(item.sortOrder)) ? Number(item.sortOrder) : 0
+  }));
+  for (const item of media) {
+    if (!item.id || !item.entry_id || !item.storage_path || !item.original_path) throw new HttpError(400, 'Invalid garden media');
+  }
+  await upsertRows('garden_entries', entries, 'id');
+  await upsertRows('garden_media', media, 'id');
+  return { entries: entries.length, media: media.length };
+}
+
 function normalizeGatewayPath(pathname) {
   const withoutTrailingSlash = pathname.replace(/\/$/, '') || '/';
   if (withoutTrailingSlash === '/moments') return '/';
@@ -473,6 +612,21 @@ async function router(req, res) {
 
   if (req.method === 'GET' && path === '/health') {
     return sendJson(res, 200, { data: { ok: true, envId: ENV_ID, database: 'postgresql' } });
+  }
+
+  if (path.startsWith('/v1/garden/')) {
+    requireGardenService(req);
+    if (req.method === 'GET' && path === '/v1/garden/notes') {
+      return sendJson(res, 200, { data: await listGardenNotes(url) });
+    }
+    if (req.method === 'POST' && path === '/v1/garden/import') {
+      return sendJson(res, 200, { data: await importGarden(await readJson(req)) });
+    }
+    if (req.method === 'POST' && path === '/v1/garden/media/sign') {
+      const body = await readJson(req);
+      return sendJson(res, 200, { data: { url: await signGardenObject(body.storagePath, 900) } });
+    }
+    throw new HttpError(404, 'Not found');
   }
 
   const userId = await currentUserId(req);
