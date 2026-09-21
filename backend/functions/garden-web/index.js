@@ -120,7 +120,7 @@ async function listNotes(url) {
     if (!m) throw new HttpError(400, 'Invalid month');
     const n = Number(m[2]);
     if (n < 1 || n > 12) throw new HttpError(400, 'Invalid month');
-    query.and = `(day.gte.${m[1]}-${m[2]}-01,day.lt.${nextMonth(Number(m[1]),n)})`;
+    query.month_key = `eq.${month}`;
   }
   const rows = await rdb('garden_entries', query);
   const ids = rows.map(r => r.id);
