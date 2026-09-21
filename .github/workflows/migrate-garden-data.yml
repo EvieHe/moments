@@ -1,0 +1,84 @@
+name: Migrate Theo Garden data to CloudBase
+
+on:
+  push:
+    branches:
+      - feat/mvp-v1-cloudbase
+    paths:
+      - '.github/workflows/migrate-garden-data.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: theo-garden-data-migration
+  cancel-in-progress: false
+
+env:
+  CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
+  CLOUDBASE_APIKEY: ${{ secrets.CLOUDBASE_API_KEY }}
+  GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
+  BRIDGE_URL: https://v2-theo-garden.jzk9cnnxn2.workers.dev
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify migration bridge
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error "$BRIDGE_URL/api/health" -o /tmp/bridge-health.json
+          jq -e '.configured.githubToken == true and .configured.cloudbase == true' /tmp/bridge-health.json >/dev/null
+
+      - name: Login to Theo Garden bridge
+        run: |
+          set -euo pipefail
+          STATUS="$(curl --silent --show-error -o /tmp/login.json -w '%{http_code}' \
+            -c /tmp/cookies.txt \
+            -X POST "$BRIDGE_URL/api/login" \
+            -H 'Content-Type: application/json' \
+            -d "{\"user\":\"Evie\",\"pass\":\"$GARDEN_SITE_PASS\"}")"
+          test "$STATUS" = "200"
+          jq -e '.ok == true and .user == "Evie"' /tmp/login.json >/dev/null
+
+      - name: Run idempotent GitHub to CloudBase migration
+        run: |
+          set -euo pipefail
+          STATUS="$(curl --silent --show-error -o /tmp/migration.json -w '%{http_code}' \
+            -b /tmp/cookies.txt \
+            -X POST "$BRIDGE_URL/api/admin/migrate-cloudbase")"
+          cat /tmp/migration.json | jq '{ok, data: {entries: .data.entries, media: .data.media, uploaded: .data.uploaded, reused: .data.reused}}'
+          test "$STATUS" = "200"
+          jq -e '.ok == true and .data.entries == 24 and .data.media == 19' /tmp/migration.json >/dev/null
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install CloudBase CLI
+        run: npm install -g @cloudbase/cli@latest
+
+      - name: Login to CloudBase
+        run: tcb login --cloudbase-api-key "$CLOUDBASE_APIKEY" -e "$CLOUDBASE_ENV_ID"
+
+      - name: Reconcile database and storage counts
+        run: |
+          set -euo pipefail
+          tcb db execute -e "$CLOUDBASE_ENV_ID" --sql \
+            "select
+               (select count(*) from public.garden_entries) as entries,
+               (select count(*) from public.garden_media) as media,
+               (select count(*) from storage.objects where bucket_id='garden-media' and name like 'notes/%') as historical_objects" \
+            --json | tee /tmp/counts.json
+
+          ROW="$(jq -r '.data.Rows[0] // empty' /tmp/counts.json)"
+          test -n "$ROW"
+          ENTRIES="$(printf '%s' "$ROW" | jq -r 'fromjson | .[0]')"
+          MEDIA="$(printf '%s' "$ROW" | jq -r 'fromjson | .[1]')"
+          OBJECTS="$(printf '%s' "$ROW" | jq -r 'fromjson | .[2]')"
+          echo "Reconciled: entries=$ENTRIES media=$MEDIA historical_objects=$OBJECTS"
+          test "$ENTRIES" = "24"
+          test "$MEDIA" = "19"
+          test "$OBJECTS" = "19"
