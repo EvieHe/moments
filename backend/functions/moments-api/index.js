@@ -558,10 +558,10 @@ async function listGardenNotes(url) {
   const month = url.searchParams.get('month');
   const day = url.searchParams.get('day');
   if (day) {
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)) throw new HttpError(400, 'Invalid day');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, 'Invalid day');
     query.day = `eq.${day}`;
   } else if (month) {
-    const match = month.match(/^(\\d{4})-(\\d{2})$/);
+    const match = month.match(/^(\d{4})-(\d{2})$/);
     if (!match) throw new HttpError(400, 'Invalid month');
     const year = Number(match[1]);
     const monthNumber = Number(match[2]);
@@ -604,7 +604,7 @@ async function importGarden(body) {
     updated_at: new Date().toISOString()
   }));
   for (const item of entries) {
-    if (!item.id || !Number.isFinite(item.ts) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(item.day)) throw new HttpError(400, 'Invalid garden entry');
+    if (!item.id || !Number.isFinite(item.ts) || !/^\d{4}-\d{2}-\d{2}$/.test(item.day)) throw new HttpError(400, 'Invalid garden entry');
   }
   const media = rawMedia.map((item) => ({
     id: String(item.id || ''),
