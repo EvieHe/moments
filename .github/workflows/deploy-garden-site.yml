@@ -1,0 +1,90 @@
+name: Deploy Theo Garden V2 to CloudBase Hosting
+
+on:
+  push:
+    branches:
+      - feat/mvp-v1-cloudbase
+    paths:
+      - '.github/workflows/deploy-garden-site.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: theo-garden-cloudbase-site
+  cancel-in-progress: false
+
+env:
+  CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
+  CLOUDBASE_APIKEY: ${{ secrets.CLOUDBASE_API_KEY }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout deployment repo
+        uses: actions/checkout@v4
+
+      - name: Checkout Theo Garden V2
+        uses: actions/checkout@v4
+        with:
+          repository: EvieHe/theo-garden
+          ref: feat/living-garden-v2
+          path: theo-garden-src
+
+      - name: Check credentials and Garden login secrets
+        id: secrets
+        env:
+          GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
+          GARDEN_SESSION_SECRET: ${{ secrets.GARDEN_SESSION_SECRET }}
+        run: |
+          set -e
+          if [ -z "$CLOUDBASE_APIKEY" ]; then
+            echo "Missing CLOUDBASE_API_KEY"; exit 1
+          fi
+          if [ -z "$GARDEN_SITE_PASS" ] || [ -z "$GARDEN_SESSION_SECRET" ]; then
+            echo "Missing GARDEN_SITE_PASS or GARDEN_SESSION_SECRET"; exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install CloudBase CLI
+        run: npm install -g @cloudbase/cli@latest
+
+      - name: Login to CloudBase
+        run: tcb login --cloudbase-api-key "$CLOUDBASE_APIKEY" -e "$CLOUDBASE_ENV_ID"
+
+      - name: Validate V2 static source
+        run: |
+          test -f theo-garden-src/v2/index.html
+          test -f theo-garden-src/v2/login.html
+          test -f theo-garden-src/v2/runtime.js
+          test -f theo-garden-src/v2/assets/hero-home-01_20_39.png
+
+      - name: Deploy V2 static files
+        env:
+          COS_SDK_KEEPALIVE: "false"
+        run: |
+          tcb hosting deploy theo-garden-src/v2 /garden -e "$CLOUDBASE_ENV_ID"
+
+      - name: Inspect hosting details
+        run: |
+          tcb hosting detail -e "$CLOUDBASE_ENV_ID" --json | tee /tmp/hosting.json || tcb hosting detail -e "$CLOUDBASE_ENV_ID" | tee /tmp/hosting.txt
+
+      - name: Smoke test Garden Web API
+        env:
+          GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
+        run: |
+          set -euo pipefail
+          API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/garden-api"
+          LOGIN_STATUS="$(curl --silent --show-error -o /tmp/login.json -w '%{http_code}' \
+            -X POST "$API_BASE/login" -H 'Content-Type: application/json' \
+            -d "{\"user\":\"Evie\",\"pass\":\"$GARDEN_SITE_PASS\"}")"
+          test "$LOGIN_STATUS" = "200"
+          TOKEN="$(jq -r '.token // empty' /tmp/login.json)"
+          test -n "$TOKEN"
+          curl --fail --silent --show-error "$API_BASE/session" -H "Authorization: Bearer $TOKEN" | jq -e '.ok == true and .user == "Evie"' >/dev/null
+          curl --fail --silent --show-error "$API_BASE/v1/notes?month=2026-02" -H "Authorization: Bearer $TOKEN" | jq -e '.items | type == "array"' >/dev/null
+          echo "Garden Web API smoke passed."
