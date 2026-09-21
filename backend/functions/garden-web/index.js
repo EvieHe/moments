@@ -111,7 +111,8 @@ function nextMonth(year, month) {
 async function listNotes(url) {
   const query = { select:'*', order:'day.desc,ts.desc', limit:1000 };
   const day = url.searchParams.get('index') || url.searchParams.get('day');
-  const month = url.searchParams.get('month');
+  const rawMonth = url.searchParams.get('month');
+  const month = rawMonth ? String(rawMonth).trim().slice(0, 7) : null;
   if (day) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, 'Invalid day');
     query.day = `eq.${day}`;
