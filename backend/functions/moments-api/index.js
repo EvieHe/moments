@@ -595,6 +595,7 @@ async function importGarden(body) {
     id: String(item.id || ''),
     ts: Number(item.ts),
     day: String(item.day || ''),
+    month_key: String(item.day || '').slice(0, 7),
     content: String(item.text || ''),
     author: item.author ? String(item.author).slice(0, 80) : null,
     deleted_at: item.deletedAt ? Number(item.deletedAt) : null,
