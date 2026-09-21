@@ -28,151 +28,25 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Migrate entries and images through authenticated source bridge
-        env:
-          SERVICE_KEY: ${{ secrets.CLOUDBASE_API_KEY }}
+      - name: Run resumable bootstrap migration
         run: |
-          node <<'NODE'
-          const envId = process.env.CLOUDBASE_ENV_ID;
-          const bridge = process.env.BRIDGE_URL;
-          const key = process.env.SERVICE_KEY;
-          const gateway = `https://${envId}.api.tcloudbasegateway.com`;
-          const api = `https://${envId}.service.tcloudbase.com/moments`;
-          if (!key) throw new Error('CLOUDBASE_API_KEY is missing');
-
-          const serviceHeaders = { 'x-garden-service-key': key, accept: 'application/json' };
-          const sleep = ms => new Promise(r => setTimeout(r, ms));
-          const mime = path => {
-            const p = path.toLowerCase();
-            if (p.endsWith('.png')) return 'image/png';
-            if (p.endsWith('.webp')) return 'image/webp';
-            if (p.endsWith('.heic')) return 'image/heic';
-            if (p.endsWith('.heif')) return 'image/heif';
-            return 'image/jpeg';
-          };
-          const objectUrl = path => gateway + '/v1/storages/object/garden-media/' +
-            path.split('/').map(encodeURIComponent).join('/');
-
-          async function jsonOrThrow(res, label) {
-            const text = await res.text();
-            let body = null;
-            try { body = text ? JSON.parse(text) : null; } catch { body = { message: text }; }
-            if (!res.ok) throw new Error(`${label} HTTP ${res.status}: ${JSON.stringify(body)}`);
-            return body;
-          }
-
-          async function importRows(entries, media) {
-            const res = await fetch(api + '/v1/garden/import', {
-              method: 'POST',
-              headers: { ...serviceHeaders, 'content-type': 'application/json' },
-              body: JSON.stringify({ entries, media })
-            });
-            return jsonOrThrow(res, 'garden import');
-          }
-
-          const indexRes = await fetch(bridge + '/api/admin/migration-index', { headers: serviceHeaders });
-          const source = await jsonOrThrow(indexRes, 'migration index');
-          const items = Array.isArray(source.items) ? source.items : [];
-          if (items.length !== 24) throw new Error(`expected 24 source entries, got ${items.length}`);
-
-          const entries = items.map(item => ({
-            id: String(item.id || `${item.day}:${item.ts}`),
-            ts: Number(item.ts || 0),
-            day: String(item.day || ''),
-            text: String(item.text || ''),
-            author: String(item.author || ''),
-            deletedAt: Number(item.deletedAt || 0),
-            deletedBy: String(item.deletedBy || ''),
-            sourcePath: 'notes/index.json'
-          }));
-
-          // Persist text first so a media failure never loses the already migrated diary.
-          await importRows(entries, []);
-
-          const tasks = [];
-          for (const item of items) {
-            const entryId = String(item.id || `${item.day}:${item.ts}`);
-            const images = Array.isArray(item.images) ? item.images : [];
-            images.forEach((originalPath, sortOrder) => tasks.push({ entryId, originalPath, sortOrder }));
-          }
-          if (tasks.length !== 19) throw new Error(`expected 19 source images, got ${tasks.length}`);
-
-          let uploaded = 0;
-          let reused = 0;
-
-          async function ensureObject(task) {
-            const target = objectUrl(task.originalPath);
-            const probe = await fetch(target, {
-              headers: { authorization: `Bearer ${key}`, range: 'bytes=0-0' }
-            });
-            if (probe.ok) {
-              reused += 1;
-              return;
+          set -euo pipefail
+          STATUS="$(curl --silent --show-error -o /tmp/migration.json -w '%{http_code}' \
+            -X POST "https://v2-theo-garden.jzk9cnnxn2.workers.dev/api/admin/bootstrap-cloudbase")"
+          echo "Bootstrap HTTP $STATUS"
+          jq -c '{
+            ok: (.ok // null),
+            alreadyMigrated: (.alreadyMigrated // null),
+            error: (.error // null),
+            message: (.message // null),
+            data: {
+              entries: (.data.entries // null),
+              media: (.data.media // null),
+              uploaded: (.data.uploaded // null),
+              reused: (.data.reused // null)
             }
-            if (probe.status !== 404) {
-              const t = await probe.text();
-              throw new Error(`storage probe ${probe.status}: ${t.slice(0,300)}`);
-            }
-
-            const src = await fetch(
-              bridge + '/api/admin/migration-object?path=' + encodeURIComponent(task.originalPath),
-              { headers: serviceHeaders }
-            );
-            if (!src.ok) throw new Error(`source image ${task.originalPath} HTTP ${src.status}`);
-            const bytes = await src.arrayBuffer();
-
-            let last = null;
-            for (let attempt = 1; attempt <= 6; attempt++) {
-              const upload = await fetch(target, {
-                method: 'POST',
-                headers: {
-                  authorization: `Bearer ${key}`,
-                  'content-type': mime(task.originalPath)
-                },
-                body: bytes
-              });
-              if (upload.ok) {
-                uploaded += 1;
-                return;
-              }
-              const text = await upload.text();
-              last = new Error(`upload ${task.originalPath} HTTP ${upload.status}: ${text.slice(0,300)}`);
-              if (upload.status === 502 && /STORAGE_S3_ERROR/.test(text)) {
-                await sleep(2500 * attempt);
-                continue;
-              }
-              throw last;
-            }
-            throw last || new Error('upload failed');
-          }
-
-          // Four-way concurrency keeps migration fast without hammering PG Storage.
-          for (let i = 0; i < tasks.length; i += 4) {
-            await Promise.all(tasks.slice(i, i + 4).map(ensureObject));
-          }
-
-          const media = tasks.map(task => ({
-            id: `legacy:${task.originalPath}`,
-            entryId: task.entryId,
-            storagePath: task.originalPath,
-            originalPath: task.originalPath,
-            mimeType: mime(task.originalPath),
-            capturedAt: null,
-            sortOrder: task.sortOrder
-          }));
-          await importRows(entries, media);
-
-          const verifyRes = await fetch(api + '/v1/garden/notes', { headers: serviceHeaders });
-          const verify = await jsonOrThrow(verifyRes, 'garden verify');
-          const actualEntries = Array.isArray(verify.data) ? verify.data.length : 0;
-          const actualMedia = Array.isArray(verify.data)
-            ? verify.data.reduce((n, item) => n + (Array.isArray(item.images) ? item.images.length : 0), 0)
-            : 0;
-          console.log(JSON.stringify({ sourceEntries: items.length, sourceImages: tasks.length, actualEntries, actualMedia, uploaded, reused }));
-          if (actualEntries !== 24 || actualMedia !== 19) {
-            throw new Error(`migration reconciliation failed: ${actualEntries}/${actualMedia}`);
-          }
-          NODE
+          }' /tmp/migration.json || true
+          test "$STATUS" = "200"
 
       - name: Install CloudBase CLI
         run: npm install -g @cloudbase/cli@latest
