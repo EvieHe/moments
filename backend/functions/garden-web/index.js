@@ -217,13 +217,13 @@ async function router(req,res) {
 
   requireSession(req);
 
-  if (req.method === 'GET' && path === '/v1/notes') {
+  if (req.method === 'GET' && (path === '/notes' || path === '/v1/notes')) {
     return json(res,200,{ok:true,items:await listNotes(url),source:'cloudbase'});
   }
-  if (req.method === 'GET' && path === '/v1/date-ideas') {
+  if (req.method === 'GET' && (path === '/date-ideas' || path === '/v1/date-ideas')) {
     return json(res,200,{ok:true,items:[]});
   }
-  if (req.method === 'GET' && path === '/v1/assets') {
+  if (req.method === 'GET' && (path === '/asset' || path === '/v1/assets')) {
     const pathValue = url.searchParams.get('path') || '';
     return json(res,200,{ok:true,url:await signAsset(pathValue)});
   }
