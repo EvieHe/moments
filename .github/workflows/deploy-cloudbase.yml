@@ -165,7 +165,7 @@ jobs:
           test "$LOGIN_STATUS" = "200"
           TOKEN="$(jq -r '.token // empty' /tmp/garden-web-login.json)"
           test -n "$TOKEN"
-          curl --fail --silent --show-error "$API_BASE/v1/notes?month=2026-02" \
+          curl --fail --silent --show-error "$API_BASE/notes?month=2026-02" \
             -H "Authorization: Bearer $TOKEN" -o /tmp/garden-web-notes.json
           jq -e '.source == "cloudbase" and (.items | type == "array")' /tmp/garden-web-notes.json >/dev/null
           echo "Theo Garden Web login and CloudBase monthly read succeeded."
