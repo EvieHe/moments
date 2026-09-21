@@ -32,26 +32,14 @@ jobs:
           curl --fail --silent --show-error "$BRIDGE_URL/api/health" -o /tmp/bridge-health.json
           jq -e '.configured.githubToken == true and .configured.cloudbase == true' /tmp/bridge-health.json >/dev/null
 
-      - name: Login to Theo Garden bridge
-        run: |
-          set -euo pipefail
-          STATUS="$(curl --silent --show-error -o /tmp/login.json -w '%{http_code}' \
-            -c /tmp/cookies.txt \
-            -X POST "$BRIDGE_URL/api/login" \
-            -H 'Content-Type: application/json' \
-            -d "{\"user\":\"Evie\",\"pass\":\"$GARDEN_SITE_PASS\"}")"
-          test "$STATUS" = "200"
-          jq -e '.ok == true and .user == "Evie"' /tmp/login.json >/dev/null
-
-      - name: Run idempotent GitHub to CloudBase migration
+      - name: Run one-time GitHub to CloudBase bootstrap
         run: |
           set -euo pipefail
           STATUS="$(curl --silent --show-error -o /tmp/migration.json -w '%{http_code}' \
-            -b /tmp/cookies.txt \
-            -X POST "$BRIDGE_URL/api/admin/migrate-cloudbase")"
-          cat /tmp/migration.json | jq '{ok, data: {entries: .data.entries, media: .data.media, uploaded: .data.uploaded, reused: .data.reused}}'
+            -X POST "$BRIDGE_URL/api/admin/bootstrap-cloudbase")"
+          cat /tmp/migration.json | jq '{ok, alreadyMigrated, data: {entries: .data.entries, media: .data.media, uploaded: .data.uploaded, reused: .data.reused}}'
           test "$STATUS" = "200"
-          jq -e '.ok == true and .data.entries == 24 and .data.media == 19' /tmp/migration.json >/dev/null
+          jq -e '.ok == true and ((.alreadyMigrated == true) or (.data.entries == 24 and .data.media == 19))' /tmp/migration.json >/dev/null
 
       - uses: actions/setup-node@v4
         with:
