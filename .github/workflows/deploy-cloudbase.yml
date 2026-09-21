@@ -53,7 +53,23 @@ jobs:
 
       - name: Prepare HTTP bootstrap
         if: steps.credential.outputs.ready == 'true'
-        run: chmod +x backend/functions/moments-api/scf_bootstrap
+        run: |
+          chmod +x backend/functions/moments-api/scf_bootstrap
+          chmod +x backend/functions/garden-web/scf_bootstrap
+
+      - name: Check Theo Garden web secrets
+        id: garden_secrets
+        if: steps.credential.outputs.ready == 'true'
+        env:
+          GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
+          GARDEN_SESSION_SECRET: ${{ secrets.GARDEN_SESSION_SECRET }}
+        run: |
+          if [ -n "$GARDEN_SITE_PASS" ] && [ -n "$GARDEN_SESSION_SECRET" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Theo Garden login secrets are not configured yet; skipping garden-web deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Login to CloudBase
         if: steps.credential.outputs.ready == 'true'
@@ -110,12 +126,49 @@ jobs:
           echo "Function stayed in Updating state after all retries."
           exit 1
 
+      - name: Deploy Theo Garden Web API
+        if: steps.credential.outputs.ready == 'true' && steps.garden_secrets.outputs.ready == 'true'
+        env:
+          GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
+          GARDEN_SESSION_SECRET: ${{ secrets.GARDEN_SESSION_SECRET }}
+        run: |
+          set -o pipefail
+          export GARDEN_SITE_PASS GARDEN_SESSION_SECRET
+          tcb fn deploy garden-web \
+            --dir backend/functions/garden-web \
+            --httpFn \
+            --path /garden-api \
+            --deployMode zip \
+            --install-dependency true \
+            --force \
+            --yes \
+            -e "$CLOUDBASE_ENV_ID"
+
       - name: Smoke test health
         if: steps.credential.outputs.ready == 'true'
         run: |
           API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/moments"
           curl --fail --silent --show-error "$API_BASE/health" | tee /tmp/health.json
           jq -e '.data.ok == true and .data.database == "postgresql"' /tmp/health.json
+
+      - name: Smoke test Theo Garden Web API
+        if: steps.credential.outputs.ready == 'true' && steps.garden_secrets.outputs.ready == 'true'
+        env:
+          GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
+        run: |
+          set -euo pipefail
+          API_BASE="https://${CLOUDBASE_ENV_ID}.service.tcloudbase.com/garden-api"
+          curl --fail --silent --show-error "$API_BASE/health" | jq -e '.ok == true and .service == "garden-web"' >/dev/null
+          LOGIN_STATUS="$(curl --silent --show-error -o /tmp/garden-web-login.json -w '%{http_code}' \
+            -X POST "$API_BASE/login" -H 'Content-Type: application/json' \
+            -d "{\"user\":\"Evie\",\"pass\":\"$GARDEN_SITE_PASS\"}")"
+          test "$LOGIN_STATUS" = "200"
+          TOKEN="$(jq -r '.token // empty' /tmp/garden-web-login.json)"
+          test -n "$TOKEN"
+          curl --fail --silent --show-error "$API_BASE/v1/notes?month=2026-02" \
+            -H "Authorization: Bearer $TOKEN" -o /tmp/garden-web-notes.json
+          jq -e '.source == "cloudbase" and (.items | type == "array")' /tmp/garden-web-notes.json >/dev/null
+          echo "Theo Garden Web login and CloudBase monthly read succeeded."
 
       - name: Smoke test Theo Garden private backend
         if: steps.credential.outputs.ready == 'true'
