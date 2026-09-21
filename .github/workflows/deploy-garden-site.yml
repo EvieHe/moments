@@ -86,5 +86,5 @@ jobs:
           TOKEN="$(jq -r '.token // empty' /tmp/login.json)"
           test -n "$TOKEN"
           curl --fail --silent --show-error "$API_BASE/session" -H "Authorization: Bearer $TOKEN" | jq -e '.ok == true and .user == "Evie"' >/dev/null
-          curl --fail --silent --show-error "$API_BASE/v1/notes?month=2026-02" -H "Authorization: Bearer $TOKEN" | jq -e '.items | type == "array"' >/dev/null
+          curl --fail --silent --show-error "$API_BASE/notes?month=2026-02" -H "Authorization: Bearer $TOKEN" | jq -e '.items | type == "array"' >/dev/null
           echo "Garden Web API smoke passed."
