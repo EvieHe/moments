@@ -125,6 +125,11 @@ async function listNotes(url) {
   const rows = await rdb('garden_entries', query);
   const ids = rows.map(r => r.id);
   const media = ids.length ? await rdb('garden_media', { select:'*', entry_id:inList(ids), order:'sort_order.asc' }) : [];
+  const signed = new Map();
+  await Promise.all(media.map(async item => {
+    try { signed.set(item.original_path, await signAsset(item.storage_path)); }
+    catch (error) { console.warn('Failed to sign garden media', item.storage_path, error?.message || error); }
+  }));
   const byEntry = new Map();
   for (const item of media) {
     const list = byEntry.get(item.entry_id) || [];
@@ -143,6 +148,7 @@ async function listNotes(url) {
       images: m.map(x => x.original_path),
       imageMeta: m.map(x => ({
         path: x.original_path,
+        url: signed.get(x.original_path) || null,
         capturedAt: x.captured_at || null,
         mimeType: x.mime_type || null
       }))
