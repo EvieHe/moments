@@ -47,6 +47,17 @@ async function readJson(req) {
   }
 }
 
+async function readBuffer(req, maxBytes = 10 * 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) throw new HttpError(413, 'Request body is too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function currentUserId(req) {
   if (process.env.NODE_ENV !== 'production' && process.env.MOMENTS_DEV_USER_ID) {
     return process.env.MOMENTS_DEV_USER_ID;
@@ -169,6 +180,78 @@ async function upsertRows(table, rows, conflictColumn = 'id') {
     body: rows,
     prefer: 'resolution=merge-duplicates,return=minimal'
   });
+}
+
+async function gardenObjectExists(storagePath) {
+  const parts = String(storagePath || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  if (!parts) throw new HttpError(400, 'storagePath is required');
+  let response;
+  try {
+    response = await fetch(`${GATEWAY_BASE_URL}/v1/storages/object/${GARDEN_MEDIA_BUCKET}/${parts}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${SERVICE_API_KEY}`,
+        Range: 'bytes=0-0'
+      }
+    });
+  } catch (error) {
+    console.error('Garden media existence check failed:', error);
+    throw new HttpError(503, 'Storage service unavailable');
+  }
+  if (response.ok) return true;
+  if (response.status === 404) return false;
+  const payload = await parseResponseJson(response);
+  console.error('Garden media existence check rejected:', response.status, payload);
+  throw new HttpError(502, 'Storage existence check failed');
+}
+
+async function uploadGardenObject(storagePath, mimeType, bytes) {
+  const parts = String(storagePath || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  if (!parts) throw new HttpError(400, 'storagePath is required');
+  if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw new HttpError(400, 'Media body is required');
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(mimeType)) {
+    throw new HttpError(415, 'Unsupported media type');
+  }
+
+  let lastPayload = null;
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    let response;
+    try {
+      response = await fetch(`${GATEWAY_BASE_URL}/v1/storages/object/${GARDEN_MEDIA_BUCKET}/${parts}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${SERVICE_API_KEY}`,
+          'Content-Type': mimeType
+        },
+        body: bytes
+      });
+    } catch (error) {
+      console.error('Garden media upload request failed:', error);
+      if (attempt === 4) throw new HttpError(503, 'Storage upload unavailable');
+      await new Promise(resolve => setTimeout(resolve, attempt * 1000));
+      continue;
+    }
+
+    if (response.ok) return { uploaded: true };
+    const payload = await parseResponseJson(response);
+    lastPayload = payload;
+    const code = payload && (payload.code || payload.error?.code);
+    if (response.status === 409 && code === 'STORAGE_KEY_ALREADY_EXISTS') return { uploaded: false };
+    if (
+      [502, 503, 504].includes(response.status) ||
+      code === 'STORAGE_S3_ERROR' ||
+      code === 'STORAGE_ABORTED'
+    ) {
+      if (attempt === 4) break;
+      await new Promise(resolve => setTimeout(resolve, attempt * 1200));
+      continue;
+    }
+    console.error('Garden media upload rejected:', response.status, payload);
+    throw new HttpError(502, 'Storage upload failed');
+  }
+
+  console.error('Garden media upload retries exhausted:', lastPayload);
+  throw new HttpError(502, 'Storage upload failed after retries');
 }
 
 async function signGardenObject(storagePath, expiresIn = 900) {
@@ -649,6 +732,16 @@ async function router(req, res) {
     if (req.method === 'POST' && path === '/v1/garden/media/sign') {
       const body = await readJson(req);
       return sendJson(res, 200, { data: { url: await signGardenObject(body.storagePath, 900) } });
+    }
+    if (req.method === 'POST' && path === '/v1/garden/media/exists') {
+      const body = await readJson(req);
+      return sendJson(res, 200, { data: { exists: await gardenObjectExists(body.storagePath) } });
+    }
+    if (req.method === 'POST' && path === '/v1/garden/media/upload') {
+      const storagePath = url.searchParams.get('path') || '';
+      const mimeType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      const bytes = await readBuffer(req);
+      return sendJson(res, 200, { data: await uploadGardenObject(storagePath, mimeType, bytes) });
     }
     throw new HttpError(404, 'Not found');
   }
