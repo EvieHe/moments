@@ -138,6 +138,7 @@ async function listNotes(url) {
   }
   return rows.map(row => {
     const m = byEntry.get(row.id) || [];
+    const available = m.filter(x => signed.get(x.original_path));
     return {
       id: row.id,
       ts: Number(row.ts),
@@ -146,10 +147,10 @@ async function listNotes(url) {
       author: row.author || '',
       deletedAt: row.deleted_at == null ? 0 : Number(row.deleted_at),
       deletedBy: row.deleted_by || '',
-      images: m.map(x => x.original_path),
-      imageMeta: m.map(x => ({
+      images: available.map(x => x.original_path),
+      imageMeta: available.map(x => ({
         path: x.original_path,
-        url: signed.get(x.original_path) || null,
+        url: signed.get(x.original_path),
         capturedAt: x.captured_at || null,
         mimeType: x.mime_type || null
       }))
