@@ -73,6 +73,21 @@ jobs:
         run: |
           tcb hosting detail -e "$CLOUDBASE_ENV_ID" --json | tee /tmp/hosting.json || tcb hosting detail -e "$CLOUDBASE_ENV_ID" | tee /tmp/hosting.txt
 
+      - name: Smoke test deployed static assets
+        run: |
+          set -euo pipefail
+          SITE="https://${CLOUDBASE_ENV_ID}-1308498768.tcloudbaseapp.com/garden"
+          PAGE_STATUS="$(curl --silent --show-error -H 'Cache-Control: no-cache' -o /tmp/garden-index.html -w '%{http_code}' "$SITE/")"
+          test "$PAGE_STATUS" = "200"
+          grep -q 'THEO GARDEN' /tmp/garden-index.html
+
+          HERO_STATUS="$(curl --silent --show-error -H 'Cache-Control: no-cache' -D /tmp/hero-headers.txt -o /tmp/hero.png -w '%{http_code}' "$SITE/assets/hero-home-01_20_39.png")"
+          test "$HERO_STATUS" = "200"
+          grep -qi '^content-type: image/' /tmp/hero-headers.txt
+          HERO_BYTES="$(wc -c < /tmp/hero.png | tr -d ' ')"
+          test "$HERO_BYTES" -gt 100000
+          echo "Garden static hero is reachable: ${HERO_BYTES} bytes"
+
       - name: Smoke test Garden Web API
         env:
           GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
