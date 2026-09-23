@@ -101,5 +101,17 @@ jobs:
           TOKEN="$(jq -r '.token // empty' /tmp/login.json)"
           test -n "$TOKEN"
           curl --fail --silent --show-error "$API_BASE/session" -H "Authorization: Bearer $TOKEN" | jq -e '.ok == true and .user == "Evie"' >/dev/null
-          curl --fail --silent --show-error "$API_BASE/notes?month=2026-02" -H "Authorization: Bearer $TOKEN" | jq -e '.items | type == "array"' >/dev/null
-          echo "Garden Web API smoke passed."
+          curl --fail --silent --show-error "$API_BASE/notes?month=2026-02" \
+            -H "Authorization: Bearer $TOKEN" -o /tmp/garden-notes.json
+          jq -e '.items | type == "array"' /tmp/garden-notes.json >/dev/null
+
+          IMAGE_COUNT="$(jq '[.items[]?.imageMeta[]? | select(.url != null and .url != "")] | length' /tmp/garden-notes.json)"
+          test "$IMAGE_COUNT" -gt 0
+          FIRST_IMAGE_URL="$(jq -r '[.items[]?.imageMeta[]? | select(.url != null and .url != "")][0].url // empty' /tmp/garden-notes.json)"
+          test -n "$FIRST_IMAGE_URL"
+
+          curl --fail --silent --show-error -D /tmp/garden-image-headers.txt "$FIRST_IMAGE_URL" -o /tmp/garden-image.bin
+          grep -qi '^content-type: image/' /tmp/garden-image-headers.txt
+          IMAGE_BYTES="$(wc -c < /tmp/garden-image.bin | tr -d ' ')"
+          test "$IMAGE_BYTES" -gt 10000
+          echo "Garden Web API smoke passed with $IMAGE_COUNT signed images; first image $IMAGE_BYTES bytes."
