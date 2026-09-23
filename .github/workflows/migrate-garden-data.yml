@@ -65,9 +65,9 @@ jobs:
             --json | tee /tmp/counts.json
 
           ROW="$(jq -r '.data.Rows[0] // empty' /tmp/counts.json)"
-          ENTRIES="$(printf '%s' "$ROW" | jq -r 'fromjson | .[0]')"
-          MEDIA="$(printf '%s' "$ROW" | jq -r 'fromjson | .[1]')"
-          OBJECTS="$(printf '%s' "$ROW" | jq -r 'fromjson | .[2]')"
+          ENTRIES="$(printf '%s' "$ROW" | jq -r '.[0]')"
+          MEDIA="$(printf '%s' "$ROW" | jq -r '.[1]')"
+          OBJECTS="$(printf '%s' "$ROW" | jq -r '.[2]')"
           echo "Reconciled: entries=$ENTRIES media=$MEDIA historical_objects=$OBJECTS"
           test "$ENTRIES" = "24"
           test "$MEDIA" = "19"
