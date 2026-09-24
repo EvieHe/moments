@@ -43,6 +43,17 @@ async function readJson(req) {
   catch { throw new HttpError(400, 'Invalid JSON'); }
 }
 
+async function readBytes(req, maxBytes = 8 * 1024 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) throw new HttpError(413, 'Request too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 
 function b64url(input) {
   return Buffer.from(input).toString('base64url');
@@ -180,6 +191,47 @@ async function signAsset(path) {
   return url;
 }
 
+const SITE_ASSET_NAMES = new Set(['hero-main.webp','world-section.webp','visual-reference.webp']);
+
+function publicSiteAssetUrl(name) {
+  return `${GATEWAY}/v1/storages/object/garden-site-assets/${encodeURIComponent(name)}`;
+}
+
+async function uploadSiteAsset(req, url, currentUser) {
+  if (currentUser.user !== 'Evie') throw new HttpError(403, 'Evie only');
+  const name = String(url.searchParams.get('name') || '');
+  if (!SITE_ASSET_NAMES.has(name)) throw new HttpError(400, 'Invalid asset name');
+
+  const bytes = await readBytes(req);
+  if (!bytes.length) throw new HttpError(400, 'Empty asset');
+  const contentType = String(req.headers['content-type'] || '');
+  if (contentType !== 'image/webp') throw new HttpError(415, 'Site assets must be WebP');
+
+  const objectUrl = publicSiteAssetUrl(name);
+  const upload = async () => fetch(objectUrl, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${SERVICE_API_KEY}`,
+      'content-type': 'image/webp',
+      accept: 'application/json'
+    },
+    body: bytes
+  });
+
+  let response = await upload();
+  if (response.status === 409) {
+    const remove = await fetch(objectUrl, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${SERVICE_API_KEY}`, accept: 'application/json' }
+    });
+    if (!remove.ok && remove.status !== 404) throw new HttpError(502, 'Failed to replace site asset');
+    response = await upload();
+  }
+  const payload = await parseJson(response);
+  if (!response.ok) throw new HttpError(502, payload?.message || 'Failed to upload site asset');
+  return { name, bytes: bytes.length, url: objectUrl };
+}
+
 function normalize(pathname) {
   const p = pathname.replace(/\/$/,'') || '/';
   if (p === '/garden-api') return '/';
@@ -210,7 +262,11 @@ async function router(req,res) {
     return json(res,200,{ok:true,user:s.user});
   }
 
-  requireSession(req);
+  const currentUser = requireSession(req);
+
+  if (req.method === 'POST' && path === '/site-assets') {
+    return json(res,200,{ok:true,data:await uploadSiteAsset(req,url,currentUser)});
+  }
 
   if (req.method === 'GET' && (path === '/notes' || path === '/v1/notes')) {
     return json(res,200,{ok:true,items:await listNotes(url),source:'cloudbase'});
