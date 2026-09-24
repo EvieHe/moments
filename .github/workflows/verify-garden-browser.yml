@@ -1,0 +1,98 @@
+name: Verify Theo Garden browser
+
+on:
+  push:
+    branches:
+      - feat/mvp-v1-cloudbase
+    paths:
+      - '.github/workflows/verify-garden-browser.yml'
+  workflow_dispatch:
+
+env:
+  CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm install --no-save playwright@latest
+          npx playwright install --with-deps chromium
+      - name: Verify February Diary in deployed site
+        env:
+          GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
+        run: |
+          node <<'NODE'
+          const { chromium } = require('playwright');
+          (async () => {
+            const envId = process.env.CLOUDBASE_ENV_ID;
+            const site = `https://${envId}-1308498768.tcloudbaseapp.com/garden`;
+            const apiBase = `https://${envId}.service.tcloudbase.com/garden-api`;
+
+            const login = await fetch(apiBase + '/login', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ user: 'Evie', pass: process.env.GARDEN_SITE_PASS })
+            });
+            if (!login.ok) throw new Error(`API login failed: ${login.status}`);
+            const { token } = await login.json();
+            if (!token) throw new Error('No session token');
+
+            const browser = await chromium.launch({ headless: true });
+            const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+            const failed = [];
+            const badResponses = [];
+            const pageErrors = [];
+            const consoleErrors = [];
+            page.on('requestfailed', req => failed.push({ url: req.url(), error: req.failure()?.errorText || '' }));
+            page.on('response', res => {
+              if (res.status() >= 400) badResponses.push({ status: res.status(), url: res.url() });
+            });
+            page.on('pageerror', err => pageErrors.push(String(err)));
+            page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+
+            await page.addInitScript(t => {
+              localStorage.setItem('garden_session_token', t);
+              localStorage.setItem('garden_session_user', 'Evie');
+            }, token);
+
+            const nav = await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'networkidle', timeout: 30000 });
+            console.log('Diary navigation:', JSON.stringify({
+              status: nav?.status() || null,
+              url: page.url(),
+              title: await page.title()
+            }));
+
+            await page.waitForTimeout(3000);
+            const snapshot = await page.evaluate(() => ({
+              bodyText: document.body?.innerText?.slice(0, 800) || '',
+              monthSections: [...document.querySelectorAll('.month-section')].map(x => x.dataset.month),
+              calendarMonths: [...document.querySelectorAll('.month-calendar')].map(x => x.dataset.month),
+              memoryDays: document.querySelectorAll('.month-calendar[data-month="2026-02"] .day.has-memory').length,
+              entries: document.querySelectorAll('.month-section[data-month="2026-02"] .memory-entry').length,
+              photos: document.querySelectorAll('.month-section[data-month="2026-02"] img[data-path]').length,
+              moduleScripts: [...document.querySelectorAll('script[type="module"]')].map(x => x.src),
+              stylesheets: [...document.querySelectorAll('link[rel="stylesheet"]')].map(x => x.href)
+            }));
+
+            console.log('Diary DOM snapshot:', JSON.stringify(snapshot));
+            console.log('Bad responses:', JSON.stringify(badResponses));
+            console.log('Failed requests:', JSON.stringify(failed));
+            console.log('Page errors:', JSON.stringify(pageErrors));
+            console.log('Console errors:', JSON.stringify(consoleErrors));
+
+            if (nav?.status() !== 200) throw new Error(`Diary HTML status ${nav?.status()}`);
+            if (!snapshot.calendarMonths.includes('2026-02')) throw new Error('February calendar did not render');
+            if (snapshot.memoryDays < 1) throw new Error('February calendar has zero memory days');
+            if (snapshot.entries < 1) throw new Error('February stream has zero entries');
+
+            await browser.close();
+          })().catch(err => {
+            console.error(err);
+            process.exit(1);
+          });
+          NODE
