@@ -43,6 +43,17 @@ async function readJson(req) {
   catch { throw new HttpError(400, 'Invalid JSON'); }
 }
 
+async function readBytes(req, maxBytes = 8 * 1024 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) throw new HttpError(413, 'Request too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 function b64url(input) {
   return Buffer.from(input).toString('base64url');
 }
@@ -179,6 +190,34 @@ async function signAsset(path) {
   return url;
 }
 
+async function uploadBootstrapSiteAsset(req, url) {
+  const token = String(req.headers['x-site-asset-bootstrap'] || '');
+  if (token !== 'tg-bootstrap-5f8c9d6e-8d9a-4b0a-bc2d-6d2e4d9b7c31') throw new HttpError(401, 'Unauthorized');
+
+  const name = String(url.searchParams.get('name') || '');
+  const allowed = new Set(['hero-main.webp', 'world-section.webp', 'visual-reference.webp']);
+  if (!allowed.has(name)) throw new HttpError(400, 'Invalid asset name');
+
+  const bytes = await readBytes(req);
+  if (!bytes.length) throw new HttpError(400, 'Empty asset');
+  const contentType = String(req.headers['content-type'] || 'image/webp');
+
+  const response = await fetch(`${GATEWAY}/v1/storages/object/garden-site-assets/${encodeURIComponent(name)}`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${SERVICE_API_KEY}`,
+      'content-type': contentType,
+      accept: 'application/json'
+    },
+    body: bytes
+  });
+  const payload = await parseJson(response);
+  if (!response.ok && response.status !== 409) {
+    throw new HttpError(502, payload?.message || 'Asset upload failed');
+  }
+  return { name, bytes: bytes.length, reused: response.status === 409 };
+}
+
 function normalize(pathname) {
   const p = pathname.replace(/\/$/,'') || '/';
   if (p === '/garden-api') return '/';
@@ -195,6 +234,10 @@ async function router(req,res) {
   const path = normalize(url.pathname);
 
   if (req.method === 'GET' && path === '/health') return json(res,200,{ok:true,service:'garden-web'});
+
+  if (req.method === 'POST' && path === '/bootstrap-site-asset') {
+    return json(res, 200, { ok: true, data: await uploadBootstrapSiteAsset(req, url) });
+  }
 
   if (req.method === 'POST' && path === '/login') {
     const body = await readJson(req);
