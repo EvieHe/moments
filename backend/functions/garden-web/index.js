@@ -25,10 +25,7 @@ function json(res, status, payload) {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(body),
-    'cache-control': 'no-store',
-    'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET,POST,OPTIONS',
-    'access-control-allow-headers': 'Content-Type,Authorization'
+    'cache-control': 'no-store'
   });
   res.end(body);
 }
@@ -191,12 +188,7 @@ function normalize(pathname) {
 
 async function router(req,res) {
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'access-control-allow-origin':'*',
-      'access-control-allow-methods':'GET,POST,OPTIONS',
-      'access-control-allow-headers':'Content-Type,Authorization',
-      'access-control-max-age':'86400'
-    });
+    res.writeHead(204);
     return res.end();
   }
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
