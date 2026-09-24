@@ -88,7 +88,9 @@ jobs:
                 }
                 // The interstitial may redirect to root; navigate back to the target
                 // after its confirmation state/cookie has been established.
-                nav = await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'networkidle', timeout: 30000 });
+                nav = await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'domcontentloaded', timeout: 30000 });
+                await page.waitForSelector('.month-calendar[data-month="2026-02"]', { timeout: 15000 });
+                await page.waitForTimeout(2500);
               }
             }
             console.log('Diary navigation:', JSON.stringify({
@@ -110,7 +112,8 @@ jobs:
                 src: img.currentSrc || img.src || '',
                 naturalWidth: img.naturalWidth,
                 naturalHeight: img.naturalHeight,
-                complete: img.complete
+                complete: img.complete,
+                rect: (() => { const r=img.getBoundingClientRect(); return {width:r.width,height:r.height}; })()
               })),
               moduleScripts: [...document.querySelectorAll('script[type="module"]')].map(x => x.src),
               stylesheets: [...document.querySelectorAll('link[rel="stylesheet"]')].map(x => x.href)
@@ -129,6 +132,7 @@ jobs:
             const loadedThumbs = snapshot.calendarThumbs.filter(x => x.complete && x.naturalWidth > 0);
             if (snapshot.calendarThumbs.length < 1) throw new Error('February calendar has no thumbnail image nodes');
             if (loadedThumbs.length < 1) throw new Error('February calendar thumbnails did not load');
+            if (loadedThumbs.some(x => x.rect.width < 20 || x.rect.height < 20)) throw new Error('February calendar thumbnails have invalid visual bounds');
 
             await browser.close();
           })().catch(err => {
