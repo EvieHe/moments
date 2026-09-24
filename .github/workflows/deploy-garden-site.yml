@@ -115,3 +115,67 @@ jobs:
           IMAGE_BYTES="$(wc -c < /tmp/garden-image.bin | tr -d ' ')"
           test "$IMAGE_BYTES" -gt 10000
           echo "Garden Web API smoke passed with $IMAGE_COUNT signed images; first image $IMAGE_BYTES bytes."
+
+      - name: Install Chromium for Diary browser acceptance
+        run: |
+          npm install --no-save playwright@latest
+          npx playwright install --with-deps chromium
+
+      - name: Browser acceptance — February Diary renders
+        env:
+          GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
+        run: |
+          node <<'NODE'
+          const { chromium } = require('playwright');
+          const site = `https://${process.env.CLOUDBASE_ENV_ID}-1308498768.tcloudbaseapp.com/garden`;
+          const browser = await chromium.launch({ headless: true });
+          const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+          const consoleErrors = [];
+          const pageErrors = [];
+          page.on('console', msg => {
+            if (msg.type() === 'error') consoleErrors.push(msg.text());
+          });
+          page.on('pageerror', err => pageErrors.push(String(err)));
+
+          try {
+            await page.goto(site + '/login.html', { waitUntil: 'networkidle' });
+            await page.selectOption('#user', 'Evie');
+            await page.fill('#pass', process.env.GARDEN_SITE_PASS);
+            await Promise.all([
+              page.waitForURL(url => !url.pathname.endsWith('/login.html'), { timeout: 15000 }),
+              page.click('#go')
+            ]);
+
+            await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'domcontentloaded' });
+            await page.waitForSelector('.month-calendar[data-month="2026-02"]', { timeout: 15000 });
+            await page.waitForFunction(
+              () => document.querySelectorAll('.month-calendar[data-month="2026-02"] .day.has-memory').length > 0,
+              null,
+              { timeout: 20000 }
+            );
+
+            const result = await page.evaluate(() => ({
+              month: document.querySelector('.month-calendar')?.dataset.month || null,
+              memoryDays: document.querySelectorAll('.month-calendar[data-month="2026-02"] .day.has-memory').length,
+              entries: document.querySelectorAll('.month-section[data-month="2026-02"] .memory-entry').length,
+              photos: document.querySelectorAll('.month-section[data-month="2026-02"] img[data-path]').length,
+              emptyText: [...document.querySelectorAll('.month-empty')].map(x => x.textContent.trim()).filter(Boolean)
+            }));
+            console.log('Diary browser acceptance:', JSON.stringify(result));
+            if (result.month !== '2026-02') throw new Error('Diary opened wrong month');
+            if (result.memoryDays < 1) throw new Error('February calendar rendered no memory days');
+            if (result.entries < 1) throw new Error('February memory stream rendered no entries');
+            if (result.photos < 1) throw new Error('February rendered no photo nodes');
+            if (pageErrors.length || consoleErrors.length) {
+              console.log('Browser page errors:', JSON.stringify(pageErrors));
+              console.log('Browser console errors:', JSON.stringify(consoleErrors));
+            }
+          } catch (error) {
+            console.log('Browser page errors:', JSON.stringify(pageErrors));
+            console.log('Browser console errors:', JSON.stringify(consoleErrors));
+            await page.screenshot({ path: '/tmp/diary-failure.png', fullPage: true }).catch(() => {});
+            throw error;
+          } finally {
+            await browser.close();
+          }
+          NODE
