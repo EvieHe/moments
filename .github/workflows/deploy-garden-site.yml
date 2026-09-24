@@ -127,6 +127,7 @@ jobs:
         run: |
           node <<'NODE'
           const { chromium } = require('playwright');
+          (async () => {
           const site = `https://${process.env.CLOUDBASE_ENV_ID}-1308498768.tcloudbaseapp.com/garden`;
           const browser = await chromium.launch({ headless: true });
           const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -178,4 +179,8 @@ jobs:
           } finally {
             await browser.close();
           }
+          })().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
           NODE
