@@ -139,13 +139,20 @@ jobs:
           page.on('pageerror', err => pageErrors.push(String(err)));
 
           try {
-            await page.goto(site + '/login.html', { waitUntil: 'networkidle' });
-            await page.selectOption('#user', 'Evie');
-            await page.fill('#pass', process.env.GARDEN_SITE_PASS);
-            await Promise.all([
-              page.waitForURL(url => !url.pathname.endsWith('/login.html'), { timeout: 15000 }),
-              page.click('#go')
-            ]);
+            const apiBase = `https://${process.env.CLOUDBASE_ENV_ID}.service.tcloudbase.com/garden-api`;
+            const login = await fetch(apiBase + '/login', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ user: 'Evie', pass: process.env.GARDEN_SITE_PASS })
+            });
+            if (!login.ok) throw new Error(`API login failed: ${login.status}`);
+            const loginJson = await login.json();
+            if (!loginJson.token) throw new Error('API login returned no token');
+
+            await page.addInitScript(token => {
+              localStorage.setItem('garden_session_token', token);
+              localStorage.setItem('garden_session_user', 'Evie');
+            }, loginJson.token);
 
             await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'domcontentloaded' });
             await page.waitForSelector('.month-calendar[data-month="2026-02"]', { timeout: 15000 });
