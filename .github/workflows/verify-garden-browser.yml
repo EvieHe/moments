@@ -105,6 +105,13 @@ jobs:
               memoryDays: document.querySelectorAll('.month-calendar[data-month="2026-02"] .day.has-memory').length,
               entries: document.querySelectorAll('.month-section[data-month="2026-02"] .memory-entry').length,
               photos: document.querySelectorAll('.month-section[data-month="2026-02"] img[data-path]').length,
+              calendarThumbs: [...document.querySelectorAll('.month-calendar[data-month="2026-02"] .day.has-memory img')].map(img => ({
+                path: img.dataset.path || '',
+                src: img.currentSrc || img.src || '',
+                naturalWidth: img.naturalWidth,
+                naturalHeight: img.naturalHeight,
+                complete: img.complete
+              })),
               moduleScripts: [...document.querySelectorAll('script[type="module"]')].map(x => x.src),
               stylesheets: [...document.querySelectorAll('link[rel="stylesheet"]')].map(x => x.href)
             }));
@@ -119,6 +126,9 @@ jobs:
             if (!snapshot.calendarMonths.includes('2026-02')) throw new Error('February calendar did not render');
             if (snapshot.memoryDays < 1) throw new Error('February calendar has zero memory days');
             if (snapshot.entries < 1) throw new Error('February stream has zero entries');
+            const loadedThumbs = snapshot.calendarThumbs.filter(x => x.complete && x.naturalWidth > 0);
+            if (snapshot.calendarThumbs.length < 1) throw new Error('February calendar has no thumbnail image nodes');
+            if (loadedThumbs.length < 1) throw new Error('February calendar thumbnails did not load');
 
             await browser.close();
           })().catch(err => {
