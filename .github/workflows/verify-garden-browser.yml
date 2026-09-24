@@ -99,7 +99,10 @@ jobs:
               title: await page.title()
             }));
 
-            await page.waitForTimeout(3000);
+            await page.waitForFunction(() => {
+              const imgs=[...document.querySelectorAll('.month-calendar[data-month="2026-02"] .day.has-memory img')];
+              return imgs.length > 0 && imgs.every(img => img.complete && img.naturalWidth > 0);
+            }, null, { timeout: 20000 });
             const snapshot = await page.evaluate(() => ({
               bodyText: document.body?.innerText?.slice(0, 800) || '',
               monthSections: [...document.querySelectorAll('.month-section')].map(x => x.dataset.month),
@@ -131,7 +134,7 @@ jobs:
             if (snapshot.entries < 1) throw new Error('February stream has zero entries');
             const loadedThumbs = snapshot.calendarThumbs.filter(x => x.complete && x.naturalWidth > 0);
             if (snapshot.calendarThumbs.length < 1) throw new Error('February calendar has no thumbnail image nodes');
-            if (loadedThumbs.length < 1) throw new Error('February calendar thumbnails did not load');
+            if (loadedThumbs.length !== snapshot.calendarThumbs.length) throw new Error('Not all February calendar thumbnails loaded');
             if (loadedThumbs.some(x => x.rect.width < 20 || x.rect.height < 20)) throw new Error('February calendar thumbnails have invalid visual bounds');
 
             // Homepage must remain usable even before optional CloudBase visual
