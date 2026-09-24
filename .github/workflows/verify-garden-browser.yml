@@ -19,6 +19,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Inspect CloudBase access interstitial
+        run: |
+          set -euo pipefail
+          URL="https://${CLOUDBASE_ENV_ID}-1308498768.tcloudbaseapp.com/garden/diary.html?year=2026&month=2"
+          curl --silent --show-error -H 'Sec-Fetch-Mode: navigate' "$URL" -o /tmp/interstitial.html || true
+          python - <<'PY'
+          import re
+          html=open('/tmp/interstitial.html','r',encoding='utf-8',errors='ignore').read()
+          for pattern in [r'<form[^>]*>', r'<button[^>]*>.*?</button>', r'<a[^>]*>.*?</a>', r'document\.cookie[^;]*;', r'location[^;]*;', r'fetch\([^;]*;']:
+              hits=re.findall(pattern,html,re.S|re.I)
+              for hit in hits[:20]:
+                  print(re.sub(r'\s+',' ',hit)[:1000])
+          PY
       - run: |
           npm install --no-save playwright@latest
           npx playwright install --with-deps chromium
