@@ -134,6 +134,34 @@ jobs:
             if (loadedThumbs.length < 1) throw new Error('February calendar thumbnails did not load');
             if (loadedThumbs.some(x => x.rect.width < 20 || x.rect.height < 20)) throw new Error('February calendar thumbnails have invalid visual bounds');
 
+            // Homepage must remain usable even before optional CloudBase visual
+            // assets are uploaded; it falls back to the checked-in Hero.
+            await page.goto(site + '/index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            await page.waitForSelector('#gardenTitle', { timeout: 15000 });
+            const home = await page.evaluate(() => ({
+              title: document.querySelector('#gardenTitle')?.textContent?.replace(/\s+/g,' ').trim(),
+              sceneImages: [...document.querySelectorAll('[data-scene-image]')].map(x => x.getAttribute('src')),
+              worldHidden: document.querySelector('#worldSceneWrap')?.hidden
+            }));
+            console.log('Homepage browser acceptance:', JSON.stringify(home));
+            if (!home.title?.includes('THEO')) throw new Error('Homepage Hero copy missing');
+            if (home.sceneImages.length < 2 || home.sceneImages.some(x => !x)) throw new Error('Homepage scene image missing');
+
+            // The visual-asset manager is intentionally unlinked and Evie-only.
+            await page.goto(site + '/assets-admin.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            await page.waitForSelector('#grid .card', { timeout: 15000 });
+            await page.waitForTimeout(1000);
+            const admin = await page.evaluate(() => ({
+              title: document.title,
+              cards: document.querySelectorAll('#grid .card').length,
+              inputs: document.querySelectorAll('#grid input[type="file"]').length,
+              buttons: document.querySelectorAll('#grid button').length
+            }));
+            console.log('Asset admin browser acceptance:', JSON.stringify(admin));
+            if (admin.cards !== 3 || admin.inputs !== 3 || admin.buttons !== 3) {
+              throw new Error('Visual asset admin did not expose exactly three managed slots');
+            }
+
             await browser.close();
           })().catch(err => {
             console.error(err);
