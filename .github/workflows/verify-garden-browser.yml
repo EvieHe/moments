@@ -75,14 +75,20 @@ jobs:
 
             let nav = await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'domcontentloaded', timeout: 30000 });
             if ((await page.title()) === '风险提醒' || (await page.locator('body').innerText()).includes('确定访问')) {
-              const confirm = page.getByText('确定访问', { exact: true });
+              await page.waitForTimeout(1200);
+              const confirm = page.locator('#submitBtn');
               if (await confirm.count()) {
-                await Promise.all([
-                  page.waitForLoadState('domcontentloaded'),
-                  confirm.first().click()
-                ]);
-                await page.waitForTimeout(1500);
-                nav = null;
+                const before = page.url();
+                await confirm.click();
+                await page.waitForTimeout(1800);
+                console.log('Interstitial click:', JSON.stringify({ before, after: page.url(), title: await page.title() }));
+                if ((await page.title()) === '风险提醒') {
+                  await page.evaluate(() => document.querySelector('#submitBtn')?.click());
+                  await page.waitForTimeout(1800);
+                }
+                // The interstitial may redirect to root; navigate back to the target
+                // after its confirmation state/cookie has been established.
+                nav = await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'networkidle', timeout: 30000 });
               }
             }
             console.log('Diary navigation:', JSON.stringify({
