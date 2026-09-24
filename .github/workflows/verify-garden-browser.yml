@@ -60,7 +60,18 @@ jobs:
               localStorage.setItem('garden_session_user', 'Evie');
             }, token);
 
-            const nav = await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'networkidle', timeout: 30000 });
+            let nav = await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            if ((await page.title()) === '风险提醒' || (await page.locator('body').innerText()).includes('确定访问')) {
+              const confirm = page.getByText('确定访问', { exact: true });
+              if (await confirm.count()) {
+                await Promise.all([
+                  page.waitForLoadState('domcontentloaded'),
+                  confirm.first().click()
+                ]);
+                await page.waitForTimeout(1500);
+                nav = null;
+              }
+            }
             console.log('Diary navigation:', JSON.stringify({
               status: nav?.status() || null,
               url: page.url(),
@@ -85,7 +96,7 @@ jobs:
             console.log('Page errors:', JSON.stringify(pageErrors));
             console.log('Console errors:', JSON.stringify(consoleErrors));
 
-            if (nav?.status() !== 200) throw new Error(`Diary HTML status ${nav?.status()}`);
+            if ((await page.title()) === '风险提醒') throw new Error('CloudBase risk interstitial was not dismissed');
             if (!snapshot.calendarMonths.includes('2026-02')) throw new Error('February calendar did not render');
             if (snapshot.memoryDays < 1) throw new Error('February calendar has zero memory days');
             if (snapshot.entries < 1) throw new Error('February stream has zero entries');
