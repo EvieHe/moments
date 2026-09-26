@@ -2,6 +2,8 @@
 
 const http = require('http');
 const crypto = require('crypto');
+const CloudBaseModule = require('@cloudbase/manager-node');
+const CloudBase = CloudBaseModule.default || CloudBaseModule;
 
 const PORT = Number(process.env.PORT || 9000);
 const ENV_ID = process.env.CLOUDBASE_ENV_ID || 'moments1-d0ginpt1r80945f2c';
@@ -11,6 +13,11 @@ const SESSION_SECRET = process.env.GARDEN_SESSION_SECRET;
 const GATEWAY = `https://${ENV_ID}.api.tcloudbasegateway.com`;
 const USERS = new Set(['Theo', 'Evie']);
 const SESSION_TTL = 60 * 60 * 24 * 30;
+const GARDEN_MEDIA_BUCKET = 'garden-media';
+const MAX_MEDIA_BYTES = 100 * 1024 * 1024;
+const MEDIA_KINDS = new Set(['photo','live_still','live_motion']);
+const MEDIA_MIME_TYPES = new Set(['image/jpeg','image/png','image/webp','image/heic','image/heif','video/quicktime','video/mp4']);
+let managerApp = null;
 
 if (!SERVICE_API_KEY) throw new Error('CLOUDBASE_APIKEY is required');
 if (!SITE_PASS) throw new Error('GARDEN_SITE_PASS is required');
@@ -112,6 +119,27 @@ async function rdb(table, query={}) {
   if (!Array.isArray(payload)) throw new HttpError(502, 'Unexpected database response');
   return payload;
 }
+
+async function rdbUpsert(table, rows, conflictColumn='id') {
+  if (!rows.length) return;
+  let response;
+  try {
+    response = await fetch(rdbUrl(table,{on_conflict:conflictColumn}),{
+      method:'POST',
+      headers:{
+        authorization:`Bearer ${SERVICE_API_KEY}`,
+        accept:'application/json',
+        'content-type':'application/json',
+        prefer:'resolution=merge-duplicates,return=minimal'
+      },
+      body:JSON.stringify(rows)
+    });
+  } catch {
+    throw new HttpError(503,'Database unavailable');
+  }
+  const payload = await parseJson(response);
+  if (!response.ok) throw new HttpError(502,payload?.message || 'Database write failed');
+}
 function inList(values) { return `in.(${values.join(',')})`; }
 function nextMonth(year, month) {
   return new Date(Date.UTC(year, month, 1)).toISOString().slice(0,10);
@@ -134,10 +162,10 @@ async function listNotes(url) {
   }
   const rows = await rdb('garden_entries', query);
   const ids = rows.map(r => r.id);
-  const media = ids.length ? await rdb('garden_media', { select:'*', entry_id:inList(ids), order:'sort_order.asc' }) : [];
+  const media = ids.length ? await rdb('garden_media', { select:'*', entry_id:inList(ids), order:'captured_at.asc,sort_order.asc,created_at.asc' }) : [];
   const signed = new Map();
   await Promise.all(media.map(async item => {
-    try { signed.set(item.original_path, await signAsset(item.storage_path)); }
+    try { signed.set(item.storage_path, await signAsset(item.storage_path)); }
     catch (error) { console.warn('Failed to sign garden media', item.storage_path, error?.message || error); }
   }));
   const byEntry = new Map();
@@ -147,7 +175,11 @@ async function listNotes(url) {
   }
   return rows.map(row => {
     const m = byEntry.get(row.id) || [];
-    const available = m.filter(x => signed.get(x.original_path));
+    const display = m.filter(x => (x.media_kind || 'photo') !== 'live_motion' && signed.get(x.storage_path));
+    const motionsByPair = new Map(
+      m.filter(x => x.media_kind === 'live_motion' && x.pair_id && signed.get(x.storage_path))
+       .map(x => [x.pair_id, x])
+    );
     return {
       id: row.id,
       ts: Number(row.ts),
@@ -156,19 +188,28 @@ async function listNotes(url) {
       author: row.author || '',
       deletedAt: row.deleted_at == null ? 0 : Number(row.deleted_at),
       deletedBy: row.deleted_by || '',
-      images: available.map(x => x.original_path),
-      imageMeta: available.map(x => ({
-        path: x.original_path,
-        url: signed.get(x.original_path),
-        capturedAt: x.captured_at || null,
-        mimeType: x.mime_type || null
-      }))
+      images: display.map(x => x.original_path),
+      imageMeta: display.map(x => {
+        const motion = x.pair_id ? motionsByPair.get(x.pair_id) : null;
+        return {
+          path: x.original_path,
+          url: signed.get(x.storage_path),
+          capturedAt: x.captured_at || null,
+          mimeType: x.mime_type || null,
+          kind: x.media_kind || 'photo',
+          pairId: x.pair_id || null,
+          motion: motion ? {
+            path: motion.original_path,
+            url: signed.get(motion.storage_path),
+            mimeType: motion.mime_type || 'video/quicktime'
+          } : null
+        };
+      })
     };
   });
 }
-
 async function signAsset(path) {
-  if (!/^notes\/[A-Za-z0-9._/-]+$/.test(path) || path.includes('..')) throw new HttpError(400,'Invalid asset path');
+  if (!/^(notes|uploads)\/[A-Za-z0-9._/-]+$/.test(path) || path.includes('..')) throw new HttpError(400,'Invalid asset path');
   const encoded = path.split('/').map(encodeURIComponent).join('/');
   let response;
   try {
@@ -189,6 +230,124 @@ async function signAsset(path) {
     payload?.data?.fullSignedUrl || payload?.data?.url || payload?.data?.signedURL || payload?.data?.signedUrl;
   if (!url) throw new HttpError(502,'Signed URL missing');
   return url;
+}
+
+function storageManager() {
+  if (!managerApp) {
+    managerApp = typeof CloudBase.init === 'function'
+      ? CloudBase.init({ envId: ENV_ID })
+      : new CloudBase({ envId: ENV_ID });
+  }
+  return managerApp.storage;
+}
+
+function cleanFileName(value) {
+  const base = String(value || 'asset').split('/').pop().split('\\').pop();
+  const cleaned = base.replace(/[^A-Za-z0-9._-]+/g,'_').slice(-120);
+  return cleaned || 'asset';
+}
+
+function validateUploadMeta(body) {
+  const day = String(body.day || '');
+  const assetId = String(body.assetId || '').toLowerCase();
+  const kind = String(body.kind || 'photo');
+  const mimeType = String(body.mimeType || '').toLowerCase();
+  const size = Number(body.size || 0);
+  const pairId = body.pairId == null ? null : String(body.pairId).toLowerCase();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400,'Invalid upload day');
+  if (!/^[a-f0-9]{16,64}$/.test(assetId)) throw new HttpError(400,'Invalid asset id');
+  if (!MEDIA_KINDS.has(kind)) throw new HttpError(400,'Invalid media kind');
+  if (!MEDIA_MIME_TYPES.has(mimeType)) throw new HttpError(415,'Unsupported media type');
+  if (!Number.isFinite(size) || size <= 0 || size > MAX_MEDIA_BYTES) throw new HttpError(413,'Media file too large');
+  if (pairId && !/^[a-f0-9]{16,64}$/.test(pairId)) throw new HttpError(400,'Invalid pair id');
+  if (kind === 'live_motion' && !pairId) throw new HttpError(400,'Live motion requires pair id');
+  return {
+    day, assetId, kind, mimeType, size, pairId,
+    capturedAt: body.capturedAt ? new Date(body.capturedAt) : null,
+    fileName: cleanFileName(body.fileName)
+  };
+}
+
+async function createUploadSignature(body) {
+  const meta = validateUploadMeta(body);
+  if (meta.capturedAt && Number.isNaN(meta.capturedAt.getTime())) throw new HttpError(400,'Invalid capture time');
+  const storagePath = `uploads/${meta.day}/${meta.assetId}/${meta.kind}-${meta.fileName}`;
+  let signed;
+  try {
+    signed = await storageManager().signUploadObject({
+      bucketId:GARDEN_MEDIA_BUCKET,
+      objectName:storagePath,
+      upsert:true,
+      accessToken:SERVICE_API_KEY,
+      envId:ENV_ID
+    });
+  } catch (error) {
+    console.error('Failed to sign Garden upload', error);
+    throw new HttpError(502,'Could not prepare upload');
+  }
+  const baseUrl = signed?.url || signed?.fullSignedURL || signed?.fullSignedUrl;
+  const token = signed?.token;
+  if (!baseUrl || !token) throw new HttpError(502,'Upload signature missing');
+  const uploadUrl = `${baseUrl}${baseUrl.includes('?')?'&':'?'}token=${encodeURIComponent(token)}`;
+  return { ...meta, capturedAt:meta.capturedAt?.toISOString() || null, storagePath, uploadUrl };
+}
+
+async function commitUploadedAsset(body,currentUser) {
+  const day = String(body.day || '');
+  const assetId = String(body.assetId || '').toLowerCase();
+  const capturedAt = body.capturedAt ? new Date(body.capturedAt) : new Date(`${day}T12:00:00`);
+  const files = Array.isArray(body.files) ? body.files : [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400,'Invalid upload day');
+  if (!/^[a-f0-9]{16,64}$/.test(assetId)) throw new HttpError(400,'Invalid asset id');
+  if (Number.isNaN(capturedAt.getTime())) throw new HttpError(400,'Invalid capture time');
+  if (!files.length || files.length > 2) throw new HttpError(400,'Invalid upload file set');
+
+  const entryId = `upload:${assetId}`;
+  const pairIds = new Set();
+  const media = files.map((file,index) => {
+    const meta = validateUploadMeta({
+      ...file,
+      day,
+      assetId,
+      capturedAt:capturedAt.toISOString()
+    });
+    const prefix = `uploads/${day}/${assetId}/`;
+    const storagePath = String(file.storagePath || '');
+    if (!storagePath.startsWith(prefix) || storagePath.includes('..')) throw new HttpError(400,'Invalid storage path');
+    if (meta.pairId) pairIds.add(meta.pairId);
+    return {
+      id:`upload:${assetId}:${meta.kind}`,
+      entry_id:entryId,
+      storage_path:storagePath,
+      original_path:storagePath,
+      mime_type:meta.mimeType,
+      captured_at:capturedAt.toISOString(),
+      sort_order:index,
+      media_kind:meta.kind,
+      pair_id:meta.pairId,
+      source_name:meta.fileName,
+      file_size:meta.size
+    };
+  });
+
+  const kinds = new Set(media.map(x => x.media_kind));
+  if (kinds.has('live_motion') && !kinds.has('live_still')) throw new HttpError(400,'Live Photo still is missing');
+  if (kinds.has('live_still') && kinds.has('live_motion') && pairIds.size !== 1) throw new HttpError(400,'Live Photo pair mismatch');
+
+  await rdbUpsert('garden_entries',[{
+    id:entryId,
+    ts:capturedAt.getTime(),
+    day,
+    month_key:day.slice(0,7),
+    content:'',
+    author:currentUser.user,
+    deleted_at:null,
+    deleted_by:null,
+    source_path:'quick-upload',
+    updated_at:new Date().toISOString()
+  }]);
+  await rdbUpsert('garden_media',media);
+  return { entryId, day, files:media.length, live:kinds.has('live_motion') };
 }
 
 const SITE_ASSET_NAMES = new Set(['hero-main.webp','world-section.webp','visual-reference.webp']);
@@ -263,6 +422,13 @@ async function router(req,res) {
   }
 
   const currentUser = requireSession(req);
+
+  if (req.method === 'POST' && path === '/uploads/sign') {
+    return json(res,200,{ok:true,data:await createUploadSignature(await readJson(req))});
+  }
+  if (req.method === 'POST' && path === '/uploads/commit') {
+    return json(res,200,{ok:true,data:await commitUploadedAsset(await readJson(req),currentUser)});
+  }
 
   if (req.method === 'POST' && path === '/site-assets') {
     return json(res,200,{ok:true,data:await uploadSiteAsset(req,url,currentUser)});
