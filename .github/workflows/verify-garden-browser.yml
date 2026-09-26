@@ -169,6 +169,37 @@ jobs:
             if (home.sceneImages.length < 2 || home.sceneImages.some(x => !x.src || !x.complete || x.naturalWidth < 1)) throw new Error('Homepage Hero image missing');
             if (home.worldHidden !== false || !home.world?.complete || home.world.naturalWidth < 1) throw new Error('Homepage second scene missing');
 
+            await page.goto(site + '/upload.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            await page.waitForSelector('#picker', { timeout: 15000 });
+            const pickerState = await page.evaluate(() => {
+              const input=document.querySelector('#picker');
+              return {multiple:input?.multiple,accept:input?.accept||'',hasUploadButton:Boolean(document.querySelector('#uploadAll'))};
+            });
+            console.log('Quick upload browser acceptance:', JSON.stringify(pickerState));
+            if (!pickerState.multiple || !pickerState.accept.includes('.mov') || !pickerState.hasUploadButton) {
+              throw new Error('Quick upload picker is not configured for multi-select Live Photos');
+            }
+            await page.setInputFiles('#picker', [
+              {
+                name:'IMG_9001.jpg',
+                mimeType:'image/jpeg',
+                buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
+              },
+              {
+                name:'IMG_9001.mov',
+                mimeType:'video/quicktime',
+                buffer:Buffer.from('synthetic-live-photo-motion')
+              }
+            ]);
+            await page.waitForFunction(() => document.querySelector('#summary')?.textContent?.includes('1 个 Live Photo'), null, {timeout:15000});
+            const uploadPreview=await page.evaluate(()=>({
+              summary:document.querySelector('#summary')?.textContent||'',
+              days:document.querySelectorAll('.day').length,
+              liveBadges:document.querySelectorAll('.live').length
+            }));
+            console.log('Quick upload pairing acceptance:',JSON.stringify(uploadPreview));
+            if(uploadPreview.liveBadges !== 1 || uploadPreview.days < 1) throw new Error('Live Photo pair was not detected');
+
             // The visual-asset manager is intentionally unlinked and Evie-only.
             await page.goto(site + '/assets-admin.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
             await page.waitForSelector('#grid .card', { timeout: 15000 });
