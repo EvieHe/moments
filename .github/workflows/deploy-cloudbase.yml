@@ -202,7 +202,50 @@ jobs:
             -H "Authorization: Bearer $CLOUDBASE_APIKEY" >/dev/null || true
           tcb db execute -e "$CLOUDBASE_ENV_ID" --sql "delete from public.garden_entries where id='upload:$ASSET_ID'" --json >/dev/null || true
 
-          echo "Theo Garden Web login, monthly read, signed upload, commit, and readback succeeded."
+          LIVE_ASSET_ID="$(printf 'garden-live-%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-40)"
+          printf 'synthetic-live-photo-motion' > /tmp/garden-smoke.mov
+          MOV_SIZE="$(wc -c < /tmp/garden-smoke.mov | tr -d ' ')"
+
+          curl --fail --silent --show-error "$API_BASE/uploads/sign" \
+            -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d "{\"day\":\"2099-12-30\",\"capturedAt\":\"2099-12-30T09:00:00+07:00\",\"assetId\":\"$LIVE_ASSET_ID\",\"pairId\":\"$LIVE_ASSET_ID\",\"kind\":\"live_still\",\"fileName\":\"IMG_9001.jpg\",\"mimeType\":\"image/jpeg\",\"size\":$FILE_SIZE}" \
+            -o /tmp/live-still-sign.json
+          STILL_URL="$(jq -r '.data.uploadUrl' /tmp/live-still-sign.json)"
+          STILL_PATH="$(jq -r '.data.storagePath' /tmp/live-still-sign.json)"
+          curl --fail --silent --show-error -X PUT "$STILL_URL" -H 'Content-Type: image/jpeg' --data-binary @/tmp/garden-smoke.jpg >/dev/null
+
+          curl --fail --silent --show-error "$API_BASE/uploads/sign" \
+            -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d "{\"day\":\"2099-12-30\",\"capturedAt\":\"2099-12-30T09:00:00+07:00\",\"assetId\":\"$LIVE_ASSET_ID\",\"pairId\":\"$LIVE_ASSET_ID\",\"kind\":\"live_motion\",\"fileName\":\"IMG_9001.mov\",\"mimeType\":\"video/quicktime\",\"size\":$MOV_SIZE}" \
+            -o /tmp/live-motion-sign.json
+          MOTION_URL="$(jq -r '.data.uploadUrl' /tmp/live-motion-sign.json)"
+          MOTION_PATH="$(jq -r '.data.storagePath' /tmp/live-motion-sign.json)"
+          curl --fail --silent --show-error -X PUT "$MOTION_URL" -H 'Content-Type: video/quicktime' --data-binary @/tmp/garden-smoke.mov >/dev/null
+
+          curl --fail --silent --show-error "$API_BASE/uploads/commit" \
+            -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d "{\"assetId\":\"$LIVE_ASSET_ID\",\"day\":\"2099-12-30\",\"capturedAt\":\"2099-12-30T09:00:00+07:00\",\"files\":[{\"kind\":\"live_still\",\"pairId\":\"$LIVE_ASSET_ID\",\"storagePath\":\"$STILL_PATH\",\"fileName\":\"IMG_9001.jpg\",\"mimeType\":\"image/jpeg\",\"size\":$FILE_SIZE},{\"kind\":\"live_motion\",\"pairId\":\"$LIVE_ASSET_ID\",\"storagePath\":\"$MOTION_PATH\",\"fileName\":\"IMG_9001.mov\",\"mimeType\":\"video/quicktime\",\"size\":$MOV_SIZE}]}" \
+            -o /tmp/live-commit.json
+          jq -e '.ok == true and .data.files == 2 and .data.live == true' /tmp/live-commit.json >/dev/null
+
+          curl --fail --silent --show-error "$API_BASE/notes?day=2099-12-30" \
+            -H "Authorization: Bearer $TOKEN" -o /tmp/live-read.json
+          jq -e --arg id "upload:$LIVE_ASSET_ID" '.items | any(.id == $id and (.images | length) == 1 and .imageMeta[0].kind == "live_still" and (.imageMeta[0].motion.url | type == "string"))' /tmp/live-read.json >/dev/null
+
+          for P in "$STILL_PATH" "$MOTION_PATH"; do
+            curl --silent --show-error -X DELETE \
+              "https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com/v1/storages/object/garden-media/$P" \
+              -H "Authorization: Bearer $CLOUDBASE_APIKEY" >/dev/null || true
+          done
+          tcb db execute -e "$CLOUDBASE_ENV_ID" --sql "delete from public.garden_entries where id='upload:$LIVE_ASSET_ID'" --json >/dev/null || true
+
+          echo "Theo Garden Web login, monthly read, normal upload, and Live Photo pair round-trip succeeded."
 
       - name: Smoke test Theo Garden private backend
         if: steps.credential.outputs.ready == 'true'
