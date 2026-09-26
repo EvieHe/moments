@@ -141,14 +141,33 @@ jobs:
             // assets are uploaded; it falls back to the checked-in Hero.
             await page.goto(site + '/index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
             await page.waitForSelector('#gardenTitle', { timeout: 15000 });
+            await page.waitForFunction(() => {
+              const hero=[...document.querySelectorAll('[data-scene-image]')];
+              const world=document.querySelector('#worldScene');
+              const wrap=document.querySelector('#worldSceneWrap');
+              return hero.length >= 2
+                && hero.every(img => (img.currentSrc || img.src).includes('/garden-site-assets/hero-main.webp') && img.complete && img.naturalWidth > 0)
+                && wrap && !wrap.hidden
+                && world && (world.currentSrc || world.src).includes('/garden-site-assets/world-section.webp')
+                && world.complete && world.naturalWidth > 0;
+            }, null, { timeout: 20000 });
             const home = await page.evaluate(() => ({
               title: document.querySelector('#gardenTitle')?.textContent?.replace(/\s+/g,' ').trim(),
-              sceneImages: [...document.querySelectorAll('[data-scene-image]')].map(x => x.getAttribute('src')),
-              worldHidden: document.querySelector('#worldSceneWrap')?.hidden
+              sceneImages: [...document.querySelectorAll('[data-scene-image]')].map(x => ({
+                src:x.currentSrc||x.src,
+                naturalWidth:x.naturalWidth,
+                complete:x.complete
+              })),
+              worldHidden: document.querySelector('#worldSceneWrap')?.hidden,
+              world: (() => {
+                const x=document.querySelector('#worldScene');
+                return x ? {src:x.currentSrc||x.src,naturalWidth:x.naturalWidth,complete:x.complete} : null;
+              })()
             }));
             console.log('Homepage browser acceptance:', JSON.stringify(home));
             if (!home.title?.includes('THEO')) throw new Error('Homepage Hero copy missing');
-            if (home.sceneImages.length < 2 || home.sceneImages.some(x => !x)) throw new Error('Homepage scene image missing');
+            if (home.sceneImages.length < 2 || home.sceneImages.some(x => !x.src || !x.complete || x.naturalWidth < 1)) throw new Error('Homepage Hero image missing');
+            if (home.worldHidden !== false || !home.world?.complete || home.world.naturalWidth < 1) throw new Error('Homepage second scene missing');
 
             // The visual-asset manager is intentionally unlinked and Evie-only.
             await page.goto(site + '/assets-admin.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
