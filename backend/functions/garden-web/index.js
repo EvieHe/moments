@@ -285,9 +285,10 @@ async function createUploadSignature(body) {
     console.error('Failed to sign Garden upload', error);
     throw new HttpError(502,'Could not prepare upload');
   }
-  const baseUrl = signed?.url || signed?.fullSignedURL || signed?.fullSignedUrl;
+  const rawUrl = signed?.url || signed?.fullSignedURL || signed?.fullSignedUrl;
   const token = signed?.token;
-  if (!baseUrl || !token) throw new HttpError(502,'Upload signature missing');
+  if (!rawUrl || !token) throw new HttpError(502,'Upload signature missing');
+  const baseUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : new URL(rawUrl, GATEWAY).toString();
   const uploadUrl = `${baseUrl}${baseUrl.includes('?')?'&':'?'}token=${encodeURIComponent(token)}`;
   return { ...meta, capturedAt:meta.capturedAt?.toISOString() || null, storagePath, uploadUrl };
 }
