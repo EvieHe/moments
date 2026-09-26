@@ -169,14 +169,40 @@ jobs:
             -H "Authorization: Bearer $TOKEN" -o /tmp/garden-web-notes.json
           jq -e '.source == "cloudbase" and (.items | type == "array")' /tmp/garden-web-notes.json >/dev/null
 
+          ASSET_ID="$(printf 'garden-upload-%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-40)"
+          printf '%s' '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9k=' | base64 --decode > /tmp/garden-smoke.jpg
+          FILE_SIZE="$(wc -c < /tmp/garden-smoke.jpg | tr -d ' ')"
+
           curl --fail --silent --show-error "$API_BASE/uploads/sign" \
             -X POST \
             -H "Authorization: Bearer $TOKEN" \
             -H 'Content-Type: application/json' \
-            -d '{"day":"2026-09-26","capturedAt":"2026-09-26T09:00:00+07:00","assetId":"0123456789abcdef0123456789abcdef01234567","kind":"photo","fileName":"smoke.jpg","mimeType":"image/jpeg","size":1024}' \
+            -d "{\"day\":\"2099-12-31\",\"capturedAt\":\"2099-12-31T09:00:00+07:00\",\"assetId\":\"$ASSET_ID\",\"kind\":\"photo\",\"fileName\":\"smoke.jpg\",\"mimeType\":\"image/jpeg\",\"size\":$FILE_SIZE}" \
             -o /tmp/garden-upload-sign.json
-          jq -e '.ok == true and (.data.uploadUrl | type == "string") and (.data.storagePath | startswith("uploads/2026-09-26/"))' /tmp/garden-upload-sign.json >/dev/null
-          echo "Theo Garden Web login, monthly read, and signed upload preparation succeeded."
+          jq -e '.ok == true and (.data.uploadUrl | type == "string") and (.data.storagePath | startswith("uploads/2099-12-31/"))' /tmp/garden-upload-sign.json >/dev/null
+
+          UPLOAD_URL="$(jq -r '.data.uploadUrl' /tmp/garden-upload-sign.json)"
+          STORAGE_PATH="$(jq -r '.data.storagePath' /tmp/garden-upload-sign.json)"
+          curl --fail --silent --show-error -X PUT "$UPLOAD_URL" -H 'Content-Type: image/jpeg' --data-binary @/tmp/garden-smoke.jpg -o /tmp/garden-upload-result.json
+
+          curl --fail --silent --show-error "$API_BASE/uploads/commit" \
+            -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d "{\"assetId\":\"$ASSET_ID\",\"day\":\"2099-12-31\",\"capturedAt\":\"2099-12-31T09:00:00+07:00\",\"files\":[{\"kind\":\"photo\",\"storagePath\":\"$STORAGE_PATH\",\"fileName\":\"smoke.jpg\",\"mimeType\":\"image/jpeg\",\"size\":$FILE_SIZE}]}" \
+            -o /tmp/garden-upload-commit.json
+          jq -e '.ok == true and .data.files == 1 and .data.live == false' /tmp/garden-upload-commit.json >/dev/null
+
+          curl --fail --silent --show-error "$API_BASE/notes?day=2099-12-31" \
+            -H "Authorization: Bearer $TOKEN" -o /tmp/garden-upload-read.json
+          jq -e --arg id "upload:$ASSET_ID" '.items | any(.id == $id and (.images | length) == 1)' /tmp/garden-upload-read.json >/dev/null
+
+          curl --silent --show-error -X DELETE \
+            "https://${CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com/v1/storages/object/garden-media/$STORAGE_PATH" \
+            -H "Authorization: Bearer $CLOUDBASE_APIKEY" >/dev/null || true
+          tcb db execute -e "$CLOUDBASE_ENV_ID" --sql "delete from public.garden_entries where id='upload:$ASSET_ID'" --json >/dev/null || true
+
+          echo "Theo Garden Web login, monthly read, signed upload, commit, and readback succeeded."
 
       - name: Smoke test Theo Garden private backend
         if: steps.credential.outputs.ready == 'true'
