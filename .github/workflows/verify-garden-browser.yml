@@ -171,15 +171,23 @@ jobs:
 
             await page.goto(site + '/upload.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
             await page.waitForSelector('#picker', { timeout: 15000 });
+            await page.waitForSelector('#livePicker', { timeout: 15000 });
             const pickerState = await page.evaluate(() => {
-              const input=document.querySelector('#picker');
-              return {multiple:input?.multiple,accept:input?.accept||'',hasUploadButton:Boolean(document.querySelector('#uploadAll'))};
+              const photos=document.querySelector('#picker');
+              const live=document.querySelector('#livePicker');
+              return {
+                photosMultiple:photos?.multiple,
+                photosAccept:photos?.accept||'',
+                liveMultiple:live?.multiple,
+                liveAccept:live?.accept||'',
+                hasUploadButton:Boolean(document.querySelector('#uploadAll'))
+              };
             });
             console.log('Quick upload browser acceptance:', JSON.stringify(pickerState));
-            if (!pickerState.multiple || !pickerState.accept.includes('.mov') || !pickerState.hasUploadButton) {
-              throw new Error('Quick upload picker is not configured for multi-select Live Photos');
+            if (!pickerState.photosMultiple || !pickerState.liveMultiple || !pickerState.liveAccept.includes('.mov') || !pickerState.hasUploadButton) {
+              throw new Error('Quick upload photo/live pickers are not configured correctly');
             }
-            await page.setInputFiles('#picker', [
+            await page.setInputFiles('#livePicker', [
               {
                 name:'IMG_9001.jpg',
                 mimeType:'image/jpeg',
