@@ -1,7 +1,52 @@
 {
-  "envId": "${CLOUDBASE_ENV_ID}",
-  "framework": {
-    "name": "moments",
-    "plugins": {}
-  }
+  "envId": "moments1-d0ginpt1r80945f2c",
+  "functionRoot": "./backend/functions",
+  "database": {
+    "type": "postgresql",
+    "migrations": "./cloudbase/migrations"
+  },
+  "functions": [
+    {
+      "name": "moments-api",
+      "type": "HTTP",
+      "runtime": "Nodejs20.19",
+      "timeout": 60,
+      "memorySize": 512,
+      "buildStrategy": "zip",
+      "installDependency": true,
+      "public": true,
+      "gatewayPath": "/moments",
+      "envVariables": {
+        "NODE_ENV": "production",
+        "CLOUDBASE_ENV_ID": "moments1-d0ginpt1r80945f2c",
+        "CLOUDBASE_APIKEY": "{{env.CLOUDBASE_APIKEY}}"
+      },
+      "ignore": [
+        ".git/**",
+        "README.md"
+      ]
+    },
+    {
+      "name": "garden-web",
+      "type": "HTTP",
+      "runtime": "Nodejs20.19",
+      "timeout": 60,
+      "memorySize": 512,
+      "buildStrategy": "zip",
+      "installDependency": true,
+      "public": true,
+      "gatewayPath": "/garden-api",
+      "envVariables": {
+        "NODE_ENV": "production",
+        "CLOUDBASE_ENV_ID": "moments1-d0ginpt1r80945f2c",
+        "CLOUDBASE_APIKEY": "{{env.CLOUDBASE_APIKEY}}",
+        "GARDEN_SITE_PASS": "{{env.GARDEN_SITE_PASS}}",
+        "GARDEN_SESSION_SECRET": "{{env.GARDEN_SESSION_SECRET}}"
+      },
+      "ignore": [
+        ".git/**",
+        "README.md"
+      ]
+    }
+  ]
 }
