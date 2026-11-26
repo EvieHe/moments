@@ -1,44 +1,46 @@
-# 恋恋笔记本 · Lianlian
+# Moments · 本地优先 iOS App
 
-独立的原生 iOS SwiftUI 本地记录与打卡 MVP。位于 moments 仓库的独立目录与独立开发分支中，不读取 CloudBase、不需要登录。
+独立的原生 SwiftUI 版本，位于 moments 仓库的 moments-local 目录，不连接 CloudBase。与 ios/Moments 里的旧云端客户端互不影响。
 
 ## 功能
-
-- 日历：照片圆形日期、有记录的日子、独立每日打卡
-- 时光：按时间倒序浏览照片与文字
-- 记录：文字、日期、心情、最多 5 张照片；支持编辑和删除
-- 本地持久化：Application Support/Lianlian/notebook.json 和 Photos/*.jpg
-- 备份：将全部文字、打卡和照片打包成 .lianlian 文件；支持导入恢复（覆盖当前数据）
-
-设计遵循 theo-garden 中的 Diary 规范：奶油纸、宋体大标题、胶片照片、克制留白、无卡片仪表盘和无多余说明。
+- 文字、照片、心情、日期记录，支持编辑和删除
+- 日历：圆形照片预览、每日手动打卡、双方打卡标记
+- 时光：按时间翻阅全部记录
+- 离线保存：Application Support/Moments 里的 notebook.json 与 Photos/*.jpg
+- 备份：将整本笔记打包为 .moments 文件，通过系统分享或文件选择恢复
+- 靠近同步：两台 iPhone 手动发现、邀请、确认，双向交换记录、照片、打卡与删除标记
 
 ## 运行
 
-需要 macOS、Xcode 16+、XcodeGen：
+需要 macOS、Xcode 16+ 和 XcodeGen：
 
 ~~~bash
-brew install xcodegen
-cd lianlian
+git checkout feat/moments-nearby-sync
+cd moments-local
 xcodegen generate
-open Lianlian.xcodeproj
+open MomentsLocal.xcodeproj
 ~~~
 
-在 Xcode 中选择 iOS 17+ 模拟器运行。模拟器不需要 Developer Program 会员。真机运行时按 Xcode 的 Signing & Capabilities 选择自己的开发团队。
+选择 Moments scheme，在 iOS 17+ 模拟器运行。iPhone 真机测试必须允许「本地网络」权限；双方进入「靠近同步」并保持应用前台。无需账号、后端、CloudBase 或网络服务器。
 
-纯本地模式无需配置账号、服务器、API Key 或 CloudBase 环境变量。
+## 同步规则
 
-## 边界与数据
+- 两台设备需要人工确认连接，MCSession 使用 required encryption。
+- 首次同步后，笔记本绑定此设备作为唯一伙伴，防止误将回忆发送给新设备。
+- 记录以 UUID + 作者设备 + 本地递增版本标识；只能编辑自己创建的记录，解决并发写入冲突。
+- 删除标记会同步且不让旧数据复活；打卡以每台设备分别记录。第二个人的打卡在日历中以空心点表示。
+- 只打包对端缺少的记录版本和照片；支持重复同步及断线重试的幂等合并。
+- 单次包最多 60MB 缺失照片、85MB 总资源。较大的图库以后改为分块文件传输。
+- 无自动后台同步、无服务器、无云端备份。身份识别仅基于首次人工确认和持久设备标识，不包含独立的公钥签名验证，不能用于强安全信任场景。
+- 恢复备份会重置配对与本地作者归属；不要在仍有未同步数据时进行恢复。
+- 原旧工程恋恋笔记本与此版本使用不同 Bundle ID，需要通过旧版备份导入而不是自动继承数据。
 
-- 首版是单设备个人笔记本；没有跨设备自动同步，也没有情侣双方实时共写
-- 手动打卡独立于记录，允许同一天多条记录
-- 删除 App 会丢失 App 私有目录数据；请在设置中定期导出备份
-- 图片压缩为最长边 1800px 的 JPEG，因此原始 Live Photo/原图元数据不会原样保留
-- 本地文件没有做额外端到端加密，设备访问保护依赖 iOS 系统
-
-## 验证
+## 测试
 
 ~~~bash
-xcodebuild -project Lianlian.xcodeproj -scheme Lianlian -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project MomentsLocal.xcodeproj -scheme Moments \
+  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+  CODE_SIGNING_ALLOWED=NO build
 ~~~
 
-单元测试覆盖保存重启、编辑删除、打卡持久化及照片备份恢复。
+CI 覆盖存储、删除、去重、图片增量同步和打卡合并。蓝牙 / Wi-Fi 实际发现、授权以及弱网场景仍须用两台真实 iPhone 验收。
