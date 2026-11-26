@@ -1,6 +1,6 @@
 import XCTest
 import UIKit
-@testable import Lianlian
+@testable import Moments
 
 @MainActor
 final class NotebookStoreTests: XCTestCase {
