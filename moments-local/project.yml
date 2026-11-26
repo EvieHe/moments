@@ -1,4 +1,4 @@
-name: Lianlian
+name: MomentsLocal
 options:
   bundleIdPrefix: com.eviehe
   deploymentTarget:
@@ -6,33 +6,33 @@ options:
 settings:
   base:
     SWIFT_VERSION: 5.0
-    MARKETING_VERSION: 0.1.0
-    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 0.2.0
+    CURRENT_PROJECT_VERSION: 2
 targets:
-  Lianlian:
+  Moments:
     type: application
     platform: iOS
     sources:
-      - Lianlian
+      - Moments
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.lianlian
-        PRODUCT_NAME: Lianlian
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: "恋恋笔记本"
+        PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.moments.local
+        PRODUCT_NAME: Moments
+        INFOPLIST_FILE: Moments/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
     scheme:
       testTargets:
-        - LianlianTests
-  LianlianTests:
+        - MomentsTests
+  MomentsTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - LianlianTests
+      - MomentsTests
     dependencies:
-      - target: Lianlian
+      - target: Moments
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.lianlian.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.moments.local.tests
         GENERATE_INFOPLIST_FILE: YES
