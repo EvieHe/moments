@@ -195,7 +195,7 @@ struct CalendarScreen: View {
     private var calendarDays: [Date?] {
         let cal = Calendar.current
         guard let range = cal.range(of: .day, in: .month, for: month) else { return [] }
-        let leading = (cal.component(.weekday, from: month) - cal.firstWeekday + 7) % 7
+        let leading = (cal.component(.weekday, from: month) - 1 + 7) % 7
         var days = [Date?](repeating: nil, count: leading)
         for d in range { days.append(cal.date(byAdding: .day, value: d - 1, to: month)) }
         return days
