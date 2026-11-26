@@ -50,7 +50,7 @@ struct NotebookSettings: View {
                 }
 
                 Spacer()
-                Text("只保存在这台设备")
+                Text("本地保存 · 可近距离同步")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Paper.quiet)
                     .frame(maxWidth: .infinity)
