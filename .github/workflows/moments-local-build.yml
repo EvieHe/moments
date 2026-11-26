@@ -1,11 +1,11 @@
-name: Build Lianlian
+name: Build Moments
 on:
   push:
     branches:
-      - feat/lianlian-notebook-local-mvp
+      - feat/moments-nearby-sync
     paths:
-      - 'lianlian/**'
-      - '.github/workflows/lianlian-build.yml'
+      - 'moments-local/**'
+      - '.github/workflows/moments-local-build.yml'
   workflow_dispatch:
 
 jobs:
@@ -17,25 +17,25 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
-        working-directory: lianlian
+        working-directory: moments-local
         run: xcodegen generate
       - name: Build iOS Simulator
-        working-directory: lianlian
+        working-directory: moments-local
         run: |
-          xcodebuild -project Lianlian.xcodeproj -scheme Lianlian \
+          xcodebuild -project MomentsLocal.xcodeproj -scheme Moments \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build
       - name: Unit tests
-        working-directory: lianlian
+        working-directory: moments-local
         run: |
           set -euo pipefail
           RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
           DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | startswith("iPhone"))][0].identifier')"
           test -n "$RUNTIME" && test "$RUNTIME" != null
           test -n "$DEVICE" && test "$DEVICE" != null
-          UDID="$(xcrun simctl create Lianlian-CI "$DEVICE" "$RUNTIME")"
+          UDID="$(xcrun simctl create Moments-CI "$DEVICE" "$RUNTIME")"
           trap 'xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true; xcrun simctl delete "$UDID" >/dev/null 2>&1 || true' EXIT
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
-          xcodebuild -project Lianlian.xcodeproj -scheme Lianlian \
+          xcodebuild -project MomentsLocal.xcodeproj -scheme Moments \
             -destination "platform=iOS Simulator,id=$UDID" CODE_SIGNING_ALLOWED=NO test
