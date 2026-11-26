@@ -141,4 +141,19 @@ final class NotebookStoreTests: XCTestCase {
     }
 
 
+    func testPairingWillNotSilentlyReplaceExistingPartner() throws {
+        let aRoot = directory(), bRoot = directory(), cRoot = directory()
+        defer {
+            for root in [aRoot, bRoot, cRoot] { try? FileManager.default.removeItem(at: root) }
+        }
+        let a = NotebookStore(rootURL: aRoot)
+        let b = NotebookStore(rootURL: bRoot)
+        let c = NotebookStore(rootURL: cRoot)
+        try a.save(text: "只分享给 B", date: .now, mood: nil)
+        try b.applySyncPayload(a.makeSyncPayload(for: b.inventory()), expectedDeviceID: a.deviceID)
+        try a.applySyncPayload(b.makeSyncPayload(for: a.inventory()), expectedDeviceID: b.deviceID)
+        XCTAssertEqual(a.linkedPeerID, b.deviceID)
+        XCTAssertThrowsError(try a.makeSyncPayload(for: c.inventory()))
+    }
+
 }
