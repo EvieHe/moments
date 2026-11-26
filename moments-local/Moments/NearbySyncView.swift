@@ -16,7 +16,6 @@ struct NearbySyncView: View {
                     Image(systemName: coordinator.isFinished ? "checkmark" : "arrow.left.arrow.right")
                         .font(.system(size: 18, weight: .ultraLight))
                         .foregroundStyle(Paper.accent)
-                        .symbolEffect(.replace, value: coordinator.isFinished)
                     deviceGlyph
                 }
                 .padding(.bottom, 38)
