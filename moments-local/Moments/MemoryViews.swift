@@ -64,6 +64,7 @@ struct MemoryExcerpt: View {
 struct MemoryTimeline: View {
     @EnvironmentObject private var store: NotebookStore
     @Binding var focusedEntry: MemoryEntry?
+    @Binding var showingNearby: Bool
 
     var body: some View {
         ScrollView {
@@ -73,9 +74,17 @@ struct MemoryTimeline: View {
                         .font(Paper.display(43))
                         .foregroundStyle(Paper.ink)
                     Spacer()
-                    Text(String(format: "%02d", store.entries.count))
-                        .font(.system(size: 12, weight: .light, design: .serif))
-                        .foregroundStyle(Paper.quiet)
+                    Button {
+                        NotebookFeedback.softImpact()
+                        showingNearby = true
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 19, weight: .ultraLight))
+                            .foregroundStyle(Paper.ink)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(PaperPressStyle())
+                    .accessibilityLabel("靠近同步")
                 }
                 .padding(.top, 30)
                 .padding(.bottom, 12)
@@ -174,10 +183,14 @@ struct EntryDetail: View {
                         .tint(Paper.ink)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("编辑") { isEditing = true }
-                        .tint(Paper.ink)
+                    if let entry, store.canEdit(entry) {
+                        Button("编辑") { isEditing = true }
+                            .tint(Paper.ink)
+                    }
                     Menu {
-                        Button("删除记录", role: .destructive) { confirmDelete = true }
+                        if let entry, store.canEdit(entry) {
+                            Button("删除记录", role: .destructive) { confirmDelete = true }
+                        }
                     } label: {
                         Image(systemName: "ellipsis")
                             .foregroundStyle(Paper.ink)
