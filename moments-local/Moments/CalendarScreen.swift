@@ -5,6 +5,7 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selectedDay: Date
     @Binding var focusedEntry: MemoryEntry?
+    @Binding var showingNearby: Bool
     @State private var month = Calendar.current.notebookMonthStart(.now)
     @State private var monthDirection = 1
     @Namespace private var selectionNamespace
@@ -41,10 +42,17 @@ struct CalendarScreen: View {
                 .font(Paper.display(27))
                 .foregroundStyle(Paper.ink)
             Spacer()
-            Text("LIANLIAN")
-                .font(.system(size: 10, weight: .light, design: .serif))
-                .tracking(3.0)
-                .foregroundStyle(Paper.quiet)
+            Button {
+                NotebookFeedback.softImpact()
+                showingNearby = true
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 19, weight: .ultraLight))
+                    .foregroundStyle(Paper.ink)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(PaperPressStyle())
+            .accessibilityLabel("靠近同步")
         }
         .padding(.bottom, 18)
     }
@@ -150,9 +158,16 @@ struct CalendarScreen: View {
                             .offset(y: 4)
                     }
                 }
-                Circle()
-                    .fill(checked ? Paper.accent : (todayEntries.isEmpty ? .clear : Paper.quiet.opacity(0.65)))
-                    .frame(width: 4, height: 4)
+                HStack(spacing: 3) {
+                    Circle()
+                        .fill(checked ? Paper.accent : (todayEntries.isEmpty ? .clear : Paper.quiet.opacity(0.65)))
+                        .frame(width: 4, height: 4)
+                    if store.partnerChecked(date) {
+                        Circle()
+                            .strokeBorder(Paper.accent, lineWidth: 1)
+                            .frame(width: 4, height: 4)
+                    }
+                }
             }
         }
         .buttonStyle(PaperPressStyle(scale: 0.93))
