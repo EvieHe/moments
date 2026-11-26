@@ -11,6 +11,18 @@
     <key>LSRequiresIPhoneOS</key><true/>
     <key>UILaunchScreen</key><dict/>
     <key>NSLocalNetworkUsageDescription</key><string>用于与附近的 iPhone 直接交换 Moments 记录与照片，不经过服务器。</string>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+      <dict>
+        <key>UTTypeIdentifier</key><string>com.eviehe.moments.backup</string>
+        <key>UTTypeDescription</key><string>Moments Backup</string>
+        <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        <key>UTTypeTagSpecification</key>
+        <dict>
+          <key>public.filename-extension</key><array><string>moments</string></array>
+        </dict>
+      </dict>
+    </array>
     <key>NSBonjourServices</key><array><string>_moments-note._tcp</string></array>
 </dict>
 </plist>
