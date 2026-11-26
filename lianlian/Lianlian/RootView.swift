@@ -2,10 +2,18 @@ import SwiftUI
 
 private enum NotebookPage: String {
     case calendar, memories
+    private func selectPage(_ next: NotebookPage) {
+        guard page != next else { return }
+        NotebookFeedback.selection()
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+            page = next
+        }
+    }
 }
 
 struct NotebookRoot: View {
     @EnvironmentObject private var store: NotebookStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page: NotebookPage = .calendar
     @State private var selectedDay = Date()
     @State private var creating = false
@@ -19,10 +27,13 @@ struct NotebookRoot: View {
                 switch page {
                 case .calendar:
                     CalendarScreen(selectedDay: $selectedDay, focusedEntry: $focusedEntry)
+                        .transition(.opacity.combined(with: .offset(y: 7)))
                 case .memories:
                     MemoryTimeline(focusedEntry: $focusedEntry)
+                        .transition(.opacity.combined(with: .offset(y: 7)))
                 }
             }
+            .id(page)
             .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 84) }
 
             navigation
@@ -49,7 +60,7 @@ struct NotebookRoot: View {
     private var navigation: some View {
         HStack(alignment: .center, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) { page = .calendar }
+                selectPage(.calendar)
             } label: {
                 Label("日历", systemImage: page == .calendar ? "calendar" : "calendar")
                     .font(.system(size: 14, weight: page == .calendar ? .medium : .regular))
@@ -57,7 +68,10 @@ struct NotebookRoot: View {
                     .frame(maxWidth: .infinity)
             }
 
-            Button { creating = true } label: {
+            Button {
+                NotebookFeedback.softImpact()
+                creating = true
+            } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 22, weight: .ultraLight))
                     .foregroundStyle(Paper.canvas)
@@ -65,11 +79,12 @@ struct NotebookRoot: View {
                     .background(Paper.ink, in: Circle())
             }
             .accessibilityLabel("新建记录")
+            .buttonStyle(PaperPressStyle(scale: 0.91))
             .offset(y: -12)
             .frame(maxWidth: .infinity)
 
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) { page = .memories }
+                selectPage(.memories)
             } label: {
                 Label("时光", systemImage: "text.book.closed")
                     .font(.system(size: 14, weight: page == .memories ? .medium : .regular))
@@ -78,6 +93,7 @@ struct NotebookRoot: View {
             }
         }
         .labelStyle(.titleAndIcon)
+        .buttonStyle(PaperPressStyle())
         .padding(.horizontal, 12)
         .padding(.top, 15)
         .frame(height: 76, alignment: .top)
@@ -95,6 +111,7 @@ struct NotebookRoot: View {
                     .frame(width: 42, height: 42)
             }
             .accessibilityLabel("设置与备份")
+            .buttonStyle(PaperPressStyle())
             .offset(x: -7, y: -65)
         }
     }

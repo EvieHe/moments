@@ -2,9 +2,12 @@ import SwiftUI
 
 struct CalendarScreen: View {
     @EnvironmentObject private var store: NotebookStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selectedDay: Date
     @Binding var focusedEntry: MemoryEntry?
     @State private var month = Calendar.current.notebookMonthStart(.now)
+    @State private var monthDirection = 1
+    @Namespace private var selectionNamespace
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: 7)
     private let weekdays = ["日", "一", "二", "三", "四", "五", "六"]
@@ -16,7 +19,12 @@ struct CalendarScreen: View {
                 monthTitle
                 weekdayRow
                 monthGrid
+                    .id(Calendar.current.notebookDayKey(month))
+                    .transition(monthTransition)
+                    .simultaneousGesture(monthSwipe)
                 selectedDayMemories
+                    .id(Calendar.current.notebookDayKey(selectedDay))
+                    .transition(.opacity.combined(with: .offset(y: 10)))
             }
             .padding(.horizontal, 24)
             .padding(.top, 23)
@@ -24,6 +32,7 @@ struct CalendarScreen: View {
         }
         .scrollIndicators(.hidden)
         .background(Paper.background)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedDay)
     }
 
     private var header: some View {
@@ -62,15 +71,11 @@ struct CalendarScreen: View {
 
     private func monthButton(_ symbol: String, by amount: Int) -> some View {
         Button {
-            guard let newMonth = Calendar.current.date(byAdding: .month, value: amount, to: month) else { return }
-            withAnimation(.easeInOut(duration: 0.22)) {
-                month = newMonth
-                selectedDay = newMonth
-            }
+            changeMonth(by: amount)
         } label: {
             PlainIcon(name: symbol, size: 13)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PaperPressStyle())
     }
 
     private var weekdayRow: some View {
@@ -102,7 +107,11 @@ struct CalendarScreen: View {
         let selected = Calendar.current.isDate(date, inSameDayAs: selectedDay)
         let checked = store.isChecked(date)
         return Button {
-            withAnimation(.easeInOut(duration: 0.18)) { selectedDay = date }
+            guard !selected else { return }
+            NotebookFeedback.selection()
+            withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.82)) {
+                selectedDay = date
+            }
         } label: {
             VStack(spacing: 5) {
                 ZStack(alignment: .bottom) {
@@ -112,7 +121,7 @@ struct CalendarScreen: View {
                             .aspectRatio(1, contentMode: .fit)
                             .clipShape(Circle())
                             .overlay {
-                                Circle().strokeBorder(selected ? Paper.accent : .clear, lineWidth: 2)
+                                Circle().strokeBorder(Paper.canvas.opacity(0.88), lineWidth: 1)
                             }
                     } else {
                         Circle()
@@ -123,6 +132,13 @@ struct CalendarScreen: View {
                                     .font(Paper.display(16))
                                     .foregroundStyle(selected ? Paper.canvas : Paper.ink)
                             }
+                    }
+                    if selected {
+                        Circle()
+                            .strokeBorder(Paper.accent, lineWidth: 2)
+                            .padding(-3)
+                            .matchedGeometryEffect(id: "selectedDayRing", in: selectionNamespace)
+                            .allowsHitTesting(false)
                     }
                     if !todayEntries.isEmpty && todayEntries.contains(where: { !$0.photos.isEmpty }) {
                         Text(date.formatted(.dateTime.day()))
@@ -135,11 +151,11 @@ struct CalendarScreen: View {
                     }
                 }
                 Circle()
-                    .fill(checked ? Paper.accent : .clear)
+                    .fill(checked ? Paper.accent : (todayEntries.isEmpty ? .clear : Paper.quiet.opacity(0.65)))
                     .frame(width: 4, height: 4)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PaperPressStyle(scale: 0.93))
         .accessibilityLabel(Calendar.current.notebookDayKey(date) + (checked ? " 已打卡" : ""))
     }
 
@@ -158,8 +174,14 @@ struct CalendarScreen: View {
                 }
                 Spacer()
                 Button {
-                    do { try store.toggleCheckIn(for: selectedDay) }
-                    catch { store.message = error.localizedDescription }
+                    do {
+                        try store.toggleCheckIn(for: selectedDay)
+                        if store.isChecked(selectedDay) {
+                            NotebookFeedback.success()
+                        } else {
+                            NotebookFeedback.selection()
+                        }
+                    } catch { store.message = error.localizedDescription }
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: store.isChecked(selectedDay) ? "checkmark.circle.fill" : "circle")
@@ -171,8 +193,10 @@ struct CalendarScreen: View {
                     .padding(.horizontal, 13)
                     .padding(.vertical, 10)
                     .background(Paper.canvas, in: Capsule())
+                    .contentTransition(.symbolEffect(.replace))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PaperPressStyle(scale: 0.94))
+                .accessibilityLabel(store.isChecked(selectedDay) ? "取消打卡" : "打卡")
             }
             if dayEntries.isEmpty {
                 Text("这一天，还没有写下什么。")
@@ -184,12 +208,40 @@ struct CalendarScreen: View {
                     Button { focusedEntry = entry } label: {
                         MemoryExcerpt(entry: entry)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PaperPressStyle())
                     if entry.id != dayEntries.last?.id { Hairline() }
                 }
             }
         }
         .padding(.top, 12)
+    }
+
+    private var monthTransition: AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(x: CGFloat(monthDirection * 22))),
+            removal: .opacity.combined(with: .offset(x: CGFloat(-monthDirection * 22)))
+        )
+    }
+
+    private var monthSwipe: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > 64, abs(dx) > abs(dy) * 1.5 else { return }
+                changeMonth(by: dx < 0 ? 1 : -1)
+            }
+    }
+
+    private func changeMonth(by amount: Int) {
+        guard let next = Calendar.current.date(byAdding: .month, value: amount, to: month) else { return }
+        monthDirection = amount >= 0 ? 1 : -1
+        NotebookFeedback.selection()
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
+            month = next
+            selectedDay = next
+        }
     }
 
     private var calendarDays: [Date?] {

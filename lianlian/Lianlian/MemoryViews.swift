@@ -86,8 +86,11 @@ struct MemoryTimeline: View {
                         .foregroundStyle(Paper.quiet)
                         .padding(.top, 60)
                 }
-                ForEach(store.entries) { entry in
-                    Button { focusedEntry = entry } label: {
+                ForEach(Array(store.entries.enumerated()), id: \.element.id) { index, entry in
+                    Button {
+                        NotebookFeedback.softImpact()
+                        focusedEntry = entry
+                    } label: {
                         VStack(alignment: .leading, spacing: 16) {
                             HStack(alignment: .firstTextBaseline, spacing: 11) {
                                 Text(entry.date.formatted(.dateTime.day()))
@@ -101,7 +104,8 @@ struct MemoryTimeline: View {
                             MemoryExcerpt(entry: entry)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PaperPressStyle(scale: 0.985))
+                    .pageReveal(delay: min(Double(index) * 0.035, 0.18))
                     Hairline()
                 }
             }
@@ -119,6 +123,7 @@ struct EntryDetail: View {
     let entryID: UUID
     @State private var isEditing = false
     @State private var confirmDelete = false
+    @State private var preview: PhotoSelection?
 
     private var entry: MemoryEntry? { store.entries.first(where: { $0.id == entryID }) }
 
@@ -137,10 +142,18 @@ struct EntryDetail: View {
                                 .foregroundStyle(Paper.quiet)
                         }
                         ForEach(entry.photos, id: \.self) { name in
-                            LocalPhoto(filename: name, corner: 3)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: 220, maxHeight: 430)
-                                .clipped()
+                            Button {
+                                NotebookFeedback.softImpact()
+                                preview = PhotoSelection(filename: name)
+                            } label: {
+                                LocalPhoto(filename: name, corner: 3)
+                                    .frame(height: 310)
+                                    .frame(maxWidth: .infinity)
+                                    .clipped()
+                            }
+                            .buttonStyle(PaperPressStyle(scale: 0.99))
+                            .accessibilityLabel("查看照片")
+                            .pageReveal()
                         }
                         Text(entry.text)
                             .font(Paper.display(18))
@@ -170,6 +183,9 @@ struct EntryDetail: View {
                             .foregroundStyle(Paper.ink)
                     }
                 }
+            }
+            .fullScreenCover(item: $preview) { item in
+                PhotoLightbox(filename: item.filename)
             }
             .sheet(isPresented: $isEditing) {
                 if let entry {

@@ -5,6 +5,8 @@ import UIKit
 struct EntryEditor: View {
     @EnvironmentObject private var store: NotebookStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var textFocused: Bool
 
     let entry: MemoryEntry?
     @State private var text: String
@@ -48,6 +50,7 @@ struct EntryEditor: View {
                                 .allowsHitTesting(false)
                         }
                         TextEditor(text: $text)
+                            .focused($textFocused)
                             .font(Paper.display(18))
                             .foregroundStyle(Paper.ink)
                             .scrollContentBackground(.hidden)
@@ -61,7 +64,11 @@ struct EntryEditor: View {
                         HStack(spacing: 18) {
                             ForEach(NotebookMood.allCases) { item in
                                 Button {
-                                    mood = mood == item ? nil : item
+                                    NotebookFeedback.selection()
+                                    textFocused = false
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
+                                        mood = mood == item ? nil : item
+                                    }
                                 } label: {
                                     VStack(spacing: 6) {
                                         Text(item.symbol)
@@ -71,8 +78,9 @@ struct EntryEditor: View {
                                     }
                                     .foregroundStyle(mood == item ? Paper.accent : Paper.quiet)
                                     .frame(width: 46)
+                                    .scaleEffect(mood == item && !reduceMotion ? 1.12 : 1)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PaperPressStyle(scale: 0.93))
                             }
                         }
                     }
@@ -81,6 +89,7 @@ struct EntryEditor: View {
                 .padding(.bottom, 35)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .background(Paper.background)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -95,6 +104,7 @@ struct EntryEditor: View {
                             try store.save(text: text, date: date, mood: mood,
                                            keepingPhotos: keptPhotos, newPhotos: newPhotos,
                                            editing: entry)
+                            NotebookFeedback.success()
                             dismiss()
                         } catch { store.message = error.localizedDescription }
                     }
@@ -103,6 +113,11 @@ struct EntryEditor: View {
                     .disabled(isImporting || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                               && keptPhotos.isEmpty && newPhotos.isEmpty))
                     .accessibilityIdentifier("editor.save")
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") { textFocused = false }
+                        .foregroundStyle(Paper.accent)
                 }
             }
         }
@@ -126,7 +141,9 @@ struct EntryEditor: View {
                                     .frame(width: 135, height: 156)
                                     .clipped()
                             } onRemove: {
-                                keptPhotos.removeAll { $0 == name }
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                                    keptPhotos.removeAll { $0 == name }
+                                }
                             }
                         }
                         ForEach(Array(newPhotos.enumerated()), id: \.offset) { index, data in
@@ -143,7 +160,9 @@ struct EntryEditor: View {
                                 .frame(width: 135, height: 156)
                                 .clipped()
                             } onRemove: {
-                                newPhotos.remove(at: index)
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                                    newPhotos.remove(at: index)
+                                }
                             }
                         }
                     }
@@ -195,7 +214,10 @@ struct EntryEditor: View {
                 guard let raw = try await item.loadTransferable(type: Data.self),
                       let image = UIImage(data: raw),
                       let data = Self.downsampleJPEG(image) else { continue }
-                newPhotos.append(data)
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                    newPhotos.append(data)
+                }
+                NotebookFeedback.selection()
             } catch {
                 store.message = "照片读取失败，请重新选择。"
             }
