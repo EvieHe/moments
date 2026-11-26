@@ -2,13 +2,6 @@ import SwiftUI
 
 private enum NotebookPage: String {
     case calendar, memories
-    private func selectPage(_ next: NotebookPage) {
-        guard page != next else { return }
-        NotebookFeedback.selection()
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-            page = next
-        }
-    }
 }
 
 struct NotebookRoot: View {
@@ -113,6 +106,13 @@ struct NotebookRoot: View {
             .accessibilityLabel("设置与备份")
             .buttonStyle(PaperPressStyle())
             .offset(x: -7, y: -65)
+        }
+    }
+    private func selectPage(_ next: NotebookPage) {
+        guard page != next else { return }
+        NotebookFeedback.selection()
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+            page = next
         }
     }
 }
