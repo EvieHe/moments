@@ -133,40 +133,7 @@ struct EntryEditor: View {
     private var photoPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !keptPhotos.isEmpty || !newPhotos.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(keptPhotos, id: \.self) { name in
-                            photoThumb {
-                                LocalPhoto(filename: name, corner: 4)
-                                    .frame(width: 135, height: 156)
-                                    .clipped()
-                            } onRemove: {
-                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                                    keptPhotos.removeAll { $0 == name }
-                                }
-                            }
-                        }
-                        ForEach(Array(newPhotos.enumerated()), id: \.offset) { index, data in
-                            photoThumb {
-                                Group {
-                                    if let image = UIImage(data: data) {
-                                        Image(uiImage: image)
-                                            .resizable()
-                                            .scaledToFill()
-                                    } else {
-                                        Color.clear
-                                    }
-                                }
-                                .frame(width: 135, height: 156)
-                                .clipped()
-                            } onRemove: {
-                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                                    newPhotos.remove(at: index)
-                                }
-                            }
-                        }
-                    }
-                }
+                selectedPhotoStrip
             }
             PhotosPicker(selection: $pickerItems,
                          maxSelectionCount: max(1, 5 - keptPhotos.count - newPhotos.count),
@@ -188,6 +155,54 @@ struct EntryEditor: View {
             .buttonStyle(.plain)
             .disabled(isImporting || keptPhotos.count + newPhotos.count >= 5)
         }
+    }
+
+    private var selectedPhotoStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(keptPhotos, id: \.self) { name in
+                    photoThumb {
+                        LocalPhoto(filename: name, corner: 4)
+                            .frame(width: 135, height: 156)
+                            .clipped()
+                    } onRemove: {
+                        removeKeptPhoto(name)
+                    }
+                }
+                ForEach(newPhotos.indices, id: \.self) { index in
+                    photoThumb {
+                        Group {
+                            if let image = UIImage(data: newPhotos[index]) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                Color.clear
+                            }
+                        }
+                        .frame(width: 135, height: 156)
+                        .clipped()
+                    } onRemove: {
+                        removeNewPhoto(index)
+                    }
+                }
+            }
+        }
+    }
+
+    private func removeKeptPhoto(_ name: String) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            keptPhotos.removeAll { $0 == name }
+        }
+        NotebookFeedback.selection()
+    }
+
+    private func removeNewPhoto(_ index: Int) {
+        guard newPhotos.indices.contains(index) else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            newPhotos.remove(at: index)
+        }
+        NotebookFeedback.selection()
     }
 
     private func photoThumb<Content: View>(@ViewBuilder content: () -> Content,
