@@ -38,7 +38,7 @@ struct CalendarScreen: View {
 
     private var header: some View {
         HStack {
-            Text("恋恋笔记本")
+            Text("Moments")
                 .font(Paper.display(27))
                 .foregroundStyle(Paper.ink)
             Spacer()
