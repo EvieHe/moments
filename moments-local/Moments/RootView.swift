@@ -11,6 +11,7 @@ struct NotebookRoot: View {
     @State private var selectedDay = Date()
     @State private var creating = false
     @State private var showingSettings = false
+    @State private var showingNearby = false
     @State private var focusedEntry: MemoryEntry?
 
     var body: some View {
@@ -19,10 +20,10 @@ struct NotebookRoot: View {
             Group {
                 switch page {
                 case .calendar:
-                    CalendarScreen(selectedDay: $selectedDay, focusedEntry: $focusedEntry)
+                    CalendarScreen(selectedDay: $selectedDay, focusedEntry: $focusedEntry, showingNearby: $showingNearby)
                         .transition(.opacity.combined(with: .offset(y: 7)))
                 case .memories:
-                    MemoryTimeline(focusedEntry: $focusedEntry)
+                    MemoryTimeline(focusedEntry: $focusedEntry, showingNearby: $showingNearby)
                         .transition(.opacity.combined(with: .offset(y: 7)))
                 }
             }
@@ -39,6 +40,9 @@ struct NotebookRoot: View {
         }
         .sheet(isPresented: $showingSettings) {
             NotebookSettings()
+        }
+        .sheet(isPresented: $showingNearby) {
+            NearbySyncView()
         }
         .alert("提示", isPresented: Binding(
             get: { store.message != nil },
