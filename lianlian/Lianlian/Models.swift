@@ -1,0 +1,74 @@
+import Foundation
+
+enum NotebookMood: String, Codable, CaseIterable, Identifiable {
+    case loved, happy, calm, grateful, tired, sad
+
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .loved: return "♡"
+        case .happy: return "☀︎"
+        case .calm: return "☾"
+        case .grateful: return "✦"
+        case .tired: return "☁"
+        case .sad: return "☂"
+        }
+    }
+    var label: String {
+        switch self {
+        case .loved: return "心动"
+        case .happy: return "开心"
+        case .calm: return "平静"
+        case .grateful: return "感激"
+        case .tired: return "疲惫"
+        case .sad: return "难过"
+        }
+    }
+}
+
+struct MemoryEntry: Identifiable, Codable, Equatable {
+    var id: UUID
+    var text: String
+    var date: Date
+    var mood: NotebookMood?
+    var photos: [String]
+    var createdAt: Date
+    var updatedAt: Date
+}
+
+struct NotebookSnapshot: Codable {
+    var version: Int = 1
+    var entries: [MemoryEntry] = []
+    var checkedDays: [String] = []
+}
+
+struct NotebookBackup: Codable {
+    var version: Int
+    var entries: [MemoryEntry]
+    var checkedDays: [String]
+    var images: [String: String]
+}
+
+enum NotebookError: LocalizedError {
+    case emptyRecord, invalidBackup, unsupportedBackup, missingImage
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyRecord: return "写一点文字，或放入一张照片。"
+        case .invalidBackup: return "备份文件无效。"
+        case .unsupportedBackup: return "暂不支持这个版本的备份。"
+        case .missingImage: return "备份中的照片不完整。"
+        }
+    }
+}
+
+extension Calendar {
+    func notebookDayKey(_ date: Date) -> String {
+        let c = dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    func notebookMonthStart(_ date: Date) -> Date {
+        self.date(from: dateComponents([.year, .month], from: date)) ?? date
+    }
+}

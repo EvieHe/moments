@@ -1,0 +1,41 @@
+name: Build Lianlian
+on:
+  push:
+    branches:
+      - feat/lianlian-notebook-local-mvp
+    paths:
+      - 'lianlian/**'
+      - '.github/workflows/lianlian-build.yml'
+  workflow_dispatch:
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: lianlian
+        run: xcodegen generate
+      - name: Build iOS Simulator
+        working-directory: lianlian
+        run: |
+          xcodebuild -project Lianlian.xcodeproj -scheme Lianlian \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Unit tests
+        working-directory: lianlian
+        run: |
+          set -euo pipefail
+          RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
+          DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | startswith("iPhone"))][0].identifier')"
+          test -n "$RUNTIME" && test "$RUNTIME" != null
+          test -n "$DEVICE" && test "$DEVICE" != null
+          UDID="$(xcrun simctl create Lianlian-CI "$DEVICE" "$RUNTIME")"
+          trap 'xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true; xcrun simctl delete "$UDID" >/dev/null 2>&1 || true' EXIT
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild -project Lianlian.xcodeproj -scheme Lianlian \
+            -destination "platform=iOS Simulator,id=$UDID" CODE_SIGNING_ALLOWED=NO test
