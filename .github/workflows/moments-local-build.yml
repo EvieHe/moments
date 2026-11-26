@@ -8,6 +8,10 @@ on:
       - '.github/workflows/moments-local-build.yml'
   workflow_dispatch:
 
+concurrency:
+  group: moments-local-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   simulator:
     runs-on: macos-latest
