@@ -68,7 +68,7 @@ struct NotebookSettings: View {
                 if let exportURL { SystemShare(items: [exportURL]) }
             }
             .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: [UTType(filenameExtension: "lianlian") ?? .data, .json]) { result in
+                          allowedContentTypes: [UTType(exportedAs: "com.eviehe.moments.backup", conformingTo: .data), .json, .data]) { result in
                 switch result {
                 case .success(let url):
                     restoreURL = url
