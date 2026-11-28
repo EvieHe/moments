@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feat/moments-nearby-sync
+      - feat/moments-editorial-v1
     paths:
       - 'moments-local/**'
       - '.github/workflows/moments-local-build.yml'
