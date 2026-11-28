@@ -1,25 +1,20 @@
-# Moments · Card Carousel Interaction Preview
+# Moments · Monthly Memory Cover
 
-Git branch: feat/moments-carousel-preview
+This branch iterates on the existing Moments home page. There is **no separate carousel screen, no preview entry, and no second navigation flow**.
 
-This isolated branch exists for visual and tactile review in the iPhone simulator. Debug builds launch a five-card 3D carousel with automatic looping, swipes, a pause control and a detail sheet. Tap "进入 App" to open Moments. Release builds open Moments directly.
+The home calendar previously showed one large photo cover from the current month. When the month contains two or more photo memories, that very same position now displays an interactive, layered memory carousel. One photo retains the existing single-cover composition; zero photos retain the original date-led cover.
 
-No demonstration records are written to the user's notebook. Existing storage and nearby sync functionality remain unchanged.
+- All carousel cards are existing MemoryEntry data and device-local images; no remote photos, fake journal items, or network requests.
+- Tapping the center card opens the existing EntryDetail sheet. Tapping a side card focuses it.
+- Auto-advance happens every ~5.6 seconds while the calendar is active, and defers after user interaction.
+- Horizontal swiping rotates cards without deliberately hijacking vertical scrolling. Manual pause available.
+- Autoplay stops when the app backgrounds, a detail opens, or VoiceOver / Reduce Motion is active.
+- The daily calendar, writing, backups and nearby-device sync remain untouched.
 
-## Quick preview (no tests)
-
+Quick local preview:
 1. git fetch origin && git switch feat/moments-carousel-preview
 2. cd moments-local && xcodegen generate && open MomentsLocal.xcodeproj
-3. Select Moments and an iPhone simulator in Xcode; press Run.
+3. Run the Moments scheme in iPhone Simulator.
+4. Create at least two entries with photographs in the same calendar month to see the carousel.
 
-Demo photographs are loaded from Unsplash over the Internet. Offline, the cards use gradient fallbacks and remain interactive.
-
-## Interaction rules
-
-- Center card has highest visual priority. Two side cards overlap with moderate 3D perspective and subtle depth.
-- Spring animation lasts about 0.68 seconds. The automatic interval is 5.2 seconds.
-- Manual swipes pause automatic advances long enough for reading; tapping a side card focuses it and tapping the center card opens its details.
-- The user can pause animation at any time. Auto rotation stops when a detail is open, the app is backgrounded, VoiceOver is running, or Reduce Motion is enabled.
-- No source images or animation assets are copied from the referenced Dribbble work.
-
-This is a concept implementation, not a merged production feature. Wait for the user's visual approval before wiring real diary data.
+Only build verification is expected for this preview; no unit-test work is required.

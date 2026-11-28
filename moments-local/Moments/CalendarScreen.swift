@@ -43,10 +43,17 @@ struct CalendarScreen: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedDay)
     }
 
+    private var photoEntries: [MemoryEntry] {
+        Array(store.entries(in: month).filter { !$0.photos.isEmpty }.prefix(5))
+    }
+
     @ViewBuilder
     private var cover: some View {
-        if let entry = store.entries(in: month).first(where: { !$0.photos.isEmpty }),
-           let filename = entry.photos.first {
+        if photoEntries.count >= 2 {
+            MemoryCoverCarousel(entries: photoEntries, focusedEntry: $focusedEntry)
+                .id(Calendar.current.notebookDayKey(month))
+        } else if let entry = photoEntries.first,
+                  let filename = entry.photos.first {
             Button {
                 NotebookFeedback.softImpact()
                 focusedEntry = entry
