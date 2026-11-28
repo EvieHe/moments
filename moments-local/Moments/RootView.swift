@@ -20,15 +20,22 @@ struct NotebookRoot: View {
             Group {
                 switch page {
                 case .calendar:
-                    CalendarScreen(selectedDay: $selectedDay, focusedEntry: $focusedEntry, showingNearby: $showingNearby)
-                        .transition(.opacity.combined(with: .offset(y: 7)))
+                    CalendarScreen(selectedDay: $selectedDay,
+                                   focusedEntry: $focusedEntry,
+                                   showingNearby: $showingNearby,
+                                   showingSettings: $showingSettings)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
                 case .memories:
-                    MemoryTimeline(focusedEntry: $focusedEntry, showingNearby: $showingNearby)
-                        .transition(.opacity.combined(with: .offset(y: 7)))
+                    MemoryTimeline(focusedEntry: $focusedEntry,
+                                   showingNearby: $showingNearby,
+                                   showingSettings: $showingSettings)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
                 }
             }
             .id(page)
-            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 84) }
+            .safeAreaInset(edge: .bottom) {
+                Color.clear.frame(height: 93)
+            }
 
             navigation
         }
@@ -55,15 +62,8 @@ struct NotebookRoot: View {
     }
 
     private var navigation: some View {
-        HStack(alignment: .center, spacing: 0) {
-            Button {
-                selectPage(.calendar)
-            } label: {
-                Label("日历", systemImage: page == .calendar ? "calendar" : "calendar")
-                    .font(.system(size: 14, weight: page == .calendar ? .medium : .regular))
-                    .foregroundStyle(page == .calendar ? Paper.ink : Paper.quiet)
-                    .frame(maxWidth: .infinity)
-            }
+        HStack(spacing: 8) {
+            tabButton("日历", symbol: "calendar", page: .calendar)
 
             Button {
                 NotebookFeedback.softImpact()
@@ -72,50 +72,47 @@ struct NotebookRoot: View {
                 Image(systemName: "plus")
                     .font(.system(size: 22, weight: .ultraLight))
                     .foregroundStyle(Paper.canvas)
-                    .frame(width: 56, height: 56)
+                    .frame(width: 53, height: 53)
                     .background(Paper.ink, in: Circle())
             }
             .accessibilityLabel("新建记录")
             .buttonStyle(PaperPressStyle(scale: 0.91))
-            .offset(y: -12)
             .frame(maxWidth: .infinity)
 
-            Button {
-                selectPage(.memories)
-            } label: {
-                Label("时光", systemImage: "text.book.closed")
-                    .font(.system(size: 14, weight: page == .memories ? .medium : .regular))
-                    .foregroundStyle(page == .memories ? Paper.ink : Paper.quiet)
-                    .frame(maxWidth: .infinity)
-            }
+            tabButton("时光", symbol: "book.closed", page: .memories)
         }
-        .labelStyle(.titleAndIcon)
-        .buttonStyle(PaperPressStyle())
-        .padding(.horizontal, 12)
-        .padding(.top, 15)
-        .frame(height: 76, alignment: .top)
-        .background {
-            UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20)
-                .fill(Paper.canvas)
-                .shadow(color: Paper.ink.opacity(0.045), radius: 18, y: -4)
-                .ignoresSafeArea(edges: .bottom)
+        .padding(.horizontal, 13)
+        .frame(height: 69)
+        .background(Paper.canvas, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(Paper.line.opacity(0.64), lineWidth: 0.6)
         }
-        .overlay(alignment: .topTrailing) {
-            Button { showingSettings = true } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 19, weight: .light))
-                    .foregroundStyle(Paper.quiet)
-                    .frame(width: 42, height: 42)
-            }
-            .accessibilityLabel("设置与备份")
-            .buttonStyle(PaperPressStyle())
-            .offset(x: -7, y: -65)
-        }
+        .shadow(color: Paper.ink.opacity(0.10), radius: 22, y: 9)
+        .padding(.horizontal, 32)
+        .padding(.bottom, 14)
     }
+
+    private func tabButton(_ label: String, symbol: String, page target: NotebookPage) -> some View {
+        Button { selectPage(target) } label: {
+            VStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .ultraLight))
+                Text(label)
+                    .font(.system(size: 11, weight: page == target ? .medium : .regular))
+            }
+            .foregroundStyle(page == target ? Paper.ink : Paper.quiet)
+            .frame(maxWidth: .infinity)
+            .frame(height: 58)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PaperPressStyle())
+        .accessibilityAddTraits(page == target ? .isSelected : [])
+    }
+
     private func selectPage(_ next: NotebookPage) {
         guard page != next else { return }
         NotebookFeedback.selection()
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.23)) {
             page = next
         }
     }

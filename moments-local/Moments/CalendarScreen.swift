@@ -6,91 +6,144 @@ struct CalendarScreen: View {
     @Binding var selectedDay: Date
     @Binding var focusedEntry: MemoryEntry?
     @Binding var showingNearby: Bool
+    @Binding var showingSettings: Bool
+
     @State private var month = Calendar.current.notebookMonthStart(.now)
     @State private var monthDirection = 1
     @Namespace private var selectionNamespace
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: 7)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 7)
     private let weekdays = ["日", "一", "二", "三", "四", "五", "六"]
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                header
+            VStack(alignment: .leading, spacing: 0) {
+                EditorialHeader(showingNearby: $showingNearby, showingSettings: $showingSettings)
+                    .padding(.bottom, 24)
+                cover
+                    .padding(.bottom, 32)
                 monthTitle
+                    .padding(.bottom, 24)
                 weekdayRow
+                    .padding(.bottom, 10)
                 monthGrid
                     .id(Calendar.current.notebookDayKey(month))
                     .transition(monthTransition)
                     .simultaneousGesture(monthSwipe)
                 selectedDayMemories
                     .id(Calendar.current.notebookDayKey(selectedDay))
-                    .transition(.opacity.combined(with: .offset(y: 10)))
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+                    .padding(.top, 30)
             }
             .padding(.horizontal, 24)
-            .padding(.top, 23)
-            .padding(.bottom, 22)
+            .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
         .background(Paper.background)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedDay)
     }
 
-    private var header: some View {
-        HStack {
-            Text("Moments")
-                .font(Paper.display(27))
-                .foregroundStyle(Paper.ink)
-            Spacer()
+    @ViewBuilder
+    private var cover: some View {
+        if let entry = store.entries(in: month).first(where: { !$0.photos.isEmpty }),
+           let filename = entry.photos.first {
             Button {
                 NotebookFeedback.softImpact()
-                showingNearby = true
+                focusedEntry = entry
             } label: {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 19, weight: .ultraLight))
-                    .foregroundStyle(Paper.ink)
-                    .frame(width: 44, height: 44)
+                ZStack(alignment: .bottomLeading) {
+                    LocalPhoto(filename: filename, corner: 2)
+                        .frame(height: 249)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                    LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                                   startPoint: .center, endPoint: .bottom)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(entry.date.formatted(.dateTime.month(.abbreviated).locale(Locale(identifier: "en_US"))).uppercased())
+                            .font(.system(size: 10, weight: .medium, design: .serif))
+                            .tracking(3)
+                        Text(entry.date.formatted(.dateTime.day()))
+                            .font(Paper.latin(70))
+                            .tracking(-3)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.leading, 22)
+                    .padding(.bottom, 15)
+                }
+                .frame(height: 249)
+                .clipped()
             }
-            .buttonStyle(PaperPressStyle())
-            .accessibilityLabel("靠近同步")
+            .buttonStyle(PaperPressStyle(scale: 0.995))
+            .accessibilityLabel("查看本月回忆")
+        } else {
+            ZStack(alignment: .leading) {
+                Paper.canvas
+                Circle()
+                    .strokeBorder(Paper.line.opacity(0.8), lineWidth: 0.65)
+                    .frame(width: 270, height: 270)
+                    .offset(x: 166, y: -79)
+                Circle()
+                    .strokeBorder(Paper.line.opacity(0.48), lineWidth: 0.65)
+                    .frame(width: 201, height: 201)
+                    .offset(x: 188, y: -74)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(selectedDay.formatted(.dateTime.day()))
+                        .font(Paper.latin(132))
+                        .tracking(-7)
+                        .foregroundStyle(Paper.ink)
+                        .minimumScaleFactor(0.7)
+                    Text(selectedDay.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "en_US"))).uppercased())
+                        .font(.system(size: 10, weight: .regular, design: .serif))
+                        .tracking(3.8)
+                        .foregroundStyle(Paper.accent)
+                        .padding(.leading, 8)
+                        .offset(y: -8)
+                }
+                .padding(.leading, 23)
+            }
+            .frame(height: 249)
+            .clipped()
+            .overlay(alignment: .bottomTrailing) {
+                Text(month.formatted(.dateTime.year()))
+                    .font(Paper.latin(15))
+                    .foregroundStyle(Paper.quiet)
+                    .padding(23)
+            }
         }
-        .padding(.bottom, 18)
     }
 
     private var monthTitle: some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(month.formatted(.dateTime.year()) + "  /  " + String(format: "%02d", Calendar.current.component(.month, from: month)))
-                    .font(.system(size: 12, weight: .light, design: .serif))
-                    .tracking(2)
-                    .foregroundStyle(Paper.quiet)
-                Text(month.formatted(.dateTime.month(.wide).locale(Locale(identifier: "zh_CN"))))
-                    .font(Paper.display(47))
-                    .foregroundStyle(Paper.ink)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(month.formatted(.dateTime.month(.wide).locale(Locale(identifier: "en_US"))))
+                .font(Paper.latin(45))
+                .tracking(-2)
+                .foregroundStyle(Paper.ink)
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+            Text(month.formatted(.dateTime.year()))
+                .font(Paper.latin(13))
+                .foregroundStyle(Paper.quiet)
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                monthButton("arrow.left", by: -1)
+                monthButton("arrow.right", by: 1)
             }
-            Spacer()
-            HStack(spacing: 5) {
-                monthButton("chevron.left", by: -1)
-                monthButton("chevron.right", by: 1)
-            }
-            .padding(.bottom, 8)
         }
     }
 
     private func monthButton(_ symbol: String, by amount: Int) -> some View {
-        Button {
-            changeMonth(by: amount)
-        } label: {
-            PlainIcon(name: symbol, size: 13)
+        Button { changeMonth(by: amount) } label: {
+            PlainIcon(name: symbol, size: 15)
         }
         .buttonStyle(PaperPressStyle())
+        .accessibilityLabel(amount < 0 ? "上个月" : "下个月")
     }
 
     private var weekdayRow: some View {
-        HStack(spacing: 7) {
-            ForEach(weekdays, id: \.self) { name in
+        HStack(spacing: 5) {
+            ForEach(Array(weekdays.enumerated()), id: \.offset) { _, name in
                 Text(name)
-                    .font(.system(size: 12, weight: .regular))
+                    .font(.system(size: 11, weight: .regular))
                     .foregroundStyle(Paper.quiet)
                     .frame(maxWidth: .infinity)
             }
@@ -98,69 +151,68 @@ struct CalendarScreen: View {
     }
 
     private var monthGrid: some View {
-        LazyVGrid(columns: columns, spacing: 10) {
-            ForEach(Array(calendarDays.enumerated()), id: \.offset) { _, day in
-                if let day {
-                    dayView(day)
+        LazyVGrid(columns: columns, spacing: 5) {
+            ForEach(Array(calendarDays.enumerated()), id: \.offset) { _, date in
+                if let date {
+                    dayView(date)
                 } else {
-                    Color.clear.aspectRatio(0.84, contentMode: .fit)
+                    Color.clear.frame(height: 57)
                 }
             }
         }
-        .padding(.top, -10)
     }
 
     private func dayView(_ date: Date) -> some View {
-        let todayEntries = store.entries(on: date)
+        let dayEntries = store.entries(on: date)
         let selected = Calendar.current.isDate(date, inSameDayAs: selectedDay)
         let checked = store.isChecked(date)
+        let photo = dayEntries.first(where: { !$0.photos.isEmpty })?.photos.first
+
         return Button {
             guard !selected else { return }
             NotebookFeedback.selection()
-            withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.82)) {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.83)) {
                 selectedDay = date
             }
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 6) {
                 ZStack(alignment: .bottom) {
-                    if let firstPhoto = todayEntries.first(where: { !$0.photos.isEmpty })?.photos.first {
-                        LocalPhoto(filename: firstPhoto, corner: 100)
-                            .frame(maxWidth: .infinity)
-                            .aspectRatio(1, contentMode: .fit)
+                    if let photo {
+                        LocalPhoto(filename: photo, corner: 100)
+                            .frame(width: 41, height: 41)
                             .clipShape(Circle())
-                            .overlay {
-                                Circle().strokeBorder(Paper.canvas.opacity(0.88), lineWidth: 1)
-                            }
                     } else {
                         Circle()
                             .fill(selected ? Paper.ink : .clear)
-                            .aspectRatio(1, contentMode: .fit)
+                            .frame(width: 41, height: 41)
                             .overlay {
                                 Text(date.formatted(.dateTime.day()))
-                                    .font(Paper.display(16))
+                                    .font(Paper.latin(16))
                                     .foregroundStyle(selected ? Paper.canvas : Paper.ink)
                             }
                     }
+
                     if selected {
                         Circle()
-                            .strokeBorder(Paper.accent, lineWidth: 2)
-                            .padding(-3)
-                            .matchedGeometryEffect(id: "selectedDayRing", in: selectionNamespace)
+                            .strokeBorder(Paper.accent, lineWidth: 1.5)
+                            .frame(width: 46, height: 46)
+                            .matchedGeometryEffect(id: "selectedDay", in: selectionNamespace)
                             .allowsHitTesting(false)
                     }
-                    if !todayEntries.isEmpty && todayEntries.contains(where: { !$0.photos.isEmpty }) {
+
+                    if photo != nil {
                         Text(date.formatted(.dateTime.day()))
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 10, weight: .medium, design: .serif))
                             .foregroundStyle(Paper.ink)
                             .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Paper.canvas.opacity(0.94), in: Capsule())
-                            .offset(y: 4)
+                            .padding(.vertical, 1)
+                            .background(Paper.canvas.opacity(0.95), in: Capsule())
+                            .offset(y: 3)
                     }
                 }
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     Circle()
-                        .fill(checked ? Paper.accent : (todayEntries.isEmpty ? .clear : Paper.quiet.opacity(0.65)))
+                        .fill(checked ? Paper.accent : (dayEntries.isEmpty ? .clear : Paper.line))
                         .frame(width: 4, height: 4)
                     if store.partnerChecked(date) {
                         Circle()
@@ -168,26 +220,29 @@ struct CalendarScreen: View {
                             .frame(width: 4, height: 4)
                     }
                 }
+                .frame(height: 4)
             }
+            .frame(maxWidth: .infinity)
+            .frame(height: 57)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PaperPressStyle(scale: 0.93))
+        .buttonStyle(PaperPressStyle(scale: 0.95))
         .accessibilityLabel(Calendar.current.notebookDayKey(date) + (checked ? " 已打卡" : ""))
     }
 
     private var selectedDayMemories: some View {
         let dayEntries = store.entries(on: selectedDay)
-        return VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: 22) {
             Hairline()
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(selectedDay.formatted(.dateTime.day()))
-                    .font(Paper.display(56))
+                    .font(Paper.latin(68))
+                    .tracking(-3)
                     .foregroundStyle(Paper.ink)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(selectedDay.formatted(.dateTime.month(.wide).weekday(.wide).locale(Locale(identifier: "zh_CN"))))
-                        .font(.system(size: 13))
-                        .foregroundStyle(Paper.quiet)
-                }
-                Spacer()
+                Text(selectedDay.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "en_US"))))
+                    .font(Paper.latin(15))
+                    .foregroundStyle(Paper.quiet)
+                Spacer(minLength: 4)
                 Button {
                     do {
                         try store.toggleCheckIn(for: selectedDay)
@@ -200,42 +255,43 @@ struct CalendarScreen: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: store.isChecked(selectedDay) ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 18, weight: .ultraLight))
+                            .font(.system(size: 17, weight: .ultraLight))
                         Text(store.isChecked(selectedDay) ? "已打卡" : "打卡")
                             .font(.system(size: 13))
                     }
                     .foregroundStyle(store.isChecked(selectedDay) ? Paper.accent : Paper.ink)
-                    .padding(.horizontal, 13)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(Paper.canvas, in: Capsule())
-                    .contentTransition(.symbolEffect(.replace))
                 }
-                .buttonStyle(PaperPressStyle(scale: 0.94))
+                .buttonStyle(PaperPressStyle(scale: 0.96))
                 .accessibilityLabel(store.isChecked(selectedDay) ? "取消打卡" : "打卡")
             }
+
             if dayEntries.isEmpty {
-                Text("这一天，还没有写下什么。")
-                    .font(Paper.display(17))
+                Text("尚未记录")
+                    .font(Paper.display(16))
                     .foregroundStyle(Paper.quiet)
-                    .padding(.vertical, 25)
+                    .padding(.vertical, 20)
             } else {
                 ForEach(dayEntries) { entry in
-                    Button { focusedEntry = entry } label: {
+                    Button {
+                        NotebookFeedback.softImpact()
+                        focusedEntry = entry
+                    } label: {
                         MemoryExcerpt(entry: entry)
                     }
-                    .buttonStyle(PaperPressStyle())
+                    .buttonStyle(PaperPressStyle(scale: 0.99))
                     if entry.id != dayEntries.last?.id { Hairline() }
                 }
             }
         }
-        .padding(.top, 12)
     }
 
     private var monthTransition: AnyTransition {
         if reduceMotion { return .opacity }
         return .asymmetric(
-            insertion: .opacity.combined(with: .offset(x: CGFloat(monthDirection * 22))),
-            removal: .opacity.combined(with: .offset(x: CGFloat(-monthDirection * 22)))
+            insertion: .opacity.combined(with: .offset(x: CGFloat(monthDirection * 20))),
+            removal: .opacity.combined(with: .offset(x: CGFloat(-monthDirection * 20)))
         )
     }
 
@@ -244,7 +300,7 @@ struct CalendarScreen: View {
             .onEnded { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
-                guard abs(dx) > 64, abs(dx) > abs(dy) * 1.5 else { return }
+                guard abs(dx) > 60, abs(dx) > abs(dy) * 1.5 else { return }
                 changeMonth(by: dx < 0 ? 1 : -1)
             }
     }
@@ -253,18 +309,20 @@ struct CalendarScreen: View {
         guard let next = Calendar.current.date(byAdding: .month, value: amount, to: month) else { return }
         monthDirection = amount >= 0 ? 1 : -1
         NotebookFeedback.selection()
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.27)) {
             month = next
             selectedDay = next
         }
     }
 
     private var calendarDays: [Date?] {
-        let cal = Calendar.current
-        guard let range = cal.range(of: .day, in: .month, for: month) else { return [] }
-        let leading = (cal.component(.weekday, from: month) - 1 + 7) % 7
+        let calendar = Calendar.current
+        guard let range = calendar.range(of: .day, in: .month, for: month) else { return [] }
+        let leading = (calendar.component(.weekday, from: month) - 1 + 7) % 7
         var days = [Date?](repeating: nil, count: leading)
-        for d in range { days.append(cal.date(byAdding: .day, value: d - 1, to: month)) }
+        for day in range {
+            days.append(calendar.date(byAdding: .day, value: day - 1, to: month))
+        }
         return days
     }
 }

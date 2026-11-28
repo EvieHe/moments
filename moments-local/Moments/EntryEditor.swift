@@ -28,12 +28,13 @@ struct EntryEditor: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 27) {
-                    Text(entry == nil ? "留住这一刻。" : "重新写下。")
-                        .font(Paper.display(34))
+                VStack(alignment: .leading, spacing: 28) {
+                    Text(entry == nil ? "写下此刻" : "编辑回忆")
+                        .font(Paper.display(46))
                         .foregroundStyle(Paper.ink)
                         .padding(.top, 14)
 
+                    Hairline()
                     DatePicker("日期", selection: $date, displayedComponents: .date)
                         .font(Paper.display(16))
                         .tint(Paper.accent)
@@ -42,7 +43,7 @@ struct EntryEditor: View {
 
                     ZStack(alignment: .topLeading) {
                         if text.isEmpty {
-                            Text("今天想记住什么……")
+                            Text("这一刻……")
                                 .font(Paper.display(18))
                                 .foregroundStyle(Paper.quiet.opacity(0.75))
                                 .padding(.top, 11)
@@ -51,10 +52,10 @@ struct EntryEditor: View {
                         }
                         TextEditor(text: $text)
                             .focused($textFocused)
-                            .font(Paper.display(18))
+                            .font(Paper.display(20))
                             .foregroundStyle(Paper.ink)
                             .scrollContentBackground(.hidden)
-                            .frame(minHeight: 180)
+                            .frame(minHeight: 220)
                             .accessibilityIdentifier("editor.text")
                     }
 
@@ -141,7 +142,7 @@ struct EntryEditor: View {
                 HStack(spacing: 10) {
                     Image(systemName: "photo.badge.plus")
                         .font(.system(size: 18, weight: .ultraLight))
-                    Text("照片")
+                    Text("添加照片")
                         .font(Paper.display(16))
                     if isImporting { ProgressView().padding(.leading, 6) }
                     Spacer()
@@ -150,7 +151,8 @@ struct EntryEditor: View {
                 }
                 .foregroundStyle(Paper.ink)
                 .padding(18)
-                .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 5))
+                .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 2))
+                .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Paper.line, lineWidth: 0.7))
             }
             .buttonStyle(.plain)
             .disabled(isImporting || keptPhotos.count + newPhotos.count >= 5)
