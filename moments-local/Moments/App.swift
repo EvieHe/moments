@@ -4,11 +4,27 @@ import SwiftUI
 struct MomentsApp: App {
     @StateObject private var store = NotebookStore()
 
+    #if DEBUG
+    @State private var showInteractionPreview = true
+    #endif
+
     var body: some Scene {
         WindowGroup {
-            NotebookRoot()
-                .environmentObject(store)
-                .preferredColorScheme(.light)
+            Group {
+                #if DEBUG
+                if showInteractionPreview {
+                    CarouselPreviewScreen {
+                        showInteractionPreview = false
+                    }
+                } else {
+                    NotebookRoot()
+                }
+                #else
+                NotebookRoot()
+                #endif
+            }
+            .environmentObject(store)
+            .preferredColorScheme(.light)
         }
     }
 }
