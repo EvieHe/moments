@@ -56,6 +56,11 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
     }
 
     func start() {
+        if session != nil {
+            browser?.startBrowsingForPeers()
+            advertiser?.startAdvertisingPeer()
+            return
+        }
         guard session == nil, let identity, let store else {
             if identity == nil { status = "无法读取设备安全身份" }
             return
@@ -76,6 +81,14 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
         browser.startBrowsingForPeers()
         status = store.verifiedPair == nil ? "寻找 TA · 需要双方确认身份" : "寻找已绑定的 TA"
         refreshJournals()
+    }
+
+    /// Keep an explicitly established foreground session while user opens the Inbox.
+    /// Only stop discovery and broadcasting when the pairing sheet closes.
+    func pauseDiscovery() {
+        browser?.stopBrowsingForPeers()
+        advertiser?.stopAdvertisingPeer()
+        nearbyPeers = []
     }
 
     func stop() {
@@ -153,6 +166,11 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
     }
 
     private func acceptHello(_ hello: PairHello, from peer: MCPeerID) throws {
+        if localHello == nil {
+            let generated = try makeHello()
+            localHello = generated
+            try send(MomentsWireFrame(kind: "hello", hello: generated), to: peer)
+        }
         guard let localHello, let store else { throw MomentsDomainError.identityRequired }
         guard UUID(uuidString: hello.deviceID) != nil,
               hello.deviceID != store.deviceID,
@@ -405,6 +423,11 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
             for envelope in try store.pendingOutbox() {
                 try send(MomentsWireFrame(kind: "envelope", envelope: envelope), to: peer)
             }
+            if let partner = store.verifiedPair {
+                for accepted in try store.acceptedInbox(for: partner.peerDeviceID) {
+                    try sendAcknowledgement(accepted, to: peer)
+                }
+            }
         } catch { status = "交付暂时中断，原操作已保留：" + error.localizedDescription }
     }
 
@@ -436,8 +459,8 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
         }
     }
 
-    private func verified(_ envelope: SignedGiftEnvelope) -> Bool {
-        guard verifiedSession, let store, let identity,
+    private func verified(_ envelope: SignedGiftEnvelope, requireSession: Bool = true) -> Bool {
+        guard (!requireSession || verifiedSession), let store, let identity,
               let trust = store.verifiedPair else { return false }
         let unsigned = envelope.unsigned
         guard unsigned.protocolVersion == 1,
@@ -493,6 +516,12 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
         try send(MomentsWireFrame(kind: "receipt", receipt: signed), to: peer)
     }
 
+    private func sendAcknowledgementIfConnected(_ envelope: SignedGiftEnvelope) {
+        guard verifiedSession, let peer = session?.connectedPeers.first else { return }
+        do { try sendAcknowledgement(envelope, to: peer) }
+        catch { status = "TA 的回执待下次连接重试：" + error.localizedDescription }
+    }
+
     private func handleReceipt(_ receipt: SignedGiftReceipt) throws {
         guard verifiedSession, let store, let trusted = store.verifiedPair,
               receipt.body.senderID == trusted.peerDeviceID,
@@ -506,10 +535,9 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
     }
 
     func acceptIncoming(_ id: UUID) throws {
-        guard let store, verifiedSession,
-              let peer = session?.connectedPeers.first,
+        guard let store,
               let envelope = try store.pendingInbox().first(where: { $0.unsigned.operationID == id }),
-              verified(envelope) else { throw MomentsDomainError.identityRequired }
+              verified(envelope, requireSession: false) else { throw MomentsDomainError.identityRequired }
         let op = envelope.unsigned
         switch op.payload.kind {
         case .voucher, .chances, .bundle:
@@ -517,7 +545,7 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
                                                 payloadHash: envelope.payloadHash,
                                                 voucher: op.payload.voucher,
                                                 grant: op.payload.grant)
-            try sendAcknowledgement(envelope, to: peer)
+            sendAcknowledgementIfConnected(envelope)
         case .redeemRequest:
             guard let voucherID = op.payload.voucherID,
                   let voucher = store.vouchers.first(where: {
@@ -536,19 +564,19 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
             updated.updatedAt = .now
             try store.queueOutgoing(approval, preparing: updated)
             try store.markIncomingAccepted(id, hash: envelope.payloadHash)
-            try sendAcknowledgement(envelope, to: peer)
+            sendAcknowledgementIfConnected(envelope)
             flushOutgoing()
         case .shareWish:
             guard let wish = op.payload.wish else { throw MomentsDomainError.invalidWish }
             try store.receiveExplicitSharedWish(wish, from: op.senderID)
             try store.markIncomingAccepted(id, hash: envelope.payloadHash)
-            try sendAcknowledgement(envelope, to: peer)
+            sendAcknowledgementIfConnected(envelope)
         case .shareMemory:
             guard let memory = op.payload.memory else { throw MomentsDomainError.invalidState }
             try store.receiveExplicitSharedMemory(memory, photos: op.payload.photos ?? [:],
                                                   from: op.senderID)
             try store.markIncomingAccepted(id, hash: envelope.payloadHash)
-            try sendAcknowledgement(envelope, to: peer)
+            sendAcknowledgementIfConnected(envelope)
         case .drawResult, .redeemApproval, .redeemAck:
             throw MomentsDomainError.invalidState
         }
@@ -714,6 +742,6 @@ struct NearbyPairingView: View {
             }
         }
         .onAppear { exchange.start() }
-        .onDisappear { exchange.stop() }
+        .onDisappear { exchange.pauseDiscovery() }
     }
 }
