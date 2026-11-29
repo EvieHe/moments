@@ -11,6 +11,7 @@ struct NotebookSettings: View {
     @State private var showImporter = false
     @State private var restoreURL: URL?
     @State private var confirmRestore = false
+    @State private var confirmExport = false
     @State private var showingPairing = false
 
     var body: some View {
@@ -52,18 +53,22 @@ struct NotebookSettings: View {
                     }
                 }
 
-                Button {
-                    do {
-                        exportURL = try store.makeBackup()
-                        showShare = true
-                    } catch {
-                        store.message = error.localizedDescription
-                    }
-                } label: {
-                    settingsRow("导出笔记本", symbol: "square.and.arrow.up")
+                Button { confirmExport = true } label: {
+                    settingsRow("导出资料备份", symbol: "square.and.arrow.up")
                 }
                 Button { showImporter = true } label: {
-                    settingsRow("恢复笔记本", symbol: "arrow.down.doc")
+                    settingsRow("导入资料备份", symbol: "arrow.down.doc")
+                }
+
+                if store.archivedEntitlementCount > 0 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("待与 TA 核对的礼物资料：\(store.archivedEntitlementCount) 条")
+                            .font(Paper.display(14))
+                            .foregroundStyle(Paper.accent)
+                        Text("备份中的已送券和抽奖机会已安全留档，不会自动恢复为可用或可抽取；需要双方重新核验。")
+                            .font(Paper.display(13))
+                            .foregroundStyle(Paper.quiet)
+                    }
                 }
 
                 Spacer()
@@ -81,6 +86,21 @@ struct NotebookSettings: View {
                         .foregroundStyle(Paper.ink)
                 }
             }
+            .confirmationDialog(
+                "备份包含私人记录和照片",
+                isPresented: $confirmExport
+            ) {
+                Button("确认导出") {
+                    do {
+                        exportURL = try store.makeBackup()
+                        showShare = true
+                    } catch {
+                        store.message = error.localizedDescription
+                    }
+                }
+            } message: {
+                Text("此版本的资料备份文件尚未加密，请不要分享到公共聊天或不可信的存储位置。恢复旧礼物权益仍需与 TA 核对。")
+            }
             .sheet(isPresented: $showingPairing) { NearbyPairingView() }
             .sheet(isPresented: $showShare) {
                 if let exportURL { SystemShare(items: [exportURL]) }
@@ -95,14 +115,14 @@ struct NotebookSettings: View {
                     store.message = error.localizedDescription
                 }
             }
-            .confirmationDialog("导入旧备份不会删除现有回忆；不会补发历史积分", isPresented: $confirmRestore) {
+            .confirmationDialog("增量导入备份，不覆盖原有回忆；旧礼物权益只保存为待核对资料", isPresented: $confirmRestore) {
                 Button("恢复", role: .destructive) {
                     guard let url = restoreURL else { return }
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
                     do {
                         try store.restoreBackup(from: url)
-                        store.message = "旧备份已导入，原有回忆和积分已保留。"
+                        store.message = "资料已增量导入；可重新使用的礼物权益仍需与 TA 核验。"
                     } catch {
                         store.message = error.localizedDescription
                     }
