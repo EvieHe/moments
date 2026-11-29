@@ -311,7 +311,7 @@ final class NotebookStore: ObservableObject {
         let backup = NotebookBackup(version: 1, entries: snapshot.entries,
                                     checkedDays: snapshot.checkedDays, images: images,
                                     deletions: snapshot.deletions, checkIns: snapshot.checkIns)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Moments-备份.moments")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Moments-" + UUID().uuidString + ".moments")
         try Self.encoder.encode(backup).write(to: file, options: .atomic)
         return file
     }
