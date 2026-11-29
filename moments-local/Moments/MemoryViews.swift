@@ -152,10 +152,12 @@ struct MemoryTimeline: View {
 
 struct EntryDetail: View {
     @EnvironmentObject private var store: NotebookStore
+    @EnvironmentObject private var exchange: SecureNearbyCoordinator
     @Environment(\.dismiss) private var dismiss
     let entryID: UUID
     @State private var isEditing = false
     @State private var confirmDelete = false
+    @State private var showingPair = false
     @State private var preview: PhotoSelection?
 
     private var entry: MemoryEntry? {
@@ -233,6 +235,12 @@ struct EntryDetail: View {
                             .tint(Paper.ink)
                     }
                     if let entry, store.canEdit(entry) {
+                        Button("分享") {
+                            guard exchange.isPaired else { showingPair = true; return }
+                            do { try exchange.shareMemory(entryID) }
+                            catch { store.message = error.localizedDescription }
+                        }
+                        .tint(Paper.accent)
                         Menu {
                             Button("删除记录", role: .destructive) {
                                 confirmDelete = true
@@ -247,6 +255,7 @@ struct EntryDetail: View {
             .fullScreenCover(item: $preview) { item in
                 PhotoLightbox(filename: item.filename)
             }
+            .sheet(isPresented: $showingPair) { NearbyPairingView() }
             .sheet(isPresented: $isEditing) {
                 if let entry {
                     EntryEditor(entry: entry, initialDate: entry.date)
