@@ -602,15 +602,22 @@ extension SecureNearbyCoordinator: MCNearbyServiceBrowserDelegate {
     nonisolated func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID,
                              withDiscoveryInfo info: [String:String]?) {
         Task { @MainActor in
+            guard self.browser === browser else { return }
             if !self.nearbyPeers.contains(peerID) { self.nearbyPeers.append(peerID) }
         }
     }
     nonisolated func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {
-        Task { @MainActor in self.nearbyPeers.removeAll { $0 == peerID } }
+        Task { @MainActor in
+            guard self.browser === browser else { return }
+            self.nearbyPeers.removeAll { $0 == peerID }
+        }
     }
     nonisolated func browser(_ browser: MCNearbyServiceBrowser,
                              didNotStartBrowsingForPeers error: Error) {
-        Task { @MainActor in self.status = "附近设备搜索失败：" + error.localizedDescription }
+        Task { @MainActor in
+            guard self.browser === browser else { return }
+            self.status = "附近设备搜索失败：" + error.localizedDescription
+        }
     }
 }
 
@@ -620,7 +627,8 @@ extension SecureNearbyCoordinator: MCNearbyServiceAdvertiserDelegate {
                                 withContext context: Data?,
                                 invitationHandler: @escaping (Bool, MCSession?) -> Void) {
         Task { @MainActor in
-            guard self.session != nil, self.incomingHandler == nil,
+            guard self.advertiser === advertiser, self.session != nil,
+                  self.incomingHandler == nil,
                   self.session?.connectedPeers.isEmpty == true else {
                 invitationHandler(false,nil)
                 return
@@ -631,7 +639,10 @@ extension SecureNearbyCoordinator: MCNearbyServiceAdvertiserDelegate {
     }
     nonisolated func advertiser(_ advertiser: MCNearbyServiceAdvertiser,
                                 didNotStartAdvertisingPeer error: Error) {
-        Task { @MainActor in self.status = "设备广播失败：" + error.localizedDescription }
+        Task { @MainActor in
+            guard self.advertiser === advertiser else { return }
+            self.status = "设备广播失败：" + error.localizedDescription
+        }
     }
 }
 
@@ -639,11 +650,17 @@ extension SecureNearbyCoordinator: MCSessionDelegate {
     nonisolated func session(_ session: MCSession, peer peerID: MCPeerID,
                              didChange state: MCSessionState) {
         Task { @MainActor in
+            guard self.session === session else { return }
             switch state {
             case .connected: self.connected(to: peerID)
             case .connecting: self.status = "正在连接"
             case .notConnected:
                 self.verifiedSession = false
+                self.localHello = nil
+                self.remoteHello = nil
+                self.transcript = nil
+                self.localConfirmed = false
+                self.remoteConfirmed = false
                 self.comparisonCode = nil
                 self.connectedName = nil
                 self.status = "连接已断开；待交付操作保留在本机"
@@ -653,7 +670,12 @@ extension SecureNearbyCoordinator: MCSessionDelegate {
     }
 
     nonisolated func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
-        Task { @MainActor in self.handleData(data, from: peerID) }
+        Task { @MainActor in
+            // A callback from an obsolete MCSession cannot be applied to
+            // a newly created session after leaving and reopening the sheet.
+            guard self.session === session else { return }
+            self.handleData(data, from: peerID)
+        }
     }
 
     nonisolated func session(_ session: MCSession, didReceive stream: InputStream,
