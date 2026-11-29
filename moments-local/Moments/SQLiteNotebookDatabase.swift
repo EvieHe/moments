@@ -811,6 +811,19 @@ extension SQLiteNotebookDatabase {
         return result
     }
 
+    func acceptedInbox(for sender: String) throws -> [SignedGiftEnvelope] {
+        var result: [SignedGiftEnvelope] = []
+        try query("""
+            SELECT receipt FROM operation_inbox
+            WHERE result='accepted' AND sender=? ORDER BY rowid DESC LIMIT 200
+            """, [.text(sender)]) { statement in
+            guard let pointer = sqlite3_column_blob(statement, 0) else { return }
+            let data = Data(bytes: pointer, count: Int(sqlite3_column_bytes(statement, 0)))
+            result.append(try MomentsWireCodec.decoder.decode(SignedGiftEnvelope.self, from: data))
+        }
+        return result
+    }
+
     func acceptedIncomingHash(opID: UUID) throws -> String? {
         try scalarText("""
             SELECT payload_hash FROM operation_inbox WHERE operation_id=? AND result='accepted'
