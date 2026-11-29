@@ -244,7 +244,8 @@ final class SQLiteNotebookDatabase {
     /// Transitional compatibility writer; serialised by @MainActor NotebookStore.
     /// The memory/check-in snapshot and awarded point events commit together or roll back.
     func save(_ snapshot: NotebookSnapshot, awards: [PointRecord] = [], updatedWish: MomentWish? = nil,
-              importedWishes: [MomentWish] = [], importedDrafts: [MomentVoucher] = [],
+              importedWishes: [MomentWish] = [], importedSharedWishes: [MomentWish] = [],
+              importedDrafts: [MomentVoucher] = [],
               archivedVouchers: [MomentVoucher] = [], archivedGrants: [GiftGrant] = [],
               archivedDraws: [DrawOutcome] = []) throws {
         try execute("BEGIN IMMEDIATE")
@@ -295,6 +296,15 @@ final class SQLiteNotebookDatabase {
                 try execute("""
                     INSERT OR IGNORE INTO wish(id,owner,status,payload) VALUES(?,?,?,?)
                     """, [.text(wish.id.uuidString), .text(deviceID),
+                          .text(wish.completed ? "done" : "wanted"),
+                          .blob(try Self.encoder.encode(wish))])
+            }
+            for wish in importedSharedWishes {
+                guard wish.ownerID != deviceID, UUID(uuidString: wish.ownerID) != nil,
+                      wish.isValid else { throw Failure.schema("共享心愿归属无效") }
+                try execute("""
+                    INSERT OR IGNORE INTO wish(id,owner,status,payload) VALUES(?,?,?,?)
+                    """, [.text(wish.id.uuidString), .text(wish.ownerID),
                           .text(wish.completed ? "done" : "wanted"),
                           .blob(try Self.encoder.encode(wish))])
             }
