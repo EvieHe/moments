@@ -49,15 +49,18 @@ struct EditorialHeader: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 7) {
-            WatercolorArt(name: MomentsArt.ribbon)
-                .frame(width: 43, height: 40)
-                .rotationEffect(.degrees(-5))
-            Text("moments")
+            Image("memo-mark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 47, height: 40)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+            Text("memo")
                 .font(Paper.latin(34))
                 .italic()
                 .tracking(-0.9)
                 .foregroundStyle(Paper.ink)
-                .accessibilityLabel("Moments")
+                .accessibilityLabel("memo")
 
             Spacer()
 

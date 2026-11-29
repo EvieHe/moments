@@ -326,7 +326,7 @@ struct PaperVoucherCard: View {
                 .fill(Paper.line)
                 .frame(height: 1)
                 .padding(.top, 12)
-            Text("MOMENTS · \(voucher.createdAt.formatted(date: .abbreviated, time: .omitted))")
+            Text("memo · \(voucher.createdAt.formatted(date: .abbreviated, time: .omitted))")
                 .font(Paper.latin(10))
                 .foregroundStyle(Paper.quiet)
         }
@@ -671,7 +671,7 @@ struct VoucherRevealSheet: View {
                         VStack(spacing: 22) {
                             WatercolorArt(name: MomentsArt.envelope)
                                 .frame(width: 154, height: 118)
-                            Text("MOMENTS")
+                            Text("memo")
                                 .font(Paper.latin(11))
                                 .tracking(4)
                                 .foregroundStyle(Paper.quiet)

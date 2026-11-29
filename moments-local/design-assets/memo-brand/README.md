@@ -1,0 +1,3 @@
+# memo brand
+
+Approved concept: first row, third icon of the pink desktop comparison (continuous lowercase m ending in an open heart). Extracted from the approved raster, background removed using pigment/chroma separation, palette sampled from that source and interpolated to production dimensions. No new geometric drawing. 1024×1024 opaque white iOS icon, transparent 768×407 in-app mark. Both use the same extracted pixels. Original source is a low-resolution concept, not a master vector; fine detail cannot be recovered by scaling. Keep bundle ID, project/scheme/target, backup type identifiers/extensions, Bonjour service and signing domain strings unchanged. No theme switch or other UI changes. Native build and device acceptance required.
