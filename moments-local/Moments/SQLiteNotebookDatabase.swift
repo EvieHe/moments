@@ -828,6 +828,13 @@ extension SQLiteNotebookDatabase {
         }
     }
 
+    /// Includes accepted items: an ACKed draw report must not be recreated
+    /// after restart, or a duplicate operation_id blocks reconnection flushing.
+    func hasOutgoingOperation(_ id: UUID) throws -> Bool {
+        try scalarText("SELECT operation_id FROM operation_outbox WHERE operation_id=?",
+                       [.text(id.uuidString)]) != nil
+    }
+
     func pendingOutbox() throws -> [SignedGiftEnvelope] {
         var result: [SignedGiftEnvelope] = []
         try query("SELECT payload FROM operation_outbox WHERE state!='accepted' ORDER BY rowid") { stmt in
