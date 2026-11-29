@@ -9,6 +9,29 @@ final class MomentsV7DomainTests: XCTestCase {
             UUID().uuidString, isDirectory: true)
     }
 
+    func testMemoryCoverPreservesMoodAndTextWithoutDestroyingSavedContent() {
+        let original = String(repeating: "那天我们一起散步，", count: 18)
+        let photo = MemoryEntry(id: UUID(), text: original, date: .now,
+                                mood: .loved, photos: ["photo.jpg"],
+                                createdAt: .now, updatedAt: .now)
+        XCTAssertEqual(MemoryCoverPresentation.excerpt(for: photo), original)
+        XCTAssertEqual(MemoryCoverPresentation.moodLabel(for: photo), "♡ 心动")
+        XCTAssertTrue(MemoryCoverPresentation.spokenSummary(for: photo).contains("心动"))
+        XCTAssertTrue(MemoryCoverPresentation.spokenSummary(for: photo).contains(original))
+        let withoutPhoto = MemoryEntry(id: UUID(), text: "  一段纯文字回忆  ",
+                                       date: .now, mood: .calm, photos: [],
+                                       createdAt: .now, updatedAt: .now)
+        XCTAssertEqual(MemoryCoverPresentation.excerpt(for: withoutPhoto),
+                       "一段纯文字回忆")
+        XCTAssertEqual(MemoryCoverPresentation.moodLabel(for: withoutPhoto), "☾ 平静")
+        let photoOnly = MemoryEntry(id: UUID(), text: "   ", date: .now,
+                                    mood: nil, photos: ["photo.jpg"],
+                                    createdAt: .now, updatedAt: .now)
+        XCTAssertEqual(MemoryCoverPresentation.excerpt(for: photoOnly),
+                       "这一刻，留下一张照片。")
+        XCTAssertNil(MemoryCoverPresentation.moodLabel(for: photoOnly))
+    }
+
     func testTimeHomepageUsesAllHistoricalMemoriesAndTextOnlyCards() {
         let older = MemoryEntry(id: UUID(), text: "很久以前的一次约会",
                                 date: .distantPast, mood: nil, photos: [],
