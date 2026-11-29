@@ -16,6 +16,7 @@ struct GiftHomeView: View {
     @State private var pairing = false
     @State private var showingInbox = false
     @State private var selectedVoucher: MomentVoucher?
+    @State private var newlySavedVoucherID: UUID?
     @State private var revealVoucher: MomentVoucher?
 
     private var incoming: [MomentVoucher] {
@@ -95,7 +96,17 @@ struct GiftHomeView: View {
         }
         .scrollIndicators(.hidden)
         .background(Paper.background)
-        .sheet(isPresented: $creatingVoucher) { VoucherEditorSheet(voucher: nil) }
+        .sheet(isPresented: $creatingVoucher, onDismiss: {
+            // Complete the creation task in the newly saved voucher's own detail.
+            // Only navigate after the editor sheet is fully dismissed.
+            guard let id = newlySavedVoucherID else { return }
+            newlySavedVoucherID = nil
+            selectedVoucher = store.vouchers.first { $0.id == id }
+        }) {
+            VoucherEditorSheet(voucher: nil, onSaved: { savedID in
+                newlySavedVoucherID = savedID
+            })
+        }
         .sheet(isPresented: $sendingChances) {
             ChanceGiftSheet(onNeedPair: { pairing = true })
         }
@@ -322,6 +333,7 @@ struct VoucherEditorSheet: View {
     @EnvironmentObject private var store: NotebookStore
     @Environment(\.dismiss) private var dismiss
     let voucher: MomentVoucher?
+    var onSaved: ((UUID) -> Void)? = nil
     @State private var title: String
     @State private var note: String
 
@@ -379,6 +391,7 @@ struct VoucherEditorSheet: View {
                         record.updatedAt = .now
                         do {
                             try store.saveVoucherDraft(record)
+                            onSaved?(record.id)
                             dismiss()
                         } catch { store.message = error.localizedDescription }
                     }
