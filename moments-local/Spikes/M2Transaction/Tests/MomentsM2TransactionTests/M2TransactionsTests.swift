@@ -122,7 +122,7 @@ final class M2TransactionsTests: XCTestCase {
         XCTAssertEqual(try b.checkIn(day: "2026-11-08"), 5)
         XCTAssertEqual(try b.recordFirstToday(day: "2026-11-08"), 3)
         XCTAssertEqual(try b.recordFirstToday(day: "2026-11-08"), 0)
-        XCTAssertThrowsError(try b.checkIn(day: "2026-11-02"))
+        XCTAssertThrowsError(try b.checkIn(day: "2026-11-07")) // Missed date before Nov 8
         XCTAssertThrowsError(try b.checkIn(day: "2026-02-31"))
     }
 
