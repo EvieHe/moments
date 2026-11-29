@@ -183,7 +183,7 @@ final class MomentsV7DomainTests: XCTestCase {
     }
 
     func testSignedPayloadTamperIsDetected() throws {
-        let key = try MomentsSigningIdentity()
+        let key = MomentsSigningIdentity(testingKey: P256.Signing.PrivateKey())
         let operation = UnsignedGiftEnvelope(
             operationID: UUID(), senderID: UUID().uuidString,
             recipientID: UUID().uuidString, senderFingerprint: key.fingerprint,
