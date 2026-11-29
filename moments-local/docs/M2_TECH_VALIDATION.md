@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | 原 iOS App 模拟器编译 | **通过**，不代表两机发现/互传已通过 | [Build CI](https://github.com/EvieHe/moments/actions/runs/46215640999) |
 | 原有附近发现、邀请、库存、资源交换和 ACK | **代码存在，真机链路未验证** | [NearbySyncCoordinator](../Moments/NearbySyncCoordinator.swift)、[NotebookStore](../Moments/NotebookStore.swift) |
-| 直送券、奖池、离线抽取、积分与核销事务模型 | **7/7 Swift 测试通过**；仅限隔离模拟模型 | [事务 Spike 源码](../Spikes/M2Transaction/) · [通过的 CI](https://github.com/EvieHe/moments/actions/runs/46215640944) |
+| 直送券、奖池、离线抽取、积分与核销事务模型 | **8/8 Swift 测试通过**；仅限隔离模拟模型 | [事务 Spike 源码](../Spikes/M2Transaction/) · [通过的 CI](https://github.com/EvieHe/moments/actions/runs/46215790830) |
 | 手机物理轻碰触发消息交换 | **尚未在 Moments 实现或真机验证**；公开有第三方产品案例 | [DoubleBump 开发者描述](https://www.doublebump.com/) |
 
 ## 2. 实际源码审查发现的阻断
@@ -31,9 +31,9 @@ Swift 单元测试在独立的 A/B 钱包中覆盖：
 - 券预先进入 B 的奖池后，B 可在 A 不在线时抽取；每次成功花 15 分并获一张，重复操作不再次扣费。
 - A 收到领取结果后更新；若 B 直接携领取凭证申请核销，A 也可以在核销时收敛状态；已核销不可再次使用。
 - 连续打卡每满七天升级 +1，最多 +10，断签恢复 +5；当日首次记录 +3，重复奖励去重。
-- 本地原子 JSON 文件写入的故障测试，异常不保存半笔积分交易。
+- 本地原子 JSON 文件写入的故障测试，异常不保存半笔积分交易；真实文件持久化后重新打开仍同时保留抽中奖品与扣除的 15 分，同一抽奖 ID 重试不重复扣分。
 
-**自动化证据：7 tests / 0 failures**：[GitHub Actions](https://github.com/EvieHe/moments/actions/runs/46215640944)。第一版测试曾误把已经打卡的历史日期当成应拒绝的补签，修正测试日期后全部通过。
+**自动化证据：8 tests / 0 failures**：[GitHub Actions](https://github.com/EvieHe/moments/actions/runs/46215790830)。第一版测试曾误把已经打卡的历史日期当成应拒绝的补签，修正测试日期后全部通过。
 
 **范围限制：** 这是可运行的本地状态机实验，不是已集成的券功能；未使用无线网络、未证明双设备分布式原子性、未做密码学签名或备份回滚安全保证。手机时钟伪造、恢复旧备份等情况仍须 M4 规定信任边界。
 
