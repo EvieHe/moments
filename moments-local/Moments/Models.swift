@@ -57,6 +57,25 @@ struct NotebookBackup: Codable {
     var checkIns: [DeviceCheckIn]? = nil
 }
 
+/// Portable backup V2 restores personal data, not spendable remote entitlements.
+/// Signed grants and delivered voucher records are preserved only as read-only
+/// recovery evidence until a later trusted partner reconciliation.
+struct NotebookBackupV2: Codable {
+    var version: Int = 2
+    var sourceDeviceID: String
+    var entries: [MemoryEntry]
+    var checkedDays: [String]
+    var images: [String: String]
+    var deletions: [DeletedMemory]
+    var checkIns: [DeviceCheckIn]
+    var wishes: [MomentWish]
+    var draftVouchers: [MomentVoucher]
+    var pointEvents: [SQLiteNotebookDatabase.PointRecord]
+    var archivedVouchers: [MomentVoucher]
+    var archivedGrants: [GiftGrant]
+    var archivedDraws: [DrawOutcome]
+}
+
 enum NotebookError: LocalizedError {
     case emptyRecord, invalidBackup, unsupportedBackup, missingImage, notOwner, partnerMismatch, tooLarge, invalidSync, pastCheckIn, legacySyncDisabled
 
