@@ -689,6 +689,11 @@ final class NotebookStore: ObservableObject {
         refreshDomains()
     }
 
+    func hasOutgoingOperation(_ id: UUID) throws -> Bool {
+        guard let database else { throw MomentsDomainError.invalidState }
+        return try database.hasOutgoingOperation(id)
+    }
+
     func pendingOutbox() throws -> [SignedGiftEnvelope] {
         guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
         return try database.pendingOutbox()
