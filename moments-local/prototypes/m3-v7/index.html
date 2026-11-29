@@ -76,7 +76,7 @@ function head(title,right){return '<div class="head"><h2>'+escape(title)+'</h2>'
 function back(title){return '<div class="head"><button class="textbtn back" data-a="close">‹ 返回</button><span class="sub">'+escape(title)+'</span></div>'}
 function empty(title,body,action,act){return '<div class="empty"><h3>'+escape(title)+'</h3><p class="sub">'+escape(body)+'</p>'+(act?'<button class="secondary" data-a="'+act+'">'+escape(action)+'</button>':"")+'</div>'}
 function ticket(v,compact){return '<div class="ticket"><div class="caps">A LITTLE PROMISE · '+escape(v.issuer)+'</div><div class="tt">'+escape(v.title)+'</div><p class="sub">'+escape(v.desc||"留给我们的一次惊喜")+'</p>'+(v.stage==="redeemed"?'<div class="stamp">已兑现</div>':"")+'</div>'}
-function pending(){return S.outbox.filter(function(o){return o.to===S.who&&!o.accepted})}
+function pending(){return S.outbox.filter(function(o){return o.to===S.who&&!o.accepted&&!o.failed})}
 function pool(w){return S.vouchers[w].filter(function(v){return v.receiver===w&&v.stage==="pool"})}
 function available(w){return S.vouchers[w].filter(function(v){return v.receiver===w&&v.stage==="usable"})}
 function redeemed(w){return S.vouchers[w].filter(function(v){return v.receiver===w&&v.stage==="redeemed"})}
@@ -106,7 +106,7 @@ return html}
 function prepared(){var drafts=S.vouchers[S.who].filter(function(x){return x.issuer===S.who&&x.stage==="draft"});var arranged=S.vouchers[S.who].filter(function(x){return x.issuer===S.who&&x.stage!=="draft"});var html=head("礼物")+'<div class="row"><button class="chip" data-a="giftTab" data-val="received">我收到的</button><button class="chip on" data-a="giftTab" data-val="prepared">我准备的</button></div><div class="row" style="margin:22px 0"><button class="secondary" data-a="newVoucher">做一张券</button><button class="primary" data-a="newChance">送抽奖机会</button></div><div class="sectiontitle">未送出</div>';
 html+=drafts.length?drafts.map(function(x){return '<button class="card full" data-a="voucher" data-id="'+x.id+'">'+ticket(x)+'</button>'}).join(""):'<p class="sub">想准备一份惊喜时，再来做一张。</p>';
 html+='<div class="sectiontitle">已安排</div>'+(arranged.length?arranged.map(function(x){return '<button class="card full" data-a="voucher" data-id="'+x.id+'">'+ticket(x)+'<p class="sub">'+(x.stage==="pool"?"已投入TA奖池":x.stage==="usable"?"已送达":x.stage==="redeemed"?"已兑现":"等待接收")+'</p></button>'}).join(""):'<p class="sub">还没有送出的礼物。</p>');
-var grants=S.outbox.filter(function(op){return op.from===S.who&&(op.kind==="chance"||op.kind==="bundle")});if(grants.length){html+='<div class="sectiontitle">送出的抽奖机会</div>'+grants.map(function(op){return '<div class="card"><div class="flex"><span>'+op.n+' 次抽奖机会</span><span class="sub">'+(op.accepted?"TA已收到":"等待TA确认")+'</span></div></div>'}).join("")}return html}
+var grants=S.outbox.filter(function(op){return op.from===S.who&&(op.kind==="chance"||op.kind==="bundle")});if(grants.length){html+='<div class="sectiontitle">送出的抽奖机会</div>'+grants.map(function(op){return '<div class="card"><div class="flex"><span>'+op.n+' 次抽奖机会</span><span class="sub">'+(op.accepted?"TA已收到":op.failed?"待继续交付":"等待TA确认")+'</span></div>'+(!op.accepted?'<button class="textbtn" data-a="resumeGrant" data-id="'+op.id+'">继续交付</button>':"")+'</div>'}).join("")}return html}
 function giftView(){return S.giftTab==="prepared"?prepared():received()}
 function entryDetail(){var v=S.entries[S.who].find(function(x){return x.id===S.modalId});return back("这一刻")+(v?'<div class="sectiontitle">'+escape(v.date)+'</div>'+(v.photoUrl?'<img src="'+escape(v.photoUrl)+'" alt="回忆中的照片" style="width:100%;border-radius:10px">':"")+'<p class="bodycopy">'+escape(v.text)+'</p><p class="sub">心情：'+escape(v.mood||"未选择")+'</p>'+(v.originAuthor?'<div class="notice">这是 TA 明确分享的只读回忆</div>':'<button class="secondary" data-a="editEntry" data-id="'+v.id+'">编辑</button><button class="textbtn full" data-a="shareMemory" data-id="'+v.id+'">分享这段回忆</button>'):empty("找不到记录","","",""))}
 
@@ -116,6 +116,7 @@ html+='<button class="primary full" data-a="recordWish" data-id="'+v.id+'">记�
 function voucherDetail(){var v=findVoucher(S.modalId);if(!v)return back("礼物")+empty("没有这张券","","","");
 var mine=v.issuer===S.who;var html=back("礼物券")+ticket(v)+'<p class="sub" style="margin:17px 0">由 '+escape(v.issuer)+' 准备 · '+(v.stage==="draft"?"未送出":v.stage==="pool"?"奖池中":v.stage==="usable"?"可使用":v.stage==="redeemed"?"已兑现":"正在交付")+'</p>';
 if(mine&&v.stage==="draft")html+='<div class="row"><button class="secondary" data-a="sendVoucher" data-id="'+v.id+'">直接送</button><button class="primary" data-a="poolVoucher" data-id="'+v.id+'">放进奖池</button></div>';
+if(mine&&v.stage==="pending")html+='<button class="primary full" data-a="resumeVoucher" data-id="'+v.id+'">继续交付原券</button>';
 if(!mine&&v.stage==="usable")html+='<button class="primary full" data-a="redeem" data-id="'+v.id+'">兑现</button>';
 return html}
 function settings(){return back("设置")+'<div class="sectiontitle">我的设备 · '+S.who+'</div><div class="card"><div>演示伙伴：'+other()+'</div><p>这里是浏览器模拟，并没有真实的设备配对或安全认证。</p><p>当前模拟配对：'+(S.paired?"已完成模拟身份核验":"尚未配对")+'</p></div><button class="card full" data-a="ledger"><div class="flex"><span>我的积分</span><strong>'+totalPoints(S.who)+'</strong></div></button><button class="card full" data-a="incoming">待我确认的交换：'+pending().length+'</button><button class="card full" data-a="device">设备与备份恢复</button>'}
@@ -142,8 +143,8 @@ if(S.modal==="waiting")html='<h2>等待 TA 确认</h2><p class="sub">当前操�
 if(S.modal==="failure")html='<h2>传输中断</h2><p class="sub">尚未得到 TA 的接收回执。原操作不会被复制。</p><button class="primary full" data-a="retry">继续交付原操作</button><button class="textbtn full" data-a="dismiss">返回当前内容</button>';
 screen.parentNode.insertAdjacentHTML("beforeend",'<div class="overlay" id="modalLayer"><div class="sheet"><div class="flex"><span class="caps">SIMULATED TRANSFER</span><button class="iconbtn" data-a="dismiss">×</button></div>'+html+'</div></div>')}
 function modal(name){S.modal=name;var old=document.getElementById("modalLayer");if(old)old.remove();draw()}
-function enqueue(o){if(!S.paired){S.draft.pendingPair=o;modal("pair");return}if(S.nextFail){S.nextFail=false;S.draft.retry=o;modal("failure");return}S.outbox.push(o);modal("waiting")}
-function sendRetried(){if(S.draft.retry){S.outbox.push(S.draft.retry);delete S.draft.retry;modal("waiting")}}
+function enqueue(o){if(!S.paired){S.draft.pendingPair=o;modal("pair");return}if(!S.outbox.some(function(x){return x.id===o.id}))S.outbox.push(o);if(o.voucherId&&o.kind!=="redeem"){var mine=S.vouchers[o.from].find(function(x){return x.id===o.voucherId});if(mine)mine.stage="pending"}if(S.nextFail){S.nextFail=false;o.failed=true;S.draft.retry=o;modal("failure");return}o.failed=false;modal("waiting")}
+function sendRetried(){if(S.draft.retry){S.draft.retry.failed=false;delete S.draft.retry;modal("waiting")}}
 function checkinToday(){if(S.checked[S.who].includes(date()))return toast("今天已经打卡了");S.checked[S.who].push(date());S.points[S.who].push({id:uid(),n:5,label:"今日打卡"});draw();toast("今日打卡成功 · +5 积分")}
 var holdTimer;document.addEventListener("pointerdown",function(ev){var b=ev.target.closest("[data-a=pickDate].today");if(!b)return;clearTimeout(holdTimer);holdTimer=setTimeout(function(){S.selectedDay=b.dataset.day;checkinToday()},650)});["pointerup","pointercancel","pointermove"].forEach(function(type){document.addEventListener(type,function(ev){if(type==="pointermove"&&ev.buttons===0)return;clearTimeout(holdTimer)})});
 function doDraw(){var poolList=pool(S.who);if(!poolList.length||!S.chance[S.who])return toast("没有可用的抽奖条件");var v=poolList[Math.floor(Math.random()*poolList.length)];S.chance[S.who]--;v.stage="usable";S.drawResult=v.id;modal("drawn")}
@@ -180,6 +181,8 @@ case "completePair":{var op=S.draft.pendingPair;S.paired=true;delete S.draft.pen
 case "device":open("device");break;
 case "backupMock":toast("仅设计原型，没有真正导出备份");break;
 case "restoreMock":toast("仅设计原型，恢复需身份核验和权益对账");break;
+case "resumeGrant":{var op=S.outbox.find(function(x){return x.id===id&&!x.accepted});if(op){S.draft.retry=op;modal(op.failed?"failure":"waiting")}break}
+case "resumeVoucher":{var op=S.outbox.find(function(x){return x.voucherId===id&&!x.accepted});if(op){S.draft.retry=op;modal(op.failed?"failure":"waiting")}break}
 case "giftTab":S.giftTab=val;draw();break;
 case "newVoucher":open("newVoucher");break;
 case "saveVoucher":{var title=document.getElementById("voucherTitle").value.trim();if(!title)return toast("给券起一个名字");v={id:uid(),title:title,desc:document.getElementById("voucherDesc").value,issuer:S.who,receiver:other(),route:"",stage:"draft"};S.vouchers[S.who].push(v);S.giftTab="prepared";open("voucher",v.id);toast("券已保存，还未送出");break}
