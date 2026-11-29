@@ -158,6 +158,7 @@ struct GiftPayload: Codable {
     var grant: GiftGrant?
     var draw: DrawOutcome?
     var voucherID: UUID?
+    var redemptionRequestID: UUID? // Binds issuer approval to receiver's exact original request.
     var wish: MomentWish?
     var memory: MemoryEntry?
     var photos: [String: Data]?
@@ -168,39 +169,40 @@ struct GiftPayload: Codable {
         switch kind {
         case .voucher:
             return voucher != nil && grant == nil && draw == nil && voucherID == nil
-                && wish == nil && memory == nil && photos == nil
+                && redemptionRequestID == nil && wish == nil && memory == nil && photos == nil
         case .chances:
-            return grant != nil && voucher == nil && draw == nil && voucherID == nil
+            return grant != nil && voucher == nil && draw == nil && voucherID == nil && redemptionRequestID == nil
                 && wish == nil && memory == nil && photos == nil
         case .bundle:
             return voucher?.route == .pool && grant != nil && draw == nil
-                && voucherID == nil && wish == nil && memory == nil && photos == nil
+                && voucherID == nil && redemptionRequestID == nil && wish == nil && memory == nil && photos == nil
         case .drawResult:
-            return draw != nil && voucher == nil && grant == nil && voucherID == nil
+            return draw != nil && voucher == nil && grant == nil && voucherID == nil && redemptionRequestID == nil
                 && wish == nil && memory == nil && photos == nil
         case .redeemRequest:
-            return voucher != nil && voucherID == voucher?.id && grant == nil
+            return voucher != nil && voucherID == voucher?.id && redemptionRequestID == nil && grant == nil
                 && draw == nil && wish == nil && memory == nil && photos == nil
         case .redeemApproval, .redeemAck:
-            return voucherID != nil && voucher == nil && grant == nil && draw == nil
+            return voucherID != nil && redemptionRequestID != nil && voucher == nil && grant == nil && draw == nil
                 && wish == nil && memory == nil && photos == nil
         case .shareWish:
             return wish != nil && voucher == nil && grant == nil && draw == nil
-                && voucherID == nil && memory == nil && photos == nil
+                && voucherID == nil && redemptionRequestID == nil && memory == nil && photos == nil
         case .shareMemory:
             return memory != nil && voucher == nil && grant == nil && draw == nil
-                && voucherID == nil && wish == nil
+                && voucherID == nil && redemptionRequestID == nil && wish == nil
         }
     }
 
     init(kind: GiftWireKind, voucher: MomentVoucher? = nil, grant: GiftGrant? = nil,
          draw: DrawOutcome? = nil, voucherID: UUID? = nil,
-         wish: MomentWish? = nil, memory: MemoryEntry? = nil, photos: [String:Data]? = nil) {
+         redemptionRequestID: UUID? = nil, wish: MomentWish? = nil, memory: MemoryEntry? = nil, photos: [String:Data]? = nil) {
         self.kind = kind
         self.voucher = voucher
         self.grant = grant
         self.draw = draw
         self.voucherID = voucherID
+        self.redemptionRequestID = redemptionRequestID
         self.wish = wish
         self.memory = memory
         self.photos = photos
