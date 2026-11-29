@@ -677,13 +677,15 @@ final class NotebookStore: ObservableObject {
     }
 
     func queueOutgoing(_ envelope: SignedGiftEnvelope,
-                       preparing voucher: MomentVoucher? = nil) throws {
+                       preparing voucher: MomentVoucher? = nil,
+                       completingIncoming: (UUID,String)? = nil) throws {
         guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
         guard verifiedPair?.peerDeviceID == envelope.unsigned.recipientID,
               verifiedPair?.fingerprint == envelope.unsigned.recipientFingerprint else {
             throw MomentsDomainError.identityRequired
         }
-        try database.queueOutgoing(envelope, preparing: voucher)
+        try database.queueOutgoing(envelope, preparing: voucher,
+                                   completingIncoming: completingIncoming)
         refreshDomains()
     }
 
