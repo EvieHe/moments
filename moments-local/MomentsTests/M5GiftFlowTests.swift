@@ -26,9 +26,9 @@ final class M5GiftFlowTests: XCTestCase {
                         receiver: NotebookStore, senderKey: MomentsSigningIdentity,
                         receiverKey: MomentsSigningIdentity, operationID: UUID,
                         voucher: MomentVoucher? = nil, grant: GiftGrant? = nil,
-                        voucherID: UUID? = nil) throws -> SignedGiftEnvelope {
+                        voucherID: UUID? = nil, requestID: UUID? = nil) throws -> SignedGiftEnvelope {
         let payload = GiftPayload(kind: kind, voucher: voucher, grant: grant,
-                                  voucherID: voucherID)
+                                  voucherID: voucherID, redemptionRequestID: requestID)
         XCTAssertTrue(payload.isWellFormed, "The test must construct a real protocol envelope")
         let unsigned = UnsignedGiftEnvelope(
             operationID: operationID, senderID: sender.deviceID,
@@ -162,10 +162,20 @@ final class M5GiftFlowTests: XCTestCase {
         XCTAssertEqual(a.vouchers.first?.state, .usable,
                        "A request alone must not redeem an issuer's voucher")
 
+        // A signed issuer approval for a *different* request on the same coupon
+        // must never consume this recipient's pending redemption.
+        let mismatched = try signed(.redeemApproval, sender: a, receiver: b,
+                                    senderKey: aKey, receiverKey: bKey,
+                                    operationID: UUID(), voucherID: draft.id,
+                                    requestID: UUID())
+        XCTAssertThrowsError(try b.applyVerifiedRedemptionApproval(mismatched))
+        XCTAssertEqual(b.vouchers.first?.state, .pendingRedemption)
+
         let approvalID = UUID()
         let approval = try signed(.redeemApproval, sender: a, receiver: b,
                                   senderKey: aKey, receiverKey: bKey,
-                                  operationID: approvalID, voucherID: draft.id)
+                                  operationID: approvalID, voucherID: draft.id,
+                                  requestID: redemptionID)
         var approving = try XCTUnwrap(a.vouchers.first)
         approving.state = .awaitingReceipt
         approving.redemptionOperationID = approvalID
