@@ -594,6 +594,11 @@ final class NotebookStore: ObservableObject {
         return try database.pendingInbox()
     }
 
+    func acceptedInbox(for sender: String) throws -> [SignedGiftEnvelope] {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        return try database.acceptedInbox(for: sender)
+    }
+
     func acceptedIncomingHash(_ id: UUID) throws -> String? {
         guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
         return try database.acceptedIncomingHash(opID: id)
