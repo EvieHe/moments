@@ -38,7 +38,7 @@ flowchart TB
 | wish | id, owner_key, title, city, theme, tags_json, status, fulfilled_memory_id | 创建者 | id；status∈{wanted,done} |
 | voucher | id, issuer_key, receiver_key, title, text, route, state, current_op_id, redeemed_op_id | 发行权由 issuer；领取后状态部分由 recipient | id；route 交付后不可改；只能唯一兑现 |
 | draw_chance_grant | grant_id, sender_key, receiver_key, qty, batch_id, signature, received_at | 发行人授权；接收人可用余额 | grant_id 唯一，qty>0 |
-| draw_chance_spend | draw_op_id, receiver_key, voucher_id, qty=1, consumed_at | 接收人设备本地单次抽取 | draw_op_id 唯一；voucher_id 的池中领取唯一 |
+| draw_chance_spend | draw_op_id, receiver_key, grant_id, slot_index, voucher_id, qty=1, consumed_at | 接收人设备本地单次抽取 | draw_op_id 唯一；(grant_id,slot_index) 机会槽位唯一；voucher_id 的池中领取唯一 |
 | operation | op_id, actor_key, recipient_key, action, payload_hash, state, retry_count, related_object_id, pair_epoch | 发起方本地 Outbox、接收方 Inbox | op_id 唯一；同 ID 不得有不同 payload_hash |
 | exchange_receipt | op_id, ack_by_key, payload_hash, result, signed_at | 对端在真正持久化后签发 | (op_id,ack_by_key) 唯一 |
 | shared_item | item_type, item_id, peer_key, shared_revision, share_op_id | 明确分享者 | (item_type,item_id,peer_key,revision) |
@@ -94,7 +94,7 @@ flowchart TB
 | point_event | UNIQUE(owner_key,event_key), INDEX(owner_key,local_day) | 积分事件去重 |
 | voucher | PRIMARY KEY(id), INDEX(receiver_key,state), INDEX(issuer_key,state), UNIQUE(redeemed_op_id) WHERE NOT NULL | 单券状态、已兑判重 |
 | draw_chance_grant | PRIMARY KEY(grant_id), CHECK(qty>0), INDEX(receiver_key) | 重复授予不多加 |
-| draw_chance_spend | PRIMARY KEY(draw_op_id), UNIQUE(voucher_id), CHECK(qty=1) | 单次机会消耗与券唯一领取 |
+| draw_chance_spend | PRIMARY KEY(draw_op_id), UNIQUE(grant_id,slot_index), UNIQUE(voucher_id), CHECK(qty=1) | 单次机会消耗与券唯一领取 |
 | operation | PRIMARY KEY(op_id), INDEX(recipient_key,state), payload_hash | 重放一致 |
 | exchange_receipt | UNIQUE(op_id,ack_by_key) | 回执落地去重 |
 | shared_item | UNIQUE(item_type,item_id,peer_key,shared_revision) | 避免旧整本同步和单项分享冲突 |
