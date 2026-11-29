@@ -238,7 +238,7 @@ final class SQLiteNotebookDatabase {
 
     /// Transitional compatibility writer; serialised by @MainActor NotebookStore.
     /// The memory/check-in snapshot and awarded point events commit together or roll back.
-    func save(_ snapshot: NotebookSnapshot, awards: [PointRecord] = []) throws {
+    func save(_ snapshot: NotebookSnapshot, awards: [PointRecord] = [], updatedWish: MomentWish? = nil) throws {
         try execute("BEGIN IMMEDIATE")
         do {
             try execute("DELETE FROM memory_photo")
@@ -281,6 +281,7 @@ final class SQLiteNotebookDatabase {
                             [.text(award.eventKey), .text(deviceID), .text(award.kind),
                              .integer(Int64(award.delta)), .text(award.day)])
             }
+            if let updatedWish { try saveWish(updatedWish) }
             try execute("COMMIT")
         } catch {
             try? execute("ROLLBACK")
