@@ -568,7 +568,7 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
             // after receiving the signed Approval envelope.
             let approvalID = UUID()
             let approval = try makeEnvelope(
-                GiftPayload(kind: .redeemApproval, voucherID: voucherID), opID: approvalID)
+                GiftPayload(kind: .redeemApproval, voucherID: voucherID, redemptionRequestID: id), opID: approvalID)
             var updated = voucher
             updated.state = .awaitingReceipt
             updated.redemptionOperationID = approvalID
