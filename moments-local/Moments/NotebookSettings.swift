@@ -4,12 +4,14 @@ import UIKit
 
 struct NotebookSettings: View {
     @EnvironmentObject private var store: NotebookStore
+    @EnvironmentObject private var exchange: SecureNearbyCoordinator
     @Environment(\.dismiss) private var dismiss
     @State private var exportURL: URL?
     @State private var showShare = false
     @State private var showImporter = false
     @State private var restoreURL: URL?
     @State private var confirmRestore = false
+    @State private var showingPairing = false
 
     var body: some View {
         NavigationStack {
@@ -34,6 +36,10 @@ struct NotebookSettings: View {
                 }
                 .foregroundStyle(Paper.ink)
                 Hairline()
+
+                Button { showingPairing = true } label: {
+                    settingsRow(exchange.isPaired ? "与 TA 再次连接" : "附近配对 TA", symbol: "person.2")
+                }
 
                 NavigationLink {
                     PointHistoryScreen()
@@ -75,6 +81,7 @@ struct NotebookSettings: View {
                         .foregroundStyle(Paper.ink)
                 }
             }
+            .sheet(isPresented: $showingPairing) { NearbyPairingView() }
             .sheet(isPresented: $showShare) {
                 if let exportURL { SystemShare(items: [exportURL]) }
             }
