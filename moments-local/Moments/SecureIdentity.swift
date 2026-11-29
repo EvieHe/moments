@@ -52,6 +52,15 @@ final class MomentsSigningIdentity {
         fingerprint = Self.fingerprint(publicKey)
     }
 
+    #if DEBUG
+    /// Test-only identity: exercises signatures without accessing persistent Keychain.
+    init(testingKey: P256.Signing.PrivateKey) {
+        secret = testingKey
+        publicKey = testingKey.publicKey.rawRepresentation
+        fingerprint = Self.fingerprint(publicKey)
+    }
+    #endif
+
     func sign(_ bytes: Data) throws -> Data {
         try secret.signature(for: bytes).derRepresentation
     }
