@@ -465,9 +465,9 @@ final class SQLiteNotebookDatabase {
         try query(sql, parameters) { _ in }
     }
 
-    private func blobs(_ sql: String) throws -> [Data] {
+    private func blobs(_ sql: String, _ params: [Value] = []) throws -> [Data] {
         var result: [Data] = []
-        try query(sql) { stmt in
+        try query(sql, params) { stmt in
             guard let pointer = sqlite3_column_blob(stmt, 0) else {
                 throw Failure.schema("缺少内容数据")
             }
