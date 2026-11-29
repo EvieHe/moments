@@ -492,16 +492,15 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
         }
         switch op.payload.kind {
         case .drawResult:
-            guard let outcome = op.payload.draw else { throw MomentsDomainError.invalidState }
+            guard let outcome = op.payload.draw, outcome.drawID == op.operationID else {
+                throw MomentsDomainError.invalidState
+            }
             try store.recordAuthenticatedDrawReport(outcome, from: op.senderID)
             _ = try store.stageVerifiedIncoming(envelope)
             try store.markIncomingAccepted(op.operationID, hash: envelope.payloadHash)
             try sendAcknowledgement(envelope, to: peer)
         case .redeemApproval:
-            guard let voucherID = op.payload.voucherID else { throw MomentsDomainError.invalidState }
-            try store.updateVoucherState(voucherID, expected: .pendingRedemption, next: .redeemed)
-            _ = try store.stageVerifiedIncoming(envelope)
-            try store.markIncomingAccepted(op.operationID, hash: envelope.payloadHash)
+            _ = try store.applyVerifiedRedemptionApproval(envelope)
             try sendAcknowledgement(envelope, to: peer)
         default:
             _ = try store.stageVerifiedIncoming(envelope)
@@ -557,8 +556,10 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
             guard let voucherID = op.payload.voucherID,
                   let voucher = store.vouchers.first(where: {
                     $0.id == voucherID && $0.issuerID == store.deviceID &&
-                    $0.receiverID == op.senderID &&
-                    $0.state != .redeemed && $0.state != .awaitingReceipt
+                    $0.receiverID == op.senderID && $0.state == .usable &&
+                    ($0.route == .direct ||
+                     ($0.route == .pool && $0.claimOperationID != nil &&
+                      $0.claimOperationID == op.payload.voucher?.claimOperationID))
                   }) else { throw MomentsDomainError.invalidState }
             // Issuer explicitly confirms. The recipient becomes redeemed only
             // after receiving the signed Approval envelope.
