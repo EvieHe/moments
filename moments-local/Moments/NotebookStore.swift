@@ -286,50 +286,66 @@ final class NotebookStore: ObservableObject {
         return file
     }
 
+    /// Imports the v1 notebook as *data*, not as an authority over the current database.
+    /// Existing memories, checks, point events and any future signed vouchers are preserved.
+    /// Legacy v1 backups have no verifiable entitlement journal and cannot mint rewards.
     func restoreBackup(from url: URL) throws {
-        let backup = try Self.decoder.decode(NotebookBackup.self, from: Data(contentsOf: url))
+        guard database != nil else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        let data = try Data(contentsOf: url)
+        guard data.count <= 160_000_000,
+              let backup = try? Self.decoder.decode(NotebookBackup.self, from: data) else {
+            throw NotebookError.invalidBackup
+        }
         guard backup.version == 1 else { throw NotebookError.unsupportedBackup }
-        let names = Set(backup.entries.flatMap(\.photos))
+        guard backup.entries.count <= 30_000 else { throw NotebookError.invalidBackup }
+
+        let existingIDs = Set(snapshot.entries.map(\.id))
+        let newEntries = backup.entries.filter { !existingIDs.contains($0.id) }
+        let names = Set(newEntries.flatMap(\.photos))
         guard names.count <= 10_000 else { throw NotebookError.invalidBackup }
-        var remap: [String: String] = [:]
-        var created: [String] = []
+        let previous = snapshot
+        var createdNames: [String] = []
+        var remapped: [String: String] = [:]
         do {
             for name in names {
-                guard let encoded = backup.images[name], let data = Data(base64Encoded: encoded),
-                      data.count <= 15_000_000, UIImage(data: data) != nil else {
+                guard Self.validPhotoName(name), let encoded = backup.images[name],
+                      let image = Data(base64Encoded: encoded),
+                      image.count <= 15_000_000, UIImage(data: image) != nil else {
                     throw NotebookError.missingImage
                 }
                 let newName = UUID().uuidString + ".jpg"
-                try data.write(to: photoURL(newName), options: .atomic)
-                remap[name] = newName
-                created.append(newName)
+                try image.write(to: photoURL(newName), options: .atomic)
+                createdNames.append(newName)
+                remapped[name] = newName
             }
-            var restored = backup.entries
-            var revision = snapshot.counter ?? 0
-            for index in restored.indices {
-                restored[index].photos = restored[index].photos.compactMap { remap[$0] }
-                revision += 1
-                restored[index].authorDeviceID = deviceID
-                restored[index].revision = revision
+            var next = snapshot.counter ?? 0
+            for original in newEntries {
+                var imported = original
+                imported.photos = original.photos.compactMap { remapped[$0] }
+                next += 1
+                // Preserve a known author. On a new device, unknown original ownership
+                // cannot be silently converted into a verified identity.
+                imported.authorDeviceID = original.authorDeviceID ?? deviceID
+                imported.revision = next
+                snapshot.entries.append(imported)
             }
-            var checks: [DeviceCheckIn] = []
-            for day in Set(backup.checkedDays) {
-                revision += 1
-                checks.append(DeviceCheckIn(deviceID: deviceID, day: day, revision: revision, checked: true))
+
+            var checks = snapshot.checkIns ?? []
+            let importedDays = Set(backup.checkedDays)
+            for day in importedDays where !checks.contains(where: { $0.deviceID == deviceID && $0.day == day }) {
+                next += 1
+                checks.append(DeviceCheckIn(deviceID: deviceID, day: day, revision: next, checked: true))
             }
-            let previous = snapshot
-            snapshot = NotebookSnapshot(version: 1, entries: restored,
-                                        checkedDays: Array(Set(backup.checkedDays)),
-                                        deletions: [], checkIns: checks,
-                                        counter: revision, linkedPeerID: nil)
+            snapshot.checkIns = checks
+            snapshot.checkedDays = Array(Set(snapshot.checkedDays).union(importedDays))
+            snapshot.counter = next
+            snapshot.linkedPeerID = nil // Old backup partner ID is never trusted.
             do { try persist() }
             catch { snapshot = previous; throw error }
-            for name in Set(previous.entries.flatMap(\.photos)) {
-                try? FileManager.default.removeItem(at: photoURL(name))
-            }
             publish()
         } catch {
-            for name in created { try? FileManager.default.removeItem(at: photoURL(name)) }
+            snapshot = previous
+            for name in createdNames { try? FileManager.default.removeItem(at: photoURL(name)) }
             throw error
         }
     }
