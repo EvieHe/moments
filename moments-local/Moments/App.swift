@@ -12,6 +12,7 @@ struct MomentsApp: App {
                 .environmentObject(store)
                 .environmentObject(exchange)
                 .preferredColorScheme(.light)
+                .tint(Paper.accent)
                 .onAppear {
                     exchange.attach(store: store)
                 }

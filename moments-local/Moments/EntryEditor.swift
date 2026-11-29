@@ -32,7 +32,7 @@ struct EntryEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     Text(entry == nil ? "写下此刻" : "编辑回忆")
-                        .font(Paper.display(46))
+                        .font(Paper.display(32))
                         .foregroundStyle(Paper.ink)
                         .padding(.top, 14)
 
@@ -80,7 +80,8 @@ struct EntryEditor: View {
                                             .font(.system(size: 11))
                                     }
                                     .foregroundStyle(mood == item ? Paper.accent : Paper.quiet)
-                                    .frame(width: 46)
+                                    .frame(width: 46, height: 54)
+                                    .watercolorSelection(mood == item, radius: 12)
                                     .scaleEffect(mood == item && !reduceMotion ? 1.12 : 1)
                                 }
                                 .buttonStyle(PaperPressStyle(scale: 0.93))
@@ -93,7 +94,7 @@ struct EntryEditor: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(Paper.background)
+            .watercolorPage()
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -153,8 +154,7 @@ struct EntryEditor: View {
                 }
                 .foregroundStyle(Paper.ink)
                 .padding(18)
-                .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 2))
-                .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Paper.line, lineWidth: 0.7))
+                .watercolorSurface(radius: 12)
             }
             .buttonStyle(.plain)
             .disabled(isImporting || keptPhotos.count + newPhotos.count >= 5)

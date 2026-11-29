@@ -3,12 +3,14 @@ import UIKit
 
 // Editorial palette: warm paper, graphite ink, and one restrained terracotta accent.
 enum Paper {
-    static let background = Color(red: 0.981, green: 0.973, blue: 0.954)
-    static let canvas = Color(red: 0.997, green: 0.992, blue: 0.980)
-    static let ink = Color(red: 0.20, green: 0.21, blue: 0.20)
-    static let quiet = Color(red: 0.51, green: 0.49, blue: 0.46)
-    static let line = Color(red: 0.85, green: 0.83, blue: 0.79)
-    static let accent = Color(red: 0.57, green: 0.34, blue: 0.31)
+    static let background = Color(red: 250/255, green: 245/255, blue: 238/255)
+    static let canvas = Color(red: 1, green: 252/255, blue: 247/255)
+    static let ink = Color(red: 73/255, green: 58/255, blue: 52/255)
+    static let quiet = Color(red: 121/255, green: 103/255, blue: 94/255)
+    static let line = Color(red: 229/255, green: 214/255, blue: 203/255)
+    static let accent = Color(red: 142/255, green: 81/255, blue: 74/255)
+    static let paintInk = Color(red: 101/255, green: 59/255, blue: 54/255)
+    static let paintBorder = Color(red: 195/255, green: 156/255, blue: 142/255)
 
     static func display(_ size: CGFloat) -> Font {
         .custom("Songti SC", size: size, relativeTo: .largeTitle)
@@ -26,15 +28,14 @@ struct EditorialHeader: View {
     var body: some View {
         HStack(alignment: .center, spacing: 7) {
             Text("moments")
-                .font(Paper.latin(37))
+                .font(Paper.latin(34))
                 .italic()
                 .tracking(-2.2)
                 .foregroundStyle(Paper.ink)
                 .accessibilityLabel("Moments")
-            Circle()
-                .fill(Paper.accent)
-                .frame(width: 5, height: 5)
-                .offset(x: -3, y: 10)
+            WatercolorArt(name: MomentsArt.ribbon)
+                .frame(width: 43, height: 40)
+                .rotationEffect(.degrees(-5))
 
             Spacer()
 

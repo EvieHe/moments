@@ -41,11 +41,8 @@ struct GiftHomeView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("礼物")
-                            .font(Paper.display(49))
+                            .font(Paper.display(31))
                             .foregroundStyle(Paper.ink)
-                        Text("一点心意，无需每天准备。")
-                            .font(Paper.display(14))
-                            .foregroundStyle(Paper.quiet)
                     }
                     Spacer()
                     Button { showingInbox = true } label: {
@@ -78,13 +75,13 @@ struct GiftHomeView: View {
                                 .foregroundStyle(tab == item ? Paper.accent : Paper.quiet)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 44)
-                                .overlay(alignment: .bottom) {
-                                    if tab == item { Rectangle().fill(Paper.accent).frame(height: 1.6) }
-                                }
+                                .watercolorSelection(tab == item)
                         }
                         .accessibilityAddTraits(tab == item ? .isSelected : [])
                     }
                 }
+                .padding(3)
+                .watercolorSurface(radius: 18)
                 Hairline()
 
                 if tab == .received { receivedSection }
@@ -95,7 +92,7 @@ struct GiftHomeView: View {
             .padding(.bottom, 35)
         }
         .scrollIndicators(.hidden)
-        .background(Paper.background)
+        .watercolorPage()
         .sheet(isPresented: $creatingVoucher, onDismiss: {
             // Complete the creation task in the newly saved voucher's own detail.
             // Only navigate after the editor sheet is fully dismissed.
@@ -126,7 +123,8 @@ struct GiftHomeView: View {
         if exchange.verifiedPeerDeviceID == nil {
             Button { pairing = true } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "person.2")
+                    WatercolorArt(name: MomentsArt.hands)
+                        .frame(width: 54, height: 50)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("与 TA 确认身份")
                             .font(Paper.display(18))
@@ -138,7 +136,7 @@ struct GiftHomeView: View {
                     Image(systemName: "arrow.up.right")
                 }
                 .padding(17)
-                .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 12))
+                .watercolorSurface(radius: 12)
             }
             .buttonStyle(PaperPressStyle())
             .foregroundStyle(Paper.ink)
@@ -146,6 +144,9 @@ struct GiftHomeView: View {
 
         if pool.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
+                WatercolorArt(name: MomentsArt.envelope)
+                    .frame(width: 120, height: 86)
+                    .frame(maxWidth: .infinity)
                 Text("惊喜奖池 · 0 张")
                     .font(Paper.display(22))
                     .foregroundStyle(Paper.ink)
@@ -156,12 +157,13 @@ struct GiftHomeView: View {
                     .font(Paper.display(14))
                     .foregroundStyle(Paper.quiet)
             }
-            .padding(.vertical, 13)
+            .padding(17)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .watercolorSurface(radius: 20, tone: .rose)
         } else {
             VStack(spacing: 18) {
-                Image(systemName: "envelope")
-                    .font(.system(size: 48, weight: .ultraLight))
-                    .foregroundStyle(Paper.accent)
+                WatercolorArt(name: MomentsArt.envelope)
+                    .frame(width: 147, height: 103)
                 Text("惊喜奖池 · \(pool.count) 张")
                     .font(Paper.display(26))
                     .foregroundStyle(Paper.ink)
@@ -172,9 +174,9 @@ struct GiftHomeView: View {
                     Button("抽一张礼物券") { draw() }
                         .buttonStyle(PaperPressStyle())
                         .font(Paper.display(17))
-                        .foregroundStyle(Paper.canvas)
+                        
                         .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(Paper.accent, in: Capsule())
+                         .watercolorPrimary()
                         .accessibilityIdentifier("gift.draw")
                 } else {
                     Text("收到抽奖机会后，就可以打开一张封套。")
@@ -184,8 +186,7 @@ struct GiftHomeView: View {
             }
             .padding(23)
             .frame(maxWidth: .infinity)
-            .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Paper.line))
+            .watercolorSurface(radius: 20, tone: .rose)
         }
 
         sectionTitle("可使用")
@@ -208,14 +209,13 @@ struct GiftHomeView: View {
                     .frame(maxWidth: .infinity, minHeight: 47)
             }
             .foregroundStyle(Paper.ink)
-            .background(Paper.canvas, in: Capsule())
-            .overlay(Capsule().stroke(Paper.line))
+            .watercolorSurface(radius: 17)
             Button { sendingChances = true } label: {
                 Label("送抽奖机会", systemImage: "gift")
                     .frame(maxWidth: .infinity, minHeight: 47)
             }
-            .foregroundStyle(Paper.canvas)
-            .background(Paper.ink, in: Capsule())
+            
+                         .watercolorPrimary()
         }
         .buttonStyle(PaperPressStyle())
         sectionTitle("未送出")
@@ -243,7 +243,7 @@ struct GiftHomeView: View {
                     }
                     .font(Paper.display(14))
                     .padding(13)
-                    .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 9))
+                    .watercolorSurface(radius: 12)
                 }
                 .foregroundStyle(Paper.ink)
             }
@@ -294,22 +294,28 @@ struct PaperVoucherCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("A LITTLE PROMISE")
-                    .font(Paper.latin(11)).tracking(1.8)
-                Spacer()
-                Text(stateLabel)
-                    .font(Paper.display(12))
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text(stateLabel)
+                        .font(Paper.display(12))
+                        .foregroundStyle(Paper.accent)
+                    Text(voucher.title)
+                        .font(Paper.display(23))
+                        .foregroundStyle(Paper.ink)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !voucher.note.isEmpty {
+                        Text(voucher.note)
+                            .font(Paper.display(14))
+                            .foregroundStyle(Paper.quiet)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                WatercolorArt(name: MomentsArt.voucher(voucher.title))
+                    .frame(width: 76, height: 76)
             }
-            .foregroundStyle(Paper.accent)
-            Text(voucher.title)
-                .font(Paper.display(26))
-                .foregroundStyle(Paper.ink)
-                .multilineTextAlignment(.leading)
-            Text(voucher.note.isEmpty ? "给 TA 的一份心意" : voucher.note)
-                .font(Paper.display(14))
-                .foregroundStyle(Paper.quiet)
-                .multilineTextAlignment(.leading)
             Rectangle()
                 .fill(Paper.line)
                 .frame(height: 1)
@@ -320,10 +326,19 @@ struct PaperVoucherCard: View {
         }
         .padding(21)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12).strokeBorder(
-                Paper.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        .watercolorSurface(radius: 16, tone: voucher.state == .redeemed ? .sage : (voucher.state == .draft ? .cream : .rose))
+        .overlay(alignment: .bottomTrailing) {
+            if voucher.state == .redeemed {
+                Text("已兑现")
+                    .font(Paper.display(13))
+                    .foregroundStyle(Paper.paintInk)
+                    .padding(5)
+                    .overlay(WatercolorEdge(radius: 4).stroke(Paper.accent.opacity(0.75), lineWidth: 0.9))
+                    .rotationEffect(.degrees(-8))
+                    .padding(9)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -378,7 +393,7 @@ struct VoucherEditorSheet: View {
                 }
                 .padding(25)
             }
-            .background(Paper.background)
+            .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("取消") { dismiss() }
@@ -483,7 +498,7 @@ struct VoucherDetailSheet: View {
                     .padding(24)
                 }
             }
-            .background(Paper.background)
+            .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("完成") { dismiss() }
@@ -499,11 +514,24 @@ struct VoucherDetailSheet: View {
                     Text("怎么送出这张券？")
                         .font(Paper.display(32))
                         .foregroundStyle(Paper.ink)
-                    Picker("赠送方式", selection: $route) {
-                        Text("直接送出").tag(VoucherRoute.direct)
-                        Text("放进奖池").tag(VoucherRoute.pool)
+                    HStack(spacing: 5) {
+                        ForEach([VoucherRoute.direct, VoucherRoute.pool], id: \.self) { choice in
+                            Button {
+                                route = choice
+                            } label: {
+                                Text(choice == .direct ? "直接送出" : "放进奖池")
+                                    .font(Paper.display(16))
+                                    .foregroundStyle(route == choice ? Paper.paintInk : Paper.quiet)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .watercolorSelection(route == choice)
+                            }
+                            .buttonStyle(PaperPressStyle())
+                            .accessibilityAddTraits(route == choice ? .isSelected : [])
+                        }
                     }
-                    .pickerStyle(.segmented)
+                    .padding(3)
+                    .watercolorSurface(radius: 18)
+                    .accessibilityLabel("赠送方式")
                     Text(route == .pool
                          ? "投进奖池的券是封套，TA 有抽奖机会时可以随机抽出。"
                          : "直接赠送的券会进入 TA 的「可使用」。")
@@ -524,13 +552,13 @@ struct VoucherDetailSheet: View {
                         showDeliveryChoices = false
                     }
                     .font(Paper.display(17))
-                    .foregroundStyle(Paper.canvas)
+                    
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(Paper.accent, in: Capsule())
+                         .watercolorPrimary()
                     Spacer()
                 }
                 .padding(25)
-                .background(Paper.background)
+                .watercolorPage()
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("取消") { showDeliveryChoices = false }
@@ -566,9 +594,8 @@ struct ChanceGiftSheet: View {
         NavigationStack {
             VStack(spacing: 25) {
                 Spacer()
-                Image(systemName: "gift")
-                    .font(.system(size: 55, weight: .ultraLight))
-                    .foregroundStyle(Paper.accent)
+                WatercolorArt(name: MomentsArt.gift)
+                    .frame(width: 145, height: 120)
                 Text("送 TA 一次惊喜")
                     .font(Paper.display(31)).foregroundStyle(Paper.ink)
                 Text("机会由你主动决定送多少次。只有 TA 的奖池里有券时才可以抽；机会不会过期。")
@@ -577,7 +604,7 @@ struct ChanceGiftSheet: View {
                 Stepper("\(quantity) 次抽奖机会", value: $quantity, in: 1...99)
                     .font(Paper.display(18))
                     .padding(15)
-                    .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 10))
+                    .watercolorSurface(radius: 12)
                 Button("确认赠送 \(quantity) 次") {
                     guard exchange.verifiedPeerDeviceID != nil else {
                         showingPair = true; return
@@ -587,13 +614,13 @@ struct ChanceGiftSheet: View {
                         dismiss()
                     } catch { store.message = error.localizedDescription }
                 }
-                .foregroundStyle(Paper.canvas)
+                
                 .frame(maxWidth: .infinity, minHeight: 50)
-                .background(Paper.accent, in: Capsule())
+                         .watercolorPrimary()
                 Spacer()
             }
             .padding(25)
-            .background(Paper.background)
+            .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("取消") { dismiss() }
@@ -627,17 +654,15 @@ struct VoucherRevealSheet: View {
                                             removal: .opacity))
                     } else {
                         VStack(spacing: 22) {
-                            Image(systemName: "envelope")
-                                .font(.system(size: 87, weight: .ultraLight))
-                                .foregroundStyle(Paper.accent)
-                                .accessibilityHidden(true)
+                            WatercolorArt(name: MomentsArt.envelope)
+                                .frame(width: 154, height: 118)
                             Text("MOMENTS")
                                 .font(Paper.latin(11))
                                 .tracking(4)
                                 .foregroundStyle(Paper.quiet)
                         }
                         .frame(maxWidth: .infinity, minHeight: 220)
-                        .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 14))
+                        .watercolorSurface(radius: 14)
                         .overlay(RoundedRectangle(cornerRadius: 14)
                             .strokeBorder(Paper.line, lineWidth: 0.8))
                         .transition(.opacity)
@@ -651,9 +676,9 @@ struct VoucherRevealSheet: View {
                 if revealed {
                     Button("收下") { dismiss() }
                         .font(Paper.display(17))
-                        .foregroundStyle(Paper.canvas)
+                        
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Paper.ink, in: Capsule())
+                         .watercolorPrimary()
                         .buttonStyle(PaperPressStyle())
                         .accessibilityIdentifier("gift.reveal.collect")
                         .transition(.opacity)
@@ -663,7 +688,7 @@ struct VoucherRevealSheet: View {
             }
             .padding(25)
             .frame(maxWidth: .infinity)
-            .background(Paper.background)
+            .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
@@ -719,12 +744,12 @@ struct GiftInboxSheet: View {
                         }
                         .padding(19)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 12))
+                        .watercolorSurface(radius: 12)
                     }
                 }
                 .padding(24)
             }
-            .background(Paper.background)
+            .watercolorPage()
             .navigationTitle("待确认交换")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

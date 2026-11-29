@@ -79,7 +79,7 @@ struct NotebookSettings: View {
             }
             .padding(.horizontal, 26)
             .padding(.bottom, 32)
-            .background(Paper.background)
+            .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("完成") { dismiss() }
@@ -211,7 +211,7 @@ struct PointHistoryScreen: View {
             }
             .padding(25)
         }
-        .background(Paper.background)
+        .watercolorPage()
         .navigationTitle("积分明细")
         .navigationBarTitleDisplayMode(.inline)
     }

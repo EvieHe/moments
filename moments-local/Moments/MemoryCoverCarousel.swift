@@ -176,7 +176,7 @@ struct MemoryCoverCarousel: View {
                     .frame(width: width, height: height)
                     .clipped()
             } else {
-                Rectangle().fill(Paper.canvas)
+                WatercolorSurface(radius: 16, tone: .cream)
             }
         }
         .frame(width: width, height: height)
@@ -193,10 +193,10 @@ struct MemoryCoverCarousel: View {
                     endPoint: .bottom
                 )
             } else {
-                Circle()
-                    .strokeBorder(Paper.line.opacity(0.6), lineWidth: 0.8)
-                    .frame(width: 220, height: 220)
-                    .offset(x: width * 0.4, y: -height * 0.3)
+                WatercolorArt(name: "a19-pink-blossoms")
+                    .frame(width: min(width * 0.30, 100), height: min(height * 0.29, 90))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(14)
             }
         }
         .overlay(alignment: .bottomLeading) {
@@ -232,9 +232,7 @@ struct MemoryCoverCarousel: View {
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(hasPhoto ? Color.white.opacity(0.18) : Paper.line,
-                              lineWidth: 0.8)
+            WatercolorBorder(radius: 16, overPhoto: hasPhoto)
         }
         .shadow(color: Paper.ink.opacity(isPrimary ? 0.14 : 0.06),
                 radius: isPrimary ? 14 : 8, y: isPrimary ? 8 : 4)

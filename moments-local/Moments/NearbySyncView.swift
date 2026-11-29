@@ -28,7 +28,7 @@ struct NearbySyncView: View {
             }
             .padding(28)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Paper.background)
+            .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("完成") { dismiss() }

@@ -146,7 +146,7 @@ struct MemoryTimeline: View {
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
-        .background(Paper.background)
+        .watercolorPage()
     }
 }
 
@@ -220,7 +220,7 @@ struct EntryDetail: View {
                 }
             }
             .scrollIndicators(.hidden)
-            .background(Paper.background)
+            .watercolorPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

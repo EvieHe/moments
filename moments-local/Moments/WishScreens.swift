@@ -41,11 +41,8 @@ struct WishListView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("约会")
-                            .font(Paper.display(49))
+                            .font(Paper.display(31))
                             .foregroundStyle(Paper.ink)
-                        Text("把想在一起度过的日子收藏起来。")
-                            .font(Paper.display(14))
-                            .foregroundStyle(Paper.quiet)
                     }
                     Spacer()
                     Button { showingSettings = true } label: {
@@ -69,8 +66,7 @@ struct WishListView: View {
                     .font(Paper.display(17))
                     .foregroundStyle(Paper.ink)
                     .padding(17)
-                    .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 11))
-                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(Paper.line, lineWidth: 0.8))
+                    .watercolorSurface(radius: 12)
                 }
                 .buttonStyle(PaperPressStyle())
 
@@ -88,20 +84,16 @@ struct WishListView: View {
                     }
                 }
                 .padding(13)
-                .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 9))
+                .watercolorSurface(radius: 12)
 
-                HStack(spacing: 13) {
+                HStack(spacing: 5) {
                     ForEach(WishScope.allCases, id: \.self) { item in
                         Button { scope = item } label: {
                             Text(item.rawValue)
                                 .font(Paper.display(15))
                                 .foregroundStyle(scope == item ? Paper.accent : Paper.quiet)
-                                .padding(.vertical, 6)
-                                .overlay(alignment: .bottom) {
-                                    if scope == item {
-                                        Rectangle().fill(Paper.accent).frame(height: 1.6)
-                                    }
-                                }
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .watercolorSelection(scope == item)
                         }
                         .accessibilityAddTraits(scope == item ? .isSelected : [])
                     }
@@ -114,6 +106,8 @@ struct WishListView: View {
                     }
                     .accessibilityLabel("按城市、主题和标签筛选")
                 }
+                .padding(3)
+                .watercolorSurface(radius: 18)
                 Hairline()
 
                 if !store.sharedWishes.isEmpty {
@@ -140,12 +134,16 @@ struct WishListView: View {
                     Button {
                         if let candidate = filtered.randomElement() { randomWish = candidate }
                     } label: {
-                        Label("随机挑一个", systemImage: "shuffle")
+                        HStack {
+                            WatercolorArt(name: "a04-picnic-basket")
+                                .frame(width: 52, height: 40)
+                            Label("随机挑一个", systemImage: "shuffle")
+                        }
                             .font(Paper.display(16))
                             .foregroundStyle(Paper.accent)
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: 48)
-                            .overlay(RoundedRectangle(cornerRadius: 24).stroke(Paper.line))
+                            .watercolorSurface(radius: 17, tone: .rose)
                     }
                     .buttonStyle(PaperPressStyle())
                     .accessibilityIdentifier("wish.random")
@@ -156,7 +154,7 @@ struct WishListView: View {
             .padding(.bottom, 35)
         }
         .scrollIndicators(.hidden)
-        .background(Paper.background)
+        .watercolorPage()
         .sheet(isPresented: $adding) { WishEditor(wish: nil) }
         .sheet(item: $selectedWish) { wish in WishDetailSheet(wishID: wish.id) }
         .sheet(item: $randomWish) { wish in
@@ -169,6 +167,11 @@ struct WishListView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if store.wishes.isEmpty {
+                WatercolorArt(name: MomentsArt.cafe)
+                    .frame(width: 170, height: 105)
+                    .frame(maxWidth: .infinity)
+            }
             Text(store.wishes.isEmpty ? "还有很多想一起做的事。" : "这里暂时没有匹配的心愿。")
                 .font(Paper.display(24))
                 .foregroundStyle(Paper.ink)
@@ -198,38 +201,33 @@ struct WishListView: View {
 private struct WishCard: View {
     let wish: MomentWish
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(wish.completed ? "ALREADY HAPPENED" : "SOMEDAY, TOGETHER")
-                    .font(Paper.latin(10)).tracking(2)
-                    .foregroundStyle(Paper.accent)
-                Spacer()
-                if wish.completed {
-                    Image(systemName: "checkmark.seal")
-                        .foregroundStyle(Paper.accent)
+        HStack(spacing: 13) {
+            WatercolorArt(name: MomentsArt.wish(wish.theme))
+                .frame(width: 82, height: 77)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(wish.title)
+                    .font(Paper.display(21))
+                    .foregroundStyle(Paper.ink)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 5) {
+                    if !wish.city.isEmpty { Text(wish.city); Text("·") }
+                    Text(wish.theme)
+                    if let first = wish.tags.first { Text("·"); Text(first) }
                 }
+                .font(Paper.display(12))
+                .foregroundStyle(Paper.quiet)
+                .lineLimit(2)
             }
-            Text(wish.title)
-                .font(Paper.display(25))
-                .foregroundStyle(Paper.ink)
-                .multilineTextAlignment(.leading)
-            HStack(spacing: 8) {
-                Text(wish.city.isEmpty ? "地点未定" : wish.city)
-                Text("·")
-                Text(wish.theme)
-                if let first = wish.tags.first {
-                    Text("·"); Text(first)
-                }
-                Spacer()
-                Image(systemName: "arrow.up.right")
-            }
-            .font(Paper.display(12))
-            .foregroundStyle(Paper.quiet)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: wish.completed ? "checkmark.seal" : "chevron.right")
+                .font(.system(size: 13))
+                .foregroundStyle(Paper.accent)
         }
-        .padding(19)
+        .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Paper.line.opacity(0.75), lineWidth: 0.65))
+        .watercolorSurface(radius: 15)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -319,12 +317,12 @@ struct WishEditor: View {
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 90)
                         .font(Paper.display(16))
-                        .background(Paper.canvas)
+                        .watercolorSurface(radius: 14)
                         .accessibilityIdentifier("wish.note")
                 }
                 .padding(25)
             }
-            .background(Paper.background)
+            .watercolorPage()
             .navigationTitle("")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -406,7 +404,7 @@ struct WishDetailSheet: View {
                                 MemoryExcerpt(entry: memory)
                             }
                             .padding(16)
-                            .background(Paper.canvas)
+                            .watercolorSurface(radius: 14)
                         }
                         if wish.ownerID == store.deviceID {
                         Button {
@@ -417,8 +415,8 @@ struct WishDetailSheet: View {
                                 .frame(minHeight: 48)
                         }
                         .buttonStyle(PaperPressStyle())
-                        .foregroundStyle(Paper.canvas)
-                        .background(Paper.ink, in: Capsule())
+                        
+                         .watercolorPrimary()
 
                         Button(wish.completed ? "恢复为想做" : "标记已实现") {
                             do { try store.setWishCompleted(wishID, completed: !wish.completed) }
@@ -447,7 +445,7 @@ struct WishDetailSheet: View {
                     .padding(26)
                 }
             }
-            .background(Paper.background)
+            .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("完成") { dismiss() }
@@ -498,7 +496,7 @@ private struct RandomWishSheet: View {
                 Spacer()
             }
             .padding(24)
-            .background(Paper.background)
+            .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("关闭") { dismiss() }

@@ -16,7 +16,7 @@ struct NotebookRoot: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Paper.background.ignoresSafeArea()
+            WatercolorBackdrop().ignoresSafeArea()
             Group {
                 switch page {
                 case .time:
@@ -63,17 +63,14 @@ struct NotebookRoot: View {
 
     private var navigation: some View {
         HStack(spacing: 2) {
-            tabButton("时光", symbol: "calendar", target: .time)
-            tabButton("约会", symbol: "heart", target: .wishes)
+            tabButton("时光", target: .time)
+            tabButton("约会", target: .wishes)
             // The gift section is independent of daily points.
-            tabButton("礼物", symbol: "gift", target: .gifts)
+            tabButton("礼物", target: .gifts)
         }
         .padding(.horizontal, 9)
         .frame(height: 65)
-        .background(Paper.canvas, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(Paper.line.opacity(0.68), lineWidth: 0.7)
-        }
+        .watercolorSurface(radius: 28)
         .shadow(color: Paper.ink.opacity(0.09), radius: 20, y: 8)
         .overlay(alignment: .top) {
             Button {
@@ -82,9 +79,9 @@ struct NotebookRoot: View {
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 24, weight: .ultraLight))
-                    .foregroundStyle(Paper.canvas)
+                    .foregroundStyle(Paper.paintInk)
                     .frame(width: 54, height: 54)
-                    .background(Paper.ink, in: Circle())
+                    .watercolorSurface(radius: 27, tone: .primary)
                     .shadow(color: Paper.ink.opacity(0.15), radius: 12, y: 4)
             }
             .buttonStyle(PaperPressStyle(scale: 0.92))
@@ -96,7 +93,7 @@ struct NotebookRoot: View {
         .padding(.bottom, 14)
     }
 
-    private func tabButton(_ label: String, symbol: String, target: MomentsPage) -> some View {
+    private func tabButton(_ label: String, target: MomentsPage) -> some View {
         Button {
             guard page != target else { return }
             NotebookFeedback.selection()
@@ -105,8 +102,10 @@ struct NotebookRoot: View {
             }
         } label: {
             VStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .ultraLight))
+                WatercolorArt(name: target == .time ? MomentsArt.time :
+                                    (target == .wishes ? MomentsArt.cafe : MomentsArt.gift))
+                    .frame(width: 32, height: 30)
+                    .watercolorSelection(page == target, radius: 10)
                 Text(label)
                     .font(.system(size: 11, weight: page == target ? .medium : .regular))
             }

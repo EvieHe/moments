@@ -49,7 +49,7 @@ struct CalendarScreen: View {
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
-        .background(Paper.background)
+        .watercolorPage()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedDay)
         .onAppear { capsuleOrder = TimeCapsuleSelection.shuffledIDs(from: store.entries) }
         .onChange(of: store.entries.map(\.id)) { _ in
@@ -70,15 +70,11 @@ struct CalendarScreen: View {
                 .id(timeCapsule.map(\.id))
         } else {
             ZStack(alignment: .leading) {
-                Paper.canvas
-                Circle()
-                    .strokeBorder(Paper.line.opacity(0.8), lineWidth: 0.65)
-                    .frame(width: 270, height: 270)
-                    .offset(x: 166, y: -79)
-                Circle()
-                    .strokeBorder(Paper.line.opacity(0.48), lineWidth: 0.65)
-                    .frame(width: 201, height: 201)
-                    .offset(x: 188, y: -74)
+                WatercolorSurface(radius: 17, tone: .cream)
+                WatercolorArt(name: "a01-flower-vase")
+                    .frame(width: 132, height: 155)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .padding(.trailing, 18)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(selectedDay.formatted(.dateTime.day()))
                         .font(Paper.latin(132))
@@ -176,12 +172,12 @@ struct CalendarScreen: View {
                             .clipShape(Circle())
                     } else {
                         Circle()
-                            .fill(selected ? Paper.ink : .clear)
+                            .fill(selected ? Paper.paintBorder.opacity(0.52) : .clear)
                             .frame(width: 41, height: 41)
                             .overlay {
                                 Text(date.formatted(.dateTime.day()))
                                     .font(Paper.latin(16))
-                                    .foregroundStyle(selected ? Paper.canvas : Paper.ink)
+                                    .foregroundStyle(selected ? Paper.paintInk : Paper.ink)
                             }
                     }
 

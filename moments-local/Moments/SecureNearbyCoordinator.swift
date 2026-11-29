@@ -700,9 +700,8 @@ struct NearbyPairingView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 25) {
-                    Image(systemName: exchange.verifiedSession ? "checkmark.shield" : "iphone.gen3.radiowaves.left.and.right")
-                        .font(.system(size: 53, weight: .ultraLight))
-                        .foregroundStyle(Paper.accent)
+                    WatercolorArt(name: MomentsArt.hands)
+                        .frame(width: 145, height: 115)
                         .padding(.top, 38)
                         .accessibilityHidden(true)
                     Text(exchange.verifiedSession ? "已经确认是 TA" : "靠近一点")
@@ -722,12 +721,12 @@ struct NearbyPairingView: View {
                                 .font(Paper.display(14))
                                 .foregroundStyle(Paper.quiet)
                             Button("号码一致 · 确认是 TA") { exchange.confirmPair() }
-                                .foregroundStyle(Paper.canvas)
+                                
                                 .frame(maxWidth: .infinity, minHeight: 49)
-                                .background(Paper.accent, in: Capsule())
+                         .watercolorPrimary()
                         }
                         .padding(20)
-                        .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 13))
+                        .watercolorSurface(radius: 13)
                     }
                     if !exchange.verifiedSession {
                         VStack(spacing: 9) {
@@ -743,7 +742,7 @@ struct NearbyPairingView: View {
                                     }
                                     .foregroundStyle(Paper.ink)
                                     .padding(15)
-                                    .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 10))
+                                    .watercolorSurface(radius: 12)
                                 }
                             }
                         }
@@ -758,7 +757,7 @@ struct NearbyPairingView: View {
                 .padding(25)
             }
             .scrollIndicators(.hidden)
-            .background(Paper.background)
+            .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("完成") { dismiss() }
