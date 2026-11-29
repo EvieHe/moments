@@ -18,7 +18,7 @@ struct NotebookSettings: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 31) {
                 Text("留存")
-                    .font(Paper.display(38))
+                    .font(Paper.display(31))
                     .foregroundStyle(Paper.ink)
                     .padding(.top, 18)
 
@@ -144,7 +144,8 @@ struct NotebookSettings: View {
                 .foregroundStyle(Paper.quiet)
         }
         .foregroundStyle(Paper.ink)
-        .padding(.vertical, 6)
+        .padding(.vertical, 9)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 }

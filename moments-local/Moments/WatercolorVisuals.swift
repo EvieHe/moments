@@ -67,12 +67,9 @@ struct WatercolorSurface: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipShape(WatercolorEdge(radius: radius))
             .overlay {
-                WatercolorEdge(radius: radius).stroke(Paper.paintBorder.opacity(0.76), lineWidth: 0.8)
-            }
-            .overlay {
-                WatercolorEdge(radius: max(1,radius-2))
-                    .stroke(Paper.accent.opacity(0.16), lineWidth: 0.55)
-                    .padding(2.5)
+                WatercolorEdge(radius: radius)
+                    .stroke(Paper.paintBorder.opacity(0.80), lineWidth: 1.25)
+                    .padding(0.8)
             }
         }
         .allowsHitTesting(false)
@@ -138,6 +135,10 @@ extension View {
     func watercolorPrimary(radius: CGFloat = 17) -> some View {
         foregroundStyle(Paper.paintInk)
             .watercolorSurface(radius: radius, tone: .primary)
+    }
+    func watercolorSecondary(radius: CGFloat = 17) -> some View {
+        foregroundStyle(Paper.paintInk)
+            .watercolorSurface(radius: radius, tone: .paper)
     }
     func watercolorSelection(_ selected: Bool, radius: CGFloat = 14) -> some View {
         background {

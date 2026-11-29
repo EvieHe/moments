@@ -34,8 +34,9 @@ struct NotebookRoot: View {
             }
             .id(page)
             .transition(.opacity.combined(with: .offset(y: 8)))
-            .safeAreaInset(edge: .bottom) {
-                Color.clear.frame(height: 94)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // Reserve 48pt add + 7pt gap + 63pt navigation + 14pt margin.
+                Color.clear.frame(height: 132)
             }
 
             navigation
@@ -63,17 +64,7 @@ struct NotebookRoot: View {
     }
 
     private var navigation: some View {
-        HStack(spacing: 2) {
-            tabButton("时光", target: .time)
-            tabButton("约会", target: .wishes)
-            // The gift section is independent of daily points.
-            tabButton("礼物", target: .gifts)
-        }
-        .padding(.horizontal, 9)
-        .frame(height: 65)
-        .watercolorSurface(radius: 28)
-        .shadow(color: Paper.ink.opacity(0.09), radius: 20, y: 8)
-        .overlay(alignment: .top) {
+        VStack(spacing: 7) {
             Button {
                 NotebookFeedback.softImpact()
                 creating = true
@@ -81,16 +72,26 @@ struct NotebookRoot: View {
                 Image(systemName: "plus")
                     .font(.system(size: 24, weight: .ultraLight))
                     .foregroundStyle(Paper.paintInk)
-                    .frame(width: 54, height: 54)
-                    .watercolorSurface(radius: 27, tone: .primary)
-                    .shadow(color: Paper.ink.opacity(0.15), radius: 12, y: 4)
+                    .frame(width: 48, height: 48)
+                    .watercolorSurface(radius: 24, tone: .primary)
+                    .contentShape(Rectangle())
+                    .shadow(color: Paper.ink.opacity(0.12), radius: 8, y: 4)
             }
             .buttonStyle(PaperPressStyle(scale: 0.92))
-            .offset(y: -48)
             .accessibilityLabel("记录一段回忆")
             .accessibilityIdentifier("app.addMemory")
+
+            HStack(spacing: 2) {
+                tabButton("时光", target: .time)
+                tabButton("约会", target: .wishes)
+                tabButton("礼物", target: .gifts)
+            }
+            .padding(.horizontal, 5)
+            .frame(height: 63)
+            .watercolorSurface(radius: 25)
+            .shadow(color: Paper.ink.opacity(0.09), radius: 14, y: 6)
         }
-        .padding(.horizontal, 32)
+        .padding(.horizontal, 22)
         .padding(.bottom, 14)
     }
 
@@ -102,17 +103,17 @@ struct NotebookRoot: View {
                 page = target
             }
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 2) {
                 WatercolorArt(name: target == .time ? MomentsArt.time :
                                     (target == .wishes ? MomentsArt.cafe : MomentsArt.gift))
-                    .frame(width: 32, height: 30)
-                    .watercolorSelection(page == target, radius: 10)
+                    .frame(width: 39, height: 33)
                 Text(label)
                     .font(.system(size: 11, weight: page == target ? .medium : .regular))
             }
             .foregroundStyle(page == target ? Paper.ink : Paper.quiet)
             .frame(maxWidth: .infinity)
-            .frame(height: 58)
+            .frame(height: 54)
+            .watercolorSelection(page == target, radius: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(PaperPressStyle())

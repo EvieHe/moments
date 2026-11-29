@@ -27,15 +27,15 @@ struct EditorialHeader: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 7) {
+            WatercolorArt(name: MomentsArt.ribbon)
+                .frame(width: 43, height: 40)
+                .rotationEffect(.degrees(-5))
             Text("moments")
                 .font(Paper.latin(34))
                 .italic()
                 .tracking(-2.2)
                 .foregroundStyle(Paper.ink)
                 .accessibilityLabel("Moments")
-            WatercolorArt(name: MomentsArt.ribbon)
-                .frame(width: 43, height: 40)
-                .rotationEffect(.degrees(-5))
 
             Spacer()
 
@@ -45,7 +45,9 @@ struct EditorialHeader: View {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 20, weight: .light))
                     .foregroundStyle(Paper.ink)
-                    .frame(width: 38, height: 44)
+                    .frame(width: 44, height: 44)
+                    .watercolorSurface(radius: 21)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PaperPressStyle())
             .accessibilityLabel("设置与备份")

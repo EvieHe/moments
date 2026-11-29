@@ -720,10 +720,13 @@ struct NearbyPairingView: View {
                             Text("两台屏幕号码一致时，双方分别点确认")
                                 .font(Paper.display(14))
                                 .foregroundStyle(Paper.quiet)
-                            Button("号码一致 · 确认是 TA") { exchange.confirmPair() }
-                                
-                                .frame(maxWidth: .infinity, minHeight: 49)
-                         .watercolorPrimary()
+                            Button { exchange.confirmPair() } label: {
+                                Text("号码一致 · 确认是 TA")
+                                    .frame(maxWidth: .infinity, minHeight: 49)
+                                    .watercolorPrimary()
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PaperPressStyle())
                         }
                         .padding(20)
                         .watercolorSurface(radius: 13)

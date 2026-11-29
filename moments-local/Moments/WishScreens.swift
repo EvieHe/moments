@@ -54,21 +54,6 @@ struct WishListView: View {
                     .accessibilityLabel("设置")
                 }
 
-                Button {
-                    adding = true
-                } label: {
-                    HStack {
-                        Image(systemName: "plus")
-                        Text("新建约会心愿")
-                        Spacer()
-                        Image(systemName: "arrow.up.right")
-                    }
-                    .font(Paper.display(17))
-                    .foregroundStyle(Paper.ink)
-                    .padding(17)
-                    .watercolorSurface(radius: 12)
-                }
-                .buttonStyle(PaperPressStyle())
 
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
@@ -108,7 +93,31 @@ struct WishListView: View {
                 }
                 .padding(3)
                 .watercolorSurface(radius: 18)
-                Hairline()
+
+                HStack(spacing: 10) {
+                    Button { adding = true } label: {
+                        Label("新建心愿", systemImage: "plus")
+                            .font(Paper.display(16))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .watercolorSecondary()
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PaperPressStyle())
+                    .accessibilityIdentifier("wish.add")
+                    if !filtered.isEmpty {
+                        Button {
+                            if let candidate = filtered.randomElement() { randomWish = candidate }
+                        } label: {
+                            Label("随机挑一个", systemImage: "shuffle")
+                                .font(Paper.display(16))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .watercolorPrimary()
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PaperPressStyle())
+                        .accessibilityIdentifier("wish.random")
+                    }
+                }
 
                 if !store.sharedWishes.isEmpty {
                     Text("TA 分享的心愿")
@@ -131,22 +140,7 @@ struct WishListView: View {
                             .buttonStyle(PaperPressStyle(scale: 0.98))
                         }
                     }
-                    Button {
-                        if let candidate = filtered.randomElement() { randomWish = candidate }
-                    } label: {
-                        HStack {
-                            WatercolorArt(name: "a04-picnic-basket")
-                                .frame(width: 52, height: 40)
-                            Label("随机挑一个", systemImage: "shuffle")
-                        }
-                            .font(Paper.display(16))
-                            .foregroundStyle(Paper.accent)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 48)
-                            .watercolorSurface(radius: 17, tone: .rose)
-                    }
-                    .buttonStyle(PaperPressStyle())
-                    .accessibilityIdentifier("wish.random")
+
                 }
             }
             .padding(.horizontal, 24)
@@ -172,14 +166,10 @@ struct WishListView: View {
                     .frame(width: 170, height: 105)
                     .frame(maxWidth: .infinity)
             }
-            Text(store.wishes.isEmpty ? "还有很多想一起做的事。" : "这里暂时没有匹配的心愿。")
-                .font(Paper.display(24))
+            Text(store.wishes.isEmpty ? "还没有心愿" : "没有符合条件的心愿")
+                .font(Paper.display(22))
                 .foregroundStyle(Paper.ink)
-            Text(store.wishes.isEmpty
-                 ? "先留下一件小事。下一次见面，我们就有了可以期待的东西。"
-                 : "可以切换状态或清除搜索与筛选条件。")
-                .font(Paper.display(15))
-                .foregroundStyle(Paper.quiet)
+                .frame(maxWidth: .infinity)
             if store.wishes.isEmpty {
                 Button("记录第一个心愿") { adding = true }
                     .font(Paper.display(16))
@@ -384,11 +374,11 @@ struct WishDetailSheet: View {
             ScrollView {
                 if let wish {
                     VStack(alignment: .leading, spacing: 22) {
-                        Text(wish.completed ? "已经实现的约定" : "下次一起实现")
-                            .font(Paper.display(16))
-                            .foregroundStyle(Paper.accent)
+                        WatercolorArt(name: MomentsArt.wish(wish.theme))
+                            .frame(width: 156, height: 132)
+                            .frame(maxWidth: .infinity)
                         Text(wish.title)
-                            .font(Paper.display(38))
+                            .font(Paper.display(31))
                             .foregroundStyle(Paper.ink)
                         Hairline()
                         Text([wish.city.isEmpty ? "地点未定" : wish.city, wish.theme]

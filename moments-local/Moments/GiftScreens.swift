@@ -67,7 +67,7 @@ struct GiftHomeView: View {
                 }
                 .foregroundStyle(Paper.ink)
 
-                HStack(spacing: 14) {
+                HStack(spacing: 4) {
                     ForEach(GiftTab.allCases, id: \.self) { item in
                         Button { tab = item } label: {
                             Text(item.rawValue)
@@ -142,57 +142,57 @@ struct GiftHomeView: View {
             .foregroundStyle(Paper.ink)
         }
 
-        if pool.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                WatercolorArt(name: MomentsArt.envelope)
-                    .frame(width: 120, height: 86)
-                    .frame(maxWidth: .infinity)
-                Text("惊喜奖池 · 0 张")
-                    .font(Paper.display(22))
-                    .foregroundStyle(Paper.ink)
-                Text("抽奖机会 \(chanceCount) 次")
-                    .font(Paper.display(14))
-                    .foregroundStyle(Paper.quiet)
-                Text(chanceCount == 0 ? "一份惊喜，会在准备好时出现。" : "奖池暂时是空的，你的机会不会过期。")
-                    .font(Paper.display(14))
-                    .foregroundStyle(Paper.quiet)
-            }
-            .padding(17)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .watercolorSurface(radius: 20, tone: .rose)
-        } else {
-            VStack(spacing: 18) {
-                WatercolorArt(name: MomentsArt.envelope)
-                    .frame(width: 147, height: 103)
-                Text("惊喜奖池 · \(pool.count) 张")
-                    .font(Paper.display(26))
-                    .foregroundStyle(Paper.ink)
-                Text("TA 送来的抽奖机会 \(chanceCount) 次")
-                    .font(Paper.display(14))
-                    .foregroundStyle(Paper.quiet)
-                if chanceCount > 0 {
-                    Button("抽一张礼物券") { draw() }
-                        .buttonStyle(PaperPressStyle())
-                        .font(Paper.display(17))
-                        
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                         .watercolorPrimary()
-                        .accessibilityIdentifier("gift.draw")
-                } else {
-                    Text("收到抽奖机会后，就可以打开一张封套。")
-                        .font(Paper.display(13))
-                        .foregroundStyle(Paper.quiet)
+        VStack(spacing: 12) {
+            WatercolorArt(name: MomentsArt.envelope)
+                .frame(width: pool.isEmpty ? 120 : 147, height: pool.isEmpty ? 86 : 103)
+            Text("惊喜奖池")
+                .font(Paper.display(22))
+                .foregroundStyle(Paper.ink)
+            HStack(spacing: 13) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("\(pool.count)").font(Paper.latin(24)).foregroundStyle(Paper.paintInk)
+                    Text("张封套").font(Paper.display(13)).foregroundStyle(Paper.quiet)
+                }
+                Text("·").foregroundStyle(Paper.quiet)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("\(chanceCount)").font(Paper.latin(24)).foregroundStyle(Paper.paintInk)
+                    Text("次机会").font(Paper.display(13)).foregroundStyle(Paper.quiet)
                 }
             }
-            .padding(23)
-            .frame(maxWidth: .infinity)
-            .watercolorSurface(radius: 20, tone: .rose)
+            .accessibilityElement(children: .combine)
+            if !pool.isEmpty && chanceCount > 0 {
+                Button { draw() } label: {
+                    Text("抽一张礼物券")
+                        .font(Paper.display(17))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .watercolorPrimary()
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PaperPressStyle())
+                .accessibilityIdentifier("gift.draw")
+            } else {
+                Text(pool.isEmpty ? "奖池暂时是空的" : "暂无抽奖机会")
+                    .font(Paper.display(14))
+                    .foregroundStyle(Paper.quiet)
+            }
         }
+        .padding(17)
+        .frame(maxWidth: .infinity)
+        .watercolorSurface(radius: 20, tone: .rose)
 
         sectionTitle("可使用")
         if usable.isEmpty {
-            Text("还没有可以使用的券。")
-                .font(Paper.display(14)).foregroundStyle(Paper.quiet)
+            VStack(spacing: 8) {
+                if incoming.isEmpty {
+                    WatercolorArt(name: MomentsArt.gift)
+                        .frame(width: 126, height: 94)
+                }
+                Text("暂无可使用的券")
+                    .font(Paper.display(15))
+                    .foregroundStyle(Paper.quiet)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
         }
         ForEach(usable) { voucher in voucherButton(voucher) }
         if !redeemed.isEmpty {
@@ -207,23 +207,29 @@ struct GiftHomeView: View {
             Button { creatingVoucher = true } label: {
                 Label("做一张券", systemImage: "plus.square")
                     .frame(maxWidth: .infinity, minHeight: 47)
+                    .watercolorPrimary()
+                    .contentShape(Rectangle())
             }
-            .foregroundStyle(Paper.ink)
-            .watercolorSurface(radius: 17)
             Button { sendingChances = true } label: {
                 Label("送抽奖机会", systemImage: "gift")
                     .frame(maxWidth: .infinity, minHeight: 47)
+                    .watercolorSecondary()
+                    .contentShape(Rectangle())
             }
-            
-                         .watercolorPrimary()
         }
         .buttonStyle(PaperPressStyle())
         sectionTitle("未送出")
         let drafts = prepared.filter { $0.state == .draft }
         if drafts.isEmpty {
-            Text("想送点惊喜的时候，再准备一张。")
-                .font(Paper.display(14))
-                .foregroundStyle(Paper.quiet)
+            VStack(spacing: 8) {
+                WatercolorArt(name: MomentsArt.ribbon)
+                    .frame(width: 105, height: 75)
+                Text("还没有准备的礼物")
+                    .font(Paper.display(15))
+                    .foregroundStyle(Paper.quiet)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
         }
         ForEach(drafts) { voucher in voucherButton(voucher) }
         let sent = prepared.filter { $0.state != .draft }
@@ -365,8 +371,6 @@ struct VoucherEditorSheet: View {
                 VStack(alignment: .leading, spacing: 21) {
                     Text(voucher == nil ? "准备一张礼物券" : "编辑未送出的券")
                         .font(Paper.display(31)).foregroundStyle(Paper.ink)
-                    Text("可以先保存，想送出时再决定直送还是放入奖池。")
-                        .font(Paper.display(14)).foregroundStyle(Paper.quiet)
                     HStack(spacing: 10) {
                         templateButton("一顿早餐", note: "下次我为你准备早餐")
                         templateButton("一起看电影", note: "由我安排一个电影之夜")
