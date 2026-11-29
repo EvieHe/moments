@@ -9,6 +9,28 @@ final class MomentsV7DomainTests: XCTestCase {
             UUID().uuidString, isDirectory: true)
     }
 
+    func testTimeHomepageUsesAllHistoricalMemoriesAndTextOnlyCards() {
+        let older = MemoryEntry(id: UUID(), text: "很久以前的一次约会",
+                                date: .distantPast, mood: nil, photos: [],
+                                createdAt: .now, updatedAt: .now)
+        let photo = MemoryEntry(id: UUID(), text: "",
+                                date: .now, mood: nil, photos: ["old-photo.jpg"],
+                                createdAt: .now, updatedAt: .now)
+        let blank = MemoryEntry(id: UUID(), text: " \n ",
+                                date: .now, mood: nil, photos: [],
+                                createdAt: .now, updatedAt: .now)
+        let order = [older.id, photo.id, older.id, blank.id]
+        let selected = TimeCapsuleSelection.select(from: [photo, older, blank],
+                                                     orderedIDs: order)
+        XCTAssertEqual(selected.map(\.id), [older.id, photo.id],
+                       "Old text-only memories are eligible regardless of the selected calendar month")
+        XCTAssertEqual(TimeCapsuleSelection.select(from: [photo, older, blank],
+                                                   orderedIDs: order, limit: 1).map(\.id),
+                       [older.id])
+        XCTAssertEqual(Set(TimeCapsuleSelection.shuffledIDs(from: [photo, older, blank])),
+                       Set([photo.id, older.id]))
+    }
+
     func testWishSaveEditAndJournalFulfillmentSurviveRestart() throws {
         let location = root()
         defer { try? FileManager.default.removeItem(at: location) }
