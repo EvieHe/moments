@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The existing month's photographic cover, now able to rotate through actual memories.
-/// No separate entry screen, demo feed, networking, or data mutations.
+/// A tactile cover carousel for actual memories: swipe turns the page, a
+/// deliberate tap opens a record. Its photo, captions and rounded shape all
+/// share one explicit geometry, so scaled-to-fill photos cannot enlarge the card.
 struct MemoryCoverCarousel: View {
     let entries: [MemoryEntry]
     @Binding var focusedEntry: MemoryEntry?
@@ -9,95 +10,118 @@ struct MemoryCoverCarousel: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var active = 0
     @State private var paused = false
     @State private var dragging = false
     @State private var dragX: CGFloat = 0
     @State private var lastManualAction = Date.distantPast
+    @State private var lastSwipeAt = Date.distantPast
+
+    private var cardHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 405 : 332
+    }
 
     private var autoEnabled: Bool {
-        entries.count > 1 && !paused && !reduceMotion && !voiceOver
+        entries.count > 1 && !paused && !dragging && !reduceMotion && !voiceOver
             && scenePhase == .active && focusedEntry == nil
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             GeometryReader { geometry in
-                let width = min(geometry.size.width * 0.72, 292)
-                let spread = min(geometry.size.width * 0.33, 123)
+                // The dimensions are proposed by the available iPhone width,
+                // never by an unconstrained scaledToFill UIImage.
+                let cardWidth = min(geometry.size.width * 0.83, 318)
+                let spread = min(geometry.size.width * 0.34, 122)
 
                 ZStack {
                     ForEach(entries.indices, id: \.self) { index in
                         let distance = relativeDistance(index)
-                        Button {
-                            lastManualAction = .now
-                            if distance == 0 {
-                                NotebookFeedback.softImpact()
-                                focusedEntry = entries[index]
-                            } else {
-                                change(by: distance, userInitiated: true)
+                        coverCard(entries[index],
+                                  width: cardWidth, height: cardHeight,
+                                  isPrimary: distance == 0)
+                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .onTapGesture {
+                                // A swipe is never an instruction to open a detail.
+                                guard !dragging,
+                                      Date().timeIntervalSince(lastSwipeAt) > 0.4 else { return }
+                                lastManualAction = .now
+                                if distance == 0 {
+                                    NotebookFeedback.softImpact()
+                                    focusedEntry = entries[index]
+                                } else {
+                                    change(by: distance, userInitiated: true)
+                                }
                             }
-                        } label: {
-                            coverCard(entries[index], isPrimary: distance == 0)
-                                .frame(width: width, height: 266)
-                        }
-                        .buttonStyle(PaperPressStyle(scale: 0.986))
-                        .scaleEffect(distance == 0 ? 1 : (abs(distance) == 1 ? 0.83 : 0.70))
-                        .rotation3DEffect(
-                            .degrees(Double(-distance) * 10),
-                            axis: (x: 0, y: 1, z: 0),
-                            perspective: 0.6
-                        )
-                        .rotationEffect(.degrees(Double(distance) * 2))
-                        .offset(
-                            x: CGFloat(distance) * spread + dragX * (distance == 0 ? 0.26 : 0.12),
-                            y: CGFloat(abs(distance)) * 8
-                        )
-                        .opacity(abs(distance) > 1 ? 0.62 : 1)
-                        .zIndex(Double(3 - abs(distance)))
-                        .accessibilityLabel(entries[index].date.formatted(.dateTime.month().day()) + "，查看回忆")
-                        .accessibilityHidden(distance != 0)
+                            .scaleEffect(distance == 0 ? 1 : (abs(distance) == 1 ? 0.83 : 0.7))
+                            .rotation3DEffect(
+                                .degrees(Double(-distance) * 9),
+                                axis: (x: 0, y: 1, z: 0),
+                                perspective: 0.55
+                            )
+                            .rotationEffect(.degrees(Double(distance) * 1.8))
+                            .offset(
+                                x: CGFloat(distance) * spread
+                                   + dragX * (distance == 0 ? 0.27 : 0.12),
+                                y: CGFloat(abs(distance)) * 8
+                            )
+                            .opacity(abs(distance) > 1 ? 0.4 : 1)
+                            .zIndex(Double(3 - abs(distance)))
+                            .allowsHitTesting(abs(distance) <= 1)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(accessibilityDescription(for: entries[index]))
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction {
+                                if distance == 0 {
+                                    focusedEntry = entries[index]
+                                } else {
+                                    change(by: distance, userInitiated: true)
+                                }
+                            }
+                            .accessibilityHidden(distance != 0)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .simultaneousGesture(horizontalSwipe)
             }
-            .frame(height: 288)
-            .clipped()
+            // Leave room for the card's shadow and rotation. The PHOTO is
+            // clipped to its rounded card, not this outer carousel viewport.
+            .frame(height: cardHeight + 35)
 
             if entries.count > 1 {
                 HStack(spacing: 8) {
                     Spacer()
                     ForEach(entries.indices, id: \.self) { index in
-                    Button {
-                        let distance = relativeDistance(index)
-                        if distance != 0 { change(by: distance, userInitiated: true) }
-                    } label: {
-                        Capsule()
-                            .fill(index == active ? Paper.accent : Paper.line)
-                            .frame(width: index == active ? 21 : 5, height: 4)
-                            .frame(height: 24)
+                        Button {
+                            let distance = relativeDistance(index)
+                            if distance != 0 { change(by: distance, userInitiated: true) }
+                        } label: {
+                            Capsule()
+                                .fill(index == active ? Paper.accent : Paper.line)
+                                .frame(width: index == active ? 21 : 5, height: 4)
+                                .frame(height: 24)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("第 \(index + 1) 段回忆")
+                        .accessibilityAddTraits(index == active ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("第 \(index + 1) 段回忆")
-                    .accessibilityAddTraits(index == active ? .isSelected : [])
-                }
-                Spacer()
-                Button {
-                    paused.toggle()
-                    lastManualAction = .now
-                    NotebookFeedback.selection()
-                } label: {
-                    Image(systemName: paused || reduceMotion ? "play" : "pause")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Paper.quiet)
-                        .frame(width: 42, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PaperPressStyle())
-                .disabled(reduceMotion || voiceOver)
-                .accessibilityLabel(paused ? "继续自动轮播" : "暂停自动轮播")
+                    Spacer()
+                    Button {
+                        paused.toggle()
+                        lastManualAction = .now
+                        NotebookFeedback.selection()
+                    } label: {
+                        Image(systemName: paused || reduceMotion ? "play" : "pause")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Paper.quiet)
+                            .frame(width: 42, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PaperPressStyle())
+                    .disabled(reduceMotion || voiceOver)
+                    .accessibilityLabel(paused ? "继续自动轮播" : "暂停自动轮播")
                 }
                 .padding(.horizontal, 8)
             }
@@ -105,114 +129,165 @@ struct MemoryCoverCarousel: View {
         .task(id: autoEnabled) {
             guard autoEnabled else { return }
             while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .seconds(5.6))
-                } catch {
-                    return
-                }
+                do { try await Task.sleep(for: .seconds(5.6)) }
+                catch { return }
                 guard !Task.isCancelled else { return }
                 if !dragging && Date().timeIntervalSince(lastManualAction) > 8 {
                     change(by: 1, userInitiated: false)
                 }
             }
         }
+        .onChange(of: entries.count) { _ in
+            if active >= entries.count { active = max(entries.count - 1, 0) }
+        }
     }
 
-    private func coverCard(_ entry: MemoryEntry, isPrimary: Bool) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            if let first = entry.photos.first {
-                LocalPhoto(filename: first, corner: 10)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// All layers use the same finite width / height. The outer rounded mask is
+    /// applied after sizing, so the image cannot cut off the title, date or mood.
+    private func coverCard(_ entry: MemoryEntry, width: CGFloat,
+                           height: CGFloat, isPrimary: Bool) -> some View {
+        let hasPhoto = !entry.photos.isEmpty
+        let foreground = hasPhoto ? Color.white : Paper.ink
+        let excerpt = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return ZStack {
+            if let filename = entry.photos.first {
+                LocalPhoto(filename: filename, corner: 0)
+                    .frame(width: width, height: height)
                     .clipped()
+            } else {
+                Rectangle().fill(Paper.canvas)
+            }
+        }
+        .frame(width: width, height: height)
+        .overlay {
+            if hasPhoto {
                 LinearGradient(
-                    colors: [.clear, .black.opacity(0.03), .black.opacity(0.68)],
+                    stops: [
+                        .init(color: .black.opacity(0.3), location: 0),
+                        .init(color: .clear, location: 0.35),
+                        .init(color: .black.opacity(0.15), location: 0.56),
+                        .init(color: .black.opacity(0.82), location: 1)
+                    ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             } else {
-                // Photo-less memories are first-class cards, not blank black covers.
-                Paper.canvas
                 Circle()
-                    .strokeBorder(Paper.line.opacity(0.55), lineWidth: 0.8)
-                    .frame(width: 210, height: 210)
-                    .offset(x: 128, y: -88)
-                Circle()
-                    .strokeBorder(Paper.line.opacity(0.35), lineWidth: 0.7)
-                    .frame(width: 145, height: 145)
-                    .offset(x: 126, y: -88)
+                    .strokeBorder(Paper.line.opacity(0.6), lineWidth: 0.8)
+                    .frame(width: 220, height: 220)
+                    .offset(x: width * 0.4, y: -height * 0.3)
             }
-
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("MOMENTS")
-                        .font(Paper.latin(10))
-                        .tracking(2)
-                    Spacer()
+        }
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 10) {
+                Text("MOMENTS")
+                    .font(Paper.latin(10))
+                    .tracking(2.1)
+                Spacer(minLength: 3)
+                if isPrimary {
                     Image(systemName: "arrow.up.right")
-                        .font(.system(size: 12, weight: .ultraLight))
+                        .font(.system(size: 12, weight: .light))
                 }
-                Spacer()
-                Text(entry.date.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US"))))
-                    .font(Paper.latin(13))
-                    .tracking(1)
-                    .padding(.bottom, 7)
-
-                let excerpt = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                Text(excerpt.isEmpty ? "这一刻。" : excerpt)
-                    .font(Paper.display(21))
-                    .lineLimit(isPrimary ? 2 : 1)
+            }
+            .foregroundStyle(foreground)
+            .padding(20)
+        }
+        .overlay(alignment: .bottomLeading) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(entry.date.formatted(
+                        .dateTime.month(.abbreviated).day()
+                            .locale(Locale(identifier: "en_US"))))
+                        .font(Paper.latin(13))
+                        .tracking(0.7)
+                    Spacer(minLength: 0)
+                    if let mood = entry.mood {
+                        Text("\(mood.symbol) \(mood.label)")
+                            .font(Paper.display(13))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                }
+                Text(excerpt.isEmpty ? "这一刻，留下一张照片。" : excerpt)
+                    .font(Paper.display(isPrimary ? 21 : 19))
+                    .lineSpacing(4)
+                    .lineLimit(isPrimary ? 4 : 3)
+                    .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
+
+                if isPrimary {
+                    Text("轻点查看完整回忆")
+                        .font(Paper.display(11))
+                        .opacity(0.83)
+                        .padding(.top, 1)
+                }
             }
-            .foregroundStyle(entry.photos.isEmpty ? Paper.ink : Color.white)
-            .padding(19)
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 22)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(entry.photos.isEmpty ? Paper.line :
-                                  Color.white.opacity(isPrimary ? 0.22 : 0.12),
-                                  lineWidth: 0.6)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(hasPhoto ? Color.white.opacity(0.18) : Paper.line,
+                              lineWidth: 0.8)
         }
-        .shadow(
-            color: Paper.ink.opacity(isPrimary ? 0.18 : 0.07),
-            radius: isPrimary ? 16 : 10,
-            y: isPrimary ? 10 : 5
-        )
+        .shadow(color: Paper.ink.opacity(isPrimary ? 0.14 : 0.06),
+                radius: isPrimary ? 14 : 8, y: isPrimary ? 8 : 4)
+    }
+
+    private func accessibilityDescription(for entry: MemoryEntry) -> String {
+        let date = entry.date.formatted(.dateTime.year().month().day())
+        let mood = entry.mood.map { "，心情\($0.label)" } ?? ""
+        let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(date)\(mood)，\(text.isEmpty ? "一张照片" : text)，轻点查看完整回忆"
     }
 
     private func relativeDistance(_ index: Int) -> Int {
         let count = entries.count
+        guard count > 0 else { return 0 }
         let distance = (index - active + count) % count
         return distance > count / 2 ? distance - count : distance
     }
 
     private var horizontalSwipe: some Gesture {
-        DragGesture(minimumDistance: 20)
+        DragGesture(minimumDistance: 14)
             .onChanged { value in
-                guard abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
-                dragging = true
-                dragX = min(max(value.translation.width, -90), 90)
-            }
-            .onEnded { value in
-                dragging = false
                 let x = value.translation.width
                 let y = value.translation.height
-                if abs(x) > 55 && abs(x) > abs(y) * 1.4 {
+                guard abs(x) > abs(y) * 1.4 else { return }
+                dragging = true
+                dragX = min(max(x, -95), 95)
+            }
+            .onEnded { value in
+                let x = value.translation.width
+                let y = value.translation.height
+                let horizontal = abs(x) > 14 && abs(x) > abs(y) * 1.4
+                // Prevent a Button-like accidental detail opening on touch-up,
+                // including a short swipe below the page-turn threshold.
+                if horizontal { lastSwipeAt = .now }
+                dragging = false
+                if horizontal && abs(x) > 52 {
                     change(by: x < 0 ? 1 : -1, userInitiated: true)
                 }
-                withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86)) {
+                withAnimation(reduceMotion ? nil :
+                              .spring(response: 0.36, dampingFraction: 0.86)) {
                     dragX = 0
                 }
             }
     }
 
     private func change(by amount: Int, userInitiated: Bool) {
+        guard !entries.isEmpty else { return }
         if userInitiated {
             lastManualAction = .now
             NotebookFeedback.selection()
         }
-        withAnimation(reduceMotion ? nil : .spring(response: 0.63, dampingFraction: 0.88)) {
+        withAnimation(reduceMotion ? nil :
+                      .spring(response: 0.63, dampingFraction: 0.88)) {
             active = (active + amount % entries.count + entries.count) % entries.count
         }
     }
