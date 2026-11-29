@@ -27,6 +27,20 @@ jobs:
           if(html.includes('抽一张 · 15 分')) throw Error('Stale V6 price');
           console.log('Prototype JavaScript syntax OK, role flows and V7 controls present.');
           JS
+      - name: Headless browser first-run smoke
+        run: |
+          set -euo pipefail
+          CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          if [ -z "$CHROME" ]; then
+            echo "::warning::No Chrome installation on runner. Syntax validation only, browser smoke remains unverified."
+            exit 0
+          fi
+          FILE="$(pwd)/moments-local/prototypes/m3-v7/index.html"
+          "$CHROME" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+            --virtual-time-budget=2500 --dump-dom "file://$FILE" > /tmp/moments-dom.html
+          grep -q '记录第一刻' /tmp/moments-dom.html
+          grep -q '送抽奖机会' /tmp/moments-dom.html
+          echo "Headless Chrome rendered initial first-run Moments without script crash."
       - name: Inspect browser-compatible structure
         run: |
           node <<'JS'
