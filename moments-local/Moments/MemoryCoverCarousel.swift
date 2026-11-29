@@ -1,5 +1,25 @@
 import SwiftUI
 
+/// Presentation rules used by the homepage and its regression tests.
+/// Full text and the saved mood are never discarded while preparing a cover.
+enum MemoryCoverPresentation {
+    static func excerpt(for entry: MemoryEntry) -> String {
+        let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "这一刻，留下一张照片。" : text
+    }
+
+    static func moodLabel(for entry: MemoryEntry) -> String? {
+        entry.mood.map { "\($0.symbol) \($0.label)" }
+    }
+
+    static func spokenSummary(for entry: MemoryEntry) -> String {
+        let date = entry.date.formatted(.dateTime.year().month().day())
+        let mood = entry.mood.map { "，心情\($0.label)" } ?? ""
+        let description = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(date)\(mood)，\(description.isEmpty ? "一张照片" : description)，轻点查看完整回忆"
+    }
+}
+
 /// A tactile cover carousel for actual memories: swipe turns the page, a
 /// deliberate tap opens a record. Its photo, captions and rounded shape all
 /// share one explicit geometry, so scaled-to-fill photos cannot enlarge the card.
@@ -70,7 +90,7 @@ struct MemoryCoverCarousel: View {
                             .zIndex(Double(3 - abs(distance)))
                             .allowsHitTesting(abs(distance) <= 1)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(accessibilityDescription(for: entries[index]))
+                            .accessibilityLabel(MemoryCoverPresentation.spokenSummary(for: entries[index]))
                             .accessibilityAddTraits(.isButton)
                             .accessibilityAction {
                                 if distance == 0 {
@@ -148,7 +168,7 @@ struct MemoryCoverCarousel: View {
                            height: CGFloat, isPrimary: Bool) -> some View {
         let hasPhoto = !entry.photos.isEmpty
         let foreground = hasPhoto ? Color.white : Paper.ink
-        let excerpt = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let excerpt = MemoryCoverPresentation.excerpt(for: entry)
 
         return ZStack {
             if let filename = entry.photos.first {
@@ -202,14 +222,14 @@ struct MemoryCoverCarousel: View {
                         .font(Paper.latin(13))
                         .tracking(0.7)
                     Spacer(minLength: 0)
-                    if let mood = entry.mood {
-                        Text("\(mood.symbol) \(mood.label)")
+                    if let moodLabel = MemoryCoverPresentation.moodLabel(for: entry) {
+                        Text(moodLabel)
                             .font(Paper.display(13))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
                 }
-                Text(excerpt.isEmpty ? "这一刻，留下一张照片。" : excerpt)
+                Text(excerpt)
                     .font(Paper.display(isPrimary ? 21 : 19))
                     .lineSpacing(4)
                     .lineLimit(isPrimary ? 4 : 3)
@@ -237,13 +257,6 @@ struct MemoryCoverCarousel: View {
         }
         .shadow(color: Paper.ink.opacity(isPrimary ? 0.14 : 0.06),
                 radius: isPrimary ? 14 : 8, y: isPrimary ? 8 : 4)
-    }
-
-    private func accessibilityDescription(for entry: MemoryEntry) -> String {
-        let date = entry.date.formatted(.dateTime.year().month().day())
-        let mood = entry.mood.map { "，心情\($0.label)" } ?? ""
-        let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(date)\(mood)，\(text.isEmpty ? "一张照片" : text)，轻点查看完整回忆"
     }
 
     private func relativeDistance(_ index: Int) -> Int {
