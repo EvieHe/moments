@@ -337,8 +337,9 @@ struct VoucherEditorSheet: View {
     @State private var title: String
     @State private var note: String
 
-    init(voucher: MomentVoucher?) {
+    init(voucher: MomentVoucher?, onSaved: ((UUID) -> Void)? = nil) {
         self.voucher = voucher
+        self.onSaved = onSaved
         _title = State(initialValue: voucher?.title ?? "")
         _note = State(initialValue: voucher?.note ?? "")
     }
