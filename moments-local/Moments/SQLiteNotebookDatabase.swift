@@ -396,3 +396,238 @@ final class SQLiteNotebookDatabase {
         String(cString: sqlite3_errmsg(handle))
     }
 }
+
+
+// MARK: - V7 domain repositories and transactional draw engine
+
+extension SQLiteNotebookDatabase {
+    func loadWishes(owner: String) throws -> [MomentWish] {
+        var result: [MomentWish] = []
+        try query("SELECT payload FROM wish WHERE owner=?", [.text(owner)]) { statement in
+            guard let ptr = sqlite3_column_blob(statement, 0) else { return }
+            let bytes = Int(sqlite3_column_bytes(statement, 0))
+            let data = Data(bytes: ptr, count: bytes)
+            result.append(try Self.decoder.decode(MomentWish.self, from: data))
+        }
+        return result.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func saveWish(_ wish: MomentWish) throws {
+        guard wish.isValid else { throw MomentsDomainError.invalidWish }
+        guard wish.ownerID == deviceID else { throw MomentsDomainError.notOwner }
+        let payload = try Self.encoder.encode(wish)
+        try execute("""
+            INSERT INTO wish(id,owner,status,payload) VALUES(?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload
+            WHERE wish.owner=excluded.owner
+            """, [.text(wish.id.uuidString), .text(wish.ownerID),
+                  .text(wish.completed ? "done" : "wanted"), .blob(payload)])
+    }
+
+    func deleteWish(_ id: UUID) throws {
+        try execute("DELETE FROM wish WHERE id=? AND owner=?",
+                    [.text(id.uuidString), .text(deviceID)])
+    }
+
+    func loadVouchers() throws -> [MomentVoucher] {
+        var result: [MomentVoucher] = []
+        try query("SELECT payload FROM voucher WHERE issuer=? OR receiver=?",
+                  [.text(deviceID), .text(deviceID)]) { statement in
+            guard let ptr = sqlite3_column_blob(statement, 0) else { return }
+            let len = Int(sqlite3_column_bytes(statement, 0))
+            result.append(try Self.decoder.decode(MomentVoucher.self,
+                                                   from: Data(bytes: ptr, count: len)))
+        }
+        return result.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func loadVoucher(id: UUID) throws -> MomentVoucher? {
+        var record: MomentVoucher?
+        try query("SELECT payload FROM voucher WHERE id=?", [.text(id.uuidString)]) { stmt in
+            guard let ptr = sqlite3_column_blob(stmt, 0) else { return }
+            record = try Self.decoder.decode(MomentVoucher.self,
+                                             from: Data(bytes: ptr, count: Int(sqlite3_column_bytes(stmt, 0))))
+        }
+        return record
+    }
+
+    func upsertVoucher(_ voucher: MomentVoucher) throws {
+        guard voucher.isValid else { throw MomentsDomainError.invalidVoucher }
+        guard voucher.issuerID == deviceID || voucher.receiverID == deviceID else {
+            throw MomentsDomainError.notOwner
+        }
+        try writeVoucher(voucher)
+    }
+
+    private func writeVoucher(_ voucher: MomentVoucher) throws {
+        let payload = try Self.encoder.encode(voucher)
+        try execute("""
+            INSERT INTO voucher(id,issuer,receiver,route,state,payload) VALUES(?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET route=excluded.route,state=excluded.state,payload=excluded.payload
+            WHERE voucher.issuer=excluded.issuer
+            """, [.text(voucher.id.uuidString), .text(voucher.issuerID),
+                  .text(voucher.receiverID ?? ""), .text(voucher.route?.rawValue ?? ""),
+                  .text(voucher.state.rawValue), .blob(payload)])
+    }
+
+    func deleteVoucherDraft(_ id: UUID) throws {
+        guard let voucher = try loadVoucher(id: id), voucher.issuerID == deviceID,
+              voucher.state == .draft else { throw MomentsDomainError.invalidState }
+        try execute("DELETE FROM voucher WHERE id=?", [.text(id.uuidString)])
+    }
+
+    func chanceBalance(peerID: String) throws -> Int {
+        let granted = Int(try scalarText("""
+            SELECT COALESCE(SUM(quantity),0) FROM draw_chance_grant
+            WHERE receiver=? AND sender=?
+            """, [.text(deviceID), .text(peerID)]) ?? "0") ?? 0
+        let spent = Int(try scalarText("""
+            SELECT COUNT(*) FROM draw_chance_spend s
+            JOIN draw_chance_grant g ON s.grant_id=g.grant_id
+            WHERE s.receiver=? AND g.sender=?
+            """, [.text(deviceID), .text(peerID)]) ?? "0") ?? 0
+        return max(0, granted - spent)
+    }
+
+    func receiveBatch(operationID: UUID, senderID: String, hash: String,
+                      voucher: MomentVoucher?, grant: GiftGrant?) throws -> Bool {
+        guard senderID != deviceID, !hash.isEmpty else { throw MomentsDomainError.identityRequired }
+        if let recorded = try scalarText(
+            "SELECT payload_hash FROM operation_inbox WHERE operation_id=?",
+            [.text(operationID.uuidString)]) {
+            guard recorded == hash else { throw MomentsDomainError.duplicateExchange }
+            return false // same envelope replay: return the existing receipt
+        }
+        if let voucher {
+            guard voucher.issuerID == senderID, voucher.receiverID == deviceID,
+                  voucher.state == .pool || voucher.state == .usable,
+                  voucher.route != nil, voucher.isValid else {
+                throw MomentsDomainError.invalidVoucher
+            }
+        }
+        if let grant {
+            guard grant.senderID == senderID, grant.receiverID == deviceID,
+                  grant.operationID == operationID,
+                  (1...99).contains(grant.quantity), !grant.signature.isEmpty else {
+                throw MomentsDomainError.duplicateExchange
+            }
+        }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            if let voucher { try writeVoucher(voucher) }
+            if let grant {
+                try execute("""
+                    INSERT INTO draw_chance_grant(grant_id,sender,receiver,quantity,operation_id,signature)
+                    VALUES(?,?,?,?,?,?)
+                    """, [.text(grant.id.uuidString), .text(grant.senderID),
+                          .text(grant.receiverID), .integer(Int64(grant.quantity)),
+                          .text(operationID.uuidString), .blob(grant.signature)])
+            }
+            try execute("""
+                INSERT INTO operation_inbox(operation_id,sender,payload_hash,result)
+                VALUES(?,?,?,'accepted')
+                """, [.text(operationID.uuidString), .text(senderID), .text(hash)])
+            try execute("COMMIT")
+            return true
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    /// Exact-once local draw. A confirmed, previously received pool voucher and one
+    /// grant slot must both exist. A failed transaction never consumes either.
+    func drawOne(drawID: UUID = UUID(), peerID: String,
+                 chooseIndex: (Int) -> Int = { Int.random(in: 0..<$0) }) throws -> DrawOutcome {
+        if let old = try existingDraw(drawID: drawID) { return old }
+        guard try scalarText("SELECT value FROM meta WHERE key='recovery_locked'") != "1" else {
+            throw MomentsDomainError.recoveryLocked
+        }
+
+        var vouchers: [MomentVoucher] = []
+        try query("SELECT payload FROM voucher WHERE receiver=? AND issuer=? AND state='pool'",
+                  [.text(deviceID), .text(peerID)]) { stmt in
+            guard let ptr = sqlite3_column_blob(stmt, 0) else { return }
+            let voucher = try Self.decoder.decode(MomentVoucher.self,
+                        from: Data(bytes: ptr, count: Int(sqlite3_column_bytes(stmt, 0))))
+            if voucher.state == .pool && voucher.route == .pool && voucher.receiverID == deviceID {
+                vouchers.append(voucher)
+            }
+        }
+        guard !vouchers.isEmpty else { throw MomentsDomainError.emptyPool }
+        vouchers.sort { $0.id.uuidString < $1.id.uuidString }
+
+        // Stable slot allocation across overlapping grants.
+        var available: [(grant: UUID, slot: Int)] = []
+        try query("""
+            SELECT grant_id,quantity FROM draw_chance_grant
+            WHERE receiver=? AND sender=? ORDER BY grant_id ASC
+            """, [.text(deviceID), .text(peerID)]) { stmt in
+            let grant = String(cString: sqlite3_column_text(stmt, 0))
+            guard let grantID = UUID(uuidString: grant) else { return }
+            let count = Int(sqlite3_column_int(stmt, 1))
+            for slot in 0..<count { available.append((grantID,slot)) }
+        }
+        let occupied: Set<String> = try {
+            var set = Set<String>()
+            try query("SELECT grant_id,slot_index FROM draw_chance_spend WHERE receiver=?",
+                      [.text(deviceID)]) { stmt in
+                let grant = String(cString: sqlite3_column_text(stmt, 0))
+                let slot = sqlite3_column_int(stmt, 1)
+                set.insert(grant + ":" + String(slot))
+            }
+            return set
+        }()
+        guard let slot = available.first(where: {
+            !occupied.contains($0.grant.uuidString + ":" + String($0.slot))
+        }) else { throw MomentsDomainError.noDrawChances }
+
+        let selectedIndex = chooseIndex(vouchers.count)
+        guard vouchers.indices.contains(selectedIndex) else { throw MomentsDomainError.outOfRange }
+        var selected = vouchers[selectedIndex]
+        selected.state = .usable
+        selected.claimOperationID = drawID
+        selected.updatedAt = .now
+        try execute("BEGIN IMMEDIATE")
+        do {
+            // Changing voucher status in this same transaction is crucial.
+            try execute("""
+                INSERT INTO draw_chance_spend(draw_id,grant_id,slot_index,receiver,voucher_id)
+                VALUES(?,?,?,?,?)
+                """, [.text(drawID.uuidString), .text(slot.grant.uuidString),
+                      .integer(Int64(slot.slot)), .text(deviceID),
+                      .text(selected.id.uuidString)])
+            try writeVoucher(selected)
+            try execute("COMMIT")
+            return DrawOutcome(drawID: drawID, grantID: slot.grant,
+                               slotIndex: slot.slot, voucherID: selected.id)
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    private func existingDraw(drawID: UUID) throws -> DrawOutcome? {
+        var old: DrawOutcome?
+        try query("""
+            SELECT grant_id,slot_index,voucher_id FROM draw_chance_spend WHERE draw_id=?
+            """, [.text(drawID.uuidString)]) { statement in
+            guard let grant = sqlite3_column_text(statement, 0),
+                  let voucher = sqlite3_column_text(statement, 2),
+                  let grantID = UUID(uuidString: String(cString: grant)),
+                  let voucherID = UUID(uuidString: String(cString: voucher)) else { return }
+            old = DrawOutcome(drawID: drawID, grantID: grantID,
+                              slotIndex: Int(sqlite3_column_int(statement, 1)),
+                              voucherID: voucherID)
+        }
+        return old
+    }
+
+    func lockEntitlementsAfterRecovery() throws {
+        try execute("INSERT OR REPLACE INTO meta(key,value) VALUES('recovery_locked','1')")
+    }
+
+    func completeVerifiedRecovery() throws {
+        try execute("INSERT OR REPLACE INTO meta(key,value) VALUES('recovery_locked','0')")
+    }
+}
