@@ -1017,7 +1017,8 @@ extension SQLiteNotebookDatabase {
         }
         guard var voucher = try loadVoucher(id:voucherID),
               voucher.receiverID == deviceID, voucher.issuerID == op.senderID,
-              voucher.state == .pendingRedemption else {
+              voucher.state == .pendingRedemption,
+              voucher.redemptionOperationID == op.payload.redemptionRequestID else {
             throw MomentsDomainError.invalidState
         }
         voucher.state = .redeemed
