@@ -54,12 +54,12 @@ button,input,textarea,select{font:inherit}button{cursor:pointer}button:disabled{
 (function(){
 "use strict";
 var S,screen=document.getElementById("screen"),dockHost=document.getElementById("dockHost"),toastHost=document.getElementById("toastHost");
-function fresh(){return {who:"A",tab:"time",page:"",selected:0,entries:{A:[],B:[]},wishes:{A:[],B:[]},vouchers:{A:[],B:[]},checked:{A:[],B:[]},points:{A:[],B:[]},chance:{A:0,B:0},outbox:[],nextFail:false,modal:"",modalId:"",draft:{},filter:"all",wishQuery:"",wishCity:"",wishTheme:"",wishTag:"",paired:false,drawResult:""}}
+function fresh(){return {who:"A",tab:"time",page:"",selected:0,monthCursor:date().slice(0,7),entries:{A:[],B:[]},wishes:{A:[],B:[]},vouchers:{A:[],B:[]},checked:{A:[],B:[]},points:{A:[],B:[]},chance:{A:0,B:0},outbox:[],nextFail:false,modal:"",modalId:"",draft:{},filter:"all",wishQuery:"",wishCity:"",wishTheme:"",wishTag:"",paired:false,drawResult:""}}
 S=fresh();
 function other(){return S.who==="A"?"B":"A"}
 function uid(){return "id"+Math.random().toString(36).slice(2,11)}
 function escape(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
-function date(){return new Date().toISOString().slice(0,10)}
+function date(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function findVoucher(id){return S.vouchers.A.concat(S.vouchers.B).find(function(x){return x.id===id})}
 function ownerVoucher(id){return S.vouchers[S.who].find(function(x){return x.id===id})}
 function totalPoints(w){return S.points[w].reduce(function(n,x){return n+x.n},0)}
@@ -84,12 +84,14 @@ function timeView(){
 var e=S.entries[S.who],i=Math.max(0,Math.min(e.length-1,S.selected)),v=e[i];
 var html=head("moments",'<button class="iconbtn" data-a="settings" aria-label="设置">⋯</button>');
 html+=v?'<button class="cover '+(v.photoUrl?"hasphoto":"")+'" data-a="entry" data-id="'+v.id+'">'+(v.photoUrl?'<img class="coverimage" alt="回忆图片" src="'+escape(v.photoUrl)+'">':"")+'<span class="date">'+escape(v.date)+'</span><span class="excerpt">'+brief(v.text,85)+'</span><span class="caps">MOMENTS · '+(i+1)+' / '+e.length+'</span></button><div class="arrows"><button class="textbtn" data-a="prev">← 上一张</button><button class="textbtn" data-a="next">下一张 →</button></div>':'<div class="cover" style="justify-content:center;align-items:center;text-align:center"><div class="date">A NEW PAGE</div><div class="excerpt">我们的故事，从这一刻开始。</div><button class="secondary" data-a="newEntry">记录第一刻</button></div>';
-html+='<hr class="divider"><div class="month"><span class="sectiontitle" style="margin:12px 0">十一月 · 日历</span><span class="sub">轻触日期看记录</span></div>';
+var yr=Number(S.monthCursor.slice(0,4)),mo=Number(S.monthCursor.slice(5,7)),start=new Date(yr,mo-1,1),days=new Date(yr,mo,0).getDate();
+html+='<hr class="divider"><div class="month"><span class="sectiontitle" style="margin:12px 0">'+yr+' 年 '+mo+' 月</span><div><button class="iconbtn" data-a="prevMonth" aria-label="上个月">‹</button><button class="iconbtn" data-a="nextMonth" aria-label="下个月">›</button></div></div>';
 html+='<div class="calendar">'+["日","一","二","三","四","五","六"].map(function(x){return '<div class="sub" style="text-align:center">'+x+'</div>'}).join("");
-for(var d=1;d<=30;d++){var k="2026-11-"+String(d).padStart(2,"0");var cls="day"+(S.selectedDay===k?" active":"")+(k===date()?" today":"")+(S.checked[S.who].includes(k)?" checked":"");html+='<button class="'+cls+'" data-a="pickDate" data-day="'+k+'">'+d+'</button>'}
+for(var blank=0;blank<start.getDay();blank++)html+='<span aria-hidden="true"></span>';
+for(var d=1;d<=days;d++){var k=S.monthCursor+"-"+String(d).padStart(2,"0");var cls="day"+(S.selectedDay===k?" active":"")+(k===date()?" today":"")+(S.checked[S.who].includes(k)?" checked":"");html+='<button class="'+cls+'" data-a="pickDate" data-day="'+k+'">'+d+'</button>'}
 html+='</div><div class="flex"><span class="sub">选中日期：'+escape(S.selectedDay||date())+'</span><button class="iconbtn" aria-label="今日打卡（无障碍备用按钮）" title="今日打卡" data-a="checkin">◎</button></div>';
 var selectedDay=S.selectedDay||date(),todayEntries=e.filter(function(x){return x.date===selectedDay});
-html+='<div class="sectiontitle">这一天</div>'+(todayEntries.length?todayEntries.map(function(x){return '<button class="card full" data-a="entry" data-id="'+x.id+'"><div class="cardtitle">'+brief(x.text,32)+'</div></button>'}).join(""):empty("还没有留下记录","可以从日历上的这一天补写回忆","记录这一天","datedEntry"));
+html+='<div class="sectiontitle">这一天</div>'+(todayEntries.length?todayEntries.map(function(x){return '<button class="card full" data-a="entry" data-id="'+x.id+'"><div class="cardtitle">'+brief(x.text||"一张照片",32)+'</div></button>'}).join(""):empty("还没有留下记录","可以从日历上的这一天补写回忆","记录这一天","datedEntry"));
 return html}
 function visibleWishes(){return S.wishes[S.who].filter(function(w){if(S.filter==="done"&&!w.done)return false;if(S.filter==="todo"&&w.done)return false;var q=S.wishQuery.toLowerCase();if(q&&!(w.title+" "+w.city+" "+w.theme+" "+(w.tags||"")).toLowerCase().includes(q))return false;if(S.wishCity&&!(w.city||"").includes(S.wishCity))return false;if(S.wishTheme&&w.theme!==S.wishTheme)return false;if(S.wishTag&&!(w.tags||"").includes(S.wishTag))return false;return true})}
 function wishes(){var arr=visibleWishes();return head("约会",'<button class="textbtn" data-a="newWish">＋ 新增</button>')+'<div class="row"><button class="chip '+(S.filter==="todo"?"on":"")+'" data-a="filter" data-val="todo">想做的</button><button class="chip '+(S.filter==="done"?"on":"")+'" data-a="filter" data-val="done">已实现</button><button class="chip '+(S.filter==="all"?"on":"")+'" data-a="filter" data-val="all">全部</button></div><input class="field" id="wishSearch" placeholder="搜索心愿..." value="'+escape(S.wishQuery)+'"><div class="flex"><button class="textbtn" data-a="filters">筛选城市 / 主题 / 标签</button>'+(S.wishCity||S.wishTheme||S.wishTag?'<button class="textbtn" data-a="clearFilters">清除筛选</button>':"")+'</div><div class="stack" style="margin-top:8px">'+(arr.length?arr.map(function(w){return '<button class="card full" data-a="wish" data-id="'+w.id+'"><div class="cardtitle">'+escape(w.title)+'</div><span class="sub">'+escape(w.city||"城市不限")+' · '+escape(w.theme||"自由安排")+(w.done?" · 已实现":"")+'</span></button>'}).join(""):empty("还有很多想一起做的事","把想到的第一个约会记下来。","添加心愿","newWish"))+'</div>'+(arr.length?'<button class="secondary full" data-a="randomWish">随机挑一个</button>':"")}
@@ -156,6 +158,8 @@ case "entry":open("entry",id);break;
 case "prev":S.selected=Math.max(0,S.selected-1);draw();break;
 case "next":S.selected=(S.selected+1)%Math.max(1,S.entries[S.who].length);draw();break;
 case "pickDate":S.selectedDay=b.dataset.day;draw();break;
+case "prevMonth":{var x=new Date(Number(S.monthCursor.slice(0,4)),Number(S.monthCursor.slice(5,7))-2,1);S.monthCursor=x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0");S.selectedDay=S.monthCursor+"-01";draw();break}
+case "nextMonth":{var x=new Date(Number(S.monthCursor.slice(0,4)),Number(S.monthCursor.slice(5,7)),1);S.monthCursor=x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0");S.selectedDay=S.monthCursor+"-01";draw();break}
 case "checkin":checkinToday();break;
 case "editEntry":v=S.entries[S.who].find(function(x){return x.id===id});S.draft=Object.assign({},v||{});open("editEntry");break;
 case "saveEntry":{var text=document.getElementById("entryText").value.trim();if(!text&&!S.draft.photoUrl)return toast("写一点文字或添加一张照片");var d=document.getElementById("entryDate").value,m=document.getElementById("entryMood").value;var old=S.entries[S.who].find(function(x){return x.id===S.draft.id});if(old){old.text=text;old.date=d;old.mood=m;old.photoUrl=S.draft.photoUrl}else{S.entries[S.who].push({id:uid(),text:text,date:d,mood:m,photoUrl:S.draft.photoUrl});if(d===date()&&!S.points[S.who].some(function(x){return x.label==="今日记录"}))S.points[S.who].push({id:uid(),n:3,label:"今日记录"})}var returnWish=S.draft.wishId,returnEntry=old&&old.id;if(returnWish){var ww=S.wishes[S.who].find(function(x){return x.id===returnWish});if(ww)ww.done=true}if(returnWish)open("wish",returnWish);else if(returnEntry)open("entry",returnEntry);else close();toast("已保存真实记录"+(d===date()?" · 今日首次可得积分":""));break}
