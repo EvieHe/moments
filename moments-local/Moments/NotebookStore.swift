@@ -14,7 +14,7 @@ final class NotebookStore: ObservableObject {
     private var snapshot: NotebookSnapshot
     private let imagesRoot: URL
     private let dataURL: URL // v1 read-only migration source; never written in V7
-    private let database: SQLiteNotebookDatabase?
+    private var database: SQLiteNotebookDatabase?
 
     var pointBalance: Int { (try? database?.pointBalance()) ?? 0 }
     var pointHistory: [SQLiteNotebookDatabase.PointRecord] { (try? database?.pointEvents()) ?? [] }
