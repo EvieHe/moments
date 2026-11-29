@@ -35,6 +35,17 @@ struct NotebookSettings: View {
                 .foregroundStyle(Paper.ink)
                 Hairline()
 
+                NavigationLink {
+                    PointHistoryScreen()
+                } label: {
+                    HStack {
+                        settingsRow("我的积分", symbol: "sparkle")
+                        Text("\(store.pointBalance)")
+                            .font(Paper.latin(16))
+                            .foregroundStyle(Paper.accent)
+                    }
+                }
+
                 Button {
                     do {
                         exportURL = try store.makeBackup()
@@ -50,7 +61,7 @@ struct NotebookSettings: View {
                 }
 
                 Spacer()
-                Text("本地保存 · 可近距离同步")
+                Text("本机存储 · 旧版整本自动共享已停用")
                     .font(.system(size: 12, weight: .light))
                     .foregroundStyle(Paper.quiet)
                     .frame(maxWidth: .infinity)
@@ -77,14 +88,14 @@ struct NotebookSettings: View {
                     store.message = error.localizedDescription
                 }
             }
-            .confirmationDialog("恢复备份将替换当前笔记本", isPresented: $confirmRestore) {
+            .confirmationDialog("导入旧备份不会删除现有回忆；不会补发历史积分", isPresented: $confirmRestore) {
                 Button("恢复", role: .destructive) {
                     guard let url = restoreURL else { return }
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
                     do {
                         try store.restoreBackup(from: url)
-                        store.message = "笔记本已恢复。"
+                        store.message = "旧备份已导入，原有回忆和积分已保留。"
                     } catch {
                         store.message = error.localizedDescription
                     }
@@ -119,4 +130,62 @@ struct SystemShare: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+
+/// The point ledger is deliberately separate from the gift draw-chance ledger.
+struct PointHistoryScreen: View {
+    @EnvironmentObject private var store: NotebookStore
+
+    private func label(for record: SQLiteNotebookDatabase.PointRecord) -> String {
+        switch record.kind {
+        case "checkin": return "今日打卡"
+        case "first_memory": return "首次记录"
+        case "checkin_undo": return "撤销打卡"
+        default: return "积分记录"
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Text("我的积分")
+                    .font(Paper.display(35))
+                Text("\(store.pointBalance)")
+                    .font(Paper.latin(60))
+                    .foregroundStyle(Paper.ink)
+                Text("记录生活时获得的积分。与礼物抽奖机会互不兑换。")
+                    .font(Paper.display(14))
+                    .foregroundStyle(Paper.quiet)
+                Hairline()
+                if store.pointHistory.isEmpty {
+                    Text("还没有积分记录。")
+                        .font(Paper.display(17))
+                        .foregroundStyle(Paper.quiet)
+                        .padding(.top, 22)
+                } else {
+                    ForEach(store.pointHistory, id: \.eventKey) { record in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(label(for: record))
+                                    .font(Paper.display(17))
+                                Text(record.day)
+                                    .font(Paper.latin(12))
+                                    .foregroundStyle(Paper.quiet)
+                            }
+                            Spacer()
+                            Text(record.delta > 0 ? "+\(record.delta)" : "\(record.delta)")
+                                .font(Paper.latin(19))
+                                .foregroundStyle(record.delta > 0 ? Paper.accent : Paper.quiet)
+                        }
+                        Hairline()
+                    }
+                }
+            }
+            .padding(25)
+        }
+        .background(Paper.background)
+        .navigationTitle("积分明细")
+        .navigationBarTitleDisplayMode(.inline)
+    }
 }
