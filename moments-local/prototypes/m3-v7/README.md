@@ -24,6 +24,6 @@
 
 - smoke.mjs 使用 jsdom 模拟 A/B 完整操作，覆盖首次回忆、赠券、机会、配对、抽中、核销、反向空态、断线重试、心愿编辑与分享、投池时勾选同时送机会、券模板与编辑、随机结果浮层等。
 - 本地开发环境仅用于运行设计测试：npm install && npm run test:smoke。
-- GitHub Actions：[M3 Design Prototype 工作流](../../../../.github/workflows/moments-m3-prototype.yml)。CI 同时校验 JS 语法、Chrome 初次渲染与 jsdom 行为。
+- GitHub Actions：[M3 Design Prototype 工作流](../../../.github/workflows/moments-m3-prototype.yml)。CI 同时校验 JS 语法、Chrome 初次渲染与 jsdom 行为。
 
 **边界**：没有真实 P2P/蓝牙/UWB、SQLite、CryptoKit 证书、iOS 图片权限、持久化备份或实际 Apple 动效帧率。这些属于 M5/M6 的真实应用开发与真机验收，不得因本原型绿灯宣称它们已实现。
