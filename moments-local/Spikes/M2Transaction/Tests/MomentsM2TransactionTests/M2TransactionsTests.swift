@@ -126,6 +126,37 @@ final class M2TransactionsTests: XCTestCase {
         XCTAssertThrowsError(try b.checkIn(day: "2026-02-31"))
     }
 
+    func testOfflineDrawPersistsDebitAndVoucherTogetherAcrossRestart() throws {
+        var a = ProofWallet(ownerID: "A")
+        let id = a.createVoucher("一顿下午茶")
+        let offer = try a.prepareDelivery(id, to: "B", via: .pool, operation: UUID())
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AtomicProofStore(url: dir.appendingPathComponent("wallet.json"))
+        try store.initialize(owner: "B")
+        try store.transact { b in
+            _ = try b.checkIn(day: "2026-11-01")
+            _ = try b.recordFirstToday(day: "2026-11-01")
+            _ = try b.checkIn(day: "2026-11-02")
+            _ = try b.recordFirstToday(day: "2026-11-02")
+            _ = try b.receive(offer)
+        }
+        let operation = UUID()
+        XCTAssertEqual(try store.transact { wallet in try wallet.draw(operation: operation) }, id)
+        let reopened = try store.load()
+        XCTAssertEqual(reopened.balance, 1)
+        XCTAssertEqual(reopened.vouchers[id]?.stage, .usable)
+        XCTAssertEqual(reopened.vouchers[id]?.claimID, operation)
+        XCTAssertEqual(try store.transact { wallet in try wallet.draw(operation: operation) }, id)
+        XCTAssertEqual(try store.load(), reopened)
+        XCTAssertThrowsError(try store.transact { (wallet: inout ProofWallet) -> Void in
+            _ = try wallet.requestRedemption(id, operation: UUID())
+            throw ProofError.invalidState
+        })
+        XCTAssertEqual(try store.load(), reopened)
+    }
+
     func testAtomicPersistenceNeverPartiallyCommitsFailedTransaction() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
