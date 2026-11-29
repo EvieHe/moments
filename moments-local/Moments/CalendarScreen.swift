@@ -12,6 +12,7 @@ struct CalendarScreen: View {
     @State private var month = Calendar.current.notebookMonthStart(.now)
     @State private var monthDirection = 1
     @State private var pointFeedback: String?
+    @State private var capsuleOrder: [UUID] = []
     @Namespace private var selectionNamespace
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 7)
@@ -50,47 +51,23 @@ struct CalendarScreen: View {
         .scrollIndicators(.hidden)
         .background(Paper.background)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedDay)
+        .onAppear { capsuleOrder = TimeCapsuleSelection.shuffledIDs(from: store.entries) }
+        .onChange(of: store.entries.map(\.id)) { _ in
+            capsuleOrder = TimeCapsuleSelection.shuffledIDs(from: store.entries)
+        }
     }
 
-    private var photoEntries: [MemoryEntry] {
-        Array(store.entries(in: month).filter { !$0.photos.isEmpty }.prefix(5))
+    private var timeCapsule: [MemoryEntry] {
+        TimeCapsuleSelection.select(from: store.entries, orderedIDs: capsuleOrder)
     }
 
     @ViewBuilder
     private var cover: some View {
-        if photoEntries.count >= 2 {
-            MemoryCoverCarousel(entries: photoEntries, focusedEntry: $focusedEntry)
-                .id(Calendar.current.notebookDayKey(month))
-        } else if let entry = photoEntries.first,
-                  let filename = entry.photos.first {
-            Button {
-                NotebookFeedback.softImpact()
-                focusedEntry = entry
-            } label: {
-                ZStack(alignment: .bottomLeading) {
-                    LocalPhoto(filename: filename, corner: 2)
-                        .frame(height: 249)
-                        .frame(maxWidth: .infinity)
-                        .clipped()
-                    LinearGradient(colors: [.clear, .black.opacity(0.55)],
-                                   startPoint: .center, endPoint: .bottom)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(entry.date.formatted(.dateTime.month(.abbreviated).locale(Locale(identifier: "en_US"))).uppercased())
-                            .font(.system(size: 10, weight: .medium, design: .serif))
-                            .tracking(3)
-                        Text(entry.date.formatted(.dateTime.day()))
-                            .font(Paper.latin(70))
-                            .tracking(-3)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.leading, 22)
-                    .padding(.bottom, 15)
-                }
-                .frame(height: 249)
-                .clipped()
-            }
-            .buttonStyle(PaperPressStyle(scale: 0.995))
-            .accessibilityLabel("查看本月回忆")
+        // Time is the emotional first screen, not another view of the selected
+        // calendar month. Old memories and photo-less entries belong here too.
+        if !timeCapsule.isEmpty {
+            MemoryCoverCarousel(entries: timeCapsule, focusedEntry: $focusedEntry)
+                .id(timeCapsule.map(\.id))
         } else {
             ZStack(alignment: .leading) {
                 Paper.canvas
