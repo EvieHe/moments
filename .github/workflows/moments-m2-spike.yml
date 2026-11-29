@@ -1,0 +1,22 @@
+name: Moments M2 Transaction Spike
+on:
+  push:
+    branches:
+      - feat/moments-carousel-preview
+    paths:
+      - 'moments-local/Spikes/M2Transaction/**'
+      - '.github/workflows/moments-m2-spike.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: moments-m2-spike
+  cancel-in-progress: true
+jobs:
+  transaction-tests:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated Swift state-machine proof
+        run: swift test --package-path moments-local/Spikes/M2Transaction
