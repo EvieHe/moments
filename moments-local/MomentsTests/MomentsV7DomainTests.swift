@@ -194,4 +194,159 @@ final class MomentsV7DomainTests: XCTestCase {
         signed.unsigned.pairEpoch = 2
         XCTAssertFalse(signed.verify(using: key.publicKey))
     }
+
+    func testPairingSASIsSymmetricAndDetectsChangedNonce() throws {
+        let a = MomentsSigningIdentity(testingKey: P256.Signing.PrivateKey())
+        let b = MomentsSigningIdentity(testingKey: P256.Signing.PrivateKey())
+        let aID = UUID().uuidString, bID = UUID().uuidString
+        let aChallenge = PairHello.Challenge(deviceID: aID,
+                           nonce: Data(repeating: 1, count: 32), publicKey: a.publicKey)
+        let bChallenge = PairHello.Challenge(deviceID: bID,
+                           nonce: Data(repeating: 2, count: 32), publicKey: b.publicKey)
+        let aHello = PairHello(deviceID: aID, nonce: aChallenge.nonce,
+                               publicKey: a.publicKey,
+                               proof: try a.sign(MomentsWireCodec.encoder.encode(aChallenge)))
+        let bHello = PairHello(deviceID: bID, nonce: bChallenge.nonce,
+                               publicKey: b.publicKey,
+                               proof: try b.sign(MomentsWireCodec.encoder.encode(bChallenge)))
+        let first = try MomentsPairSAS.transcript(local: aHello, remote: bHello)
+        let reversed = try MomentsPairSAS.transcript(local: bHello, remote: aHello)
+        XCTAssertEqual(first, reversed)
+        XCTAssertEqual(MomentsPairSAS.code(first), MomentsPairSAS.code(reversed))
+        let changed = PairHello(deviceID: bID, nonce: Data(repeating: 3, count: 32),
+                                publicKey: b.publicKey, proof: bHello.proof)
+        XCTAssertNotEqual(try MomentsPairSAS.transcript(local: aHello, remote: changed), first)
+    }
+
+    /// Real SQLite in two isolated device roots; the transport is simulated, never
+    /// a claim of real nearby Bluetooth/Wi-Fi validation.
+    func testTwoDeviceSignedGiftAndRedemptionStateConvergence() throws {
+        let aRoot = root(), bRoot = root()
+        defer {
+            try? FileManager.default.removeItem(at: aRoot)
+            try? FileManager.default.removeItem(at: bRoot)
+        }
+        let aStore = NotebookStore(rootURL: aRoot)
+        let bStore = NotebookStore(rootURL: bRoot)
+        let aKey = MomentsSigningIdentity(testingKey: P256.Signing.PrivateKey())
+        let bKey = MomentsSigningIdentity(testingKey: P256.Signing.PrivateKey())
+        try aStore.pinVerifiedPeer(.init(peerDeviceID: bStore.deviceID,
+                                      fingerprint: bKey.fingerprint,
+                                      publicKey: bKey.publicKey, epoch: 1,
+                                      verifiedAt: .now))
+        try bStore.pinVerifiedPeer(.init(peerDeviceID: aStore.deviceID,
+                                      fingerprint: aKey.fingerprint,
+                                      publicKey: aKey.publicKey, epoch: 1,
+                                      verifiedAt: .now))
+
+        let draft = MomentVoucher(issuerID: aStore.deviceID, title: "一个周末早餐",
+                                  note: "我亲自准备")
+        try aStore.saveVoucherDraft(draft)
+        let deliveryID = UUID()
+        var delivered = draft
+        delivered.receiverID = bStore.deviceID
+        delivered.route = .pool
+        delivered.state = .pool
+        delivered.deliveryOperationID = deliveryID
+        let grantID = UUID()
+        let grantProof = "moments-grant-v1:\(grantID.uuidString):\(aStore.deviceID):\(bStore.deviceID):1:\(deliveryID.uuidString)"
+        let grant = GiftGrant(id: grantID, senderID: aStore.deviceID,
+                              receiverID: bStore.deviceID, quantity: 1,
+                              operationID: deliveryID,
+                              signature: try aKey.sign(Data(grantProof.utf8)))
+        let delivery = try SignedGiftEnvelope.make(
+            .init(operationID: deliveryID, senderID: aStore.deviceID,
+                  recipientID: bStore.deviceID, senderFingerprint: aKey.fingerprint,
+                  recipientFingerprint: bKey.fingerprint, pairEpoch: 1,
+                  payload: .init(kind: .bundle, voucher: delivered, grant: grant)),
+            identity: aKey)
+        XCTAssertTrue(delivery.verify(using: aKey.publicKey))
+        XCTAssertTrue(MomentsSigningIdentity.verify(
+            grant.signature, for: Data(grantProof.utf8), using: aKey.publicKey))
+
+        var sending = delivered
+        sending.state = .sending
+        try aStore.queueOutgoing(delivery, preparing: sending)
+        XCTAssertEqual(aStore.vouchers.first?.state, .sending)
+        XCTAssertTrue(try bStore.stageVerifiedIncoming(delivery))
+        XCTAssertEqual(try bStore.pendingInbox().count, 1)
+        XCTAssertTrue(try bStore.applyVerifiedDelivery(
+            opID: deliveryID, sender: aStore.deviceID,
+            payloadHash: delivery.payloadHash, voucher: delivered, grant: grant))
+        XCTAssertFalse(try bStore.applyVerifiedDelivery(
+            opID: deliveryID, sender: aStore.deviceID,
+            payloadHash: delivery.payloadHash, voucher: delivered, grant: grant))
+        XCTAssertEqual(bStore.vouchers.first?.state, .pool)
+        XCTAssertEqual(bStore.availableDrawChances(from: aStore.deviceID), 1)
+
+        let deliveryAck = try SignedGiftReceipt.make(
+            .init(operationID: deliveryID, payloadHash: delivery.payloadHash,
+                  senderID: bStore.deviceID, recipientID: aStore.deviceID,
+                  status: "accepted"), identity: bKey)
+        XCTAssertTrue(deliveryAck.verify(using: bKey.publicKey))
+        try aStore.acceptAuthenticatedReceipt(deliveryAck)
+        XCTAssertEqual(aStore.vouchers.first?.state, .pool)
+
+        let outcome = try bStore.drawVoucher(drawID: UUID(), from: aStore.deviceID)
+        XCTAssertEqual(outcome.voucherID, draft.id)
+        XCTAssertEqual(bStore.availableDrawChances(from: aStore.deviceID), 0)
+        XCTAssertEqual(bStore.pointBalance, 0)
+        let drawReport = try SignedGiftEnvelope.make(
+            .init(operationID: outcome.drawID, senderID: bStore.deviceID,
+                  recipientID: aStore.deviceID, senderFingerprint: bKey.fingerprint,
+                  recipientFingerprint: aKey.fingerprint, pairEpoch: 1,
+                  payload: .init(kind: .drawResult, draw: outcome)),
+            identity: bKey)
+        try bStore.queueOutgoing(drawReport)
+        XCTAssertTrue(drawReport.verify(using: bKey.publicKey))
+        try aStore.recordAuthenticatedDrawReport(outcome, from: bStore.deviceID)
+        XCTAssertEqual(aStore.vouchers.first?.state, .usable)
+        XCTAssertEqual(aStore.vouchers.first?.claimOperationID, outcome.drawID)
+
+        let requestID = UUID()
+        let usable = try XCTUnwrap(bStore.vouchers.first)
+        let request = try SignedGiftEnvelope.make(
+            .init(operationID: requestID, senderID: bStore.deviceID,
+                  recipientID: aStore.deviceID, senderFingerprint: bKey.fingerprint,
+                  recipientFingerprint: aKey.fingerprint, pairEpoch: 1,
+                  payload: .init(kind: .redeemRequest, voucher: usable,
+                                 voucherID: usable.id)),
+            identity: bKey)
+        var waiting = usable
+        waiting.state = .pendingRedemption
+        waiting.redemptionOperationID = requestID
+        try bStore.queueOutgoing(request, preparing: waiting)
+        XCTAssertEqual(bStore.vouchers.first?.state, .pendingRedemption)
+        XCTAssertTrue(try aStore.stageVerifiedIncoming(request))
+
+        let approvalID = UUID()
+        let approval = try SignedGiftEnvelope.make(
+            .init(operationID: approvalID, senderID: aStore.deviceID,
+                  recipientID: bStore.deviceID, senderFingerprint: aKey.fingerprint,
+                  recipientFingerprint: bKey.fingerprint, pairEpoch: 1,
+                  payload: .init(kind: .redeemApproval, voucherID: draft.id)),
+            identity: aKey)
+        var approved = try XCTUnwrap(aStore.vouchers.first)
+        approved.state = .awaitingReceipt
+        approved.redemptionOperationID = approvalID
+        try aStore.queueOutgoing(approval, preparing: approved)
+        try aStore.markIncomingAccepted(requestID, hash: request.payloadHash)
+        XCTAssertEqual(aStore.vouchers.first?.state, .awaitingReceipt)
+
+        XCTAssertTrue(approval.verify(using: aKey.publicKey))
+        try bStore.updateVoucherState(draft.id, expected: .pendingRedemption,
+                                      next: .redeemed)
+        XCTAssertTrue(try bStore.stageVerifiedIncoming(approval))
+        try bStore.markIncomingAccepted(approvalID, hash: approval.payloadHash)
+        let finalAck = try SignedGiftReceipt.make(
+            .init(operationID: approvalID, payloadHash: approval.payloadHash,
+                  senderID: bStore.deviceID, recipientID: aStore.deviceID,
+                  status: "accepted"), identity: bKey)
+        try aStore.acceptAuthenticatedReceipt(finalAck)
+        XCTAssertEqual(aStore.vouchers.first?.state, .redeemed)
+        XCTAssertEqual(bStore.vouchers.first?.state, .redeemed)
+        XCTAssertEqual(aStore.pointBalance, 0)
+        XCTAssertEqual(bStore.pointBalance, 0)
+    }
+
 }
