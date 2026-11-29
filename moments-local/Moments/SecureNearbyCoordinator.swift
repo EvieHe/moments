@@ -65,7 +65,7 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
             advertiser?.startAdvertisingPeer()
             return
         }
-        guard session == nil, store != nil else { return }
+        guard session == nil, let store else { return }
         do { _ = try ensureIdentity() }
         catch { status = error.localizedDescription; return }
         let peer = MCPeerID(displayName: "Moments " + String(store.deviceID.prefix(4)))
