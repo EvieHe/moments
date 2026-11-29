@@ -411,6 +411,8 @@ struct VoucherDetailSheet: View {
     @State private var bundledChance = false
     @State private var chanceCount = 1
     @State private var showDeliveryChoices = false
+    @State private var showingPair = false
+    @State private var route: VoucherRoute = .pool
 
     private var voucher: MomentVoucher? {
         store.vouchers.first(where: { $0.id == voucherID })
@@ -477,18 +479,57 @@ struct VoucherDetailSheet: View {
         .sheet(isPresented: $editing) {
             if let voucher { VoucherEditorSheet(voucher: voucher) }
         }
-        .confirmationDialog("怎么送出这张券？", isPresented: $showDeliveryChoices) {
-            Button("直接送给 TA") { deliver(.direct) }
-            Button("放进 TA 的奖池") { deliver(.pool) }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("只有投进奖池的券可以用于抽奖；抽奖机会另外由你主动赠送。")
+        .sheet(isPresented: $showDeliveryChoices) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 25) {
+                    Text("怎么送出这张券？")
+                        .font(Paper.display(32))
+                        .foregroundStyle(Paper.ink)
+                    Picker("赠送方式", selection: $route) {
+                        Text("直接送出").tag(VoucherRoute.direct)
+                        Text("放进奖池").tag(VoucherRoute.pool)
+                    }
+                    .pickerStyle(.segmented)
+                    Text(route == .pool
+                         ? "投进奖池的券是封套，TA 有抽奖机会时可以随机抽出。"
+                         : "直接赠送的券会进入 TA 的「可使用」。")
+                        .font(Paper.display(14))
+                        .foregroundStyle(Paper.quiet)
+                    if route == .pool {
+                        Toggle("同时送抽奖机会", isOn: $bundledChance)
+                            .tint(Paper.accent)
+                        if bundledChance {
+                            Stepper("赠送 \(chanceCount) 次机会", value: $chanceCount, in: 1...99)
+                        }
+                    }
+                    Text("不勾选也可以只投券。TA 何时得到抽奖机会由你决定。")
+                        .font(Paper.display(13))
+                        .foregroundStyle(Paper.quiet)
+                    Button("确认送出") {
+                        deliver(route)
+                        showDeliveryChoices = false
+                    }
+                    .font(Paper.display(17))
+                    .foregroundStyle(Paper.canvas)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Paper.accent, in: Capsule())
+                    Spacer()
+                }
+                .padding(25)
+                .background(Paper.background)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("取消") { showDeliveryChoices = false }
+                    }
+                }
+            }
         }
+        .sheet(isPresented: $showingPair) { NearbyPairingView() }
     }
 
     private func deliver(_ route: VoucherRoute) {
         guard exchange.verifiedPeerDeviceID != nil else {
-            onNeedPair()
+            showingPair = true
             return
         }
         do {
@@ -505,6 +546,7 @@ struct ChanceGiftSheet: View {
     @Environment(\.dismiss) private var dismiss
     let onNeedPair: () -> Void
     @State private var quantity = 1
+    @State private var showingPair = false
 
     var body: some View {
         NavigationStack {
@@ -524,7 +566,7 @@ struct ChanceGiftSheet: View {
                     .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 10))
                 Button("确认赠送 \(quantity) 次") {
                     guard exchange.verifiedPeerDeviceID != nil else {
-                        onNeedPair(); return
+                        showingPair = true; return
                     }
                     do {
                         try exchange.grantChances(quantity: quantity)
@@ -544,6 +586,7 @@ struct ChanceGiftSheet: View {
                 }
             }
         }
+        .sheet(isPresented: $showingPair) { NearbyPairingView() }
     }
 }
 
