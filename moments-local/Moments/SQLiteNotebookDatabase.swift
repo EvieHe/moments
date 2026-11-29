@@ -209,6 +209,13 @@ final class SQLiteNotebookDatabase {
             id TEXT NOT NULL, kind TEXT NOT NULL, payload BLOB NOT NULL,
             PRIMARY KEY(id,kind)
         );
+        -- Issuer-side confirmed draw facts prevent a partner from reusing a granted slot.
+        CREATE TABLE IF NOT EXISTS issuer_draw_claim (
+            draw_id TEXT PRIMARY KEY,
+            grant_id TEXT NOT NULL, slot_index INTEGER NOT NULL,
+            voucher_id TEXT NOT NULL UNIQUE,
+            UNIQUE(grant_id,slot_index)
+        );
         """)
         let version = try scalarText("SELECT value FROM meta WHERE key='schema_version'")
         if version == nil {
@@ -926,18 +933,96 @@ extension SQLiteNotebookDatabase {
     /// Signed, peer-authenticated draw report; it only updates issuer's view.
     /// Does not move receiver's chance balance or give issuer any control of draw.
     func applyDrawReport(_ outcome: DrawOutcome, from peer: String) throws {
-        guard var voucher = try loadVoucher(id: outcome.voucherID),
+        guard peer != deviceID,
+              var voucher = try loadVoucher(id: outcome.voucherID),
               voucher.issuerID == deviceID, voucher.receiverID == peer,
               voucher.route == .pool else { throw MomentsDomainError.invalidState }
-        if voucher.claimOperationID == outcome.drawID { return }
+
+        // A valid draw MUST spend a slot this issuer actually granted to that
+        // particular peer. The issuer has its own signed original in the outbox;
+        // this is not inferred from receiver-controlled message fields.
+        let originals = try blobs("SELECT payload FROM operation_outbox WHERE recipient=?",
+                                  [.text(peer)])
+        var issuedCount: Int?
+        for bytes in originals {
+            let original = try MomentsWireCodec.decoder.decode(SignedGiftEnvelope.self, from: bytes)
+            if let grant = original.unsigned.payload.grant,
+               grant.id == outcome.grantID,
+               grant.senderID == deviceID, grant.receiverID == peer {
+                issuedCount = grant.quantity
+                break
+            }
+        }
+        guard let issuedCount, outcome.slotIndex >= 0, outcome.slotIndex < issuedCount else {
+            throw MomentsDomainError.duplicateExchange
+        }
+
+        if let existingVoucher = try scalarText(
+            "SELECT voucher_id FROM issuer_draw_claim WHERE draw_id=?",
+            [.text(outcome.drawID.uuidString)]) {
+            guard existingVoucher == outcome.voucherID.uuidString,
+                  voucher.claimOperationID == outcome.drawID else {
+                throw MomentsDomainError.duplicateExchange
+            }
+            return
+        }
         guard voucher.claimOperationID == nil,
-              voucher.state == .pool || voucher.state == .awaitingReceipt || voucher.state == .redeemed else {
+              voucher.state == .pool || voucher.state == .sending else {
             throw MomentsDomainError.duplicateExchange
         }
         voucher.claimOperationID = outcome.drawID
-        if voucher.state == .pool { voucher.state = .usable }
+        voucher.state = .usable
         voucher.updatedAt = .now
-        try writeVoucher(voucher)
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try execute("""
+                INSERT INTO issuer_draw_claim(draw_id,grant_id,slot_index,voucher_id)
+                VALUES(?,?,?,?)
+                """, [.text(outcome.drawID.uuidString), .text(outcome.grantID.uuidString),
+                      .integer(Int64(outcome.slotIndex)), .text(outcome.voucherID.uuidString)])
+            try writeVoucher(voucher)
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    /// Applies a signed issuer approval to the recipient's coupon and the inbox
+    /// in ONE SQLite transaction. If the app crashes before sending its ACK,
+    /// a repeated approval finds the already-accepted inbox item.
+    @discardableResult
+    func applyRedemptionApproval(_ envelope: SignedGiftEnvelope) throws -> Bool {
+        let op = envelope.unsigned
+        guard op.recipientID == deviceID,
+              op.payload.kind == .redeemApproval,
+              let voucherID = op.payload.voucherID else {
+            throw MomentsDomainError.invalidState
+        }
+        if let existing = try acceptedIncomingHash(opID:op.operationID) {
+            guard existing == envelope.payloadHash else {
+                throw MomentsDomainError.duplicateExchange
+            }
+            return false
+        }
+        guard var voucher = try loadVoucher(id:voucherID),
+              voucher.receiverID == deviceID, voucher.issuerID == op.senderID,
+              voucher.state == .pendingRedemption else {
+            throw MomentsDomainError.invalidState
+        }
+        voucher.state = .redeemed
+        voucher.updatedAt = .now
+        try execute("BEGIN IMMEDIATE")
+        do {
+            _ = try stageIncoming(envelope)
+            try writeVoucher(voucher)
+            try markIncomingAccepted(opID:op.operationID, hash:envelope.payloadHash)
+            try execute("COMMIT")
+            return true
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
     }
 
     func updateVoucherState(_ id: UUID, expected: VoucherState,
