@@ -79,6 +79,11 @@ final class MomentsV7DomainTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: location) }
         let store = NotebookStore(rootURL: location)
         let sender = UUID().uuidString
+        let senderKey = MomentsSigningIdentity(testingKey: P256.Signing.PrivateKey())
+        try store.pinVerifiedPeer(.init(peerDeviceID: sender,
+                                        fingerprint: senderKey.fingerprint,
+                                        publicKey: senderKey.publicKey, epoch: 1,
+                                        verifiedAt: .now))
         try give(store, from: sender, count: 2, vouchers: 1)
         XCTAssertEqual(store.availableDrawChances(from: sender), 2)
         XCTAssertEqual(store.vouchers.filter { $0.state == .pool }.count, 1)
@@ -324,7 +329,8 @@ final class MomentsV7DomainTests: XCTestCase {
             .init(operationID: approvalID, senderID: aStore.deviceID,
                   recipientID: bStore.deviceID, senderFingerprint: aKey.fingerprint,
                   recipientFingerprint: bKey.fingerprint, pairEpoch: 1,
-                  payload: .init(kind: .redeemApproval, voucherID: draft.id)),
+                  payload: .init(kind: .redeemApproval, voucherID: draft.id,
+                                  redemptionRequestID: requestID)),
             identity: aKey)
         var approved = try XCTUnwrap(aStore.vouchers.first)
         approved.state = .awaitingReceipt
@@ -332,6 +338,17 @@ final class MomentsV7DomainTests: XCTestCase {
         try aStore.queueOutgoing(approval, preparing: approved,
                                  completingIncoming: (requestID, request.payloadHash))
         XCTAssertEqual(aStore.vouchers.first?.state, .awaitingReceipt)
+
+        // An issuer approval for a different request on this same voucher is invalid.
+        let mismatched = try SignedGiftEnvelope.make(
+            .init(operationID: UUID(), senderID: aStore.deviceID,
+                  recipientID: bStore.deviceID, senderFingerprint: aKey.fingerprint,
+                  recipientFingerprint: bKey.fingerprint, pairEpoch: 1,
+                  payload: .init(kind: .redeemApproval, voucherID: draft.id,
+                                 redemptionRequestID: UUID())),
+            identity: aKey)
+        XCTAssertThrowsError(try bStore.applyVerifiedRedemptionApproval(mismatched))
+        XCTAssertEqual(bStore.vouchers.first?.state, .pendingRedemption)
 
         XCTAssertTrue(approval.verify(using: aKey.publicKey))
         XCTAssertTrue(try bStore.applyVerifiedRedemptionApproval(approval))
