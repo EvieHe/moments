@@ -6,6 +6,8 @@ import UIKit
 final class NotebookStore: ObservableObject {
     @Published private(set) var entries: [MemoryEntry] = []
     @Published private(set) var checkedDays: Set<String> = []
+    @Published private(set) var wishes: [MomentWish] = []
+    @Published private(set) var vouchers: [MomentVoucher] = []
     @Published var message: String?
 
     let deviceID: String
@@ -71,6 +73,7 @@ final class NotebookStore: ObservableObject {
                 + error.localizedDescription
         }
         publish()
+        refreshDomains()
     }
 
     private func nextRevision() -> Int {
@@ -142,9 +145,10 @@ final class NotebookStore: ObservableObject {
         imagesRoot.appendingPathComponent((filename as NSString).lastPathComponent)
     }
 
+    @discardableResult
     func save(text: String, date: Date, mood: NotebookMood?,
               keepingPhotos: [String] = [], newPhotos: [Data] = [],
-              editing existing: MemoryEntry? = nil) throws {
+              editing existing: MemoryEntry? = nil, fulfilling wishID: UUID? = nil) throws -> UUID {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !keepingPhotos.isEmpty || !newPhotos.isEmpty else {
             throw NotebookError.emptyRecord
@@ -184,7 +188,18 @@ final class NotebookStore: ObservableObject {
                                         kind: "first_memory", delta: 3, day: day))
                 }
             }
-            try persist(awards: awards)
+            var updatedWish: MomentWish?
+            if let wishID {
+                guard var wish = wishes.first(where: { $0.id == wishID && $0.ownerID == deviceID }) else {
+                    throw MomentsDomainError.invalidWish
+                }
+                wish.completed = true
+                wish.fulfilledMemoryID = entry.id
+                wish.updatedAt = now
+                updatedWish = wish
+            }
+            try persist(awards: awards, updatedWish: updatedWish)
+            if let updatedWish { refreshDomains() }
             if let existing {
                 for filename in Set(existing.photos).subtracting(entry.photos) {
                     if !snapshot.entries.contains(where: { $0.photos.contains(filename) }) {
@@ -193,6 +208,7 @@ final class NotebookStore: ObservableObject {
                 }
             }
             publish()
+            return entry.id
         } catch {
             snapshot = previous
             for name in saved { try? FileManager.default.removeItem(at: photoURL(name)) }
@@ -370,9 +386,116 @@ final class NotebookStore: ObservableObject {
         checkedDays = Set(snapshot.checkedDays)
     }
 
-    private func persist(awards: [SQLiteNotebookDatabase.PointRecord] = []) throws {
+    private func persist(awards: [SQLiteNotebookDatabase.PointRecord] = [],
+                         updatedWish: MomentWish? = nil) throws {
         guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
-        try database.save(snapshot, awards: awards)
+        try database.save(snapshot, awards: awards, updatedWish: updatedWish)
+    }
+
+    private func refreshDomains() {
+        guard let database else { return }
+        do {
+            wishes = try database.loadWishes(owner: deviceID)
+            vouchers = try database.loadVouchers()
+        } catch {
+            message = "本机生活资料读取失败：" + error.localizedDescription
+        }
+    }
+
+    func saveWish(_ wish: MomentWish) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        guard wish.ownerID == deviceID else { throw MomentsDomainError.notOwner }
+        guard wish.isValid else { throw MomentsDomainError.invalidWish }
+        try database.saveWish(wish)
+        refreshDomains()
+    }
+
+    func deleteWish(_ id: UUID) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        try database.deleteWish(id)
+        refreshDomains()
+    }
+
+    func setWishCompleted(_ id: UUID, completed: Bool) throws {
+        guard var wish = wishes.first(where: { $0.id == id && $0.ownerID == deviceID }) else {
+            throw MomentsDomainError.invalidWish
+        }
+        wish.completed = completed
+        if !completed { wish.fulfilledMemoryID = nil }
+        wish.updatedAt = .now
+        try saveWish(wish)
+    }
+
+    func saveVoucherDraft(_ voucher: MomentVoucher) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        guard voucher.issuerID == deviceID && voucher.state == .draft else {
+            throw MomentsDomainError.invalidState
+        }
+        if let old = vouchers.first(where: { $0.id == voucher.id }), old.state != .draft {
+            throw MomentsDomainError.invalidState
+        }
+        try database.upsertVoucher(voucher)
+        refreshDomains()
+    }
+
+    func deleteVoucherDraft(_ id: UUID) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        try database.deleteVoucherDraft(id)
+        refreshDomains()
+    }
+
+    /// Delivery coordinator calls only after verifying the real peer identity.
+    func prepareVoucher(_ id: UUID, route: VoucherRoute,
+                        receiverID: String, operationID: UUID) throws -> MomentVoucher {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        guard receiverID != deviceID,
+              var voucher = try database.loadVoucher(id: id),
+              voucher.issuerID == deviceID && voucher.state == .draft else {
+            throw MomentsDomainError.invalidState
+        }
+        voucher.receiverID = receiverID
+        voucher.route = route
+        voucher.state = .sending
+        voucher.deliveryOperationID = operationID
+        voucher.updatedAt = .now
+        try database.upsertVoucher(voucher)
+        refreshDomains()
+        return voucher
+    }
+
+    func confirmVoucherDelivery(_ id: UUID, operationID: UUID) throws {
+        guard let database, var voucher = try database.loadVoucher(id: id),
+              voucher.issuerID == deviceID, voucher.deliveryOperationID == operationID,
+              voucher.state == .sending, let route = voucher.route else {
+            throw MomentsDomainError.invalidState
+        }
+        voucher.state = route == .pool ? .pool : .usable
+        voucher.updatedAt = .now
+        try database.upsertVoucher(voucher)
+        refreshDomains()
+    }
+
+    /// Caller must authenticate the signed peer and payload before invoking this method.
+    @discardableResult
+    func applyVerifiedDelivery(opID: UUID, sender: String, payloadHash: String,
+                               voucher: MomentVoucher?, grant: GiftGrant?) throws -> Bool {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        let inserted = try database.receiveBatch(operationID: opID, senderID: sender,
+                                                 hash: payloadHash, voucher: voucher, grant: grant)
+        refreshDomains()
+        return inserted
+    }
+
+    func availableDrawChances(from peerID: String) -> Int {
+        guard let database else { return 0 }
+        return (try? database.chanceBalance(peerID: peerID)) ?? 0
+    }
+
+    func drawVoucher(drawID: UUID, from peerID: String) throws -> DrawOutcome {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        let drawn = try database.drawOne(drawID: drawID, peerID: peerID)
+        refreshDomains()
+        return drawn
     }
 
     private static var encoder: JSONEncoder {
