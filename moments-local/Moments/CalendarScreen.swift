@@ -14,6 +14,7 @@ struct CalendarScreen: View {
     @State private var monthDirection = 1
     @State private var pointFeedback: String?
     @State private var capsuleOrder: [UUID] = []
+    @GestureState private var pressingToday = false
     @Namespace private var selectionNamespace
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 7)
@@ -33,9 +34,7 @@ struct CalendarScreen: View {
                         Text(pointFeedback)
                             .font(Paper.body(14, weight: .medium))
                             .foregroundStyle(Paper.paintInk)
-                            .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .watercolorSurface(radius: 11, tone: .selected)
                             .transition(.opacity)
                             .accessibilityAddTraits(.updatesFrequently)
                     }
@@ -46,11 +45,8 @@ struct CalendarScreen: View {
                         .transition(monthTransition)
                         .simultaneousGesture(monthSwipe)
                 }
+                // Open journal layout: let the existing ivory paper show through.
                 .padding(.vertical, 12)
-                .background {
-                    WatercolorSurface(radius: 18, tone: .paper)
-                        .padding(.horizontal, -10)
-                }
                 selectedDayMemories
                     .id(Calendar.current.notebookDayKey(selectedDay))
                     .transition(.opacity.combined(with: .offset(y: 8)))
@@ -114,21 +110,22 @@ struct CalendarScreen: View {
                 .foregroundStyle(Paper.quiet)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                monthButton("arrow.left", by: -1)
-                monthButton("arrow.right", by: 1)
+                monthButton(by: -1)
+                monthButton(by: 1)
             }
         }
     }
 
-    private func monthButton(_ symbol: String, by amount: Int) -> some View {
+    private func monthButton(by amount: Int) -> some View {
         Button { changeMonth(by: amount) } label: {
-            PlainIcon(name: symbol, size: 15)
+            WatercolorArt(name: amount < 0 ? "month-prev" : "month-next")
+                .frame(width: 15, height: 21)
                 .frame(width: 44, height: 44)
-                .watercolorSurface(radius: 20)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PaperPressStyle())
         .accessibilityLabel(amount < 0 ? "上个月" : "下个月")
+        .accessibilityIdentifier(amount < 0 ? "calendar.previousMonth" : "calendar.nextMonth")
     }
 
     private var weekdayRow: some View {
@@ -154,24 +151,21 @@ struct CalendarScreen: View {
         }
     }
 
+    @ViewBuilder
     private func dayView(_ date: Date) -> some View {
         let dayEntries = store.entries(on: date)
         let selected = Calendar.current.isDate(date, inSameDayAs: selectedDay)
         let checked = store.isChecked(date)
         let photo = dayEntries.first(where: { !$0.photos.isEmpty })?.photos.first
 
-        return Button {
-            guard !selected else { return }
-            NotebookFeedback.selection()
-            withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.83)) {
-                selectedDay = date
-            }
-        } label: {
-            VStack(spacing: 3) {
+        let today = Calendar.current.isDateInToday(date)
+        // Explicit numeric component: Chinese Date.FormatStyle adds the suffix 日.
+        let dayNumber = String(Calendar.current.component(.day, from: date))
+
+        let cell = VStack(spacing: 3) {
                 GeometryReader { proxy in
                     let diameter = max(1, min(proxy.size.width, 44))
                     let inside = max(1, diameter - 5)
-                    let today = Calendar.current.isDateInToday(date)
                     ZStack(alignment: .bottom) {
                         ZStack {
                             if selected || today || checked {
@@ -187,7 +181,7 @@ struct CalendarScreen: View {
                                             .allowsHitTesting(false)
                                     }
                             } else {
-                                Text(date.formatted(.dateTime.day()))
+                                Text(dayNumber)
                                     .font(Paper.latin(19))
                                     .foregroundStyle(selected ? Paper.paintInk : Paper.ink)
                                     .lineLimit(1)
@@ -207,7 +201,7 @@ struct CalendarScreen: View {
                                 .matchedGeometryEffect(id: "selectedDay", in: selectionNamespace)
                         }
                         if photo != nil {
-                            Text(date.formatted(.dateTime.day()))
+                            Text(dayNumber)
                                 .font(Paper.body(10, weight: .medium))
                                 .foregroundStyle(Paper.ink)
                                 .padding(.horizontal, 4)
@@ -243,24 +237,60 @@ struct CalendarScreen: View {
             .frame(maxWidth: .infinity)
             .frame(height: 57)
             .contentShape(Rectangle())
+
+        if today {
+            // Avoid a Button recognizer competing with a second long-press
+            // recognizer on the same cell. A stationary hold wins; a short tap
+            // selects. Moving beyond the limit cancels the hold so month
+            // swipes and vertical scrolling still work.
+            cell
+                .scaleEffect(pressingToday && !reduceMotion ? 0.95 : 1)
+                .opacity(pressingToday ? 0.78 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: pressingToday)
+                .gesture(
+                    LongPressGesture(minimumDuration: 0.55, maximumDistance: 16)
+                        .updating($pressingToday) { value, state, _ in
+                            state = value
+                        }
+                        .exclusively(before: TapGesture())
+                        .onEnded { result in
+                            switch result {
+                            case .first(let completed):
+                                guard completed else { return }
+                                selectDay(date)
+                                checkInToday()
+                            case .second:
+                                selectDay(date)
+                            }
+                        }
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(Calendar.current.notebookDayKey(date) + (checked ? " 已打卡" : ""))
+                .accessibilityHint(checked ? "查看今日记录" : "长按打卡")
+                .accessibilityAction { selectDay(date) }
+                .accessibilityAction(named: Text("今日打卡")) { checkInToday() }
+                .accessibilityIdentifier("calendar.today")
+        } else {
+            Button { selectDay(date) } label: { cell }
+                .buttonStyle(PaperPressStyle(scale: 0.95))
+                .accessibilityLabel(Calendar.current.notebookDayKey(date) + (checked ? " 已打卡" : ""))
+                .accessibilityIdentifier("calendar.day." + Calendar.current.notebookDayKey(date))
         }
-        .buttonStyle(PaperPressStyle(scale: 0.95))
-        .onLongPressGesture(minimumDuration: 0.65, maximumDistance: 18) {
-            guard Calendar.current.isDateInToday(date), !store.isChecked(date) else { return }
-            checkInToday()
-        }
-        .accessibilityLabel(Calendar.current.notebookDayKey(date) + (checked ? " 已打卡" : ""))
-        .accessibilityAction(named: Text("今日打卡")) {
-            guard Calendar.current.isDateInToday(date) else { return }
-            checkInToday()
+    }
+
+    private func selectDay(_ date: Date) {
+        guard !Calendar.current.isDate(date, inSameDayAs: selectedDay) else { return }
+        NotebookFeedback.selection()
+        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.83)) {
+            selectedDay = date
         }
     }
 
     private func checkInToday() {
-        guard !store.isChecked(.now) else { return }
         let before = store.pointBalance
         do {
-            try store.toggleCheckIn(for: .now)
+            guard try store.checkInIfNeeded(for: .now) else { return }
             NotebookFeedback.success()
             let earned = store.pointBalance - before
             if earned > 0 {
@@ -282,7 +312,7 @@ struct CalendarScreen: View {
         return VStack(alignment: .leading, spacing: 22) {
             Hairline()
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(selectedDay.formatted(.dateTime.day()))
+                Text(String(Calendar.current.component(.day, from: selectedDay)))
                     .font(Paper.latin(68))
                     .tracking(-1.5)
                     .foregroundStyle(Paper.ink)

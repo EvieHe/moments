@@ -135,6 +135,25 @@ final class NotebookStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("moments.sqlite.staging").path))
     }
 
+    func testCalendarHoldIsIdempotentAndNeverUndoesCheckIn() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NotebookStore(rootURL: root)
+        let today = Date()
+        XCTAssertTrue(try store.checkInIfNeeded(for: today))
+        XCTAssertTrue(store.isChecked(today))
+        XCTAssertEqual(store.pointBalance, 5)
+        XCTAssertFalse(try store.checkInIfNeeded(for: today))
+        XCTAssertTrue(store.isChecked(today))
+        XCTAssertEqual(store.pointBalance, 5)
+        let reopened = NotebookStore(rootURL: root)
+        XCTAssertFalse(try reopened.checkInIfNeeded(for: today))
+        XCTAssertTrue(reopened.isChecked(today))
+        XCTAssertEqual(reopened.pointBalance, 5)
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        XCTAssertThrowsError(try reopened.checkInIfNeeded(for: yesterday))
+    }
+
     func testCheckInOnlyTodayAwardsOnceAndUndoCompensates() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

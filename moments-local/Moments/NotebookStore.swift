@@ -236,6 +236,17 @@ final class NotebookStore: ObservableObject {
         publish()
     }
 
+    /// The calendar's hold is a one-way, idempotent action, never an undo.
+    /// Keep the old toggle available for existing callers and migration tests.
+    @discardableResult
+    func checkInIfNeeded(for date: Date) throws -> Bool {
+        let key = Calendar.current.notebookDayKey(date)
+        guard key == Calendar.current.notebookDayKey(.now) else { throw NotebookError.pastCheckIn }
+        guard !snapshot.checkedDays.contains(key) else { return false }
+        try toggleCheckIn(for: date)
+        return true
+    }
+
     func toggleCheckIn(for date: Date) throws {
         let key = Calendar.current.notebookDayKey(date)
         guard key == Calendar.current.notebookDayKey(.now) else { throw NotebookError.pastCheckIn }

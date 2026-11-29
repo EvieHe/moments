@@ -6,6 +6,7 @@ final class WatercolorVisualTests: XCTestCase {
     func testApprovedVisualAssetsAreInAppBundle() {
         let names = [
             "watercolor-ivory", "watercolor-control",
+            "month-prev", "month-next", "add-paint",
             "a01-flower-vase", "a02-breakfast-coffee", "a03-french-cottage",
             "a04-picnic-basket", "a05-books-peach", "a06-couple-leaning",
             "a07-cafe-for-two", "a08-holding-hands", "a09-couple-walking",

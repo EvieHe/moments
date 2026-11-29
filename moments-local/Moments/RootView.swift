@@ -69,13 +69,15 @@ struct NotebookRoot: View {
                 NotebookFeedback.softImpact()
                 creating = true
             } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 24, weight: .ultraLight))
-                    .foregroundStyle(Paper.paintInk)
-                    .frame(width: 48, height: 48)
-                    .watercolorSurface(radius: 24, tone: .primary)
-                    .contentShape(Rectangle())
-                    .shadow(color: Paper.ink.opacity(0.12), radius: 8, y: 4)
+                ZStack {
+                    WatercolorArt(name: "add-paint")
+                    Image(systemName: "plus")
+                        .font(.system(size: 23, weight: .light))
+                        .foregroundStyle(Paper.paintInk)
+                }
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+                .shadow(color: Paper.ink.opacity(0.10), radius: 5, y: 2)
             }
             .buttonStyle(PaperPressStyle(scale: 0.92))
             .accessibilityLabel("记录一段回忆")
