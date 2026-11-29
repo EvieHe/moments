@@ -7,6 +7,7 @@ final class NotebookStore: ObservableObject {
     @Published private(set) var entries: [MemoryEntry] = []
     @Published private(set) var checkedDays: Set<String> = []
     @Published private(set) var wishes: [MomentWish] = []
+    @Published private(set) var sharedWishes: [MomentWish] = []
     @Published private(set) var vouchers: [MomentVoucher] = []
     @Published private(set) var verifiedPair: MomentsPairTrust?
     @Published var message: String?
@@ -397,6 +398,7 @@ final class NotebookStore: ObservableObject {
         guard let database else { return }
         do {
             wishes = try database.loadWishes(owner: deviceID)
+            sharedWishes = try database.loadSharedWishes()
             vouchers = try database.loadVouchers()
             verifiedPair = try database.loadTrust()
         } catch {
@@ -410,6 +412,73 @@ final class NotebookStore: ObservableObject {
         guard wish.isValid else { throw MomentsDomainError.invalidWish }
         try database.saveWish(wish)
         refreshDomains()
+    }
+
+    func receiveExplicitSharedWish(_ wish: MomentWish, from sender: String) throws {
+        guard let database, verifiedPair?.peerDeviceID == sender else {
+            throw MomentsDomainError.identityRequired
+        }
+        try database.saveSharedWish(wish, expectedSender: sender)
+        refreshDomains()
+    }
+
+    func exportPhotosForExplicitShare(_ memory: MemoryEntry) throws -> [String:Data] {
+        guard canEdit(memory), memory.photos.count <= 5 else { throw MomentsDomainError.notOwner }
+        var photos: [String:Data] = [:]
+        var total = 0
+        for name in memory.photos {
+            guard let source = UIImage(contentsOfFile: photoURL(name).path),
+                  let compressed = source.jpegData(compressionQuality: 0.50) else {
+                throw NotebookError.missingImage
+            }
+            total += compressed.count
+            guard total <= 2_500_000 else { throw NotebookError.tooLarge }
+            photos[name] = compressed
+        }
+        return photos
+    }
+
+    /// Signed envelope and explicit human acceptance are verified by exchange coordinator.
+    /// Imported peer memories keep their author; their photos are copied to new unique
+    /// filenames, never overwriting one's own photos.
+    func receiveExplicitSharedMemory(_ memory: MemoryEntry,
+                                     photos: [String:Data], from sender: String) throws {
+        guard database != nil, verifiedPair?.peerDeviceID == sender,
+              memory.authorDeviceID == sender,
+              memory.photos.count <= 5, memory.text.count <= 100_000,
+              Set(photos.keys) == Set(memory.photos) else {
+            throw MomentsDomainError.identityRequired
+        }
+        let oldSnapshot = snapshot
+        if let previous = snapshot.entries.first(where: { $0.id == memory.id }) {
+            guard previous.authorDeviceID == sender else { throw MomentsDomainError.duplicateExchange }
+            guard (previous.revision ?? 0) < (memory.revision ?? 0) else { return }
+        }
+        var replacement = memory
+        var newFiles: [String] = []
+        do {
+            var remap: [String:String] = [:]
+            for oldName in memory.photos {
+                guard let bytes = photos[oldName], bytes.count <= 1_500_000,
+                      UIImage(data: bytes) != nil else { throw NotebookError.invalidSync }
+                let name = UUID().uuidString + ".jpg"
+                try bytes.write(to: photoURL(name), options: .atomic)
+                newFiles.append(name)
+                remap[oldName] = name
+            }
+            replacement.photos = memory.photos.compactMap { remap[$0] }
+            if let index = snapshot.entries.firstIndex(where: { $0.id == memory.id }) {
+                snapshot.entries[index] = replacement
+            } else {
+                snapshot.entries.append(replacement)
+            }
+            try persist()
+            publish()
+        } catch {
+            snapshot = oldSnapshot
+            for name in newFiles { try? FileManager.default.removeItem(at: photoURL(name)) }
+            throw error
+        }
     }
 
     func deleteWish(_ id: UUID) throws {
