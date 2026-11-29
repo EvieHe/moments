@@ -5,7 +5,7 @@ import SwiftUI
 enum MemoryCoverPresentation {
     static func excerpt(for entry: MemoryEntry) -> String {
         let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? "这一刻，留下一张照片。" : text
+        return text
     }
 
     static func moodLabel(for entry: MemoryEntry) -> String? {
@@ -16,7 +16,7 @@ enum MemoryCoverPresentation {
         let date = entry.date.formatted(.dateTime.year().month().day())
         let mood = entry.mood.map { "，心情\($0.label)" } ?? ""
         let description = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(date)\(mood)，\(description.isEmpty ? "一张照片" : description)，轻点查看完整回忆"
+        return description.isEmpty ? "\(date)\(mood)，照片" : "\(date)\(mood)，\(description)"
     }
 }
 
@@ -199,20 +199,6 @@ struct MemoryCoverCarousel: View {
                     .offset(x: width * 0.4, y: -height * 0.3)
             }
         }
-        .overlay(alignment: .topLeading) {
-            HStack(spacing: 10) {
-                Text("MOMENTS")
-                    .font(Paper.latin(10))
-                    .tracking(2.1)
-                Spacer(minLength: 3)
-                if isPrimary {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 12, weight: .light))
-                }
-            }
-            .foregroundStyle(foreground)
-            .padding(20)
-        }
         .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -229,19 +215,14 @@ struct MemoryCoverCarousel: View {
                             .minimumScaleFactor(0.85)
                     }
                 }
-                Text(excerpt)
-                    .font(Paper.display(isPrimary ? 21 : 19))
-                    .lineSpacing(4)
-                    .lineLimit(isPrimary ? 4 : 3)
-                    .truncationMode(.tail)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if isPrimary {
-                    Text("轻点查看完整回忆")
-                        .font(Paper.display(11))
-                        .opacity(0.83)
-                        .padding(.top, 1)
+                if !excerpt.isEmpty {
+                    Text(excerpt)
+                        .font(Paper.display(isPrimary ? 21 : 19))
+                        .lineSpacing(4)
+                        .lineLimit(isPrimary ? 4 : 3)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .foregroundStyle(foreground)
