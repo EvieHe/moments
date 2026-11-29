@@ -263,6 +263,7 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
     }
 
     private func makeEnvelope(_ payload: GiftPayload, opID: UUID = UUID()) throws -> SignedGiftEnvelope {
+        guard payload.isWellFormed else { throw MomentsDomainError.invalidState }
         guard let store, let trust = store.verifiedPair else {
             throw MomentsDomainError.identityRequired
         }
@@ -303,7 +304,8 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
               original.issuerID == store.deviceID && original.state == .draft else {
             throw MomentsDomainError.invalidState
         }
-        guard (0...99).contains(bundledChanceCount) else { throw MomentsDomainError.outOfRange }
+        guard (0...99).contains(bundledChanceCount),
+              (bundledChanceCount == 0 || route == .pool) else { throw MomentsDomainError.outOfRange }
         let opID = UUID()
         var sent = original
         sent.receiverID = trust.peerDeviceID
@@ -470,6 +472,7 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
               let trust = store.verifiedPair else { return false }
         let unsigned = envelope.unsigned
         guard unsigned.protocolVersion == 1,
+              unsigned.payload.isWellFormed,
               unsigned.senderID == trust.peerDeviceID,
               unsigned.recipientID == store.deviceID,
               unsigned.senderFingerprint == trust.fingerprint,
