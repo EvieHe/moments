@@ -201,7 +201,7 @@ final class NotebookStore: ObservableObject {
                 updatedWish = wish
             }
             try persist(awards: awards, updatedWish: updatedWish)
-            if let updatedWish { refreshDomains() }
+            if updatedWish != nil { refreshDomains() }
             if let existing {
                 for filename in Set(existing.photos).subtracting(entry.photos) {
                     if !snapshot.entries.contains(where: { $0.photos.contains(filename) }) {
