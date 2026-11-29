@@ -98,6 +98,21 @@ try {
   click("accept");click("close");click("close");
   has("惊喜奖池 · 1 张");has("剩余抽奖机会 1 次");
   click("draw");assert.ok(d.getElementById("modalLayer")?.textContent.includes("积分不变"));
+  // Voucher template → editable draft → intentional draft deletion.
+  w.resetDemo();w.role("A");click("tab",'[data-val="gift"]');click("giftTab",'[data-val="prepared"]');
+  click("newVoucher");click("voucherTemplate",'[data-val="breakfast"]');
+  assert.equal(d.getElementById("voucherTitle").value,"一顿早餐");
+  click("saveVoucher");click("editVoucher");
+  set("voucherTitle","特别准备的早餐");click("saveVoucher");
+  has("特别准备的早餐");click("deleteVoucher");click("confirmDeleteVoucher");
+  has("想准备一份惊喜时，再来做一张");
+  
+  // Random wish opens a result layer rather than silently navigating to a random page.
+  w.resetDemo();w.role("A");click("tab",'[data-val="wish"]');
+  click("newWish");set("wishTitle","看日落");click("saveWish");click("close");
+  click("randomWish");
+  assert.ok(d.getElementById("modalLayer")?.textContent.includes("这次去做什么"));
+  click("seeRandomWish");has("看日落");
   assert.deepEqual(errors,[],"Browser errors detected");
   console.log("PASS: memory, pairing, pool without chance, gifting chance, drawing, redemption, chance-only and retry.");
 }finally{w.close()}
