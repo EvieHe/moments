@@ -58,7 +58,7 @@ struct NotebookBackup: Codable {
 }
 
 enum NotebookError: LocalizedError {
-    case emptyRecord, invalidBackup, unsupportedBackup, missingImage, notOwner, partnerMismatch, tooLarge, invalidSync
+    case emptyRecord, invalidBackup, unsupportedBackup, missingImage, notOwner, partnerMismatch, tooLarge, invalidSync, pastCheckIn, legacySyncDisabled
 
     var errorDescription: String? {
         switch self {
@@ -70,6 +70,8 @@ enum NotebookError: LocalizedError {
         case .partnerMismatch: return "这本 Moments 已与另一台设备配对。"
         case .tooLarge: return "这次交换的照片太多，请整理后重试。"
         case .invalidSync: return "收到的同步数据无效。"
+        case .pastCheckIn: return "只能为今天打卡；过去的日期可以补写回忆。"
+        case .legacySyncDisabled: return "为保护私人记录，旧版整本同步已停用。请选择一条内容明确分享（新交换方式正在开发）。"
         }
     }
 }
