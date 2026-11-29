@@ -497,7 +497,10 @@ extension SQLiteNotebookDatabase {
             "SELECT payload_hash FROM operation_inbox WHERE operation_id=?",
             [.text(operationID.uuidString)]) {
             guard recorded == hash else { throw MomentsDomainError.duplicateExchange }
-            return false // same envelope replay: return the existing receipt
+            let state = try scalarText("SELECT result FROM operation_inbox WHERE operation_id=?",
+                                       [.text(operationID.uuidString)])
+            if state == "accepted" { return false }
+            guard state == "pending" else { throw MomentsDomainError.duplicateExchange }
         }
         if let voucher {
             guard voucher.issuerID == senderID, voucher.receiverID == deviceID,
@@ -527,6 +530,8 @@ extension SQLiteNotebookDatabase {
             try execute("""
                 INSERT INTO operation_inbox(operation_id,sender,payload_hash,result)
                 VALUES(?,?,?,'accepted')
+                ON CONFLICT(operation_id) DO UPDATE SET result='accepted'
+                WHERE operation_inbox.payload_hash=excluded.payload_hash
                 """, [.text(operationID.uuidString), .text(senderID), .text(hash)])
             try execute("COMMIT")
             return true
@@ -630,5 +635,204 @@ extension SQLiteNotebookDatabase {
 
     func completeVerifiedRecovery() throws {
         try execute("INSERT OR REPLACE INTO meta(key,value) VALUES('recovery_locked','0')")
+    }
+}
+
+
+// MARK: - Trusted peer identity and durable offline exchange journal
+
+extension SQLiteNotebookDatabase {
+    func loadTrust() throws -> MomentsPairTrust? {
+        guard let encoded = try scalarText("SELECT value FROM meta WHERE key='verified_pair'"),
+              let bytes = Data(base64Encoded: encoded) else { return nil }
+        return try MomentsWireCodec.decoder.decode(MomentsPairTrust.self, from: bytes)
+    }
+
+    func saveVerifiedTrust(_ pair: MomentsPairTrust) throws {
+        guard UUID(uuidString: pair.peerDeviceID) != nil,
+              pair.fingerprint == MomentsSigningIdentity.fingerprint(pair.publicKey),
+              pair.peerDeviceID != deviceID, pair.epoch >= 1 else {
+            throw MomentsDomainError.identityRequired
+        }
+        if let previous = try loadTrust(), previous.fingerprint != pair.fingerprint {
+            // Partner replacement requires a separate explicit re-pair/recovery flow.
+            throw MomentsDomainError.identityRequired
+        }
+        let bytes = try MomentsWireCodec.encoder.encode(pair)
+        try execute("INSERT OR REPLACE INTO meta(key,value) VALUES('verified_pair',?)",
+                    [.text(bytes.base64EncodedString())])
+    }
+
+    func queueOutgoing(_ envelope: SignedGiftEnvelope,
+                       preparing voucher: MomentVoucher? = nil) throws {
+        let op = envelope.unsigned
+        guard op.senderID == deviceID,
+              op.operationID.uuidString.count > 0 else {
+            throw MomentsDomainError.identityRequired
+        }
+        let bytes = try MomentsWireCodec.encoder.encode(envelope)
+        guard bytes.count <= 3_000_000 else { throw MomentsDomainError.outOfRange }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            if let voucher {
+                guard voucher.issuerID == deviceID,
+                      voucher.deliveryOperationID == op.operationID,
+                      voucher.state == .sending else {
+                    throw MomentsDomainError.invalidState
+                }
+                try writeVoucher(voucher)
+            }
+            try execute("""
+                INSERT INTO operation_outbox(operation_id,recipient,payload_hash,state,payload)
+                VALUES(?,?,?,'pending',?)
+                """, [.text(op.operationID.uuidString), .text(op.recipientID),
+                      .text(envelope.payloadHash), .blob(bytes)])
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    func pendingOutbox() throws -> [SignedGiftEnvelope] {
+        var result: [SignedGiftEnvelope] = []
+        try query("SELECT payload FROM operation_outbox WHERE state!='accepted' ORDER BY rowid") { stmt in
+            guard let ptr = sqlite3_column_blob(stmt, 0) else { return }
+            let data = Data(bytes: ptr, count: Int(sqlite3_column_bytes(stmt, 0)))
+            result.append(try MomentsWireCodec.decoder.decode(SignedGiftEnvelope.self, from: data))
+        }
+        return result
+    }
+
+    func completeOutgoing(_ receipt: SignedGiftReceipt) throws {
+        let id = receipt.body.operationID
+        let hash = try scalarText("SELECT payload_hash FROM operation_outbox WHERE operation_id=?",
+                                  [.text(id.uuidString)])
+        guard hash == receipt.body.payloadHash, receipt.body.status == "accepted" else {
+            throw MomentsDomainError.duplicateExchange
+        }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try execute("UPDATE operation_outbox SET state='accepted' WHERE operation_id=?",
+                        [.text(id.uuidString)])
+            var vouchers = try loadVouchers()
+            if let position = vouchers.firstIndex(where: {
+                $0.issuerID == deviceID && $0.deliveryOperationID == id && $0.state == .sending
+            }) {
+                vouchers[position].state = vouchers[position].route == .pool ? .pool : .usable
+                vouchers[position].updatedAt = .now
+                try writeVoucher(vouchers[position])
+            }
+            // A signed receipt of RedemptionApproval proves the recipient has
+            // applied it, so issuer may finally display "redeemed".
+            let envelopes = try pendingOutboxByID(id)
+            if envelopes?.unsigned.payload.kind == .redeemApproval,
+               let voucherID = envelopes?.unsigned.payload.voucherID,
+               var voucher = try loadVoucher(id: voucherID),
+               voucher.issuerID == deviceID && voucher.state == .awaitingReceipt {
+                voucher.state = .redeemed
+                voucher.updatedAt = .now
+                try writeVoucher(voucher)
+            }
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    private func pendingOutboxByID(_ id: UUID) throws -> SignedGiftEnvelope? {
+        var value: SignedGiftEnvelope?
+        try query("SELECT payload FROM operation_outbox WHERE operation_id=?",
+                  [.text(id.uuidString)]) { stmt in
+            guard let ptr = sqlite3_column_blob(stmt, 0) else { return }
+            value = try MomentsWireCodec.decoder.decode(SignedGiftEnvelope.self,
+                           from: Data(bytes: ptr, count: Int(sqlite3_column_bytes(stmt, 0))))
+        }
+        return value
+    }
+
+    /// Signed envelope already validated by the coordinator. UI acceptance is separate.
+    func stageIncoming(_ envelope: SignedGiftEnvelope) throws -> Bool {
+        let unsigned = envelope.unsigned
+        guard unsigned.recipientID == deviceID else { throw MomentsDomainError.identityRequired }
+        if let existing = try scalarText("SELECT payload_hash FROM operation_inbox WHERE operation_id=?",
+                                         [.text(unsigned.operationID.uuidString)]) {
+            guard existing == envelope.payloadHash else { throw MomentsDomainError.duplicateExchange }
+            return false
+        }
+        let bytes = try MomentsWireCodec.encoder.encode(envelope)
+        guard bytes.count <= 3_000_000 else { throw MomentsDomainError.outOfRange }
+        try execute("""
+            INSERT INTO operation_inbox(operation_id,sender,payload_hash,result,receipt)
+            VALUES(?,?,?,'pending',?)
+            """, [.text(unsigned.operationID.uuidString), .text(unsigned.senderID),
+                  .text(envelope.payloadHash), .blob(bytes)])
+        return true
+    }
+
+    func pendingInbox() throws -> [SignedGiftEnvelope] {
+        var result: [SignedGiftEnvelope] = []
+        try query("SELECT receipt FROM operation_inbox WHERE result='pending' ORDER BY rowid") { stmt in
+            guard let ptr = sqlite3_column_blob(stmt, 0) else { return }
+            let data = Data(bytes: ptr, count: Int(sqlite3_column_bytes(stmt, 0)))
+            result.append(try MomentsWireCodec.decoder.decode(SignedGiftEnvelope.self, from: data))
+        }
+        return result
+    }
+
+    func acceptedIncomingHash(opID: UUID) throws -> String? {
+        try scalarText("""
+            SELECT payload_hash FROM operation_inbox WHERE operation_id=? AND result='accepted'
+            """, [.text(opID.uuidString)])
+    }
+
+    func markIncomingAccepted(opID: UUID, hash: String) throws {
+        try execute("""
+            UPDATE operation_inbox SET result='accepted' WHERE operation_id=? AND payload_hash=?
+            """, [.text(opID.uuidString), .text(hash)])
+    }
+
+    /// Signed, peer-authenticated draw report; it only updates issuer's view.
+    /// Does not move receiver's chance balance or give issuer any control of draw.
+    func applyDrawReport(_ outcome: DrawOutcome, from peer: String) throws {
+        guard var voucher = try loadVoucher(id: outcome.voucherID),
+              voucher.issuerID == deviceID, voucher.receiverID == peer,
+              voucher.route == .pool else { throw MomentsDomainError.invalidState }
+        if voucher.claimOperationID == outcome.drawID { return }
+        guard voucher.claimOperationID == nil, voucher.state == .pool else {
+            throw MomentsDomainError.duplicateExchange
+        }
+        voucher.claimOperationID = outcome.drawID
+        voucher.state = .usable
+        voucher.updatedAt = .now
+        try writeVoucher(voucher)
+    }
+
+    func updateVoucherState(_ id: UUID, expected: VoucherState,
+                            next: VoucherState, operation: UUID?) throws {
+        guard var voucher = try loadVoucher(id: id),
+              voucher.state == expected else {
+            throw MomentsDomainError.invalidState
+        }
+        voucher.state = next
+        voucher.updatedAt = .now
+        if let operation { voucher.redemptionOperationID = operation }
+        try writeVoucher(voucher)
+    }
+
+    func listDraws() throws -> [DrawOutcome] {
+        var list: [DrawOutcome] = []
+        try query("SELECT draw_id,grant_id,slot_index,voucher_id FROM draw_chance_spend") { st in
+            guard let a = sqlite3_column_text(st,0), let b = sqlite3_column_text(st,1),
+                  let d = sqlite3_column_text(st,3),
+                  let draw = UUID(uuidString: String(cString:a)),
+                  let grant = UUID(uuidString: String(cString:b)),
+                  let voucher = UUID(uuidString: String(cString:d)) else { return }
+            list.append(DrawOutcome(drawID: draw, grantID: grant,
+                                    slotIndex: Int(sqlite3_column_int(st,2)),
+                                    voucherID: voucher))
+        }
+        return list
     }
 }
