@@ -22,6 +22,7 @@ final class NotebookStore: ObservableObject {
 
     var pointBalance: Int { (try? database?.pointBalance()) ?? 0 }
     var pointHistory: [SQLiteNotebookDatabase.PointRecord] { (try? database?.pointEvents()) ?? [] }
+    var archivedEntitlementCount: Int { (try? database?.archivedEntitlementCount()) ?? 0 }
 
     init(rootURL: URL? = nil) {
         let base = rootURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
