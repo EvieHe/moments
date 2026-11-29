@@ -116,6 +116,16 @@ struct WishListView: View {
                 }
                 Hairline()
 
+                if !store.sharedWishes.isEmpty {
+                    Text("TA 分享的心愿")
+                        .font(Paper.display(22))
+                    ForEach(store.sharedWishes) { wish in
+                        Button { selectedWish = wish } label: { WishCard(wish: wish) }
+                            .buttonStyle(PaperPressStyle())
+                    }
+                    Hairline()
+                }
+
                 if filtered.isEmpty {
                     emptyState
                 } else {
@@ -352,12 +362,16 @@ struct WishEditor: View {
 
 struct WishDetailSheet: View {
     @EnvironmentObject private var store: NotebookStore
+    @EnvironmentObject private var exchange: SecureNearbyCoordinator
     @Environment(\.dismiss) private var dismiss
     let wishID: UUID
     @State private var editing = false
     @State private var recording = false
+    @State private var pairing = false
 
-    private var wish: MomentWish? { store.wishes.first { $0.id == wishID } }
+    private var wish: MomentWish? {
+        store.wishes.first { $0.id == wishID } ?? store.sharedWishes.first { $0.id == wishID }
+    }
 
     var body: some View {
         NavigationStack {
@@ -394,6 +408,7 @@ struct WishDetailSheet: View {
                             .padding(16)
                             .background(Paper.canvas)
                         }
+                        if wish.ownerID == store.deviceID {
                         Button {
                             recording = true
                         } label: {
@@ -415,6 +430,18 @@ struct WishDetailSheet: View {
                         Button("编辑这条心愿") { editing = true }
                             .font(Paper.display(16))
                             .foregroundStyle(Paper.quiet)
+                        Button("分享给 TA") {
+                            guard exchange.isPaired else { pairing = true; return }
+                            do { try exchange.shareWish(wishID) }
+                            catch { store.message = error.localizedDescription }
+                        }
+                        .font(Paper.display(16))
+                        .foregroundStyle(Paper.accent)
+                        } else {
+                            Text("TA 分享给你的只读心愿")
+                                .font(Paper.display(14))
+                                .foregroundStyle(Paper.quiet)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(26)
@@ -434,6 +461,7 @@ struct WishDetailSheet: View {
         .sheet(isPresented: $recording) {
             EntryEditor(entry: nil, initialDate: .now, fulfillingWishID: wishID)
         }
+        .sheet(isPresented: $pairing) { NearbyPairingView() }
     }
 }
 
