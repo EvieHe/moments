@@ -1,0 +1,11 @@
+{
+  "name": "moments-m3-v7-design-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}
