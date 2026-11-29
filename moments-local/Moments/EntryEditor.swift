@@ -9,6 +9,7 @@ struct EntryEditor: View {
     @FocusState private var textFocused: Bool
 
     let entry: MemoryEntry?
+    let fulfillingWishID: UUID?
     @State private var text: String
     @State private var date: Date
     @State private var mood: NotebookMood?
@@ -17,8 +18,9 @@ struct EntryEditor: View {
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var isImporting = false
 
-    init(entry: MemoryEntry?, initialDate: Date) {
+    init(entry: MemoryEntry?, initialDate: Date, fulfillingWishID: UUID? = nil) {
         self.entry = entry
+        self.fulfillingWishID = fulfillingWishID
         _text = State(initialValue: entry?.text ?? "")
         _date = State(initialValue: entry?.date ?? initialDate)
         _mood = State(initialValue: entry?.mood)
@@ -104,7 +106,7 @@ struct EntryEditor: View {
                         do {
                             try store.save(text: text, date: date, mood: mood,
                                            keepingPhotos: keptPhotos, newPhotos: newPhotos,
-                                           editing: entry)
+                                           editing: entry, fulfilling: fulfillingWishID)
                             NotebookFeedback.success()
                             dismiss()
                         } catch { store.message = error.localizedDescription }
