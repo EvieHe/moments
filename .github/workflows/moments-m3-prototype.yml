@@ -41,6 +41,11 @@ jobs:
           grep -q '记录第一刻' /tmp/moments-dom.html
           grep -q '送抽奖机会' /tmp/moments-dom.html
           echo "Headless Chrome rendered initial first-run Moments without script crash."
+      - name: Run two-role interactive flows in simulated DOM
+        working-directory: moments-local/prototypes/m3-v7
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+          npm run test:smoke
       - name: Inspect browser-compatible structure
         run: |
           node <<'JS'
