@@ -13,7 +13,11 @@ final class NotebookStore: ObservableObject {
 
     private var snapshot: NotebookSnapshot
     private let imagesRoot: URL
-    private let dataURL: URL
+    private let dataURL: URL // v1 read-only migration source; never written in V7
+    private let database: SQLiteNotebookDatabase?
+
+    var pointBalance: Int { (try? database?.pointBalance()) ?? 0 }
+    var pointHistory: [SQLiteNotebookDatabase.PointRecord] { (try? database?.pointEvents()) ?? [] }
 
     init(rootURL: URL? = nil) {
         let base = rootURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -31,14 +35,29 @@ final class NotebookStore: ObservableObject {
             try? deviceID.write(to: idURL, atomically: true, encoding: .utf8)
         }
 
-        if let data = try? Data(contentsOf: dataURL),
-           let loaded = try? Self.decoder.decode(NotebookSnapshot.self, from: data),
-           loaded.version == 1 {
+        do {
+            let (opened, loaded) = try SQLiteNotebookDatabase.open(root: base, legacyURL: dataURL,
+                                                                    deviceID: deviceID)
+            database = opened
             snapshot = loaded
-        } else {
-            snapshot = NotebookSnapshot()
+            if let source = try? Data(contentsOf: dataURL),
+               let old = try? Self.decoder.decode(NotebookSnapshot.self, from: source) {
+                try opened.preserveLegacyPeerID(old.linkedPeerID)
+            }
+            migrateLegacyRecords()
+        } catch {
+            database = nil
+            // Fail closed: existing records are still readable locally, but no mutation is
+            // allowed until safe migration succeeds. Never replace unreadable JSON with empty data.
+            if let source = try? Data(contentsOf: dataURL),
+               let old = try? Self.decoder.decode(NotebookSnapshot.self, from: source) {
+                snapshot = old
+            } else {
+                snapshot = NotebookSnapshot()
+            }
+            message = "本机资料迁移未完成；原始笔记和照片都已保留。"
+                + error.localizedDescription
         }
-        migrateLegacyRecords()
         publish()
     }
 
@@ -140,7 +159,20 @@ final class NotebookStore: ObservableObject {
             } else {
                 snapshot.entries.append(entry)
             }
-            try persist()
+            var awards: [SQLiteNotebookDatabase.PointRecord] = []
+            if existing == nil {
+                let day = Calendar.current.notebookDayKey(date)
+                let today = Calendar.current.notebookDayKey(.now)
+                let hadRecordToday = previous.entries.contains {
+                    $0.authorDeviceID == deviceID &&
+                    Calendar.current.notebookDayKey($0.date) == today
+                }
+                if day == today && !hadRecordToday {
+                    awards.append(.init(eventKey: "first_memory:" + day,
+                                        kind: "first_memory", delta: 3, day: day))
+                }
+            }
+            try persist(awards: awards)
             if let existing {
                 for filename in Set(existing.photos).subtracting(entry.photos) {
                     if !snapshot.entries.contains(where: { $0.photos.contains(filename) }) {
@@ -175,19 +207,30 @@ final class NotebookStore: ObservableObject {
 
     func toggleCheckIn(for date: Date) throws {
         let key = Calendar.current.notebookDayKey(date)
+        guard key == Calendar.current.notebookDayKey(.now) else { throw NotebookError.pastCheckIn }
         let previous = snapshot
         let nowChecked = !snapshot.checkedDays.contains(key)
-        if nowChecked {
-            snapshot.checkedDays.append(key)
-        } else {
-            snapshot.checkedDays.removeAll { $0 == key }
-        }
+        if nowChecked { snapshot.checkedDays.append(key) }
+        else { snapshot.checkedDays.removeAll { $0 == key } }
         let revision = nextRevision()
         var checks = snapshot.checkIns ?? []
         checks.removeAll { $0.deviceID == deviceID && $0.day == key }
         checks.append(DeviceCheckIn(deviceID: deviceID, day: key, revision: revision, checked: nowChecked))
         snapshot.checkIns = checks
-        do { try persist() }
+        var awards: [SQLiteNotebookDatabase.PointRecord] = []
+        if nowChecked {
+            let count = currentStreak(today: date)
+            let amount = min(10, 5 + max(0, (count - 1) / 7))
+            awards.append(.init(eventKey: "checkin:" + key, kind: "checkin",
+                                delta: amount, day: key))
+        } else {
+            let original = pointHistory.first { $0.eventKey == "checkin:" + key }
+            if let original {
+                awards.append(.init(eventKey: "checkin_undo:" + key,
+                                    kind: "checkin_undo", delta: -original.delta, day: key))
+            }
+        }
+        do { try persist(awards: awards) }
         catch { snapshot = previous; throw error }
         publish()
     }
@@ -212,139 +255,15 @@ final class NotebookStore: ObservableObject {
         )
     }
 
+    /// V7 explicitly prohibits sharing the entire notebook on a connection.
+    /// Kept as throwing stubs while M5-3 introduces signed, per-item exchange.
     func makeSyncPayload(for remote: SyncInventory) throws -> Data {
-        try validatePeer(remote.deviceID)
-        let knownPhotos = Set(remote.photos)
-        let selectedEntries = snapshot.entries.filter { entry in
-            let version = entry.revision ?? 0
-            let known = max(remote.entryVersions[entry.id.uuidString] ?? 0,
-                            remote.deletionVersions[entry.id.uuidString] ?? 0)
-            return version > known || (version == known && entry.photos.contains { !knownPhotos.contains($0) })
-        }
-        let deletions = (snapshot.deletions ?? []).filter {
-            $0.revision > max(remote.deletionVersions[$0.id.uuidString] ?? 0,
-                              remote.entryVersions[$0.id.uuidString] ?? 0)
-        }
-        let checks = (snapshot.checkIns ?? []).filter {
-            $0.revision > (remote.checkInVersions[$0.key] ?? 0)
-        }
-        let needed = Set(selectedEntries.flatMap(\.photos)).subtracting(knownPhotos)
-        var photoBytes = 0
-        var photos: [String: String] = [:]
-        for filename in needed {
-            guard Self.validPhotoName(filename) else { throw NotebookError.invalidSync }
-            let data = try Data(contentsOf: photoURL(filename))
-            photoBytes += data.count
-            guard photoBytes <= 60_000_000 else { throw NotebookError.tooLarge }
-            photos[filename] = data.base64EncodedString()
-        }
-        let packet = SyncPayload(version: 1, deviceID: deviceID,
-                                 entries: selectedEntries, deletions: deletions,
-                                 checkIns: checks, photos: photos)
-        let data = try Self.encoder.encode(packet)
-        guard data.count <= 85_000_000 else { throw NotebookError.tooLarge }
-        return data
+        throw NotebookError.legacySyncDisabled
     }
 
     @discardableResult
     func applySyncPayload(_ data: Data, expectedDeviceID: String) throws -> Int {
-        guard data.count <= 85_000_000 else { throw NotebookError.tooLarge }
-        let incoming = try Self.decoder.decode(SyncPayload.self, from: data)
-        guard incoming.version == 1, incoming.deviceID == expectedDeviceID else {
-            throw NotebookError.invalidSync
-        }
-        try validatePeer(incoming.deviceID)
-        guard incoming.entries.count <= 30_000, incoming.deletions.count <= 30_000,
-              incoming.checkIns.count <= 30_000, incoming.photos.count <= 300 else {
-            throw NotebookError.invalidSync
-        }
-        let fm = FileManager.default
-        var newlyWritten: [String] = []
-        let previous = snapshot
-        var imported = 0
-
-        do {
-            for (filename, encoded) in incoming.photos {
-                guard Self.validPhotoName(filename),
-                      let data = Data(base64Encoded: encoded),
-                      data.count <= 15_000_000, UIImage(data: data) != nil else {
-                    throw NotebookError.invalidSync
-                }
-                let url = photoURL(filename)
-                if fm.fileExists(atPath: url.path) {
-                    guard try Data(contentsOf: url) == data else { throw NotebookError.invalidSync }
-                } else {
-                    try data.write(to: url, options: .atomic)
-                    newlyWritten.append(filename)
-                }
-            }
-
-            var deletions = snapshot.deletions ?? []
-            for marker in incoming.deletions where marker.authorDeviceID != deviceID && marker.revision > 0 {
-                if let local = snapshot.entries.first(where: { $0.id == marker.id }),
-                   local.authorDeviceID != marker.authorDeviceID { continue }
-                if let current = deletions.first(where: { $0.id == marker.id }),
-                   current.revision >= marker.revision { continue }
-                deletions.removeAll { $0.id == marker.id }
-                deletions.append(marker)
-                let before = snapshot.entries.count
-                snapshot.entries.removeAll { $0.id == marker.id && $0.authorDeviceID == marker.authorDeviceID && ($0.revision ?? 0) < marker.revision }
-                imported += before - snapshot.entries.count
-            }
-            snapshot.deletions = deletions
-
-            for entry in incoming.entries {
-                guard let author = entry.authorDeviceID, author != deviceID,
-                      let revision = entry.revision, revision > 0,
-                      entry.photos.count <= 5, entry.text.count <= 100_000,
-                      entry.photos.allSatisfy({ Self.validPhotoName($0) && fm.fileExists(atPath: photoURL($0).path) })
-                else { continue }
-                if let removed = deletions.first(where: { $0.id == entry.id }),
-                   removed.revision >= revision { continue }
-                if let index = snapshot.entries.firstIndex(where: { $0.id == entry.id }) {
-                    let current = snapshot.entries[index]
-                    guard current.authorDeviceID == author, (current.revision ?? 0) < revision else { continue }
-                    snapshot.entries[index] = entry
-                } else {
-                    snapshot.entries.append(entry)
-                }
-                imported += 1
-            }
-
-            var checks = snapshot.checkIns ?? []
-            for check in incoming.checkIns where check.deviceID != deviceID && check.revision > 0 {
-                guard check.day.count == 10, check.day.split(separator: "-").count == 3 else { continue }
-                if let index = checks.firstIndex(where: { $0.key == check.key }) {
-                    guard checks[index].revision < check.revision else { continue }
-                    checks[index] = check
-                } else {
-                    checks.append(check)
-                }
-            }
-            snapshot.checkIns = checks
-            if snapshot.linkedPeerID == nil { snapshot.linkedPeerID = incoming.deviceID }
-            try persist()
-
-            let stillReferenced = Set(snapshot.entries.flatMap(\.photos))
-            for filename in Set(previous.entries.flatMap(\.photos)).subtracting(stillReferenced) {
-                try? fm.removeItem(at: photoURL(filename))
-            }
-            publish()
-            return imported
-        } catch {
-            snapshot = previous
-            for filename in newlyWritten { try? fm.removeItem(at: photoURL(filename)) }
-            throw error
-        }
-    }
-
-    private func validatePeer(_ remoteID: String) throws {
-        guard UUID(uuidString: remoteID) != nil, remoteID != deviceID else {
-            throw NotebookError.invalidSync
-        }
-        if let linked = snapshot.linkedPeerID, linked != remoteID {
-            throw NotebookError.partnerMismatch
-        }
+        throw NotebookError.legacySyncDisabled
     }
 
     private static func validPhotoName(_ name: String) -> Bool {
@@ -423,8 +342,9 @@ final class NotebookStore: ObservableObject {
         checkedDays = Set(snapshot.checkedDays)
     }
 
-    private func persist() throws {
-        try Self.encoder.encode(snapshot).write(to: dataURL, options: .atomic)
+    private func persist(awards: [SQLiteNotebookDatabase.PointRecord] = []) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        try database.save(snapshot, awards: awards)
     }
 
     private static var encoder: JSONEncoder {
