@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moments · M3 V7 交互设计原型</title>
+<style>
+:root{--paper:#faf8f3;--canvas:#fffdfa;--ink:#333635;--muted:#827d75;--line:#d9d4c9;--accent:#91574f;--dark:#292e2d}
+*{box-sizing:border-box}body{margin:0;background:#eeece7;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+button,input,textarea,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.44;cursor:not-allowed}
+.shell{min-height:100vh;display:grid;grid-template-columns:minmax(235px,365px) minmax(320px,400px) minmax(220px,340px);align-items:center;justify-content:center;gap:28px;padding:28px}
+.side{padding:24px}.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--accent);font-weight:700}.side h1{font:italic 40px Georgia,serif;letter-spacing:-2px;margin:14px 0}.side p{line-height:1.8;font-size:14px;color:#605c56}.side h3{font-size:13px;margin-top:25px}.side .hint{border-top:1px solid #ccc8bd;margin-top:25px;padding-top:15px;font-size:12px;color:#7d7972;line-height:1.7}.side a{color:var(--accent)}
+.pillset{display:flex;gap:8px;flex-wrap:wrap}.tag{border:1px solid #c8c0b5;background:transparent;color:var(--ink);border-radius:99px;padding:10px 12px;min-height:40px}.tag.selected{background:var(--ink);color:#fff}
+.phone{height:min(830px,94vh);min-height:660px;background:var(--paper);border:9px solid var(--dark);border-radius:44px;position:relative;overflow:hidden;box-shadow:0 25px 95px #35312a38;max-width:400px;width:100%;justify-self:center}
+.phone:before{content:"";position:absolute;top:7px;left:50%;transform:translateX(-50%);width:88px;height:21px;background:var(--dark);border-radius:16px;z-index:9}
+.screen{height:100%;overflow:auto;padding:42px 23px 118px;scrollbar-width:none}.screen::-webkit-scrollbar{display:none}
+.brand{font:italic 35px Georgia,serif;letter-spacing:-2px}.head{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}.head h2{font:29px "Songti SC",serif;margin:0;font-weight:400}.iconbtn{border:0;background:transparent;color:var(--ink);min-width:44px;min-height:44px;font-size:20px}.textbtn{border:0;background:transparent;color:var(--accent);padding:10px 0;text-align:left;font-size:14px;min-height:42px}.back{font-size:16px}
+.divider{border:0;border-top:1px solid var(--line);margin:20px 0}.sub{color:var(--muted);font-size:12px;line-height:1.7}.bodycopy{font:17px/1.7 "Songti SC",serif}
+.cover{border:0;background:var(--canvas);box-shadow:0 14px 32px #473e3520;border-radius:11px;min-height:268px;width:81%;margin:20px auto 17px;padding:25px 18px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;position:relative}
+.cover:before,.cover:after{content:"";position:absolute;z-index:-1;left:-9%;top:13px;width:100%;height:91%;border:1px solid var(--line);border-radius:10px;transform:rotate(-7deg)}.cover:after{left:9%;transform:rotate(7deg)}
+.cover .date{font:12px Georgia,serif;letter-spacing:1px;color:var(--accent)}.cover .excerpt{font:23px/1.4 "Songti SC",serif}.arrows{display:flex;justify-content:center;gap:14px;align-items:center}
+.sectiontitle{font:22px "Songti SC",serif;margin:25px 0 14px}.month{display:flex;justify-content:space-between;align-items:center}.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px}
+.day{height:37px;min-width:0;border:0;background:transparent;border-radius:50%;font-size:12px;color:var(--ink)}.day.active{background:var(--ink);color:#fff}.day.today{outline:1.5px solid var(--accent);outline-offset:-2px}.day.checked{background:var(--accent);color:#fff}.day:focus-visible,button:focus-visible{outline:3px solid #a77065;outline-offset:2px}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px;margin:10px 0;background:var(--canvas)}.card p{margin:7px 0;font-size:13px;color:var(--muted);line-height:1.6}.cardtitle{font:20px/1.35 "Songti SC",serif;margin:2px 0 8px}.flex{display:flex;gap:10px;align-items:center;justify-content:space-between}.row{display:flex;gap:9px;flex-wrap:wrap}.row>*{flex:1}
+.primary,.secondary{border:0;background:var(--accent);color:#fff;padding:13px 16px;border-radius:999px;min-height:44px;text-align:center;font-size:14px}.secondary{background:transparent;border:1px solid var(--line);color:var(--ink)}.full{width:100%;display:block}.stack{display:flex;flex-direction:column;gap:10px}.chip{border:1px solid var(--line);border-radius:100px;padding:8px 11px;background:transparent;font-size:13px}.chip.on{color:#fff;background:var(--ink)}
+.field{width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;padding:12px 0;outline:none;color:var(--ink);border-radius:0;margin:3px 0 13px}.field:focus{border-color:var(--accent)}textarea.field{resize:vertical;min-height:92px}.label{font-size:12px;color:var(--muted)}
+.ticket{position:relative;border:1px solid #cfc2b4;border-radius:15px;background:#fffaf2;padding:22px 15px;min-height:150px;overflow:hidden}.ticket:after{content:"";height:1px;position:absolute;bottom:35px;left:0;right:0;border-bottom:1px dashed #b7aba0}.ticket .tt{font:24px "Songti SC",serif;margin:12px 0}.ticket .stamp{border:2px solid var(--accent);border-radius:5px;padding:4px 8px;position:absolute;right:10px;top:52px;transform:rotate(-14deg);color:var(--accent);opacity:.55;font-weight:700}
+.pool{background:#eee7db;border:1px solid #d8cbbd;border-radius:16px;padding:22px;text-align:center}.envelope{border:1px solid #b9a792;width:96px;height:61px;transform:rotate(-5deg);background:linear-gradient(145deg,#fff8eb,#ddd0be);margin:10px auto 20px;position:relative;border-radius:5px}.envelope:after{content:"";border-left:47px solid transparent;border-right:47px solid transparent;border-top:35px solid #d2c2ad;position:absolute;top:0;left:0}
+.big{font:32px Georgia,serif}.notice{padding:14px;border-radius:10px;background:#f1ebe3;color:#675d54;font-size:13px;line-height:1.6;margin:13px 0}.error{color:#7d3933}.caps{letter-spacing:2px;text-transform:uppercase;font-size:10px;color:var(--muted)}
+.dock{position:absolute;bottom:0;left:0;right:0;height:84px;background:#faf8f3f5;border-top:1px solid #e5e0d8;display:grid;grid-template-columns:repeat(3,1fr);align-items:end;padding:24px 12px 18px;z-index:2}
+.dock button{background:transparent;border:0;color:var(--muted);min-height:44px;font-size:12px}.dock button.sel{color:var(--accent);font-weight:700}.floatadd{position:absolute;bottom:84px;left:50%;transform:translateX(-50%);z-index:4;border-radius:50%;border:0;background:var(--ink);color:#fff;width:49px;height:49px;font-size:27px;box-shadow:0 6px 14px #0002}
+.toast{position:absolute;top:40px;left:15px;right:15px;border:1px solid var(--line);background:#fffdfaf5;z-index:10;text-align:center;padding:10px;border-radius:11px;font-size:12px;box-shadow:0 5px 20px #0001}
+.overlay{position:absolute;inset:0;background:#171a18aa;z-index:10;display:flex;align-items:end}.sheet{background:var(--paper);width:100%;border-radius:24px 24px 30px 30px;padding:22px 23px 45px;max-height:80%;overflow:auto}.sheet h2{font:27px "Songti SC",serif;margin:0 0 18px}
+.incoming{border-left:3px solid var(--accent);padding:12px 15px;background:#f4eee6;margin:12px 0}.empty{text-align:center;padding:28px 9px}.empty h3{font:23px "Songti SC",serif;font-weight:400}
+@media(max-width:950px){.shell{grid-template-columns:1fr;gap:16px;padding:10px}.side{max-width:600px;margin:auto;padding:13px}.phone{height:765px;min-height:0;max-height:90vh}.side.last{order:3}.side h1{font-size:32px}}
+@media(prefers-reduced-motion:no-preference){.cover,.ticket,.envelope{transition:transform .25s ease}.cover:active{transform:scale(.985)}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="side">
+<div class="eyebrow">M3 / D5 · Design prototype</div><h1>moments.</h1>
+<p>私人回忆档案、未来约会与对方准备的惊喜。此版本已经将<strong>积分</strong>与<strong>抽奖机会</strong>完全分离。</p>
+<h3>切换模拟角色</h3><div class="pillset"><button id="roleA" class="tag selected" onclick="role('A')">设备 A · 我</button><button id="roleB" class="tag" onclick="role('B')">设备 B · TA</button></div>
+<h3>演示控制</h3><div class="pillset"><button class="tag" onclick="seedDemo()">载入示例场景</button><button class="tag" onclick="resetDemo()">重置空白状态</button><button class="tag" onclick="simulateFailure()">模拟下次交换断线</button></div>
+<div class="hint">明确标注：所有内容和 A/B 设备连接均在浏览器内模拟，没有登录、真实近场传输、实际支付或真实券。关闭/刷新页面会丢失模拟数据。原型不修改 Moments iOS App。</div>
+</aside>
+<div class="phone" role="application" aria-label="Moments 移动端交互原型"><main id="screen" class="screen"></main><div id="dockHost"></div><div id="toastHost"></div></div>
+<aside class="side last"><div class="eyebrow">Design acceptance</div><h3>推荐体验路线</h3>
+<p>① 从「时光」记录第一刻并打卡。②「约会」建心愿、记录实现。③ A 在「我准备的」做一张券并投池。④ A 主动送 B 一次抽奖机会。⑤ 切换 B，确认两个待收事项。⑥ B 抽券并申请兑现。⑦ 切换 A 确认核销。</p>
+<div class="hint"><strong>重点验收：</strong>有券无机会不能抽，有机会无券也不能抽；抽中后机会 −1、奖池 −1，而积分不变。赠券与送机会都是自愿行为。未发起核销的券没有有效期，也没有“稍后兑现”按钮。</div>
+<p><a href="../../docs/M3_D2_ALL_SCREEN_WIREFRAMES.md">D2 页面规范</a> · <a href="../../docs/M3_D4_INTERACTIONS_MOTION.md">D4 交互规范</a></p></aside>
+</div>
+<script>
+(function(){
+"use strict";
+var S,screen=document.getElementById("screen"),dockHost=document.getElementById("dockHost"),toastHost=document.getElementById("toastHost");
+function fresh(){return {who:"A",tab:"time",page:"",selected:0,entries:{A:[],B:[]},wishes:{A:[],B:[]},vouchers:{A:[],B:[]},checked:{A:[],B:[]},points:{A:[],B:[]},chance:{A:0,B:0},outbox:[],nextFail:false,modal:"",modalId:"",draft:{},filter:"all",drawResult:""}}
+S=fresh();
+function other(){return S.who==="A"?"B":"A"}
+function uid(){return "id"+Math.random().toString(36).slice(2,11)}
+function escape(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function date(){return new Date().toISOString().slice(0,10)}
+function findVoucher(id){return S.vouchers.A.concat(S.vouchers.B).find(function(x){return x.id===id})}
+function ownerVoucher(id){return S.vouchers[S.who].find(function(x){return x.id===id})}
+function totalPoints(w){return S.points[w].reduce(function(n,x){return n+x.n},0)}
+function brief(str,n){return escape(String(str||"").slice(0,n))}
+function toast(t){toastHost.innerHTML='<div class="toast">'+escape(t)+'</div>';setTimeout(function(){toastHost.innerHTML=""},2400)}
+function nav(tab){S.tab=tab;S.page="";S.modal="";draw()}
+function open(page,id){S.page=page;S.modalId=id||"";S.modal="";draw()}
+function close(){S.page="";S.modal="";S.drawResult="";draw()}
+function role(w){S.who=w;S.page="";S.modal="";document.getElementById("roleA").classList.toggle("selected",w==="A");document.getElementById("roleB").classList.toggle("selected",w==="B");draw()}
+window.role=role;window.seedDemo=function(){S=fresh();S.entries.A.push({id:uid(),date:date(),text:"在海边走了很久，风把话都吹散了。",mood:"平静"});S.wishes.A.push({id:uid(),title:"看一次落日",city:"深圳",theme:"户外",done:false});S.wishes.A.push({id:uid(),title:"周末一起做饭",city:"不限",theme:"宅家",done:false});S.vouchers.A.push({id:uid(),title:"一顿早餐",desc:"下次我来准备早餐",issuer:"A",receiver:"B",route:"pool",stage:"pool"});S.chance.B=1;S.points.A.push({id:uid(),n:5,label:"今日打卡"});S.points.A.push({id:uid(),n:3,label:"今日记录"});role("A");toast("已载入模拟场景：B 有1次机会与1张封套")};
+window.resetDemo=function(){S=fresh();role("A");toast("已重置为空白数据")};
+window.simulateFailure=function(){S.nextFail=true;toast("下次发送确认将模拟断线，可从原对象重试")};
+function head(title,right){return '<div class="head"><h2>'+escape(title)+'</h2>'+(right||'<button class="iconbtn" data-a="settings" aria-label="设置">⋯</button>')+'</div>'}
+function back(title){return '<div class="head"><button class="textbtn back" data-a="close">‹ 返回</button><span class="sub">'+escape(title)+'</span></div>'}
+function empty(title,body,action,act){return '<div class="empty"><h3>'+escape(title)+'</h3><p class="sub">'+escape(body)+'</p>'+(act?'<button class="secondary" data-a="'+act+'">'+escape(action)+'</button>':"")+'</div>'}
+function ticket(v,compact){return '<div class="ticket"><div class="caps">A LITTLE PROMISE · '+escape(v.issuer)+'</div><div class="tt">'+escape(v.title)+'</div><p class="sub">'+escape(v.desc||"留给我们的一次惊喜")+'</p>'+(v.stage==="redeemed"?'<div class="stamp">已兑现</div>':"")+'</div>'}
+function pending(){return S.outbox.filter(function(o){return o.to===S.who&&!o.accepted})}
+function pool(w){return S.vouchers[w].filter(function(v){return v.receiver===w&&v.stage==="pool"})}
+function available(w){return S.vouchers[w].filter(function(v){return v.receiver===w&&v.stage==="usable"})}
+function redeemed(w){return S.vouchers[w].filter(function(v){return v.receiver===w&&v.stage==="redeemed"})}
+function timeView(){
+var e=S.entries[S.who],i=Math.max(0,Math.min(e.length-1,S.selected)),v=e[i];
+var html=head("moments",'<button class="iconbtn" data-a="settings" aria-label="设置">⋯</button>');
+html+=v?'<button class="cover" data-a="entry" data-id="'+v.id+'"><span class="date">'+escape(v.date)+'</span><span class="excerpt">'+brief(v.text,85)+'</span><span class="caps">MOMENTS · '+(i+1)+' / '+e.length+'</span></button><div class="arrows"><button class="textbtn" data-a="prev">← 上一张</button><button class="textbtn" data-a="next">下一张 →</button></div>':'<div class="cover" style="justify-content:center;align-items:center;text-align:center"><div class="date">A NEW PAGE</div><div class="excerpt">我们的故事，从这一刻开始。</div><button class="secondary" data-a="newEntry">记录第一刻</button></div>';
+html+='<hr class="divider"><div class="month"><span class="sectiontitle" style="margin:12px 0">十一月 · 日历</span><span class="sub">今天可打卡</span></div>';
+html+='<div class="calendar">'+["日","一","二","三","四","五","六"].map(function(x){return '<div class="sub" style="text-align:center">'+x+'</div>'}).join("");
+for(var d=1;d<=30;d++){var k="2026-11-"+String(d).padStart(2,"0");var cls="day"+(S.selectedDay===k?" active":"")+(k===date()?" today":"")+(S.checked[S.who].includes(k)?" checked":"");html+='<button class="'+cls+'" data-a="pickDate" data-day="'+k+'">'+d+'</button>'}
+html+='</div><div class="flex"><span class="sub">选中日期：'+escape(S.selectedDay||date())+'</span><button class="textbtn" data-a="checkin">今日打卡</button></div>';
+var selectedDay=S.selectedDay||date(),todayEntries=e.filter(function(x){return x.date===selectedDay});
+html+='<div class="sectiontitle">这一天</div>'+(todayEntries.length?todayEntries.map(function(x){return '<button class="card full" data-a="entry" data-id="'+x.id+'"><div class="cardtitle">'+brief(x.text,32)+'</div></button>'}).join(""):empty("还没有留下记录","可以从日历上的这一天补写回忆","记录这一天","datedEntry"));
+return html}
+function wishes(){var arr=S.wishes[S.who].filter(function(w){return S.filter==="done"?w.done:S.filter==="todo"?!w.done:true});return head("约会",'<button class="textbtn" data-a="newWish">＋ 新增</button>')+'<div class="row"><button class="chip '+(S.filter==="todo"?"on":"")+'" data-a="filter" data-val="todo">想做的</button><button class="chip '+(S.filter==="done"?"on":"")+'" data-a="filter" data-val="done">已实现</button><button class="chip '+(S.filter==="all"?"on":"")+'" data-a="filter" data-val="all">全部</button></div><div class="stack" style="margin-top:19px">'+(arr.length?arr.map(function(w){return '<button class="card full" data-a="wish" data-id="'+w.id+'"><div class="cardtitle">'+escape(w.title)+'</div><span class="sub">'+escape(w.city||"城市不限")+' · '+escape(w.theme||"自由安排")+(w.done?" · 已实现":"")+'</span></button>'}).join(""):empty("还有很多想一起做的事","把想到的第一个约会记下来。","添加心愿","newWish"))+'</div>'+(arr.length?'<button class="secondary full" data-a="randomWish">随机挑一个</button>':"")}
+function received(){var p=pool(S.who),ch=S.chance[S.who],ok=available(S.who),old=redeemed(S.who);
+var html=head("礼物")+'<div class="row"><button class="chip on" data-a="giftTab" data-val="received">我收到的</button><button class="chip" data-a="giftTab" data-val="prepared">我准备的</button></div>';
+html+='<div class="pool" style="margin-top:18px"><div class="envelope"></div><div class="cardtitle">惊喜奖池 · '+p.length+' 张</div><div class="sub">剩余抽奖机会 <strong>'+ch+' 次</strong></div>';
+if(p.length&&ch)html+='<button class="primary full" style="margin-top:16px" data-a="draw">抽一张</button>';
+else html+='<p class="sub">'+(p.length?"还没有抽奖机会":ch?"奖池暂时是空的":"等待一份真正准备好的惊喜")+'</p>';html+='</div>';
+html+='<div class="sectiontitle">可使用</div>'+(ok.length?ok.map(function(v){return '<button class="card full" data-a="voucher" data-id="'+v.id+'">'+ticket(v,1)+'</button>'}).join(""):'<p class="sub">尚未获得可以使用的礼物券。</p>');
+if(old.length)html+='<div class="sectiontitle">已兑现</div>'+old.map(function(v){return '<button class="card full" data-a="voucher" data-id="'+v.id+'">'+ticket(v,1)+'</button>'}).join("");
+return html}
+function prepared(){var drafts=S.vouchers[S.who].filter(function(x){return x.issuer===S.who&&x.stage==="draft"});var arranged=S.vouchers[S.who].filter(function(x){return x.issuer===S.who&&x.stage!=="draft"});var html=head("礼物")+'<div class="row"><button class="chip" data-a="giftTab" data-val="received">我收到的</button><button class="chip on" data-a="giftTab" data-val="prepared">我准备的</button></div><div class="row" style="margin:22px 0"><button class="secondary" data-a="newVoucher">做一张券</button><button class="primary" data-a="newChance">送抽奖机会</button></div><div class="sectiontitle">未送出</div>';
+html+=drafts.length?drafts.map(function(x){return '<button class="card full" data-a="voucher" data-id="'+x.id+'">'+ticket(x)+'</button>'}).join(""):'<p class="sub">想准备一份惊喜时，再来做一张。</p>';
+html+='<div class="sectiontitle">已安排</div>'+(arranged.length?arranged.map(function(x){return '<button class="card full" data-a="voucher" data-id="'+x.id+'">'+ticket(x)+'<p class="sub">'+(x.stage==="pool"?"已投入TA奖池":x.stage==="usable"?"已送达":x.stage==="redeemed"?"已兑现":"等待接收")+'</p></button>'}).join(""):'<p class="sub">还没有送出的礼物。</p>');
+return html}
+function giftView(){return S.giftTab==="prepared"?prepared():received()}
+function entryDetail(){var v=S.entries[S.who].find(function(x){return x.id===S.modalId});return back("这一刻")+(v?'<div class="sectiontitle">'+escape(v.date)+'</div><p class="bodycopy">'+escape(v.text)+'</p><p class="sub">心情：'+escape(v.mood||"未选择")+'</p><button class="secondary" data-a="editEntry" data-id="'+v.id+'">编辑这段回忆</button>':empty("找不到记录","","",""))}
+function wishDetail(){var v=S.wishes[S.who].find(function(x){return x.id===S.modalId});return back("约会")+(v?'<div class="sectiontitle">'+escape(v.title)+'</div><p class="sub">'+escape(v.city||"不限城市")+' · '+escape(v.theme||"不限主题")+'</p><hr class="divider"><button class="primary full" data-a="recordWish" data-id="'+v.id+'">记录这一天</button><button class="textbtn full" data-a="markWish" data-id="'+v.id+'">'+(v.done?"恢复想做":"标记已实现")+'</button>':"")}
+function voucherDetail(){var v=findVoucher(S.modalId);if(!v)return back("礼物")+empty("没有这张券","","","");
+var mine=v.issuer===S.who;var html=back("礼物券")+ticket(v)+'<p class="sub" style="margin:17px 0">由 '+escape(v.issuer)+' 准备 · '+(v.stage==="draft"?"未送出":v.stage==="pool"?"奖池中":v.stage==="usable"?"可使用":v.stage==="redeemed"?"已兑现":"正在交付")+'</p>';
+if(mine&&v.stage==="draft")html+='<div class="row"><button class="secondary" data-a="sendVoucher" data-id="'+v.id+'">直接送</button><button class="primary" data-a="poolVoucher" data-id="'+v.id+'">放进奖池</button></div>';
+if(!mine&&v.stage==="usable")html+='<button class="primary full" data-a="redeem" data-id="'+v.id+'">兑现</button>';
+return html}
+function settings(){return back("设置")+'<div class="sectiontitle">我的设备 · '+S.who+'</div><div class="card"><div>仅本地模拟的双人演示</div><p>TA 设备：'+other()+'，不连接真实 iPhone</p></div><button class="card full" data-a="ledger"><div class="flex"><span>我的积分</span><strong>'+totalPoints(S.who)+'</strong></div></button><button class="card full" data-a="incoming">待我确认的交换：'+pending().length+'</button><div class="sub">真实设备的身份、配对、备份恢复属于 M4 技术设计；此原型不模拟加密安全保证。</div>'}
+function ledger(){return back("我的积分")+'<div class="big" style="margin:16px 0 26px">'+totalPoints(S.who)+'</div>'+(S.points[S.who].length?S.points[S.who].map(function(x){return '<div class="flex card"><span>'+escape(x.label)+'</span><strong>+'+x.n+'</strong></div>'}).join(""):empty("还没有积分记录","积分目前不用于抽奖。","",""))}
+function incoming(){var arr=pending();return back("交换确认")+(arr.length?arr.map(function(o){return '<div class="incoming"><div class="cardtitle">'+(o.kind==="chance"?"TA 送来 "+o.n+" 次抽奖机会":o.kind==="voucher"?"TA 送来一张"+(o.route==="pool"?"奖池封套":"礼物券"):o.kind==="redeem"?"TA 请求核销这张券":"赠送礼包")+'</div><div class="sub">'+(o.kind==="bundle"?"包含1张封套及"+o.n+"次机会":o.title||"")+'</div><button class="primary full" data-a="accept" data-id="'+o.id+'">确认收到 / 兑现</button></div>'}).join(""):empty("没有待确认的交换","切换角色，先从另一边发起一次赠送。","",""))}
+function editView(type){
+var who=S.who;
+if(type==="editEntry")return back("回忆编辑")+'<div class="sectiontitle">这一刻</div><label class="label">日期</label><input class="field" id="entryDate" type="date" value="'+escape(S.draft.date||date())+'"><label class="label">回忆</label><textarea class="field" id="entryText" placeholder="写下这一刻...">'+escape(S.draft.text||"")+'</textarea><label class="label">心情（可选）</label><input class="field" id="entryMood" value="'+escape(S.draft.mood||"")+'" placeholder="开心、平静、心动..."><button class="primary full" data-a="saveEntry">保存回忆</button>';
+if(type==="editWish")return "";
+if(type==="newWish")return back("新建约会")+'<label class="label">我们想做的事</label><input class="field" id="wishTitle" placeholder="例如：看一场日落"><label class="label">城市</label><input class="field" id="wishCity" placeholder="不限"><label class="label">主题</label><select class="field" id="wishTheme"><option>自由安排</option><option>户外</option><option>宅家</option><option>美食</option><option>旅行</option></select><button class="primary full" data-a="saveWish">保存心愿</button>';
+if(type==="newVoucher")return back("做一张礼物券")+'<div class="ticket"><div class="caps">A PROMISE FOR '+other()+'</div><div class="tt">留给 TA 的一张纸券</div></div><label class="label" style="display:block;margin-top:17px">券名</label><input class="field" id="voucherTitle" placeholder="例如：一顿早餐"><label class="label">承诺内容</label><textarea class="field" id="voucherDesc" placeholder="想为 TA 做什么..."></textarea><button class="primary full" data-a="saveVoucher">先保存这张券</button>';
+if(type==="newChance")return back("送抽奖机会")+'<div class="sectiontitle" style="text-align:center">送给 TA 的惊喜</div><p class="sub" style="text-align:center">由你决定 TA 什么时候有机会抽一张。</p><div class="flex" style="justify-content:center;gap:24px;margin:22px 0"><button class="secondary" data-a="decrease" style="flex:0">－</button><span class="big" id="chanceNumber">'+(S.draft.n||1)+'</span><button class="secondary" style="flex:0" data-a="increase">＋</button></div><button class="primary full" data-a="sendChance">确认赠送 '+(S.draft.n||1)+' 次</button>';
+return ""}
+function draw(){screen.innerHTML= S.page?(S.page==="entry"?entryDetail():S.page==="wish"?wishDetail():S.page==="voucher"?voucherDetail():S.page==="settings"?settings():S.page==="ledger"?ledger():S.page==="incoming"?incoming():editView(S.page)):S.tab==="time"?timeView():S.tab==="wish"?wishes():giftView();dockHost.innerHTML=!S.page?'<button class="floatadd" data-a="newEntry" aria-label="记录回忆">＋</button><nav class="dock"><button data-a="tab" data-val="time" class="'+(S.tab==="time"?"sel":"")+'">时光</button><button data-a="tab" data-val="wish" class="'+(S.tab==="wish"?"sel":"")+'">约会</button><button data-a="tab" data-val="gift" class="'+(S.tab==="gift"?"sel":"")+'">礼物</button></nav>':"";if(S.modal)showModal()}
+function showModal(){
+var html="";
+if(S.modal==="send")html='<h2>确认送出</h2><p class="sub">'+escape(S.draft.title||"")+'</p>'+(S.draft.route==="pool"?'<label class="flex" style="justify-content:flex-start;margin:17px 0"><input type="checkbox" id="withChance"> 同时送抽奖机会（默认不选）</label><label class="label">赠送次数（勾选后有效）</label><input class="field" id="bundleCount" type="number" min="1" max="99" value="1">':"")+'<button class="primary full" data-a="commitSend">确认'+(S.draft.route==="pool"?"投进奖池":"直接送")+'</button>';
+if(S.modal==="drawn")html='<h2>抽中了这一张</h2>'+ticket(findVoucher(S.drawResult))+'<p class="sub">机会 −1 · 奖池 −1 · 积分不变</p><button class="primary full" data-a="seeDrawn">查看这张券</button>';
+if(S.modal==="waiting")html='<h2>等待 TA 确认</h2><p class="sub">当前操作已经保存在本机。切换到设备 '+other()+'，在「设置→待确认交换」中模拟接收。</p><button class="secondary full" data-a="dismiss">返回当前内容</button>';
+if(S.modal==="failure")html='<h2>传输中断</h2><p class="sub">尚未得到 TA 的接收回执。原操作不会被复制。</p><button class="primary full" data-a="retry">继续交付原操作</button><button class="textbtn full" data-a="dismiss">返回当前内容</button>';
+screen.parentNode.insertAdjacentHTML("beforeend",'<div class="overlay" id="modalLayer"><div class="sheet"><div class="flex"><span class="caps">SIMULATED TRANSFER</span><button class="iconbtn" data-a="dismiss">×</button></div>'+html+'</div></div>')}
+function modal(name){S.modal=name;var old=document.getElementById("modalLayer");if(old)old.remove();draw()}
+function enqueue(o){if(S.nextFail){S.nextFail=false;S.draft.retry=o;modal("failure");return}S.outbox.push(o);modal("waiting")}
+function sendRetried(){if(S.draft.retry){S.outbox.push(S.draft.retry);delete S.draft.retry;modal("waiting")}}
+function doDraw(){var poolList=pool(S.who);if(!poolList.length||!S.chance[S.who])return toast("没有可用的抽奖条件");var v=poolList[Math.floor(Math.random()*poolList.length)];S.chance[S.who]--;v.stage="usable";S.drawResult=v.id;modal("drawn")}
+document.addEventListener("click",function(ev){var b=ev.target.closest("[data-a]");if(!b)return;var a=b.dataset.a,id=b.dataset.id,val=b.dataset.val;var v;
+switch(a){
+case "tab":nav(val);break;case "close":close();break;case "settings":open("settings");break;
+case "newEntry":S.draft={date:date()};open("editEntry");break;
+case "datedEntry":S.draft={date:S.selectedDay||date()};open("editEntry");break;
+case "entry":open("entry",id);break;
+case "prev":S.selected=Math.max(0,S.selected-1);draw();break;
+case "next":S.selected=(S.selected+1)%Math.max(1,S.entries[S.who].length);draw();break;
+case "pickDate":S.selectedDay=b.dataset.day;draw();break;
+case "checkin":if(S.checked[S.who].includes(date()))toast("今天已经打卡了");else {S.checked[S.who].push(date());S.points[S.who].push({id:uid(),n:5,label:"今日打卡"});toast("今日打卡成功 · +5 积分");draw()}break;
+case "editEntry":v=S.entries[S.who].find(function(x){return x.id===id});S.draft=Object.assign({},v||{});open("editEntry");break;
+case "saveEntry":{var text=document.getElementById("entryText").value.trim();if(!text)return toast("记录一点真正发生的事情");var d=document.getElementById("entryDate").value,m=document.getElementById("entryMood").value;var old=S.entries[S.who].find(function(x){return x.id===S.draft.id});if(old){old.text=text;old.date=d;old.mood=m}else{S.entries[S.who].push({id:uid(),text:text,date:d,mood:m});if(d===date()&&!S.points[S.who].some(function(x){return x.label==="今日记录"}))S.points[S.who].push({id:uid(),n:3,label:"今日记录"})}if(S.draft.wishId){var ww=S.wishes[S.who].find(function(x){return x.id===S.draft.wishId});if(ww)ww.done=true}close();toast("已保存真实记录"+(d===date()?" · 今日首次可得积分":""));break}
+case "newWish":open("newWish");break;
+case "saveWish":{var t=document.getElementById("wishTitle").value.trim();if(!t)return toast("给心愿起一个名字");S.wishes[S.who].push({id:uid(),title:t,city:document.getElementById("wishCity").value,theme:document.getElementById("wishTheme").value,done:false});nav("wish");toast("心愿已存下");break}
+case "filter":S.filter=val;draw();break;
+case "wish":open("wish",id);break;
+case "markWish":v=S.wishes[S.who].find(function(x){return x.id===id});if(v){v.done=!v.done;draw()}break;
+case "recordWish":S.draft={date:date(),wishId:id};open("editEntry");break;
+case "randomWish":{var arr=S.wishes[S.who].filter(function(x){return S.filter==="all"||x.done===(S.filter==="done")});if(arr.length)open("wish",arr[Math.floor(Math.random()*arr.length)].id);break}
+case "giftTab":S.giftTab=val;draw();break;
+case "newVoucher":open("newVoucher");break;
+case "saveVoucher":{var title=document.getElementById("voucherTitle").value.trim();if(!title)return toast("给券起一个名字");v={id:uid(),title:title,desc:document.getElementById("voucherDesc").value,issuer:S.who,receiver:other(),route:"",stage:"draft"};S.vouchers[S.who].push(v);S.giftTab="prepared";open("voucher",v.id);toast("券已保存，还未送出");break}
+case "voucher":open("voucher",id);break;
+case "sendVoucher":case "poolVoucher":v=findVoucher(id);if(!v||v.stage!=="draft")return;S.draft={voucher:id,title:v.title,route:a==="poolVoucher"?"pool":"direct"};modal("send");break;
+case "commitSend":{var grant=0;if(S.draft.route==="pool"&&document.getElementById("withChance").checked)grant=Number(document.getElementById("bundleCount").value)||1;v=findVoucher(S.draft.voucher);if(!v)return;enqueue({id:uid(),to:other(),from:S.who,kind:grant?"bundle":"voucher",voucherId:v.id,title:v.title,n:grant,route:S.draft.route,accepted:false});break}
+case "newChance":S.draft={n:1};open("newChance");break;
+case "increase":S.draft.n=Math.min(99,(S.draft.n||1)+1);draw();break;
+case "decrease":S.draft.n=Math.max(1,(S.draft.n||1)-1);draw();break;
+case "sendChance":enqueue({id:uid(),kind:"chance",from:S.who,to:other(),n:S.draft.n||1,accepted:false});break;
+case "draw":doDraw();break;
+case "seeDrawn":{var vId=S.drawResult;S.modal="";var layer=document.getElementById("modalLayer");if(layer)layer.remove();open("voucher",vId);break}
+case "redeem":v=findVoucher(id);if(!v||v.stage!=="usable")return;enqueue({id:uid(),kind:"redeem",from:S.who,to:other(),voucherId:v.id,title:v.title,accepted:false});break;
+case "incoming":open("incoming");break;
+case "ledger":open("ledger");break;
+case "accept":{var op=S.outbox.find(function(x){return x.id===id});if(!op||op.to!==S.who||op.accepted)return;op.accepted=true;if(op.kind==="chance"||op.kind==="bundle")S.chance[S.who]+=op.n;if(op.kind==="voucher"||op.kind==="bundle"){v=findVoucher(op.voucherId);if(v){v.route=op.route;v.stage=op.route==="pool"?"pool":"usable"}}if(op.kind==="redeem"){v=findVoucher(op.voucherId);if(v)v.stage="redeemed"}draw();toast("已确认：双方模拟状态已更新");break}
+case "dismiss":S.modal="";var layer=document.getElementById("modalLayer");if(layer)layer.remove();break;
+case "retry":sendRetried();break;
+}
+});
+draw();
+})();
+</script>
+</body></html>
