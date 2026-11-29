@@ -3,6 +3,7 @@ import SwiftUI
 struct CalendarScreen: View {
     @EnvironmentObject private var store: NotebookStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Binding var selectedDay: Date
     @Binding var focusedEntry: MemoryEntry?
     @Binding var showingNearby: Bool
@@ -10,6 +11,7 @@ struct CalendarScreen: View {
 
     @State private var month = Calendar.current.notebookMonthStart(.now)
     @State private var monthDirection = 1
+    @State private var pointFeedback: String?
     @Namespace private var selectionNamespace
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 7)
@@ -24,6 +26,13 @@ struct CalendarScreen: View {
                     .padding(.bottom, 32)
                 monthTitle
                     .padding(.bottom, 24)
+                if let pointFeedback {
+                    Text(pointFeedback)
+                        .font(Paper.latin(14))
+                        .foregroundStyle(Paper.accent)
+                        .transition(.opacity)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
                 weekdayRow
                     .padding(.bottom, 10)
                 monthGrid
@@ -199,6 +208,13 @@ struct CalendarScreen: View {
                             }
                     }
 
+                    if Calendar.current.isDateInToday(date) && !selected {
+                        Circle()
+                            .strokeBorder(Paper.accent, lineWidth: checked ? 2 : 1)
+                            .frame(width: 45, height: 45)
+                            .allowsHitTesting(false)
+                    }
+
                     if selected {
                         Circle()
                             .strokeBorder(Paper.accent, lineWidth: 1.5)
@@ -234,7 +250,36 @@ struct CalendarScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PaperPressStyle(scale: 0.95))
+        .onLongPressGesture(minimumDuration: 0.65, maximumDistance: 18) {
+            guard Calendar.current.isDateInToday(date), !store.isChecked(date) else { return }
+            checkInToday()
+        }
         .accessibilityLabel(Calendar.current.notebookDayKey(date) + (checked ? " 已打卡" : ""))
+        .accessibilityAction(named: Text("今日打卡")) {
+            guard Calendar.current.isDateInToday(date) else { return }
+            checkInToday()
+        }
+    }
+
+    private func checkInToday() {
+        guard !store.isChecked(.now) else { return }
+        let before = store.pointBalance
+        do {
+            try store.toggleCheckIn(for: .now)
+            NotebookFeedback.success()
+            let earned = store.pointBalance - before
+            if earned > 0 {
+                withAnimation(reduceMotion ? nil : .easeIn(duration: 0.18)) {
+                    pointFeedback = "+\(earned) 积分"
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.6))
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        pointFeedback = nil
+                    }
+                }
+            }
+        } catch { store.message = error.localizedDescription }
     }
 
     private var selectedDayMemories: some View {
@@ -250,28 +295,18 @@ struct CalendarScreen: View {
                     .font(Paper.latin(15))
                     .foregroundStyle(Paper.quiet)
                 Spacer(minLength: 4)
-                Button {
-                    do {
-                        try store.toggleCheckIn(for: selectedDay)
-                        if store.isChecked(selectedDay) {
-                            NotebookFeedback.success()
-                        } else {
-                            NotebookFeedback.selection()
-                        }
-                    } catch { store.message = error.localizedDescription }
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: store.isChecked(selectedDay) ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 17, weight: .ultraLight))
-                        Text(store.isChecked(selectedDay) ? "已打卡" : "打卡")
-                            .font(.system(size: 13))
+                if Calendar.current.isDateInToday(selectedDay) {
+                    if voiceOverEnabled && !store.isChecked(selectedDay) {
+                        Button("今日打卡") { checkInToday() }
+                            .foregroundStyle(Paper.accent)
+                            .accessibilityIdentifier("calendar.accessibleCheckIn")
+                    } else {
+                        Image(systemName: store.isChecked(selectedDay)
+                              ? "checkmark.circle.fill" : "circle.dotted")
+                            .foregroundStyle(Paper.accent)
+                            .accessibilityLabel(store.isChecked(selectedDay) ? "今天已打卡" : "今天可长按打卡")
                     }
-                    .foregroundStyle(store.isChecked(selectedDay) ? Paper.accent : Paper.ink)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
                 }
-                .buttonStyle(PaperPressStyle(scale: 0.96))
-                .accessibilityLabel(store.isChecked(selectedDay) ? "取消打卡" : "打卡")
             }
 
             if dayEntries.isEmpty {
