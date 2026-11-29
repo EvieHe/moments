@@ -63,6 +63,34 @@ try {
   assert.ok(d.getElementById("modalLayer")?.textContent.includes("传输中断"));
   click("retry");
   assert.ok(d.getElementById("modalLayer")?.textContent.includes("等待 TA 确认"));
+  // Explicit wish editing, completion through journal, sharing a single item.
+  w.resetDemo();w.role("A");
+  click("tab",'[data-val="wish"]');click("newWish");
+  set("wishTitle","去山顶看日出");set("wishCity","深圳");set("wishTags","纪念日,周末");
+  click("saveWish");has("去山顶看日出");
+  click("editWish");set("wishTitle","一起去山顶看日出");click("saveWish");has("一起去山顶看日出");
+  click("recordWish");set("entryText","终于一起看到了日出");click("saveEntry");has("恢复想做");
+  click("shareWish");
+  assert.ok(d.getElementById("modalLayer")?.textContent.includes("首次连接 TA"));
+  click("completePair");
+  w.role("B");click("tab",'[data-val="wish"]');click("settings");click("incoming");has("分享了一个约会心愿");click("accept");
+  click("close");click("close");has("一起去山顶看日出");
+  click("wish");has("只读心愿");
+
+  // Bundled deposit + explicit opportunity opt-in; never grants chances automatically.
+  w.resetDemo();w.role("A");
+  click("tab",'[data-val="gift"]');click("giftTab",'[data-val="prepared"]');
+  click("newVoucher");set("voucherTitle","一个午后惊喜");click("saveVoucher");
+  click("poolVoucher");
+  const opt=d.getElementById("withChance");
+  assert.ok(opt);
+  assert.equal(opt.checked,false,"Bundle opportunity opt-in must default off");
+  opt.checked=true;
+  click("commitSend");click("completePair");
+  w.role("B");click("tab",'[data-val="gift"]');click("settings");click("incoming");has("包含1张封套及1次机会");
+  click("accept");click("close");click("close");
+  has("惊喜奖池 · 1 张");has("剩余抽奖机会 1 次");
+  click("draw");assert.ok(d.getElementById("modalLayer")?.textContent.includes("积分不变"));
   assert.deepEqual(errors,[],"Browser errors detected");
   console.log("PASS: memory, pairing, pool without chance, gifting chance, drawing, redemption, chance-only and retry.");
 }finally{w.close()}
