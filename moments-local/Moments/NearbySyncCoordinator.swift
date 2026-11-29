@@ -22,26 +22,14 @@ final class NearbySyncCoordinator: NSObject, ObservableObject {
     private var receivedPayload = false
     private var gotRemoteAcknowledgement = false
 
+    /// M5-0 privacy stop gate: no automatic inventory transmission, discovery, or
+    /// legacy invitations. Re-enable only through M5-3 explicit share + verified identity.
     func start(with store: NotebookStore) {
-        guard session == nil else { return }
-        self.store = store
-        let suffix = String(store.deviceID.prefix(4))
-        let myPeer = MCPeerID(displayName: "Moments " + suffix)
-        let session = MCSession(peer: myPeer, securityIdentity: nil, encryptionPreference: .required)
-        session.delegate = self
-        self.session = session
-
-        let advertiser = MCNearbyServiceAdvertiser(peer: myPeer, discoveryInfo: nil,
-                                                    serviceType: Self.serviceType)
-        advertiser.delegate = self
-        self.advertiser = advertiser
-        advertiser.startAdvertisingPeer()
-
-        let browser = MCNearbyServiceBrowser(peer: myPeer, serviceType: Self.serviceType)
-        browser.delegate = self
-        self.browser = browser
-        browser.startBrowsingForPeers()
-        status = "正在寻找附近的 Moments"
+        self.store = nil
+        status = "为保护隐私，旧版整本近距离同步已停用。请使用本机记录；单项分享功能正在升级。"
+        nearbyPeers = []
+        pendingInvitationName = nil
+        connectedName = nil
     }
 
     func stop() {
@@ -79,17 +67,10 @@ final class NearbySyncCoordinator: NSObject, ObservableObject {
     }
 
     private func connected(to peer: MCPeerID) {
+        // If an old session somehow reconnects, do NOT transmit inventory or personal data.
         connectedName = peer.displayName
-        nearbyPeers = []
-        remoteDeviceID = nil
-        receivedPayload = false
-        gotRemoteAcknowledgement = false
-        isFinished = false
-        status = "正在交换回忆"
-        browser?.stopBrowsingForPeers()
-        advertiser?.stopAdvertisingPeer()
-        guard let store else { return }
-        sendPacket(PeerPacket(type: "inventory", inventory: store.inventory()), to: peer)
+        status = "连接已建立，但旧版整本同步已关闭。"
+        session?.disconnect()
     }
 
     private func sendPacket(_ packet: PeerPacket, to peer: MCPeerID) {
