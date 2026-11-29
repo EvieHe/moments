@@ -1,13 +1,13 @@
 import SwiftUI
 
-private enum NotebookPage: String {
-    case calendar, memories
+private enum MomentsPage: String {
+    case time, wishes, gifts
 }
 
 struct NotebookRoot: View {
     @EnvironmentObject private var store: NotebookStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var page: NotebookPage = .calendar
+    @State private var page: MomentsPage = .time
     @State private var selectedDay = Date()
     @State private var creating = false
     @State private var showingSettings = false
@@ -19,22 +19,22 @@ struct NotebookRoot: View {
             Paper.background.ignoresSafeArea()
             Group {
                 switch page {
-                case .calendar:
+                case .time:
                     CalendarScreen(selectedDay: $selectedDay,
                                    focusedEntry: $focusedEntry,
                                    showingNearby: $showingNearby,
                                    showingSettings: $showingSettings)
-                        .transition(.opacity.combined(with: .offset(y: 8)))
-                case .memories:
-                    MemoryTimeline(focusedEntry: $focusedEntry,
-                                   showingNearby: $showingNearby,
-                                   showingSettings: $showingSettings)
-                        .transition(.opacity.combined(with: .offset(y: 8)))
+                case .wishes:
+                    WishListView(showingSettings: $showingSettings)
+                case .gifts:
+                    GiftHomeView(showingSettings: $showingSettings,
+                                 showingNearby: $showingNearby)
                 }
             }
             .id(page)
+            .transition(.opacity.combined(with: .offset(y: 8)))
             .safeAreaInset(edge: .bottom) {
-                Color.clear.frame(height: 93)
+                Color.clear.frame(height: 94)
             }
 
             navigation
@@ -62,38 +62,48 @@ struct NotebookRoot: View {
     }
 
     private var navigation: some View {
-        HStack(spacing: 8) {
-            tabButton("日历", symbol: "calendar", page: .calendar)
-
+        HStack(spacing: 2) {
+            tabButton("时光", symbol: "calendar", target: .time)
+            tabButton("约会", symbol: "heart", target: .wishes)
+            // The gift section is independent of daily points.
+            tabButton("礼物", symbol: "gift", target: .gifts)
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 65)
+        .background(Paper.canvas, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(Paper.line.opacity(0.68), lineWidth: 0.7)
+        }
+        .shadow(color: Paper.ink.opacity(0.09), radius: 20, y: 8)
+        .overlay(alignment: .top) {
             Button {
                 NotebookFeedback.softImpact()
                 creating = true
             } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 22, weight: .ultraLight))
+                    .font(.system(size: 24, weight: .ultraLight))
                     .foregroundStyle(Paper.canvas)
-                    .frame(width: 53, height: 53)
+                    .frame(width: 54, height: 54)
                     .background(Paper.ink, in: Circle())
+                    .shadow(color: Paper.ink.opacity(0.15), radius: 12, y: 4)
             }
-            .accessibilityLabel("新建记录")
-            .buttonStyle(PaperPressStyle(scale: 0.91))
-            .frame(maxWidth: .infinity)
-
-            tabButton("时光", symbol: "book.closed", page: .memories)
+            .buttonStyle(PaperPressStyle(scale: 0.92))
+            .offset(y: -48)
+            .accessibilityLabel("记录一段回忆")
+            .accessibilityIdentifier("app.addMemory")
         }
-        .padding(.horizontal, 13)
-        .frame(height: 69)
-        .background(Paper.canvas, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(Paper.line.opacity(0.64), lineWidth: 0.6)
-        }
-        .shadow(color: Paper.ink.opacity(0.10), radius: 22, y: 9)
         .padding(.horizontal, 32)
         .padding(.bottom, 14)
     }
 
-    private func tabButton(_ label: String, symbol: String, page target: NotebookPage) -> some View {
-        Button { selectPage(target) } label: {
+    private func tabButton(_ label: String, symbol: String, target: MomentsPage) -> some View {
+        Button {
+            guard page != target else { return }
+            NotebookFeedback.selection()
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.23)) {
+                page = target
+            }
+        } label: {
             VStack(spacing: 5) {
                 Image(systemName: symbol)
                     .font(.system(size: 18, weight: .ultraLight))
@@ -107,13 +117,6 @@ struct NotebookRoot: View {
         }
         .buttonStyle(PaperPressStyle())
         .accessibilityAddTraits(page == target ? .isSelected : [])
-    }
-
-    private func selectPage(_ next: NotebookPage) {
-        guard page != next else { return }
-        NotebookFeedback.selection()
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.23)) {
-            page = next
-        }
+        .accessibilityIdentifier("tab." + target.rawValue)
     }
 }
