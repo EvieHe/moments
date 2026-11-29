@@ -362,17 +362,17 @@ final class MomentsV7DomainTests: XCTestCase {
         let grant = GiftGrant(id:grantID,senderID:issuer.deviceID,
                               receiverID:receiver,quantity:1,
                               operationID:operation,signature:Data([1]))
+        let remoteKey = P256.Signing.PrivateKey().publicKey.rawRepresentation
         let envelope = try SignedGiftEnvelope.make(
             .init(operationID:operation,senderID:issuer.deviceID,
                   recipientID:receiver,senderFingerprint:identity.fingerprint,
-                  recipientFingerprint:"receiver-fingerprint",pairEpoch:1,
+                  recipientFingerprint:MomentsSigningIdentity.fingerprint(remoteKey),pairEpoch:1,
                   payload:.init(kind:.bundle,voucher:voucher,grant:grant)),
             identity:identity)
         let invalid = DrawOutcome(drawID:UUID(),grantID:grantID,
                                   slotIndex:1,voucherID:voucherID)
         var pending = voucher
         pending.state = .sending
-        let remoteKey = P256.Signing.PrivateKey().publicKey.rawRepresentation
         try issuer.pinVerifiedPeer(.init(
             peerDeviceID:receiver,
             fingerprint:MomentsSigningIdentity.fingerprint(remoteKey),
