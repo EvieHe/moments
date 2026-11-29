@@ -204,6 +204,11 @@ final class SQLiteNotebookDatabase {
             operation_id TEXT PRIMARY KEY, sender TEXT NOT NULL, payload_hash TEXT NOT NULL,
             result TEXT NOT NULL, receipt BLOB
         );
+        -- Untrusted files never populate spendable grant/voucher tables.
+        CREATE TABLE IF NOT EXISTS recovery_archive (
+            id TEXT NOT NULL, kind TEXT NOT NULL, payload BLOB NOT NULL,
+            PRIMARY KEY(id,kind)
+        );
         """)
         let version = try scalarText("SELECT value FROM meta WHERE key='schema_version'")
         if version == nil {
@@ -238,7 +243,10 @@ final class SQLiteNotebookDatabase {
 
     /// Transitional compatibility writer; serialised by @MainActor NotebookStore.
     /// The memory/check-in snapshot and awarded point events commit together or roll back.
-    func save(_ snapshot: NotebookSnapshot, awards: [PointRecord] = [], updatedWish: MomentWish? = nil) throws {
+    func save(_ snapshot: NotebookSnapshot, awards: [PointRecord] = [], updatedWish: MomentWish? = nil,
+              importedWishes: [MomentWish] = [], importedDrafts: [MomentVoucher] = [],
+              archivedVouchers: [MomentVoucher] = [], archivedGrants: [GiftGrant] = [],
+              archivedDraws: [DrawOutcome] = []) throws {
         try execute("BEGIN IMMEDIATE")
         do {
             try execute("DELETE FROM memory_photo")
@@ -282,11 +290,80 @@ final class SQLiteNotebookDatabase {
                              .integer(Int64(award.delta)), .text(award.day)])
             }
             if let updatedWish { try saveWish(updatedWish) }
+            for wish in importedWishes {
+                guard wish.ownerID == deviceID, wish.isValid else { throw Failure.schema("备份心愿归属无效") }
+                try execute("""
+                    INSERT OR IGNORE INTO wish(id,owner,status,payload) VALUES(?,?,?,?)
+                    """, [.text(wish.id.uuidString), .text(deviceID),
+                          .text(wish.completed ? "done" : "wanted"),
+                          .blob(try Self.encoder.encode(wish))])
+            }
+            for coupon in importedDrafts {
+                guard coupon.issuerID == deviceID, coupon.state == .draft,
+                      coupon.route == nil, coupon.receiverID == nil,
+                      coupon.isValid else { throw Failure.schema("备份草稿券状态无效") }
+                try execute("""
+                    INSERT OR IGNORE INTO voucher(id,issuer,receiver,route,state,payload)
+                    VALUES(?,?,NULL,NULL,'draft',?)
+                    """, [.text(coupon.id.uuidString), .text(deviceID),
+                          .blob(try Self.encoder.encode(coupon))])
+            }
+            for voucher in archivedVouchers {
+                try archive(kind: "voucher", id: voucher.id.uuidString, value: voucher)
+            }
+            for grant in archivedGrants {
+                try archive(kind: "grant", id: grant.id.uuidString, value: grant)
+            }
+            for draw in archivedDraws {
+                try archive(kind: "draw", id: draw.drawID.uuidString, value: draw)
+            }
             try execute("COMMIT")
         } catch {
             try? execute("ROLLBACK")
             throw error
         }
+    }
+
+    private func archive<T: Encodable>(kind: String, id: String, value: T) throws {
+        try execute("INSERT OR IGNORE INTO recovery_archive(id,kind,payload) VALUES(?,?,?)",
+                    [.text(id), .text(kind), .blob(try Self.encoder.encode(value))])
+    }
+
+    func archivedEntitlementCount() throws -> Int {
+        Int(try scalarText("SELECT COUNT(*) FROM recovery_archive") ?? "0") ?? 0
+    }
+
+    func exportGrants() throws -> [GiftGrant] {
+        var all: [GiftGrant] = []
+        try query("SELECT grant_id,sender,receiver,quantity,operation_id,signature FROM draw_chance_grant") { stmt in
+            guard let idText = sqlite3_column_text(stmt,0),
+                  let sender = sqlite3_column_text(stmt,1),
+                  let receiver = sqlite3_column_text(stmt,2),
+                  let opText = sqlite3_column_text(stmt,4),
+                  let signature = sqlite3_column_blob(stmt,5),
+                  let id = UUID(uuidString: String(cString:idText)),
+                  let opID = UUID(uuidString:String(cString:opText)) else {
+                throw Failure.schema("机会账本存在无效标识")
+            }
+            let sig = Data(bytes: signature, count: Int(sqlite3_column_bytes(stmt,5)))
+            all.append(GiftGrant(id:id, senderID:String(cString:sender),
+                                 receiverID:String(cString:receiver),
+                                 quantity:Int(sqlite3_column_int(stmt,3)),
+                                 operationID:opID, signature:sig))
+        }
+        return all
+    }
+
+    func exportRecoveryArchive<T: Decodable>(kind: String, as type: T.Type) throws -> [T] {
+        var records: [T] = []
+        try query("SELECT payload FROM recovery_archive WHERE kind=?", [.text(kind)]) { stmt in
+            guard let ptr = sqlite3_column_blob(stmt,0) else {
+                throw Failure.schema("备份恢复归档有无效内容")
+            }
+            let data = Data(bytes:ptr,count:Int(sqlite3_column_bytes(stmt,0)))
+            records.append(try Self.decoder.decode(T.self,from:data))
+        }
+        return records
     }
 
     func pointBalance() throws -> Int {
