@@ -675,11 +675,11 @@ extension SQLiteNotebookDatabase {
         try execute("BEGIN IMMEDIATE")
         do {
             if let voucher {
-                guard voucher.issuerID == deviceID,
-                      voucher.deliveryOperationID == op.operationID,
-                      voucher.state == .sending else {
-                    throw MomentsDomainError.invalidState
-                }
+                let sending = voucher.issuerID == deviceID &&
+                    voucher.deliveryOperationID == op.operationID && voucher.state == .sending
+                let redemption = voucher.redemptionOperationID == op.operationID &&
+                    (voucher.state == .pendingRedemption || voucher.state == .awaitingReceipt)
+                guard sending || redemption else { throw MomentsDomainError.invalidState }
                 try writeVoucher(voucher)
             }
             try execute("""
