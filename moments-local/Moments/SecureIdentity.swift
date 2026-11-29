@@ -162,6 +162,37 @@ struct GiftPayload: Codable {
     var memory: MemoryEntry?
     var photos: [String: Data]?
 
+    /// Exactly one business intent per signed envelope. A malicious or buggy sender
+    /// must not smuggle extra vouchers or chance grants under another wire kind.
+    var isWellFormed: Bool {
+        switch kind {
+        case .voucher:
+            return voucher != nil && grant == nil && draw == nil && voucherID == nil
+                && wish == nil && memory == nil && photos == nil
+        case .chances:
+            return grant != nil && voucher == nil && draw == nil && voucherID == nil
+                && wish == nil && memory == nil && photos == nil
+        case .bundle:
+            return voucher?.route == .pool && grant != nil && draw == nil
+                && voucherID == nil && wish == nil && memory == nil && photos == nil
+        case .drawResult:
+            return draw != nil && voucher == nil && grant == nil && voucherID == nil
+                && wish == nil && memory == nil && photos == nil
+        case .redeemRequest:
+            return voucher != nil && voucherID == voucher?.id && grant == nil
+                && draw == nil && wish == nil && memory == nil && photos == nil
+        case .redeemApproval, .redeemAck:
+            return voucherID != nil && voucher == nil && grant == nil && draw == nil
+                && wish == nil && memory == nil && photos == nil
+        case .shareWish:
+            return wish != nil && voucher == nil && grant == nil && draw == nil
+                && voucherID == nil && memory == nil && photos == nil
+        case .shareMemory:
+            return memory != nil && voucher == nil && grant == nil && draw == nil
+                && voucherID == nil && wish == nil
+        }
+    }
+
     init(kind: GiftWireKind, voucher: MomentVoucher? = nil, grant: GiftGrant? = nil,
          draw: DrawOutcome? = nil, voucherID: UUID? = nil,
          wish: MomentWish? = nil, memory: MemoryEntry? = nil, photos: [String:Data]? = nil) {
