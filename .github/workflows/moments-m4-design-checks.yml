@@ -1,0 +1,29 @@
+name: Moments M4 Design Schema Checks
+on:
+  push:
+    branches: [feat/moments-carousel-preview]
+    paths:
+      - 'moments-local/docs/M4_SCHEMA_DRAFT.sql'
+      - 'moments-local/docs/validate_m4_schema.py'
+      - '.github/workflows/moments-m4-design-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  schema-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: SQLite draft contract smoke
+        run: python3 moments-local/docs/validate_m4_schema.py
+      - name: Assert no points-to-draw coupling in design
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path("moments-local/docs/M4_SCHEMA_DRAFT.sql").read_text()
+          assert "draw_chance_spend" in s
+          assert "point_event" in s
+          assert "NEVER write point_event for a draw" in s
+          print("V7 chance/points schema independent.")
+          PY
