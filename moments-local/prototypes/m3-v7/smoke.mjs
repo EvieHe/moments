@@ -61,8 +61,15 @@ try {
   w.role("A");click("tab",'[data-val="gift"]');click("giftTab",'[data-val="prepared"]');
   w.simulateFailure();click("newChance");click("sendChance");
   assert.ok(d.getElementById("modalLayer")?.textContent.includes("传输中断"));
+  click("dismiss");click("close");
+  has("待继续交付");
+  click("resumeGrant");
+  assert.ok(d.getElementById("modalLayer")?.textContent.includes("传输中断"));
   click("retry");
   assert.ok(d.getElementById("modalLayer")?.textContent.includes("等待 TA 确认"));
+  w.role("B");click("tab",'[data-val="gift"]');click("settings");click("incoming");
+  click("accept");click("close");click("close");
+  has("剩余抽奖机会 2 次");
   // Explicit wish editing, completion through journal, sharing a single item.
   w.resetDemo();w.role("A");
   click("tab",'[data-val="wish"]');click("newWish");
