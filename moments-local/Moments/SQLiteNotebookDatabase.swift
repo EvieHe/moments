@@ -528,6 +528,11 @@ extension SQLiteNotebookDatabase {
             guard state == "pending" else { throw MomentsDomainError.duplicateExchange }
         }
         if let voucher {
+            // A voucher has a single issuance identity. A new operation may not
+            // re-deliver a voucher that was already received/drawn/redeemed.
+            guard try loadVoucher(id: voucher.id) == nil else {
+                throw MomentsDomainError.duplicateExchange
+            }
             guard voucher.issuerID == senderID, voucher.receiverID == deviceID,
                   voucher.state == .pool || voucher.state == .usable,
                   voucher.route != nil, voucher.isValid else {
@@ -825,11 +830,12 @@ extension SQLiteNotebookDatabase {
               voucher.issuerID == deviceID, voucher.receiverID == peer,
               voucher.route == .pool else { throw MomentsDomainError.invalidState }
         if voucher.claimOperationID == outcome.drawID { return }
-        guard voucher.claimOperationID == nil, voucher.state == .pool else {
+        guard voucher.claimOperationID == nil,
+              voucher.state == .pool || voucher.state == .awaitingReceipt || voucher.state == .redeemed else {
             throw MomentsDomainError.duplicateExchange
         }
         voucher.claimOperationID = outcome.drawID
-        voucher.state = .usable
+        if voucher.state == .pool { voucher.state = .usable }
         voucher.updatedAt = .now
         try writeVoucher(voucher)
     }
