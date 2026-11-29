@@ -40,7 +40,7 @@ struct NotebookRoot: View {
             navigation
         }
         .sheet(isPresented: $creating) {
-            EntryEditor(entry: nil, initialDate: selectedDay)
+            EntryEditor(entry: nil, initialDate: .now) // Global + always records today; calendar-specific entry retains its date.
         }
         .sheet(item: $focusedEntry) { entry in
             EntryDetail(entryID: entry.id)
