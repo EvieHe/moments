@@ -66,9 +66,10 @@ struct MemoryCoverCarousel: View {
             .frame(height: 288)
             .clipped()
 
-            HStack(spacing: 8) {
-                Spacer()
-                ForEach(entries.indices, id: \.self) { index in
+            if entries.count > 1 {
+                HStack(spacing: 8) {
+                    Spacer()
+                    ForEach(entries.indices, id: \.self) { index in
                     Button {
                         let distance = relativeDistance(index)
                         if distance != 0 { change(by: distance, userInitiated: true) }
@@ -97,8 +98,9 @@ struct MemoryCoverCarousel: View {
                 .buttonStyle(PaperPressStyle())
                 .disabled(reduceMotion || voiceOver)
                 .accessibilityLabel(paused ? "继续自动轮播" : "暂停自动轮播")
+                }
+                .padding(.horizontal, 8)
             }
-            .padding(.horizontal, 8)
         }
         .task(id: autoEnabled) {
             guard autoEnabled else { return }
@@ -122,13 +124,23 @@ struct MemoryCoverCarousel: View {
                 LocalPhoto(filename: first, corner: 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.03), .black.opacity(0.68)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                // Photo-less memories are first-class cards, not blank black covers.
+                Paper.canvas
+                Circle()
+                    .strokeBorder(Paper.line.opacity(0.55), lineWidth: 0.8)
+                    .frame(width: 210, height: 210)
+                    .offset(x: 128, y: -88)
+                Circle()
+                    .strokeBorder(Paper.line.opacity(0.35), lineWidth: 0.7)
+                    .frame(width: 145, height: 145)
+                    .offset(x: 126, y: -88)
             }
-
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.03), .black.opacity(0.68)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -152,13 +164,15 @@ struct MemoryCoverCarousel: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(entry.photos.isEmpty ? Paper.ink : Color.white)
             .padding(19)
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(.white.opacity(isPrimary ? 0.22 : 0.12), lineWidth: 0.6)
+                .strokeBorder(entry.photos.isEmpty ? Paper.line :
+                                  Color.white.opacity(isPrimary ? 0.22 : 0.12),
+                                  lineWidth: 0.6)
         }
         .shadow(
             color: Paper.ink.opacity(isPrimary ? 0.18 : 0.07),
