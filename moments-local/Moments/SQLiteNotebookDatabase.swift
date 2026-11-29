@@ -788,7 +788,8 @@ extension SQLiteNotebookDatabase {
     }
 
     func queueOutgoing(_ envelope: SignedGiftEnvelope,
-                       preparing voucher: MomentVoucher? = nil) throws {
+                       preparing voucher: MomentVoucher? = nil,
+                       completingIncoming: (UUID,String)? = nil) throws {
         let op = envelope.unsigned
         guard op.senderID == deviceID,
               op.operationID.uuidString.count > 0 else {
@@ -811,6 +812,15 @@ extension SQLiteNotebookDatabase {
                 VALUES(?,?,?,'pending',?)
                 """, [.text(op.operationID.uuidString), .text(op.recipientID),
                       .text(envelope.payloadHash), .blob(bytes)])
+            if let completed = completingIncoming {
+                try execute("""
+                    UPDATE operation_inbox SET result='accepted'
+                    WHERE operation_id=? AND payload_hash=? AND result='pending'
+                    """, [.text(completed.0.uuidString), .text(completed.1)])
+                guard sqlite3_changes(handle) == 1 else {
+                    throw MomentsDomainError.duplicateExchange
+                }
+            }
             try execute("COMMIT")
         } catch {
             try? execute("ROLLBACK")
