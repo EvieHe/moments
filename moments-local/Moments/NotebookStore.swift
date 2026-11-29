@@ -27,15 +27,27 @@ final class NotebookStore: ObservableObject {
         try? FileManager.default.createDirectory(at: imagesRoot, withIntermediateDirectories: true)
 
         let idURL = base.appendingPathComponent("device-id.txt")
+        let identityReady: Bool
         if let old = try? String(contentsOf: idURL, encoding: .utf8),
            UUID(uuidString: old.trimmingCharacters(in: .whitespacesAndNewlines)) != nil {
             deviceID = old.trimmingCharacters(in: .whitespacesAndNewlines)
+            identityReady = true
         } else {
             deviceID = UUID().uuidString
-            try? deviceID.write(to: idURL, atomically: true, encoding: .utf8)
+            do {
+                try deviceID.write(to: idURL, atomically: true, encoding: .utf8)
+                identityReady = true
+            } catch {
+                identityReady = false
+            }
         }
 
         do {
+            // A non-durable author identity can turn existing local memories read-only
+            // on next boot, so fail closed rather than ever writing them as a new owner.
+            guard identityReady else {
+                throw SQLiteNotebookDatabase.Failure.schema("本机设备标识无法持久保存")
+            }
             let (opened, loaded) = try SQLiteNotebookDatabase.open(root: base, legacyURL: dataURL,
                                                                     deviceID: deviceID)
             database = opened
