@@ -27,9 +27,13 @@ jobs:
           if(html.includes('抽一张 · 15 分')) throw Error('Stale V6 price');
           console.log('Prototype JavaScript syntax OK, role flows and V7 controls present.');
           JS
-      - name: Package standalone HTML for offline review
-        uses: actions/upload-artifact@v4
-        with:
-          name: moments-m3-v7-interactive-prototype
-          path: moments-local/prototypes/m3-v7/index.html
-          retention-days: 30
+      - name: Inspect browser-compatible structure
+        run: |
+          node <<'JS'
+          const fs=require('fs');
+          const html=fs.readFileSync('moments-local/prototypes/m3-v7/index.html','utf8');
+          for(const x of ['id="roleA"','id="roleB"','id="screen"','id="dockHost"','data-a="newEntry"','data-a="newChance"']) {
+            if(!html.includes(x)) throw Error('Missing expected prototype element '+x)
+          }
+          console.log('D5 structure check OK. This is a design-only prototype.');
+          JS
