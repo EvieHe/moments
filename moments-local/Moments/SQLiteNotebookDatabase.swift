@@ -97,8 +97,8 @@ final class SQLiteNotebookDatabase {
                 let roundTrip = try scratch.loadSnapshot()
                 guard roundTrip.entries.count == legacy.entries.count,
                       Set(roundTrip.entries.map(\.id)) == Set(legacy.entries.map(\.id)),
-                      roundTrip.checkIns?.count == legacy.checkIns?.count,
-                      roundTrip.deletions?.count == legacy.deletions?.count,
+                      (roundTrip.checkIns ?? []).count == (legacy.checkIns ?? []).count,
+                      (roundTrip.deletions ?? []).count == (legacy.deletions ?? []).count,
                       Set(roundTrip.checkedDays) == Set(legacy.checkedDays) else {
                     throw Failure.schema("迁移前后记录或打卡数量不一致")
                 }
