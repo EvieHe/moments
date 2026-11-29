@@ -22,6 +22,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
+        OTHER_LDFLAGS: "$(inherited) -lsqlite3"
     scheme:
       testTargets:
         - MomentsTests

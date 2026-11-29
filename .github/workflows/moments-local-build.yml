@@ -4,6 +4,7 @@ on:
     branches:
       - feat/moments-nearby-sync
       - feat/moments-editorial-v1
+      - feat/m5-implementation
     paths:
       - 'moments-local/**'
       - '.github/workflows/moments-local-build.yml'
@@ -51,4 +52,6 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcodebuild -project MomentsLocal.xcodeproj -scheme Moments \
-            -destination "platform=iOS Simulator,id=$UDID" CODE_SIGNING_ALLOWED=NO test
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
+            CODE_SIGNING_ALLOWED=NO test

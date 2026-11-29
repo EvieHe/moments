@@ -38,18 +38,8 @@ struct EditorialHeader: View {
 
             Spacer()
 
-            Button {
-                NotebookFeedback.softImpact()
-                showingNearby = true
-            } label: {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 18, weight: .ultraLight))
-                    .foregroundStyle(Paper.ink)
-                    .frame(width: 42, height: 44)
-            }
-            .buttonStyle(PaperPressStyle())
-            .accessibilityLabel("靠近同步")
-
+            // V7: do not expose the legacy "connect => share whole notebook" action.
+            // Explicit per-item sharing will be wired in M5-3 after signed pairing.
             Button { showingSettings = true } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 20, weight: .light))
