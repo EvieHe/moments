@@ -27,9 +27,11 @@ final class MomentsV7DomainTests: XCTestCase {
         let photoOnly = MemoryEntry(id: UUID(), text: "   ", date: .now,
                                     mood: nil, photos: ["photo.jpg"],
                                     createdAt: .now, updatedAt: .now)
-        XCTAssertEqual(MemoryCoverPresentation.excerpt(for: photoOnly),
-                       "这一刻，留下一张照片。")
+        XCTAssertEqual(MemoryCoverPresentation.excerpt(for: photoOnly), "")
         XCTAssertNil(MemoryCoverPresentation.moodLabel(for: photoOnly))
+        XCTAssertFalse(MemoryCoverPresentation.spokenSummary(for: photoOnly).contains("轻点"))
+        XCTAssertFalse(MemoryCoverPresentation.spokenSummary(for: photoOnly).contains("这一刻"))
+        XCTAssertTrue(MemoryCoverPresentation.spokenSummary(for: photoOnly).contains("照片"))
     }
 
     func testTimeHomepageUsesAllHistoricalMemoriesAndTextOnlyCards() {
