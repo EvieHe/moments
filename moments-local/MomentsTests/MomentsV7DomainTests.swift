@@ -329,8 +329,8 @@ final class MomentsV7DomainTests: XCTestCase {
         var approved = try XCTUnwrap(aStore.vouchers.first)
         approved.state = .awaitingReceipt
         approved.redemptionOperationID = approvalID
-        try aStore.queueOutgoing(approval, preparing: approved)
-        try aStore.markIncomingAccepted(requestID, hash: request.payloadHash)
+        try aStore.queueOutgoing(approval, preparing: approved,
+                                 completingIncoming: (requestID, request.payloadHash))
         XCTAssertEqual(aStore.vouchers.first?.state, .awaitingReceipt)
 
         XCTAssertTrue(approval.verify(using: aKey.publicKey))
