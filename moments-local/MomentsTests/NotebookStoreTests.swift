@@ -174,7 +174,7 @@ final class NotebookStoreTests: XCTestCase {
         XCTAssertEqual(restored.entries.count, 1)
         let name = try XCTUnwrap(restored.entries.first?.photos.first)
         XCTAssertEqual(try Data(contentsOf: restored.photoURL(name)), image)
-        XCTAssertEqual(restored.pointBalance, 0, "Restoring v1 must not mint new points")
+        XCTAssertEqual(restored.pointBalance, 3, "V2 data backup should preserve earned points without awarding twice")
     }
 
     func testLegacyWholeNotebookSyncIsDisabled() throws {
@@ -187,4 +187,100 @@ final class NotebookStoreTests: XCTestCase {
         XCTAssertThrowsError(try b.applySyncPayload(Data(), expectedDeviceID: a.deviceID))
         XCTAssertTrue(b.entries.isEmpty)
     }
+    func testLegacyV1ImportWithoutRetroactivePoints() throws {
+        let source = directory(), destination = directory()
+        defer { for root in [source,destination] { try? FileManager.default.removeItem(at:root) } }
+        let author = UUID().uuidString
+        let entry = MemoryEntry(id: UUID(), text: "很早以前的记录",
+                                date: .now, mood: .calm, photos: [],
+                                createdAt: .now, updatedAt: .now,
+                                authorDeviceID: author, revision: 1)
+        let old = NotebookBackup(version: 1, entries: [entry],
+                                 checkedDays: ["2026-11-28"], images: [:],
+                                 deletions: [], checkIns: [])
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let legacyURL = source.appendingPathComponent("backup-v1.moments")
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(old).write(to: legacyURL)
+
+        let restored = NotebookStore(rootURL: destination)
+        try restored.restoreBackup(from: legacyURL)
+        XCTAssertEqual(restored.entries.count, 1)
+        XCTAssertEqual(restored.entries.first?.text, entry.text)
+        XCTAssertEqual(restored.pointBalance, 0)
+    }
+
+    func testV2BackupRestoresPersonalDataButKeepsPartnerRightsQuarantined() throws {
+        let source = directory(), destination = directory()
+        defer { for root in [source,destination] { try? FileManager.default.removeItem(at:root) } }
+        let original = NotebookStore(rootURL:source)
+        try original.save(text:"和 TA 一起看过日落",date:.now,mood:.loved)
+        try original.toggleCheckIn(for:.now)
+        XCTAssertEqual(original.pointBalance,8)
+        let wish = MomentWish(ownerID:original.deviceID,title:"一起登山",city:"深圳")
+        try original.saveWish(wish)
+        let coupon = MomentVoucher(issuerID:original.deviceID,title:"一顿午餐",note:"由我来准备")
+        try original.saveVoucherDraft(coupon)
+        let sender = UUID().uuidString
+        let opID = UUID()
+        let grant = GiftGrant(id:UUID(),senderID:sender,receiverID:original.deviceID,
+                              quantity:2,operationID:opID,signature:Data([1,2,3]))
+        let received = MomentVoucher(issuerID:sender,receiverID:original.deviceID,
+                                     title:"TA送我的惊喜",note:"纪念日",
+                                     route:.pool,state:.pool)
+        _ = try original.applyVerifiedDelivery(opID:opID,sender:sender,
+                payloadHash:"valid-test",voucher:received,grant:grant)
+        XCTAssertEqual(original.availableDrawChances(from:sender),2)
+        let backupURL = try original.makeBackup()
+        let sourceBackup = try Data(contentsOf:backupURL)
+        let v2Decoder = JSONDecoder();v2Decoder.dateDecodingStrategy = .iso8601
+        let decoded = try v2Decoder.decode(NotebookBackupV2.self,from:sourceBackup)
+        XCTAssertEqual(decoded.version,2)
+        XCTAssertEqual(decoded.draftVouchers.count,1)
+        XCTAssertEqual(decoded.archivedGrants.count,1)
+
+        let restored = NotebookStore(rootURL:destination)
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding:.day,value:-1,to:.now))
+        try restored.save(text:"原本已经在本机的回忆",date:yesterday,mood:nil)
+        try restored.restoreBackup(from:backupURL)
+        XCTAssertEqual(restored.entries.count,2,"Restore must be additive")
+        XCTAssertTrue(restored.entries.contains { $0.text == "原本已经在本机的回忆" })
+        XCTAssertTrue(restored.entries.contains { $0.text == "和 TA 一起看过日落" })
+        XCTAssertEqual(restored.wishes.map(\.title),["一起登山"])
+        XCTAssertEqual(restored.vouchers.count,1)
+        XCTAssertEqual(restored.vouchers.first?.title,"一顿午餐")
+        XCTAssertEqual(restored.vouchers.first?.state,.draft)
+        XCTAssertEqual(restored.pointBalance,8)
+        XCTAssertEqual(restored.availableDrawChances(from:sender),0,
+                       "Restored partner grants must never be immediately spendable")
+        XCTAssertEqual(restored.archivedEntitlementCount,2,
+                       "Archived voucher and grant are evidence, not live rights")
+        XCTAssertThrowsError(try restored.drawVoucher(drawID:UUID(),from:sender))
+        try restored.restoreBackup(from:backupURL)
+        XCTAssertEqual(restored.entries.count,2)
+        XCTAssertEqual(restored.wishes.count,1)
+        XCTAssertEqual(restored.vouchers.count,1)
+        XCTAssertEqual(restored.pointBalance,8)
+        XCTAssertEqual(restored.archivedEntitlementCount,2)
+    }
+
+    func testV2MissingPhotoDoesNotPartiallyReplaceExistingDiary() throws {
+        let source = directory(), dest = directory()
+        defer { for root in [source,dest] { try? FileManager.default.removeItem(at:root) } }
+        let first = NotebookStore(rootURL:source)
+        try first.save(text:"照片原稿",date:.now,mood:nil,newPhotos:[try jpeg()])
+        let original = try first.makeBackup()
+        let decoder = JSONDecoder();decoder.dateDecodingStrategy = .iso8601
+        var backup = try decoder.decode(NotebookBackupV2.self,from:Data(contentsOf:original))
+        backup.images.removeAll()
+        let encoder = JSONEncoder();encoder.dateEncodingStrategy = .iso8601
+        let corrupted = source.appendingPathComponent("missing-photo.moments")
+        try encoder.encode(backup).write(to:corrupted)
+        let second = NotebookStore(rootURL:dest)
+        try second.save(text:"已有记录",date:.now,mood:nil)
+        XCTAssertThrowsError(try second.restoreBackup(from:corrupted))
+        XCTAssertEqual(second.entries.map(\.text),["已有记录"])
+        XCTAssertEqual(second.pointBalance,3)
+    }
+
 }
