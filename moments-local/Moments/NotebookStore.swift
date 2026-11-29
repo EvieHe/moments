@@ -8,6 +8,7 @@ final class NotebookStore: ObservableObject {
     @Published private(set) var checkedDays: Set<String> = []
     @Published private(set) var wishes: [MomentWish] = []
     @Published private(set) var vouchers: [MomentVoucher] = []
+    @Published private(set) var verifiedPair: MomentsPairTrust?
     @Published var message: String?
 
     let deviceID: String
@@ -397,6 +398,7 @@ final class NotebookStore: ObservableObject {
         do {
             wishes = try database.loadWishes(owner: deviceID)
             vouchers = try database.loadVouchers()
+            verifiedPair = try database.loadTrust()
         } catch {
             message = "本机生活资料读取失败：" + error.localizedDescription
         }
@@ -489,6 +491,73 @@ final class NotebookStore: ObservableObject {
     func availableDrawChances(from peerID: String) -> Int {
         guard let database else { return 0 }
         return (try? database.chanceBalance(peerID: peerID)) ?? 0
+    }
+
+    func pinVerifiedPeer(_ trust: MomentsPairTrust) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        try database.saveVerifiedTrust(trust)
+        refreshDomains()
+    }
+
+    func queueOutgoing(_ envelope: SignedGiftEnvelope,
+                       preparing voucher: MomentVoucher? = nil) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        guard verifiedPair?.peerDeviceID == envelope.unsigned.recipientID,
+              verifiedPair?.fingerprint == envelope.unsigned.recipientFingerprint else {
+            throw MomentsDomainError.identityRequired
+        }
+        try database.queueOutgoing(envelope, preparing: voucher)
+        refreshDomains()
+    }
+
+    func pendingOutbox() throws -> [SignedGiftEnvelope] {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        return try database.pendingOutbox()
+    }
+
+    func stageVerifiedIncoming(_ envelope: SignedGiftEnvelope) throws -> Bool {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        return try database.stageIncoming(envelope)
+    }
+
+    func pendingInbox() throws -> [SignedGiftEnvelope] {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        return try database.pendingInbox()
+    }
+
+    func acceptedIncomingHash(_ id: UUID) throws -> String? {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        return try database.acceptedIncomingHash(opID: id)
+    }
+
+    func markIncomingAccepted(_ id: UUID, hash: String) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        try database.markIncomingAccepted(opID: id, hash: hash)
+        refreshDomains()
+    }
+
+    func acceptAuthenticatedReceipt(_ receipt: SignedGiftReceipt) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        try database.completeOutgoing(receipt)
+        refreshDomains()
+    }
+
+    func recordAuthenticatedDrawReport(_ outcome: DrawOutcome, from peer: String) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        try database.applyDrawReport(outcome, from: peer)
+        refreshDomains()
+    }
+
+    func updateVoucherState(_ id: UUID, expected: VoucherState,
+                            next: VoucherState, op: UUID? = nil) throws {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        try database.updateVoucherState(id, expected: expected, next: next, operation: op)
+        refreshDomains()
+    }
+
+    func localDrawReceipts() throws -> [DrawOutcome] {
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        return try database.listDraws()
     }
 
     func drawVoucher(drawID: UUID, from peerID: String) throws -> DrawOutcome {
