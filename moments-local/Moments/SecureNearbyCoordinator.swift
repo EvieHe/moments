@@ -494,17 +494,17 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
         case .drawResult:
             guard let outcome = op.payload.draw else { throw MomentsDomainError.invalidState }
             try store.recordAuthenticatedDrawReport(outcome, from: op.senderID)
-            try store.stageVerifiedIncoming(envelope)
+            _ = try store.stageVerifiedIncoming(envelope)
             try store.markIncomingAccepted(op.operationID, hash: envelope.payloadHash)
             try sendAcknowledgement(envelope, to: peer)
         case .redeemApproval:
             guard let voucherID = op.payload.voucherID else { throw MomentsDomainError.invalidState }
             try store.updateVoucherState(voucherID, expected: .pendingRedemption, next: .redeemed)
-            try store.stageVerifiedIncoming(envelope)
+            _ = try store.stageVerifiedIncoming(envelope)
             try store.markIncomingAccepted(op.operationID, hash: envelope.payloadHash)
             try sendAcknowledgement(envelope, to: peer)
         default:
-            try store.stageVerifiedIncoming(envelope)
+            _ = try store.stageVerifiedIncoming(envelope)
             refreshJournals()
             status = "有新的交换等待你主动确认"
         }
