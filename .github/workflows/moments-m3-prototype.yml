@@ -1,0 +1,35 @@
+name: Moments M3 Design Prototype
+on:
+  push:
+    branches: [feat/moments-carousel-preview]
+    paths:
+      - 'moments-local/prototypes/m3-v7/**'
+      - '.github/workflows/moments-m3-prototype.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate standalone prototype syntax and design controls
+        run: |
+          node <<'JS'
+          const fs=require('fs');
+          const html=fs.readFileSync('moments-local/prototypes/m3-v7/index.html','utf8');
+          const script=html.match(/<script>([\s\S]*?)<\/script>/);
+          if(!script) throw Error('Missing prototype script');
+          new Function(script[1]);
+          const required=['newVoucher','newChance','commitSend','sendChance','draw','redeem','accept','settings','saveEntry','saveWish'];
+          for(const name of required) if(!html.includes(name)) throw Error('Missing design control '+name);
+          if(html.includes('抽一张 · 15 分')) throw Error('Stale V6 price');
+          console.log('Prototype JavaScript syntax OK, role flows and V7 controls present.');
+          JS
+      - name: Package standalone HTML for offline review
+        uses: actions/upload-artifact@v4
+        with:
+          name: moments-m3-v7-interactive-prototype
+          path: moments-local/prototypes/m3-v7/index.html
+          retention-days: 30
