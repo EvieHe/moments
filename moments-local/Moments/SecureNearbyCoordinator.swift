@@ -47,12 +47,16 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
 
     func attach(store: NotebookStore) {
         self.store = store
-        do {
-            identity = try MomentsSigningIdentity()
-        } catch {
-            status = error.localizedDescription
-        }
+        // Defer Keychain access until the user deliberately connects or sends.
+        // Merely opening local memories must not require credentials or pairing.
         refreshJournals()
+    }
+
+    private func ensureIdentity() throws -> MomentsSigningIdentity {
+        if let identity { return identity }
+        let loaded = try MomentsSigningIdentity()
+        identity = loaded
+        return loaded
     }
 
     func start() {
@@ -61,10 +65,9 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
             advertiser?.startAdvertisingPeer()
             return
         }
-        guard session == nil, let identity, let store else {
-            if identity == nil { status = "无法读取设备安全身份" }
-            return
-        }
+        guard session == nil, store != nil else { return }
+        do { _ = try ensureIdentity() }
+        catch { status = error.localizedDescription; return }
         let peer = MCPeerID(displayName: "Moments " + String(store.deviceID.prefix(4)))
         let session = MCSession(peer: peer, securityIdentity: nil, encryptionPreference: .required)
         session.delegate = self
@@ -131,7 +134,8 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
     }
 
     private func makeHello() throws -> PairHello {
-        guard let identity, let store else { throw MomentsDomainError.identityRequired }
+        guard let store else { throw MomentsDomainError.identityRequired }
+        let identity = try ensureIdentity()
         var random = Data(count: 32)
         let status = random.withUnsafeMutableBytes { buffer in
             SecRandomCopyBytes(kSecRandomDefault, buffer.count, buffer.baseAddress!)
@@ -259,9 +263,10 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
     }
 
     private func makeEnvelope(_ payload: GiftPayload, opID: UUID = UUID()) throws -> SignedGiftEnvelope {
-        guard let identity, let store, let trust = store.verifiedPair else {
+        guard let store, let trust = store.verifiedPair else {
             throw MomentsDomainError.identityRequired
         }
+        let identity = try ensureIdentity()
         let unsigned = UnsignedGiftEnvelope(
             operationID: opID,
             senderID: store.deviceID,
@@ -273,8 +278,9 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
     }
 
     private func signedGrant(_ count: Int, opID: UUID) throws -> GiftGrant {
-        guard let store, let trust = store.verifiedPair, let identity,
+        guard let store, let trust = store.verifiedPair,
               (1...99).contains(count) else { throw MomentsDomainError.outOfRange }
+        let identity = try ensureIdentity()
         let grantID = UUID()
         let string = "moments-grant-v1:\(grantID.uuidString):\(store.deviceID):\(trust.peerDeviceID):\(count):\(opID.uuidString)"
         return try GiftGrant(id: grantID, senderID: store.deviceID,
