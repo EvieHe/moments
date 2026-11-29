@@ -19,7 +19,7 @@ final class SQLiteNotebookDatabase {
         }
     }
 
-    struct PointRecord: Equatable {
+    struct PointRecord: Codable, Equatable {
         let eventKey: String
         let kind: String
         let delta: Int
