@@ -425,6 +425,31 @@ extension SQLiteNotebookDatabase {
                   .text(wish.completed ? "done" : "wanted"), .blob(payload)])
     }
 
+    func loadSharedWishes() throws -> [MomentWish] {
+        var result: [MomentWish] = []
+        try query("SELECT payload FROM wish WHERE owner!=?", [.text(deviceID)]) { statement in
+            guard let ptr = sqlite3_column_blob(statement, 0) else { return }
+            let data = Data(bytes: ptr, count: Int(sqlite3_column_bytes(statement, 0)))
+            result.append(try Self.decoder.decode(MomentWish.self, from: data))
+        }
+        return result.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func saveSharedWish(_ wish: MomentWish, expectedSender: String) throws {
+        guard wish.ownerID == expectedSender, expectedSender != deviceID,
+              wish.isValid else { throw MomentsDomainError.identityRequired }
+        if let old = try scalarText("SELECT owner FROM wish WHERE id=?",
+                                     [.text(wish.id.uuidString)]),
+           old != expectedSender { throw MomentsDomainError.duplicateExchange }
+        try execute("""
+            INSERT INTO wish(id,owner,status,payload) VALUES(?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload
+            WHERE wish.owner=excluded.owner
+            """, [.text(wish.id.uuidString), .text(expectedSender),
+                  .text(wish.completed ? "done" : "wanted"),
+                  .blob(try Self.encoder.encode(wish))])
+    }
+
     func deleteWish(_ id: UUID) throws {
         try execute("DELETE FROM wish WHERE id=? AND owner=?",
                     [.text(id.uuidString), .text(deviceID)])
