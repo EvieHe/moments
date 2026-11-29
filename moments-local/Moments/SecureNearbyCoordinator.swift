@@ -541,6 +541,7 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
     }
 
     func acceptIncoming(_ id: UUID) throws {
+        _ = try ensureIdentity()
         guard let store,
               let envelope = try store.pendingInbox().first(where: { $0.unsigned.operationID == id }),
               verified(envelope, requireSession: false) else { throw MomentsDomainError.identityRequired }
