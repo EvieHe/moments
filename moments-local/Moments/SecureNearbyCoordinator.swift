@@ -570,8 +570,8 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
             updated.state = .awaitingReceipt
             updated.redemptionOperationID = approvalID
             updated.updatedAt = .now
-            try store.queueOutgoing(approval, preparing: updated)
-            try store.markIncomingAccepted(id, hash: envelope.payloadHash)
+            try store.queueOutgoing(approval, preparing: updated,
+                                    completingIncoming: (id, envelope.payloadHash))
             sendAcknowledgementIfConnected(envelope)
             flushOutgoing()
         case .shareWish:
