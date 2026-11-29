@@ -375,6 +375,8 @@ struct VoucherEditorSheet: View {
                     .font(Paper.display(13))
                     TextField("礼物券名称", text: $title)
                         .font(Paper.display(24))
+                        .padding(12)
+                        .watercolorSurface(radius: 14)
                         .accessibilityIdentifier("voucher.title")
                     Hairline()
                     Text("承诺内容")
@@ -383,6 +385,8 @@ struct VoucherEditorSheet: View {
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 130)
                         .font(Paper.display(17))
+                        .padding(10)
+                        .watercolorSurface(radius: 14)
                         .accessibilityIdentifier("voucher.note")
                     if let voucher {
                         Button("删除未送出的草稿", role: .destructive) {
@@ -424,9 +428,10 @@ struct VoucherEditorSheet: View {
             self.note = note
         }
         .foregroundStyle(Paper.accent)
-        .padding(.vertical, 8)
         .padding(.horizontal, 10)
-        .overlay(Capsule().stroke(Paper.line))
+        .frame(minHeight: 44)
+        .watercolorSurface(radius: 15, tone: self.title == title ? .selected : .paper)
+        .buttonStyle(PaperPressStyle())
     }
 }
 
@@ -456,7 +461,10 @@ struct VoucherDetailSheet: View {
                         if voucher.issuerID == store.deviceID {
                             if voucher.state == .draft {
                                 Button("送出这张券") { showDeliveryChoices = true }
-                                    .foregroundStyle(Paper.accent)
+                                    .font(Paper.display(17))
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                                    .watercolorPrimary()
+                                    .buttonStyle(PaperPressStyle())
                                 Button("编辑草稿") { editing = true }
                                     .foregroundStyle(Paper.quiet)
                             } else {
@@ -486,7 +494,10 @@ struct VoucherDetailSheet: View {
                                 do { try exchange.requestRedemption(voucherID: voucher.id); dismiss() }
                                 catch { store.message = error.localizedDescription }
                             }
-                            .foregroundStyle(Paper.accent)
+                            .font(Paper.display(17))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .watercolorPrimary()
+                            .buttonStyle(PaperPressStyle())
                         } else if voucher.state == .pool {
                             Text("这是一张封套券，抽中后才可使用。")
                                 .font(Paper.display(14)).foregroundStyle(Paper.quiet)

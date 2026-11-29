@@ -60,6 +60,8 @@ struct EntryEditor: View {
                             .frame(minHeight: 220)
                             .accessibilityIdentifier("editor.text")
                     }
+                    .padding(10)
+                    .watercolorSurface(radius: 15)
 
                     Hairline()
 

@@ -24,7 +24,7 @@ struct NotebookSettings: View {
 
                 HStack(alignment: .lastTextBaseline, spacing: 10) {
                     Text("\(store.checkedDays.count)")
-                        .font(Paper.display(42))
+                        .font(Paper.display(31))
                     Text("天")
                         .font(Paper.display(16))
                         .foregroundStyle(Paper.quiet)

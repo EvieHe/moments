@@ -95,7 +95,7 @@ struct MemoryTimeline: View {
 
                 HStack(alignment: .lastTextBaseline) {
                     Text("时光")
-                        .font(Paper.display(65))
+                        .font(Paper.display(31))
                         .foregroundStyle(Paper.ink)
                     Spacer()
                     Text(String(format: "%02d", store.entries.count))

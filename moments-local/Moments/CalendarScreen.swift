@@ -8,6 +8,7 @@ struct CalendarScreen: View {
     @Binding var focusedEntry: MemoryEntry?
     @Binding var showingNearby: Bool
     @Binding var showingSettings: Bool
+    var onCreateMemory: () -> Void = {}
 
     @State private var month = Calendar.current.notebookMonthStart(.now)
     @State private var monthDirection = 1
@@ -69,35 +70,23 @@ struct CalendarScreen: View {
             MemoryCoverCarousel(entries: timeCapsule, focusedEntry: $focusedEntry)
                 .id(timeCapsule.map(\.id))
         } else {
-            ZStack(alignment: .leading) {
-                WatercolorSurface(radius: 17, tone: .cream)
-                WatercolorArt(name: "a01-flower-vase")
-                    .frame(width: 132, height: 155)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                    .padding(.trailing, 18)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(selectedDay.formatted(.dateTime.day()))
-                        .font(Paper.latin(132))
-                        .tracking(-7)
-                        .foregroundStyle(Paper.ink)
-                        .minimumScaleFactor(0.7)
-                    Text(selectedDay.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "en_US"))).uppercased())
-                        .font(.system(size: 10, weight: .regular, design: .serif))
-                        .tracking(3.8)
-                        .foregroundStyle(Paper.accent)
-                        .padding(.leading, 8)
-                        .offset(y: -8)
-                }
-                .padding(.leading, 23)
+            VStack(spacing: 12) {
+                WatercolorArt(name: "a06-couple-leaning")
+                    .frame(width: 155, height: 126)
+                Text("还没有回忆")
+                    .font(Paper.display(21))
+                    .foregroundStyle(Paper.ink)
+                Button("记录第一刻") { onCreateMemory() }
+                    .font(Paper.display(16))
+                    .padding(.horizontal, 20)
+                    .frame(minHeight: 44)
+                    .watercolorPrimary()
+                    .buttonStyle(PaperPressStyle())
+                    .accessibilityIdentifier("time.firstMemory")
             }
-            .frame(height: 249)
-            .clipped()
-            .overlay(alignment: .bottomTrailing) {
-                Text(month.formatted(.dateTime.year()))
-                    .font(Paper.latin(15))
-                    .foregroundStyle(Paper.quiet)
-                    .padding(23)
-            }
+            .padding(18)
+            .frame(maxWidth: .infinity, minHeight: 249)
+            .watercolorSurface(radius: 17, tone: .cream)
         }
     }
 

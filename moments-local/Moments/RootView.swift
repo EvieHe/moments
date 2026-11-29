@@ -23,7 +23,8 @@ struct NotebookRoot: View {
                     CalendarScreen(selectedDay: $selectedDay,
                                    focusedEntry: $focusedEntry,
                                    showingNearby: $showingNearby,
-                                   showingSettings: $showingSettings)
+                                   showingSettings: $showingSettings,
+                                   onCreateMemory: { creating = true })
                 case .wishes:
                     WishListView(showingSettings: $showingSettings)
                 case .gifts:

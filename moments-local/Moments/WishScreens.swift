@@ -257,6 +257,8 @@ private struct WishFilterSheet: View {
                 Button("清除筛选") { city = ""; theme = ""; tag = "" }
                     .foregroundStyle(Paper.accent)
             }
+            .scrollContentBackground(.hidden)
+            .watercolorPage()
             .navigationTitle("筛选约会")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -299,10 +301,14 @@ struct WishEditor: View {
                     TextField("例如：去山顶看一次日出", text: $title, axis: .vertical)
                         .font(Paper.display(23))
                         .lineLimit(2...4)
+                        .padding(12)
+                        .watercolorSurface(radius: 14)
                         .accessibilityIdentifier("wish.title")
                     Hairline()
                     TextField("城市（可选）", text: $city)
                         .font(Paper.display(16))
+                        .padding(12)
+                        .watercolorSurface(radius: 14)
                     Picker("主题", selection: $theme) {
                         ForEach(["自由安排","户外","宅家","美食","旅行"], id: \.self) {
                             Text($0).tag($0)
@@ -310,6 +316,8 @@ struct WishEditor: View {
                     }
                     TextField("标签，例如：周末，纪念日（可选）", text: $tags)
                         .font(Paper.display(16))
+                        .padding(12)
+                        .watercolorSurface(radius: 14)
                     Text("补充说明")
                         .font(Paper.display(14))
                         .foregroundStyle(Paper.quiet)
@@ -484,7 +492,10 @@ private struct RandomWishSheet: View {
                     .font(Paper.display(30))
                 WishCard(wish: picked)
                 Button("看看这个心愿") { detail = true }
-                    .foregroundStyle(Paper.accent)
+                    .font(Paper.display(16))
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .watercolorPrimary()
+                    .buttonStyle(PaperPressStyle())
                 if candidates.count > 1 {
                     Button("再换一个") {
                         if let other = candidates.filter({ $0.id != picked.id }).randomElement() {
