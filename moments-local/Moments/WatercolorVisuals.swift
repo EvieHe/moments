@@ -149,3 +149,65 @@ extension View {
         background { WatercolorBackdrop().ignoresSafeArea() }
     }
 }
+
+
+// V1.2 calendar paint: an intentionally asymmetric oval, drawn at the cell's
+// proposed size. The state never changes the cell's hit-test geometry.
+struct CalendarPaintShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let x = rect.minX, y = rect.minY, w = rect.width, h = rect.height
+        var p = Path()
+        p.move(to: CGPoint(x: x + w * 0.49, y: y + h * 0.025))
+        p.addCurve(to: CGPoint(x: x + w * 0.975, y: y + h * 0.47),
+                   control1: CGPoint(x: x + w * 0.79, y: y - h * 0.015),
+                   control2: CGPoint(x: x + w * 0.99, y: y + h * 0.20))
+        p.addCurve(to: CGPoint(x: x + w * 0.53, y: y + h * 0.975),
+                   control1: CGPoint(x: x + w * 0.98, y: y + h * 0.77),
+                   control2: CGPoint(x: x + w * 0.80, y: y + h * 0.99))
+        p.addCurve(to: CGPoint(x: x + w * 0.025, y: y + h * 0.52),
+                   control1: CGPoint(x: x + w * 0.24, y: y + h * 1.0),
+                   control2: CGPoint(x: x + w * 0.015, y: y + h * 0.81))
+        p.addCurve(to: CGPoint(x: x + w * 0.49, y: y + h * 0.025),
+                   control1: CGPoint(x: x + w * 0.01, y: y + h * 0.22),
+                   control2: CGPoint(x: x + w * 0.25, y: y + h * 0.07))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct CalendarPaintWash: View {
+    var selected: Bool
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Image("watercolor-control")
+                    .resizable().scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+                (selected ? WatercolorTone.selected.color : WatercolorTone.paper.color)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipShape(CalendarPaintShape())
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct CalendarInkRing: View {
+    var selected: Bool
+    var body: some View {
+        ZStack {
+            CalendarPaintShape()
+                .stroke(Paper.accent.opacity(selected ? 0.88 : 0.58),
+                        lineWidth: selected ? 1.4 : 1.05)
+            CalendarPaintShape()
+                .stroke(Paper.paintBorder.opacity(0.42), lineWidth: 0.55)
+                .padding(2.2)
+                .rotationEffect(.degrees(8))
+        }
+        .padding(0.8)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}

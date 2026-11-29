@@ -12,12 +12,34 @@ enum Paper {
     static let paintInk = Color(red: 101/255, green: 59/255, blue: 54/255)
     static let paintBorder = Color(red: 195/255, green: 156/255, blue: 142/255)
 
+    // V1.2 typography: readable humanist sans for utility and private prose,
+    // Songti for headings, Baskerville for the journal's Latin dates and numerals.
+    // Use iOS-installed faces, with a system fallback rather than shipping fonts.
     static func display(_ size: CGFloat) -> Font {
-        .custom("Songti SC", size: size, relativeTo: .largeTitle)
+        size >= 20 ? heading(size) : body(size)
+    }
+
+    static func heading(_ size: CGFloat) -> Font {
+        font("SongtiSC-Regular", size: size,
+             relativeTo: size >= 30 ? .largeTitle : .title3,
+             fallback: .system(size: size, weight: .regular, design: .serif))
+    }
+
+    static func body(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        let name = weight == .medium ? "PingFangSC-Medium" : "PingFangSC-Regular"
+        return font(name, size: size, relativeTo: size <= 12 ? .caption : .body,
+                    fallback: .system(size: size, weight: weight))
     }
 
     static func latin(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .regular, design: .serif)
+        font("Baskerville", size: size, relativeTo: size >= 30 ? .largeTitle : .body,
+             fallback: .system(size: size, weight: .regular, design: .serif))
+    }
+
+    private static func font(_ name: String, size: CGFloat, relativeTo style: Font.TextStyle,
+                             fallback: Font) -> Font {
+        guard UIFont(name: name, size: size) != nil else { return fallback }
+        return .custom(name, size: size, relativeTo: style)
     }
 }
 
@@ -33,7 +55,7 @@ struct EditorialHeader: View {
             Text("moments")
                 .font(Paper.latin(34))
                 .italic()
-                .tracking(-2.2)
+                .tracking(-0.9)
                 .foregroundStyle(Paper.ink)
                 .accessibilityLabel("Moments")
 

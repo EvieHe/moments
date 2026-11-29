@@ -108,7 +108,7 @@ struct NotebookRoot: View {
                                     (target == .wishes ? MomentsArt.cafe : MomentsArt.gift))
                     .frame(width: 39, height: 33)
                 Text(label)
-                    .font(.system(size: 11, weight: page == target ? .medium : .regular))
+                    .font(Paper.body(11, weight: page == target ? .medium : .regular))
             }
             .foregroundStyle(page == target ? Paper.ink : Paper.quiet)
             .frame(maxWidth: .infinity)

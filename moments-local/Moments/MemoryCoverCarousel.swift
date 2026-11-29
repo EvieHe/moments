@@ -169,14 +169,19 @@ struct MemoryCoverCarousel: View {
         let hasPhoto = !entry.photos.isEmpty
         let foreground = hasPhoto ? Color.white : Paper.ink
         let excerpt = MemoryCoverPresentation.excerpt(for: entry)
+        let inset: CGFloat = 7
+        let photoWidth = max(1, width - inset * 2)
+        let photoHeight = max(1, height - inset * 2)
 
         return ZStack {
+            // The mat uses the approved pigment texture. It occupies the old
+            // card bounds; the photograph is inset, not the carousel itself.
+            WatercolorSurface(radius: 16, tone: .cream)
             if let filename = entry.photos.first {
                 LocalPhoto(filename: filename, corner: 0)
-                    .frame(width: width, height: height)
+                    .frame(width: photoWidth, height: photoHeight)
                     .clipped()
-            } else {
-                WatercolorSurface(radius: 16, tone: .cream)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         }
         .frame(width: width, height: height)
@@ -192,6 +197,10 @@ struct MemoryCoverCarousel: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
+                .frame(width: photoWidth, height: photoHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             } else {
                 WatercolorArt(name: "a19-pink-blossoms")
                     .frame(width: min(width * 0.30, 100), height: min(height * 0.29, 90))
@@ -217,7 +226,7 @@ struct MemoryCoverCarousel: View {
                 }
                 if !excerpt.isEmpty {
                     Text(excerpt)
-                        .font(Paper.display(isPrimary ? 21 : 19))
+                        .font(Paper.body(isPrimary ? 21 : 19))
                         .lineSpacing(4)
                         .lineLimit(isPrimary ? 4 : 3)
                         .truncationMode(.tail)
@@ -232,7 +241,16 @@ struct MemoryCoverCarousel: View {
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            WatercolorBorder(radius: 16, overPhoto: hasPhoto)
+            WatercolorBorder(radius: 16)
+        }
+        .overlay {
+            if hasPhoto {
+                WatercolorEdge(radius: 10)
+                    .stroke(Paper.paintBorder.opacity(0.62), lineWidth: 0.85)
+                    .frame(width: photoWidth, height: photoHeight)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .shadow(color: Paper.ink.opacity(isPrimary ? 0.14 : 0.06),
                 radius: isPrimary ? 14 : 8, y: isPrimary ? 8 : 4)

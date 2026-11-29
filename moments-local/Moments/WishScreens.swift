@@ -289,7 +289,7 @@ struct WishEditor: View {
                         .font(Paper.display(14))
                         .foregroundStyle(Paper.quiet)
                     TextField("例如：去山顶看一次日出", text: $title, axis: .vertical)
-                        .font(Paper.display(23))
+                        .font(Paper.body(23))
                         .lineLimit(2...4)
                         .padding(12)
                         .watercolorSurface(radius: 14)
@@ -392,7 +392,7 @@ struct WishDetailSheet: View {
                         }
                         if !wish.note.isEmpty {
                             Text(wish.note)
-                                .font(Paper.display(19))
+                                .font(Paper.body(19))
                                 .foregroundStyle(Paper.ink)
                         }
                         if let linkedID = wish.fulfilledMemoryID,

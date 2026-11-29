@@ -26,21 +26,31 @@ struct CalendarScreen: View {
                     .padding(.bottom, 24)
                 cover
                     .padding(.bottom, 32)
-                monthTitle
-                    .padding(.bottom, 24)
-                if let pointFeedback {
-                    Text(pointFeedback)
-                        .font(Paper.latin(14))
-                        .foregroundStyle(Paper.accent)
-                        .transition(.opacity)
-                        .accessibilityAddTraits(.updatesFrequently)
+                VStack(alignment: .leading, spacing: 0) {
+                    monthTitle
+                        .padding(.bottom, 18)
+                    if let pointFeedback {
+                        Text(pointFeedback)
+                            .font(Paper.body(14, weight: .medium))
+                            .foregroundStyle(Paper.paintInk)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .watercolorSurface(radius: 11, tone: .selected)
+                            .transition(.opacity)
+                            .accessibilityAddTraits(.updatesFrequently)
+                    }
+                    weekdayRow
+                        .padding(.bottom, 10)
+                    monthGrid
+                        .id(Calendar.current.notebookDayKey(month))
+                        .transition(monthTransition)
+                        .simultaneousGesture(monthSwipe)
                 }
-                weekdayRow
-                    .padding(.bottom, 10)
-                monthGrid
-                    .id(Calendar.current.notebookDayKey(month))
-                    .transition(monthTransition)
-                    .simultaneousGesture(monthSwipe)
+                .padding(.vertical, 12)
+                .background {
+                    WatercolorSurface(radius: 18, tone: .paper)
+                        .padding(.horizontal, -10)
+                }
                 selectedDayMemories
                     .id(Calendar.current.notebookDayKey(selectedDay))
                     .transition(.opacity.combined(with: .offset(y: 8)))
@@ -93,8 +103,9 @@ struct CalendarScreen: View {
     private var monthTitle: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(month.formatted(.dateTime.month(.wide).locale(Locale(identifier: "en_US"))))
-                .font(Paper.latin(45))
-                .tracking(-2)
+                .font(Paper.latin(40))
+                .italic()
+                .tracking(-0.8)
                 .foregroundStyle(Paper.ink)
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
@@ -112,6 +123,9 @@ struct CalendarScreen: View {
     private func monthButton(_ symbol: String, by amount: Int) -> some View {
         Button { changeMonth(by: amount) } label: {
             PlainIcon(name: symbol, size: 15)
+                .frame(width: 44, height: 44)
+                .watercolorSurface(radius: 20)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PaperPressStyle())
         .accessibilityLabel(amount < 0 ? "上个月" : "下个月")
@@ -121,7 +135,7 @@ struct CalendarScreen: View {
         HStack(spacing: 5) {
             ForEach(Array(weekdays.enumerated()), id: \.offset) { _, name in
                 Text(name)
-                    .font(.system(size: 11, weight: .regular))
+                    .font(Paper.body(12, weight: .medium))
                     .foregroundStyle(Paper.quiet)
                     .frame(maxWidth: .infinity)
             }
@@ -153,59 +167,78 @@ struct CalendarScreen: View {
                 selectedDay = date
             }
         } label: {
-            VStack(spacing: 6) {
-                ZStack(alignment: .bottom) {
-                    if let photo {
-                        LocalPhoto(filename: photo, corner: 100)
-                            .frame(width: 41, height: 41)
-                            .clipShape(Circle())
-                    } else {
-                        Circle()
-                            .fill(selected ? Paper.paintBorder.opacity(0.52) : .clear)
-                            .frame(width: 41, height: 41)
-                            .overlay {
-                                Text(date.formatted(.dateTime.day()))
-                                    .font(Paper.latin(16))
-                                    .foregroundStyle(selected ? Paper.paintInk : Paper.ink)
+            VStack(spacing: 3) {
+                GeometryReader { proxy in
+                    let diameter = max(1, min(proxy.size.width, 44))
+                    let inside = max(1, diameter - 5)
+                    let today = Calendar.current.isDateInToday(date)
+                    ZStack(alignment: .bottom) {
+                        ZStack {
+                            if selected || today || checked {
+                                CalendarPaintWash(selected: selected)
                             }
-                    }
+                            if let photo {
+                                LocalPhoto(filename: photo, corner: 100)
+                                    .frame(width: inside, height: inside)
+                                    .clipShape(CalendarPaintShape())
+                                    .overlay {
+                                        CalendarPaintShape()
+                                            .stroke(Paper.canvas, lineWidth: 0.7)
+                                            .allowsHitTesting(false)
+                                    }
+                            } else {
+                                Text(date.formatted(.dateTime.day()))
+                                    .font(Paper.latin(19))
+                                    .foregroundStyle(selected ? Paper.paintInk : Paper.ink)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.65)
+                            }
+                        }
+                        .frame(width: inside, height: inside)
+                        .frame(width: diameter, height: diameter)
 
-                    if Calendar.current.isDateInToday(date) && !selected {
-                        Circle()
-                            .strokeBorder(Paper.accent, lineWidth: checked ? 2 : 1)
-                            .frame(width: 45, height: 45)
-                            .allowsHitTesting(false)
+                        if today && !selected {
+                            CalendarInkRing(selected: false)
+                                .frame(width: diameter, height: diameter)
+                        }
+                        if selected {
+                            CalendarInkRing(selected: true)
+                                .frame(width: diameter, height: diameter)
+                                .matchedGeometryEffect(id: "selectedDay", in: selectionNamespace)
+                        }
+                        if photo != nil {
+                            Text(date.formatted(.dateTime.day()))
+                                .font(Paper.body(10, weight: .medium))
+                                .foregroundStyle(Paper.ink)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Paper.canvas.opacity(0.96), in: Capsule())
+                                .offset(y: 2)
+                        }
                     }
-
-                    if selected {
-                        Circle()
-                            .strokeBorder(Paper.accent, lineWidth: 1.5)
-                            .frame(width: 46, height: 46)
-                            .matchedGeometryEffect(id: "selectedDay", in: selectionNamespace)
-                            .allowsHitTesting(false)
-                    }
-
-                    if photo != nil {
-                        Text(date.formatted(.dateTime.day()))
-                            .font(.system(size: 10, weight: .medium, design: .serif))
-                            .foregroundStyle(Paper.ink)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Paper.canvas.opacity(0.95), in: Capsule())
-                            .offset(y: 3)
-                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
                 }
+                .frame(height: 44)
+
                 HStack(spacing: 4) {
-                    Circle()
-                        .fill(checked ? Paper.accent : (dayEntries.isEmpty ? .clear : Paper.line))
-                        .frame(width: 4, height: 4)
+                    if checked {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(Paper.accent)
+                    } else if !dayEntries.isEmpty {
+                        CalendarPaintShape()
+                            .fill(Paper.paintBorder)
+                            .frame(width: 5, height: 5)
+                    }
                     if store.partnerChecked(date) {
-                        Circle()
-                            .strokeBorder(Paper.accent, lineWidth: 1)
-                            .frame(width: 4, height: 4)
+                        CalendarPaintShape()
+                            .stroke(Paper.accent, lineWidth: 0.9)
+                            .frame(width: 6, height: 6)
                     }
                 }
-                .frame(height: 4)
+                .frame(height: 10)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
             }
             .frame(maxWidth: .infinity)
             .frame(height: 57)
@@ -251,7 +284,7 @@ struct CalendarScreen: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(selectedDay.formatted(.dateTime.day()))
                     .font(Paper.latin(68))
-                    .tracking(-3)
+                    .tracking(-1.5)
                     .foregroundStyle(Paper.ink)
                 Text(selectedDay.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "en_US"))))
                     .font(Paper.latin(15))
@@ -264,8 +297,12 @@ struct CalendarScreen: View {
                             .accessibilityIdentifier("calendar.accessibleCheckIn")
                     } else {
                         Image(systemName: store.isChecked(selectedDay)
-                              ? "checkmark.circle.fill" : "circle.dotted")
-                            .foregroundStyle(Paper.accent)
+                              ? "checkmark" : "circle.dotted")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Paper.paintInk)
+                            .frame(width: 29, height: 29)
+                            .background { CalendarPaintWash(selected: store.isChecked(selectedDay)) }
+                            .overlay { CalendarInkRing(selected: store.isChecked(selectedDay)) }
                             .accessibilityLabel(store.isChecked(selectedDay) ? "今天已打卡" : "今天可长按打卡")
                     }
                 }

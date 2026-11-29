@@ -54,7 +54,7 @@ struct EntryEditor: View {
                         }
                         TextEditor(text: $text)
                             .focused($textFocused)
-                            .font(Paper.display(20))
+                            .font(Paper.body(20))
                             .foregroundStyle(Paper.ink)
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: 220)
@@ -79,7 +79,7 @@ struct EntryEditor: View {
                                         Text(item.symbol)
                                             .font(Paper.display(25))
                                         Text(item.label)
-                                            .font(.system(size: 11))
+                                            .font(Paper.body(11))
                                     }
                                     .foregroundStyle(mood == item ? Paper.accent : Paper.quiet)
                                     .frame(width: 46, height: 54)

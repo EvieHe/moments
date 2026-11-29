@@ -378,7 +378,7 @@ struct VoucherEditorSheet: View {
                     }
                     .font(Paper.display(13))
                     TextField("礼物券名称", text: $title)
-                        .font(Paper.display(24))
+                        .font(Paper.body(24))
                         .padding(12)
                         .watercolorSurface(radius: 14)
                         .accessibilityIdentifier("voucher.title")

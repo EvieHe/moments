@@ -11,7 +11,7 @@ struct MemoryExcerpt: View {
 
             if !entry.text.isEmpty {
                 Text(entry.text)
-                    .font(Paper.display(19))
+                    .font(Paper.body(19))
                     .foregroundStyle(Paper.ink)
                     .lineSpacing(7)
                     .multilineTextAlignment(.leading)
@@ -24,7 +24,7 @@ struct MemoryExcerpt: View {
                     Text(mood.symbol)
                         .font(Paper.display(18))
                     Text(mood.label)
-                        .font(.system(size: 12))
+                        .font(Paper.body(12))
                 }
                 Spacer(minLength: 6)
                 Text(entry.date.formatted(.dateTime.hour().minute()))
@@ -209,7 +209,7 @@ struct EntryDetail: View {
                         }
 
                         Text(entry.text)
-                            .font(Paper.display(20))
+                            .font(Paper.body(20))
                             .foregroundStyle(Paper.ink)
                             .lineSpacing(9)
                             .textSelection(.enabled)

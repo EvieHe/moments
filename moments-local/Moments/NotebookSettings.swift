@@ -31,7 +31,7 @@ struct NotebookSettings: View {
                     Spacer()
                     if store.currentStreak() > 0 {
                         Text("连续 \(store.currentStreak()) 天")
-                            .font(.system(size: 13))
+                            .font(Paper.body(13))
                             .foregroundStyle(Paper.accent)
                     }
                 }
@@ -73,7 +73,7 @@ struct NotebookSettings: View {
 
                 Spacer()
                 Text("本机存储 · 旧版整本自动共享已停用")
-                    .font(.system(size: 12, weight: .light))
+                    .font(Paper.body(12))
                     .foregroundStyle(Paper.quiet)
                     .frame(maxWidth: .infinity)
             }
