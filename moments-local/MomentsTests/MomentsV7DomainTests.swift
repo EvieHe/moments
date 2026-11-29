@@ -334,10 +334,9 @@ final class MomentsV7DomainTests: XCTestCase {
         XCTAssertEqual(aStore.vouchers.first?.state, .awaitingReceipt)
 
         XCTAssertTrue(approval.verify(using: aKey.publicKey))
-        try bStore.updateVoucherState(draft.id, expected: .pendingRedemption,
-                                      next: .redeemed)
-        XCTAssertTrue(try bStore.stageVerifiedIncoming(approval))
-        try bStore.markIncomingAccepted(approvalID, hash: approval.payloadHash)
+        XCTAssertTrue(try bStore.applyVerifiedRedemptionApproval(approval))
+        XCTAssertFalse(try bStore.applyVerifiedRedemptionApproval(approval))
+        XCTAssertEqual(bStore.vouchers.first?.state, .redeemed)
         let finalAck = try SignedGiftReceipt.make(
             .init(operationID: approvalID, payloadHash: approval.payloadHash,
                   senderID: bStore.deviceID, recipientID: aStore.deviceID,
@@ -347,6 +346,48 @@ final class MomentsV7DomainTests: XCTestCase {
         XCTAssertEqual(bStore.vouchers.first?.state, .redeemed)
         XCTAssertEqual(aStore.pointBalance, 0)
         XCTAssertEqual(bStore.pointBalance, 0)
+    }
+
+    func testIssuerRejectsUnissuedDrawSlotsAndPreventsReplayedClaims() throws {
+        let rootURL = root()
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let issuer = NotebookStore(rootURL: rootURL)
+        let receiver = UUID().uuidString
+        let identity = MomentsSigningIdentity(testingKey: P256.Signing.PrivateKey())
+        let operation = UUID(), grantID = UUID(), voucherID = UUID()
+        let voucher = MomentVoucher(id:voucherID, issuerID:issuer.deviceID,
+                                    receiverID:receiver, title:"同一张券",note:"真实封套",
+                                    route:.pool,state:.pool,
+                                    deliveryOperationID:operation)
+        let grant = GiftGrant(id:grantID,senderID:issuer.deviceID,
+                              receiverID:receiver,quantity:1,
+                              operationID:operation,signature:Data([1]))
+        let envelope = try SignedGiftEnvelope.make(
+            .init(operationID:operation,senderID:issuer.deviceID,
+                  recipientID:receiver,senderFingerprint:identity.fingerprint,
+                  recipientFingerprint:"receiver-fingerprint",pairEpoch:1,
+                  payload:.init(kind:.bundle,voucher:voucher,grant:grant)),
+            identity:identity)
+        let invalid = DrawOutcome(drawID:UUID(),grantID:grantID,
+                                  slotIndex:1,voucherID:voucherID)
+        XCTAssertThrowsError(try issuer.recordAuthenticatedDrawReport(invalid,from:receiver))
+        var pending = voucher
+        pending.state = .sending
+        let remoteKey = P256.Signing.PrivateKey().publicKey.rawRepresentation
+        try issuer.pinVerifiedPeer(.init(
+            peerDeviceID:receiver,
+            fingerprint:MomentsSigningIdentity.fingerprint(remoteKey),
+            publicKey:remoteKey,epoch:1,verifiedAt:.now))
+        try issuer.queueOutgoing(envelope,preparing:pending)
+        let outcome = DrawOutcome(drawID:UUID(),grantID:grantID,
+                                  slotIndex:0,voucherID:voucherID)
+        try issuer.recordAuthenticatedDrawReport(outcome,from:receiver)
+        XCTAssertEqual(issuer.vouchers.first?.claimOperationID,outcome.drawID)
+        XCTAssertEqual(issuer.vouchers.first?.state,.usable)
+        try issuer.recordAuthenticatedDrawReport(outcome,from:receiver) // exact replay
+        let replay = DrawOutcome(drawID:UUID(),grantID:grantID,
+                                 slotIndex:0,voucherID:voucherID)
+        XCTAssertThrowsError(try issuer.recordAuthenticatedDrawReport(replay,from:receiver))
     }
 
 }
