@@ -142,6 +142,30 @@ final class M5GiftFlowTests: XCTestCase {
         XCTAssertThrowsError(try b.drawVoucher(drawID: UUID(), from: a.deviceID),
                              "An empty pool cannot consume the remaining chance")
 
+        // ACKed draw reports remain present in the complete outbox journal
+        // but must not be queued again during reconnect recovery.
+        let drawUnsigned = UnsignedGiftEnvelope(
+            operationID: won.drawID, senderID: b.deviceID, recipientID: a.deviceID,
+            senderFingerprint: bKey.fingerprint, recipientFingerprint: aKey.fingerprint,
+            pairEpoch: 1, payload: GiftPayload(kind: .drawResult, draw: won))
+        let drawEnvelope = try SignedGiftEnvelope.make(drawUnsigned, identity: bKey)
+        try b.queueOutgoing(drawEnvelope)
+        XCTAssertTrue(try b.hasOutgoingOperation(won.drawID))
+        XCTAssertTrue(try b.pendingOutbox().contains {
+            $0.unsigned.operationID == won.drawID
+        })
+        let drawAck = try SignedGiftReceipt.make(
+            GiftReceiptProof(operationID: won.drawID, payloadHash: drawEnvelope.payloadHash,
+                             senderID: a.deviceID, recipientID: b.deviceID,
+                             status: "accepted"), identity: aKey)
+        try b.acceptAuthenticatedReceipt(drawAck)
+        XCTAssertTrue(try b.hasOutgoingOperation(won.drawID))
+        XCTAssertFalse(try b.pendingOutbox().contains {
+            $0.unsigned.operationID == won.drawID
+        }, "Accepted draw must not appear among pending retries")
+        XCTAssertThrowsError(try b.queueOutgoing(drawEnvelope),
+                             "The same operation ID cannot be requeued after ACK")
+
         try a.recordAuthenticatedDrawReport(won, from: b.deviceID)
         XCTAssertEqual(a.vouchers.first?.state, .usable)
         try a.recordAuthenticatedDrawReport(won, from: b.deviceID)
