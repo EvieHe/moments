@@ -58,7 +58,7 @@ struct GiftGrant: Identifiable, Codable, Equatable {
     var signature: Data
 }
 
-struct DrawOutcome: Equatable {
+struct DrawOutcome: Codable, Equatable {
     var drawID: UUID
     var grantID: UUID
     var slotIndex: Int
