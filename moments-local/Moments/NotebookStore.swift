@@ -756,6 +756,8 @@ final class NotebookStore: ObservableObject {
 
     func drawVoucher(drawID: UUID, from peerID: String) throws -> DrawOutcome {
         guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        // Spending a partner's chance requires an already verified and pinned peer.
+        guard verifiedPair?.peerDeviceID == peerID else { throw MomentsDomainError.identityRequired }
         let drawn = try database.drawOne(drawID: drawID, peerID: peerID)
         refreshDomains()
         return drawn
