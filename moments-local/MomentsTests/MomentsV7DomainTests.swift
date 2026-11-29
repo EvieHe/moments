@@ -370,7 +370,6 @@ final class MomentsV7DomainTests: XCTestCase {
             identity:identity)
         let invalid = DrawOutcome(drawID:UUID(),grantID:grantID,
                                   slotIndex:1,voucherID:voucherID)
-        XCTAssertThrowsError(try issuer.recordAuthenticatedDrawReport(invalid,from:receiver))
         var pending = voucher
         pending.state = .sending
         let remoteKey = P256.Signing.PrivateKey().publicKey.rawRepresentation
@@ -379,6 +378,8 @@ final class MomentsV7DomainTests: XCTestCase {
             fingerprint:MomentsSigningIdentity.fingerprint(remoteKey),
             publicKey:remoteKey,epoch:1,verifiedAt:.now))
         try issuer.queueOutgoing(envelope,preparing:pending)
+        XCTAssertThrowsError(try issuer.recordAuthenticatedDrawReport(invalid,from:receiver),
+                             "Slot outside issuer's signed grant must be rejected")
         let outcome = DrawOutcome(drawID:UUID(),grantID:grantID,
                                   slotIndex:0,voucherID:voucherID)
         try issuer.recordAuthenticatedDrawReport(outcome,from:receiver)
