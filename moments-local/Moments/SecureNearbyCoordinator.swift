@@ -343,9 +343,10 @@ final class SecureNearbyCoordinator: NSObject, ObservableObject {
     private func queueDrawReceipt(_ outcome: DrawOutcome) {
         guard let store else { return }
         do {
-            let pending = try store.pendingOutbox()
-            if pending.contains(where: { $0.unsigned.payload.kind == .drawResult &&
-                                        $0.unsigned.payload.draw?.drawID == outcome.drawID }) { return }
+            // Accepted outbox records are retained, but excluded from pendingOutbox.
+            // Check *all* operation IDs so a reconnect cannot endlessly recreate
+            // an already ACKed draw and abort the subsequent flush.
+            if try store.hasOutgoingOperation(outcome.drawID) { return }
             let envelope = try makeEnvelope(GiftPayload(kind: .drawResult, draw: outcome),
                                             opID: outcome.drawID)
             try store.queueOutgoing(envelope)
