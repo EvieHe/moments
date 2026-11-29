@@ -606,25 +606,81 @@ struct ChanceGiftSheet: View {
 
 struct VoucherRevealSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealed = false
     let voucher: MomentVoucher
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 22) {
-                Spacer()
-                Text("抽中了这一张")
+            VStack(spacing: 27) {
+                Spacer(minLength: 25)
+                Text(revealed ? "这一张，送给你。" : "一份小小的惊喜")
                     .font(Paper.display(30))
                     .foregroundStyle(Paper.ink)
-                PaperVoucherCard(voucher: voucher)
-                Text("机会 −1 · 奖池 −1 · 积分不变")
-                    .font(Paper.display(14))
-                    .foregroundStyle(Paper.quiet)
-                Spacer()
+                    .contentTransition(.opacity)
+
+                ZStack {
+                    if revealed {
+                        PaperVoucherCard(voucher: voucher)
+                            .transition(reduceMotion ? .opacity :
+                                .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.92)),
+                                            removal: .opacity))
+                    } else {
+                        VStack(spacing: 22) {
+                            Image(systemName: "envelope")
+                                .font(.system(size: 87, weight: .ultraLight))
+                                .foregroundStyle(Paper.accent)
+                                .accessibilityHidden(true)
+                            Text("MOMENTS")
+                                .font(Paper.latin(11))
+                                .tracking(4)
+                                .foregroundStyle(Paper.quiet)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 220)
+                        .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(Paper.line, lineWidth: 0.8))
+                        .transition(.opacity)
+                        .accessibilityLabel("正在打开封套")
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 235)
+                .accessibilityElement(children: .contain)
+
+                if revealed {
+                    Button("收下") { dismiss() }
+                        .font(Paper.display(17))
+                        .foregroundStyle(Paper.canvas)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Paper.ink, in: Capsule())
+                        .buttonStyle(PaperPressStyle())
+                        .accessibilityIdentifier("gift.reveal.collect")
+                        .transition(.opacity)
+                }
+
+                Spacer(minLength: 25)
             }
-            .padding(24)
+            .padding(25)
+            .frame(maxWidth: .infinity)
             .background(Paper.background)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("收下") { dismiss() }
+                    Button("完成") { dismiss() }
+                        .foregroundStyle(Paper.quiet)
+                }
+            }
+            .task {
+                // The caller presents this only after the local draw transaction
+                // has already committed. The envelope is never a speculative win.
+                if reduceMotion {
+                    revealed = true
+                } else {
+                    try? await Task.sleep(for: .milliseconds(280))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.spring(response: 0.72, dampingFraction: 0.87)) {
+                        revealed = true
+                    }
                 }
             }
         }
