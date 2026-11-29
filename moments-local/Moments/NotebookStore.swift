@@ -303,44 +303,101 @@ final class NotebookStore: ObservableObject {
 
     // MARK: - Offline backup
 
+    /// V2 is a portable *data* backup, not an authorisation to replay consumed gifts.
+    /// No signing identity/private key or live spendable remote grant is exported.
     func makeBackup() throws -> URL {
-        var images: [String: String] = [:]
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        var images: [String:String] = [:]
         for filename in Set(entries.flatMap(\.photos)) {
-            images[filename] = try Data(contentsOf: photoURL(filename)).base64EncodedString()
+            let image = try Data(contentsOf: photoURL(filename))
+            guard image.count <= 15_000_000, UIImage(data: image) != nil else {
+                throw NotebookError.invalidBackup
+            }
+            images[filename] = image.base64EncodedString()
         }
-        let backup = NotebookBackup(version: 1, entries: snapshot.entries,
-                                    checkedDays: snapshot.checkedDays, images: images,
-                                    deletions: snapshot.deletions, checkIns: snapshot.checkIns)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Moments-" + UUID().uuidString + ".moments")
+        let previousVouchers = try database.exportRecoveryArchive(
+            kind: "voucher", as: MomentVoucher.self)
+        let previousGrants = try database.exportRecoveryArchive(
+            kind: "grant", as: GiftGrant.self)
+        let previousDraws = try database.exportRecoveryArchive(
+            kind: "draw", as: DrawOutcome.self)
+        let backup = NotebookBackupV2(
+            sourceDeviceID: deviceID,
+            entries: snapshot.entries,
+            checkedDays: snapshot.checkedDays,
+            images: images,
+            deletions: snapshot.deletions ?? [],
+            checkIns: snapshot.checkIns ?? [],
+            wishes: wishes + sharedWishes,
+            draftVouchers: vouchers.filter { $0.state == .draft && $0.issuerID == deviceID },
+            pointEvents: try database.pointEvents(),
+            archivedVouchers: vouchers.filter { $0.state != .draft } + previousVouchers,
+            archivedGrants: try database.exportGrants() + previousGrants,
+            archivedDraws: try database.listDraws() + previousDraws
+        )
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Moments-" + UUID().uuidString + ".moments")
         try Self.encoder.encode(backup).write(to: file, options: .atomic)
         return file
     }
 
-    /// Imports the v1 notebook as *data*, not as an authority over the current database.
-    /// Existing memories, checks, point events and any future signed vouchers are preserved.
-    /// Legacy v1 backups have no verifiable entitlement journal and cannot mint rewards.
+    /// Additive restore: old source images are never overwritten, and existing
+    /// wishes/points remain. V2 rights are archived but NEVER become drawable.
     func restoreBackup(from url: URL) throws {
-        guard database != nil else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
+        guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
         let data = try Data(contentsOf: url)
         guard data.count <= 160_000_000,
-              let backup = try? Self.decoder.decode(NotebookBackup.self, from: data) else {
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String:Any],
+              let version = object["version"] as? Int else {
             throw NotebookError.invalidBackup
         }
-        guard backup.version == 1 else { throw NotebookError.unsupportedBackup }
-        guard backup.entries.count <= 30_000 else { throw NotebookError.invalidBackup }
 
+        let backup: NotebookBackup
+        var v2: NotebookBackupV2?
+        if version == 1 {
+            backup = try Self.decoder.decode(NotebookBackup.self, from: data)
+        } else if version == 2 {
+            let decoded = try Self.decoder.decode(NotebookBackupV2.self, from: data)
+            guard decoded.version == 2, UUID(uuidString:decoded.sourceDeviceID) != nil,
+                  decoded.wishes.count <= 30_000,
+                  decoded.draftVouchers.count <= 20_000,
+                  decoded.pointEvents.count <= 150_000,
+                  decoded.archivedVouchers.count <= 20_000,
+                  decoded.archivedGrants.count <= 20_000,
+                  decoded.archivedDraws.count <= 40_000 else {
+                throw NotebookError.invalidBackup
+            }
+            v2 = decoded
+            backup = NotebookBackup(
+                version: 1,
+                entries: decoded.entries, checkedDays: decoded.checkedDays,
+                images: decoded.images, deletions: decoded.deletions,
+                checkIns: decoded.checkIns
+            )
+        } else {
+            throw NotebookError.unsupportedBackup
+        }
+
+        guard backup.entries.count <= 30_000,
+              backup.images.count <= 10_000,
+              backup.checkedDays.count <= 30_000 else {
+            throw NotebookError.invalidBackup
+        }
+        let sourceID = v2?.sourceDeviceID
         let existingIDs = Set(snapshot.entries.map(\.id))
         let newEntries = backup.entries.filter { !existingIDs.contains($0.id) }
         let names = Set(newEntries.flatMap(\.photos))
         guard names.count <= 10_000 else { throw NotebookError.invalidBackup }
+
         let previous = snapshot
         var createdNames: [String] = []
         var remapped: [String: String] = [:]
         do {
+            // Stage all referenced photos before the SQLite transaction.
             for name in names {
                 guard Self.validPhotoName(name), let encoded = backup.images[name],
                       let image = Data(base64Encoded: encoded),
-                      image.count <= 15_000_000, UIImage(data: image) != nil else {
+                      image.count <= 15_000_000, UIImage(data:image) != nil else {
                     throw NotebookError.missingImage
                 }
                 let newName = UUID().uuidString + ".jpg"
@@ -353,26 +410,76 @@ final class NotebookStore: ObservableObject {
                 var imported = original
                 imported.photos = original.photos.compactMap { remapped[$0] }
                 next += 1
-                // Preserve a known author. On a new device, unknown original ownership
-                // cannot be silently converted into a verified identity.
-                imported.authorDeviceID = original.authorDeviceID ?? deviceID
+                if let sourceID, original.authorDeviceID == sourceID {
+                    imported.authorDeviceID = deviceID
+                } else {
+                    imported.authorDeviceID = original.authorDeviceID ?? deviceID
+                }
                 imported.revision = next
                 snapshot.entries.append(imported)
             }
-
             var checks = snapshot.checkIns ?? []
             let importedDays = Set(backup.checkedDays)
             for day in importedDays where !checks.contains(where: { $0.deviceID == deviceID && $0.day == day }) {
                 next += 1
-                checks.append(DeviceCheckIn(deviceID: deviceID, day: day, revision: next, checked: true))
+                checks.append(DeviceCheckIn(deviceID:deviceID, day:day, revision:next, checked:true))
+            }
+            // Preserve partner's historical check-ins as read-only facts, without
+            // granting points or trusting their old device name as a paired key.
+            for historical in backup.checkIns ?? [] where historical.deviceID != sourceID &&
+                    historical.deviceID != deviceID && !checks.contains(where: { $0.key == historical.key }) {
+                checks.append(historical)
             }
             snapshot.checkIns = checks
             snapshot.checkedDays = Array(Set(snapshot.checkedDays).union(importedDays))
+            let existingDeleted = Set((snapshot.deletions ?? []).map(\.id))
+            let tombstones = (backup.deletions ?? []).filter { !existingDeleted.contains($0.id) }
+            snapshot.deletions = (snapshot.deletions ?? []) + tombstones
             snapshot.counter = next
-            snapshot.linkedPeerID = nil // Old backup partner ID is never trusted.
-            do { try persist() }
-            catch { snapshot = previous; throw error }
+            snapshot.linkedPeerID = nil
+
+            var ownWishes: [MomentWish] = []
+            var foreignWishes: [MomentWish] = []
+            var drafts: [MomentVoucher] = []
+            var pointHistory: [SQLiteNotebookDatabase.PointRecord] = []
+            if let v2 {
+                for var wish in v2.wishes {
+                    if wish.ownerID == sourceID {
+                        wish.ownerID = deviceID
+                        ownWishes.append(wish)
+                    } else {
+                        foreignWishes.append(wish)
+                    }
+                }
+                for var draft in v2.draftVouchers {
+                    guard draft.issuerID == sourceID, draft.state == .draft,
+                          draft.receiverID == nil, draft.route == nil else {
+                        throw NotebookError.invalidBackup
+                    }
+                    draft.issuerID = deviceID
+                    drafts.append(draft)
+                }
+                pointHistory = v2.pointEvents
+                guard pointHistory.allSatisfy({
+                    (-10...10).contains($0.delta) &&
+                    ["checkin","first_memory","checkin_undo"].contains($0.kind) &&
+                    $0.eventKey.count <= 160 &&
+                    $0.day.count == 10
+                }) else { throw NotebookError.invalidBackup }
+            }
+
+            // All structured personal records, point history and frozen entitlement
+            // archives are written atomically or not at all.
+            try database.save(
+                snapshot, awards: pointHistory,
+                importedWishes: ownWishes, importedSharedWishes: foreignWishes,
+                importedDrafts: drafts,
+                archivedVouchers: v2?.archivedVouchers ?? [],
+                archivedGrants: v2?.archivedGrants ?? [],
+                archivedDraws: v2?.archivedDraws ?? []
+            )
             publish()
+            refreshDomains()
         } catch {
             snapshot = previous
             for name in createdNames { try? FileManager.default.removeItem(at: photoURL(name)) }
