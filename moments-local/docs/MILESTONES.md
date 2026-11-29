@@ -15,6 +15,8 @@
 | **M6 · MVP 验收** | 真正可双人日常使用 | 模拟器交互、两台 iPhone 正反向传输、打卡/记录得分、抽奖、兑奖、断连与备份验收结果 | 用户确认视觉与行为；核心错误关闭，才能标记 MVP 完成 | 未开始 |
 | **M7 · 增强迭代** | 在既有 App 结构上继续改善 | 更无感的物理靠近检测（若可行）、精修动画、新券模板与随机推荐 | 不推翻 MVP 的业务状态与历史数据 | 备选 |
 
+**开发前设计总评审与待确认事项：**[PRE_DEVELOPMENT_REVIEW.md](./PRE_DEVELOPMENT_REVIEW.md)。
+
 **M2 本轮实验与结果：** [M2 技术验证记录](./M2_TECH_VALIDATION.md)。
 
 M3 的五项设计交付：[D1–D5 导航](./M3_UI_DESIGN_DELIVERABLES.md)，具体包括 [D1 页面架构](./M3_D1_NAVIGATION_WIREFRAMES.md)、[D2 全量低保真](./M3_D2_ALL_SCREEN_WIREFRAMES.md)、[D3 视觉系统](./M3_D3_VISUAL_SYSTEM.md)、[D4 交互动效](./M3_D4_INTERACTIONS_MOTION.md)及 [D5 可交互模拟原型](../prototypes/m3-v7/index.html)。
