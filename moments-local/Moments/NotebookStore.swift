@@ -724,6 +724,16 @@ final class NotebookStore: ObservableObject {
         refreshDomains()
     }
 
+    @discardableResult
+    func applyVerifiedRedemptionApproval(_ envelope: SignedGiftEnvelope) throws -> Bool {
+        guard let database, verifiedPair?.peerDeviceID == envelope.unsigned.senderID else {
+            throw MomentsDomainError.identityRequired
+        }
+        let applied = try database.applyRedemptionApproval(envelope)
+        refreshDomains()
+        return applied
+    }
+
     func recordAuthenticatedDrawReport(_ outcome: DrawOutcome, from peer: String) throws {
         guard let database else { throw SQLiteNotebookDatabase.Failure.invalidLegacy }
         try database.applyDrawReport(outcome, from: peer)
