@@ -1,4 +1,4 @@
-# M2/M4 · 可行性、架构与数据协议
+# M2/M4 · 可行性、架构与数据协议（V8.2）
 设计稿，不是原生实现。基线 5ee03e6：iOS17 SwiftUI、NotebookStore @MainActor、SQLite memory/memory_photo/checkin/point_event，MemoryEntry 作者与 ID；Wish.fulfilledMemoryID 仅一个旧 ID；SecureNearbyCoordinator 使用签名 GiftPayload 与 inbox/outbox，SQLite envelope ≤3,000,000 bytes、wire frame ≤3,200,000 bytes，旧 shareMemory ≤5照片、压缩总2.5MB；备份旧 JSON 限160MB、照片15MB。不能直接沿用旧 JPEG 分享函数传 PNG/整页。
 
 ## M2 风险先证伪
@@ -8,9 +8,17 @@ M2 真机样本建议 40：人物、宠物、杯、餐食、鲜花、玻璃、�
 ## M2 连续触摸专项（P0阻断）
 Apple 官方 UIKit 长按是连续手势（began/changed/ended/cancelled）：https://developer.apple.com/documentation/uikit/uilongpressgesturerecognizer 。VisionKit subject(at:) 是异步按点查询：https://developer.apple.com/documentation/visionkit/imageanalysisinteraction/subject(at:) 。两者存在不代表系统主体拖拽能自动跨 SwiftUI sheet。比较 A 原生 VisionKit drag session 与 B 自有长按＋程序化提取（推荐 B 为可控候选），记录真实设备的同一次 touch/gesture ID。若 B 获取主体受系统交互限制，改 Vision instance mask，仍保留相同交互状态机。不要系统长按与自有拖动并行抢触摸。
 根宿主 QuickCaptureHostController/UIHostingController 外的稳定 UIView 持有识别器与全屏 overlay，整个触摸期间不 push/present/dismiss、不中途替换触摸宿主，不依赖跨 SwiftUI view 自动交接 DragGesture；以根坐标追踪指针，转换到目标/展开画布逻辑坐标。缩略图展开是宿主内状态变化，目标模型冻结；overlay 无交互、内容层按 state 更新。预分析图片、缓存 mask/缩略图；异步结果带 imageID、sessionID，cancel/ended 后不允许恢复提交；长按前分析未就绪可显示进度，释放不提交，候选可点按恢复。若原生方案无法同一次触摸，阻断连续拖拽验收，不默默降级。
-状态机：idle→preparing/pressing→lifted→dragging→targetEntered→(hoverOpening→expanded / datePicker)→dropIntent→committing→committed/failed；cancelled 从任何未提交态退出，无副作用。hover timer 绑定 session+target+generation，进入/离开及位移重置；阈值450–550ms/700ms/12pt为设计初值。expanded 必须在动画完成且用户移动至有效画布后启用精准落点，动画中释放 fallback 到原目标自动放置。新建日期未选择时 release 仅保留候选与日期选择器；选择日期后以同一 intent 提交。二指/系统中断/切后台/来电取消未提交手势，已进入 committing 的操作根据持久化结果恢复，不重新写。边缘自动滚动用 CADisplayLink，仅 expanded，松手/取消停止；坐标包含 scroll offset 和 scale。无障碍点按走相同 commit 路径。
+状态机：idle→preparing/pressing→lifted→dragging→targetEntered→(hoverOpening→expanded / datePicker)→dropIntent→committing→committed/failed；cancelled 从任何未提交态退出，无副作用。hover timer 绑定 session+target+generation，进入/离开及位移重置；阈值450–550ms/700ms/12pt为设计初值。expanded 必须在动画完成且用户移动至有效画布后启用精准落点，动画中释放仅在仍命中原目标时 fallback 自动放置；离开/跨目标重置，不锁定旧目标。新建日期未选择时 release 仅保留候选与日期选择器；选择日期后以同一 intent 提交。二指/系统中断/切后台/来电取消未提交手势，已进入 committing 的操作根据持久化结果恢复，不重新写。边缘自动滚动用 CADisplayLink，仅 expanded，松手/取消停止；坐标包含 scroll offset 和 scale。无障碍点按走相同 commit 路径。
 验收：两台支持设备至少各30次清晰主体拖拽（今天快存、最近展开落点、新建日期、取消各类），记录同一手势从提取到 release、动画中release、跨目标、日期条、小屏、滚动、系统中断。目标预分析完成后的浮起反馈≤150ms（待测）；普通素材快存反馈以真实落盘为准，期望≤500ms（不虚报）。不允许二次长按、手指跳变、意外打开系统菜单、错误目标或重复落库。飞行模式测试。模拟器/网页只能证明状态机思路，不替代真机。
  
+## M2.1 真机反馈修正：命中、呈现、事务一致
+当前 J0 的 floating.frame 中心偏离 touch.y 70pt，target(at:) 用手指坐标，导致视觉与有效区域可能不一致；当前 expanded 锁 target，opening 无条件回旧目标，endTouch 先清空浮层再 apply，皆须修复。详见 09_REAL_DEVICE_RCA.md（静态证据，尚未复现具体一次失效）。
+- StableCaptureHost 负责 root/safe area/scroll 坐标；计算 DisplayAnchor = touch + continuousOffset（靠近底栏缩减偏移，保证所有目标可达）；视觉浮层中心、目标解析、幽灵落点、精准放置同一 anchor。建议 DropHitResolver 输入不可变 hitRect/anchor/targetID、资格/当前页 revision，输出 eligibleTarget 或 canvasPreview/invalid；同一解析结果驱动高亮、dwell、release，几何不随高亮动画改变；重叠唯一确定，空白不吸附到错误目标。用 root→canvas 逆变换，考虑 scrollOffset、缩放、边缘裁剪，先计算与仓储相同的合法 rect，release 不使用未展示的临时新点或发生额外位移。
+- DropSession 区分 touchingEnded 与 presenting/committing 生命周期。opening/expanded 中退出、切换、取消及时重置 timer/动画 generation；release 只处理当前有效目标/已显示有效落点，不从 ended 隐式制造新的 canvasMoved；同一次释放最多一次 commitIntent；无命中/无主体/加载/取消给明确状态。CADisplayLink 停止不等于清空展示层；保存结果回来再完成动效/回弹。
+- QuickCaptureCoordinator 持有候选（media bytes、sourceID、sessionID）和持久化 intent（operationID、target day/pageID/expected revision、placement）；在保存中冻结相应按钮/目标，不发二次请求。失败区分 noSpace/draftExists/conflict/missingAsset/IO/unknown outcome，未知结果先查同 operation receipt，再用同 intent 重试；换目标/明确修改意图才生成新 op。媒体编码和 staging 后台执行，现有 DB 连接串行且不跨 actor 保留；通过 NotebookStore facade 调用 withJournalRepository → drop/undoDrop 或 draft command。正式快存禁止使用 JournalLiftLab.pages/collection、V7 save() 伪装落库、另建同日页。成功由持久化回执而非 UI 动效确认。
+- JournalRepository 需要补 owner-scoped 日页列表、最近更新时间（只在成功编辑/快存后刷新）、按 pageID/day 查询、持久化 operation receipt 查询；sticker library、read model 与 thumbnail cache 同源。NotebookStore 在提交成功后发布 revision 驱动的 journal read model 与现有积分/心愿刷新，CalendarScreen/MemoryCoverCarousel/日页阅读/编辑器与查看按钮读同一事实源；以 pageID+revision 缓存缩略图，失败显示真实摘要，不伪造。目标条仅显示真实已保存本人最近页，不写死日期。精确落点校验 pageID/revision，冲突保留候选提示重新放置。
+- 相机与相册复用照片预览；补 NSCameraUsageDescription、授权拒绝/无设备降级，原图尽早显示；分析失败仍可保存原图。不要把 VisionKit 原生菜单和自定义连续长按并行。原图、候选、贴纸 PNG 路径按资源限制和隐私规范处理。
+
 ## 架构
 QuickCaptureCoordinator + DropSession（稳定 UIKit 宿主、只负责手势和目标）、AutoPlacementEngine（纯函数）、JournalRepository + JournalEditorModel（主 actor、临时画布与 command stack）、MediaAssetStore（串行 actor 文件/哈希/引用）、SubjectLiftService（可注入 fake）、JournalRenderer（同一 document → 阅读/缩略图/导出，编辑手柄另层）、JournalExchangeAdapter（复用安全身份、配对、outbox/inbox）、BackupV3Adapter。现有 NotebookStore 作为公开协调入口，不平行再建一套积分/日期/心愿。SwiftUI Canvas 可用于绘制/导出但可编辑元素用可命中 View 或 UIKit bridge；统一文档坐标。优先 iOS17 API（MagnifyGesture/RotateGesture），手势会话聚合。媒体后台处理，UI 只消费状态/缓存。
  
@@ -42,6 +50,13 @@ QuickCaptureCoordinator + DropSession（稳定 UIKit 宿主、只负责手势和
 TA：协商 journalTransferV1 capability（通过新增兼容握手字段/签名 transcript；旧版未知字段兼容需真机验证）。旧版不发未知 GiftWireKind；提示「TA 更新后可接收可编辑手帐」，仍可系统图片分享。
 新增专门 signed journal transfer manifest：协议版本、transferID、kind=journalPage/sticker、sourceOwnerID、sourcePageID/stickerID、revision、dayKey、document/schema、assets[{id,sha256,bytes,dimensions,mime,chunkCount,chunkHashes}]、recipientID/pairEpoch/identity fingerprints、payloadHash、签名。只发送画布实际可见资源（照片裁切版而非隐藏完整原图；复制后只能编辑可见裁切内容），按需压缩到≤2048长边照片和≤1024长边贴纸，保持 alpha；大图原件本地保留。每块建议≤256KiB raw，签名 envelope 或 signed manifest 验证 + 块 hash，实际 encoded bytes 严格低于现有3MB/3.2MB；不将整页 JSON base64 塞入现有 GiftPayload，新增独立 wire frame kind + 独立 transfer store，保留现有签名/配对基础。传输状态：准备→等待同意→分块→校验→接收者原子写→签名ACK→发送方 delivered。接收摘要/缩略图也必须限额并确认，不自动加载远程任意路径。每次传输建议上限 25MB/80资源/200元素（超限提供选照片质量或系统导出，不静默删素材）；超限与内存风险在 M2/M5 压测调整。manifest 分配前验证数量/长度/尺寸/路径/hash/signature/recipient/capability；拒绝无效 mime/像素炸弹/非有限 transform/嵌套巨大 JSON；不信任文件名。
 重复同 transferID+hash 只恢复 missing chunks 或返回原ACK，冲突同 ID 不同 hash 拒绝；断开保留 bitmap 和签名 snapshot 及文件 pin，重新配对身份变更要求新授权；部分文件永不在库显示，失败/拒绝清理 staging（未送达状态不假成功）。接收资产引用、received snapshot、inbox accepted、receipt 持久化在同 SQLite 事务内；图片文件先验证落盘，失败回滚；ACK 丢失可由已提交 receipt 重新发送。快照不可变；新 revision 需要新 operationID。独立 TA 页可复制，不自动覆盖，远端删除不撤销已接收副本。
+ 
+## 正式路径接入与激活关卡（本轮实施主线）
+当前 J1-A/J1-B 只有显式仓储及 staging，V7 写入口/读模型/备份仍为事实源。禁止把实验搬到＋、静默启用 journal_drop 后日历仍只读 memory、或写两份事实源。按纵向可验收切片执行：
+1. 修 J0 命中/状态/反馈核心并加入回归，真实 iPhone 相册/相机/连续触摸 gate。内部 fixture 可使用隔离沙箱，但不当产品验收；设置里的实验入口从正式界面移除或仅 Debug 内部不可作为用户主入口。
+2. 在同一原生组件上完成正式＋→相机/相册→自动预览→拖入→仓储→回执→日页查看的纵向切片。开发环境用独立测试资料（真实 DB/重启），正式用户数据仍不启用。完成真实日页阅读、日历、首页、贴纸库同源读取与编辑器；保留日期/心愿上下文。
+3. 激活前完成 J1-B 整库迁移/校验、旧写入口冻结、缺图及只读详情、V3 备份/恢复、旧心愿路由。启用后以 V8 日页为唯一可编辑事实源；原始 V7 记录作为不可变来源与兼容只读；不能在有两个可写事实源时开放正式快存。失败回到未激活的旧版本并保留数据；不让用户卸载 App。原有抽奖、打卡、心愿、礼物规则不变。
+4. 真实 iPhone 覆盖安装后，从＋完成照片、贴纸直接保存与悬停精准落点，查看真实日页、关闭重开、日历/首页同步、备份恢复与旧功能回归。先把单机核心做完整，再交付双机交换；不得宣称整个 V8 完成或掩盖尚未接入的分享。
  
 ## 实施顺序与可行性关卡
 S0 端侧抠图/连续拖拽与展开 spike + 编译恢复（真机）；S1 数据 schema、迁移、草稿、积分/wish 事务；S2 自动排版/快存事务、原生画布编辑、渲染与保存，固定 fixture 与真实原生截图；S3 贴纸库、相册/相机/提取、编辑集成；S4 系统导出与 TA 传输/备份；S5 全量回归/双机。各阶段必须构建可用，不先生成一套独立视觉 App。S0 未通过不宣称 VisionKit 已可用。
