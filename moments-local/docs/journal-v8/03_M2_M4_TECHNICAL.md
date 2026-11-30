@@ -1,4 +1,4 @@
-# M2/M4 · 可行性、架构与数据协议（V8.2）
+# M2/M4 · 可行性、架构与数据协议（V8.3）
 设计稿，不是原生实现。基线 5ee03e6：iOS17 SwiftUI、NotebookStore @MainActor、SQLite memory/memory_photo/checkin/point_event，MemoryEntry 作者与 ID；Wish.fulfilledMemoryID 仅一个旧 ID；SecureNearbyCoordinator 使用签名 GiftPayload 与 inbox/outbox，SQLite envelope ≤3,000,000 bytes、wire frame ≤3,200,000 bytes，旧 shareMemory ≤5照片、压缩总2.5MB；备份旧 JSON 限160MB、照片15MB。不能直接沿用旧 JPEG 分享函数传 PNG/整页。
 
 ## M2 风险先证伪
@@ -22,6 +22,14 @@ Apple 官方 UIKit 长按是连续手势（began/changed/ended/cancelled）：ht
 ## 架构
 QuickCaptureCoordinator + DropSession（稳定 UIKit 宿主、只负责手势和目标）、AutoPlacementEngine（纯函数）、JournalRepository + JournalEditorModel（主 actor、临时画布与 command stack）、MediaAssetStore（串行 actor 文件/哈希/引用）、SubjectLiftService（可注入 fake）、JournalRenderer（同一 document → 阅读/缩略图/导出，编辑手柄另层）、JournalExchangeAdapter（复用安全身份、配对、outbox/inbox）、BackupV3Adapter。现有 NotebookStore 作为公开协调入口，不平行再建一套积分/日期/心愿。SwiftUI Canvas 可用于绘制/导出但可编辑元素用可命中 View 或 UIKit bridge；统一文档坐标。优先 iOS17 API（MagnifyGesture/RotateGesture），手势会话聚合。媒体后台处理，UI 只消费状态/缓存。
  
+## 日历读模型与 MVP 阅读路径
+基线 CalendarScreen.selectedDayMemories L310–359 仅读 store.entries(on:) 并渲染 MemoryExcerpt，body L50–53 仅挂载该区域；JournalRepository.page(day:) 已有单日本人页查询，但无公开 pageID/资产解析和 NotebookStore 联动。不得读取 JournalLiftLab 临时数组。
+- SelectedDayContent(dayKey, ownPage?, receivedPages[], memoryExcerpts[], revision, 两区独立loading/ready/empty/error) 为纯读模型，按固定民用日键查询，请求 token/dayKey 校验异步结果。查询不建页、不改草稿、不发积分。
+- 时间记事投影：历史源和 LegacyMemoryLink 保留；激活后新普通照片/文字记事采用 JournalRecordGroup(recordID,owner,day,recordedAt,mood?,elementIDs,legacyMemoryID?,revision) 或等价关系，同事务提交页面/记录组/业务结果。编辑和删除维护关联，当前列表不复活已删除图层；原始历史payload留档。单独贴纸无记录组。备份V3与迁移覆盖记录组。激活前V7仍是普通记事事实源，不以双写规避门槛。
+- 只读 JournalRenderer 优先：360×480*n 逻辑尺寸，真实 rect/scale/rotation(弧度)/数组z-order，透明PNG、照片、文字；日期区首段、完整阅读、悬停展开与缩略图共用渲染，不等待编辑器。长页分段解码，缓存 key=pageID+revision+rendererVersion+size，缺图原位占位，完整文字可达。
+- 快存回执发布真实新 revision，刷新日历内容标记（含仅贴纸）、近期目标与封面；JournalReaderRoute(dayKey,pageID,elementID?) 核对身份与归属，定位实际图层，缓存失败读真实文档；RootView 独立纸页路由，不借 focusedEntry 伪造记事。返回恢复 capture origin，时光同步选中日及月。
+- 单机 MVP 先做真实只读日页、记事并存及回执查看，再扩展复杂编辑工具；快存/悬停/反馈、迁移/备份/旧写冻结等原门槛仍有效。先隔离真实DB端到端与重启验证，再覆盖安装，不提前开放孤立V8写入。
+ 
 ## 实体与约束
 |实体|核心字段|
 |---|---|
@@ -30,6 +38,7 @@ QuickCaptureCoordinator + DropSession（稳定 UIKit 宿主、只负责手势和
 |MediaAsset|assetID UUID, sha256, byteCount, mediaType, pixelW/H, safe relative path, owner/origin, createdAt；照片 JPEG/HEIC规范化导入，贴纸 PNG alpha；同内容物理去重，逻辑对象身份分离，按引用 GC；源原图可选保存，贴纸分享不带源图。|
 |Sticker|stickerID, assetID, ownerID, originalCreatorID, sourceAssetID?（本地）、outlinePreference, createdAt, lastUsedAt, isArchived；同收藏重试去重；复制为新元素ID而非新二进制。|
 |LegacyMemoryLink|memoryID PK → pageID + element IDs/锚点，旧 ID 保留用于心愿与历史路由；归属固定；旧记录迁移完成后冻结旧编辑入口。|
+|JournalRecordGroup|recordID,ownerID,dayKey,recordedAt,mood?,elementIDs,legacyMemoryID?,revision；普通记事时间投影，同事务维护，单独贴纸无记录组，迁移和备份覆盖。|
 |JournalWishLink|wishID UNIQUE → pageID，保留 fulfilledMemoryID 兼容旧关联，新增可选 fulfilledJournalPageID（不能伪造 MemoryEntry）。一个日页可对应多个已实现心愿。|
 |QuickDropOperation|opID unique, owner/day, targetKind, elementID?, stickerID?, sourceSessionID, intentHash, status committed/undone, resultingRevision, createdAt；用于重试与撤销；提交成功记录与页同事务，重复ID不同内容拒绝。|
 |JournalDraft|owner/day unique, baseRevision, draftDoc, sessionID, updatedAt；仅本机、可恢复、不纳入首页/积分/外发；自动保存防抖约500ms并在切后台/离开尽力 flush。|
@@ -54,7 +63,7 @@ TA：协商 journalTransferV1 capability（通过新增兼容握手字段/签名
 ## 正式路径接入与激活关卡（本轮实施主线）
 当前 J1-A/J1-B 只有显式仓储及 staging，V7 写入口/读模型/备份仍为事实源。禁止把实验搬到＋、静默启用 journal_drop 后日历仍只读 memory、或写两份事实源。按纵向可验收切片执行：
 1. 修 J0 命中/状态/反馈核心并加入回归，真实 iPhone 相册/相机/连续触摸 gate。内部 fixture 可使用隔离沙箱，但不当产品验收；设置里的实验入口从正式界面移除或仅 Debug 内部不可作为用户主入口。
-2. 在同一原生组件上完成正式＋→相机/相册→自动预览→拖入→仓储→回执→日页查看的纵向切片。开发环境用独立测试资料（真实 DB/重启），正式用户数据仍不启用。完成真实日页阅读、日历、首页、贴纸库同源读取与编辑器；保留日期/心愿上下文。
+2. 在同一原生组件上完成正式＋→相机/相册→自动预览→拖入→仓储→回执→日页查看的纵向切片。开发环境用独立测试资料（真实 DB/重启），正式用户数据仍不启用。先完成真实只读日页、日历同页手帐与记事、首页和贴纸库同源读取，再接完整自由编辑器；保留日期/心愿上下文。
 3. 激活前完成 J1-B 整库迁移/校验、旧写入口冻结、缺图及只读详情、V3 备份/恢复、旧心愿路由。启用后以 V8 日页为唯一可编辑事实源；原始 V7 记录作为不可变来源与兼容只读；不能在有两个可写事实源时开放正式快存。失败回到未激活的旧版本并保留数据；不让用户卸载 App。原有抽奖、打卡、心愿、礼物规则不变。
 4. 真实 iPhone 覆盖安装后，从＋完成照片、贴纸直接保存与悬停精准落点，查看真实日页、关闭重开、日历/首页同步、备份恢复与旧功能回归。先把单机核心做完整，再交付双机交换；不得宣称整个 V8 完成或掩盖尚未接入的分享。
  
