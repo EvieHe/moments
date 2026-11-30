@@ -28,6 +28,9 @@ jobs:
       - name: Journal interaction core
         working-directory: moments-local
         run: bash Spikes/JournalCore/verify.sh
+      - name: Journal persistence fixture
+        working-directory: moments-local
+        run: bash Spikes/JournalPersistence/verify.sh
       - name: Build iOS Simulator
         working-directory: moments-local
         run: |

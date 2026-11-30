@@ -611,7 +611,10 @@ final class NotebookStore: ObservableObject {
             throw MomentsDomainError.invalidWish
         }
         wish.completed = completed
-        if !completed { wish.fulfilledMemoryID = nil }
+        if !completed {
+            wish.fulfilledMemoryID = nil
+            wish.fulfilledJournalPageID = nil
+        }
         wish.updatedAt = .now
         try saveWish(wish)
     }

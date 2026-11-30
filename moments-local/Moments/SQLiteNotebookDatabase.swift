@@ -1070,3 +1070,32 @@ extension SQLiteNotebookDatabase {
         return list
     }
 }
+
+
+// MARK: - V8.1 journal staging integration
+// Explicit opt-in only. Not called at startup or by existing V7 UI.
+// The old connection, point ledger and wish transaction are reused.
+// Caller must serialize on NotebookStore's main actor; do not retain repo.
+extension SQLiteNotebookDatabase {
+    func withJournalRepository<T>(_ body: (JournalRepository, JournalMediaStore) throws -> T) throws -> T {
+        let media = JournalMediaStore(root: photosRoot.deletingLastPathComponent()
+            .appendingPathComponent("JournalMedia", isDirectory: true))
+        let repo = JournalRepository(db: handle, owner: deviceID, verifyMedia: media.verify,
+            fulfillWish: { [unowned self] wishID, pageID in
+                guard var wish = try self.loadWishes(owner: self.deviceID).first(where: { $0.id == wishID }) else {
+                    throw MomentsDomainError.notOwner
+                }
+                if wish.completed {
+                    guard wish.fulfilledJournalPageID == pageID else { throw JournalDataError.conflict }
+                    return
+                }
+                wish.completed = true
+                wish.fulfilledJournalPageID = pageID
+                wish.updatedAt = .now
+                // saveWish uses the same connection; no nested BEGIN.
+                try self.saveWish(wish)
+            })
+        try repo.installSchema()
+        return try body(repo, media)
+    }
+}

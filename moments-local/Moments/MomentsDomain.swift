@@ -10,6 +10,7 @@ struct MomentWish: Identifiable, Codable, Equatable {
     var note: String = ""
     var completed: Bool = false
     var fulfilledMemoryID: UUID?
+    var fulfilledJournalPageID: UUID? = nil // V8.1; optional for old payloads
     var createdAt: Date = .now
     var updatedAt: Date = .now
 
