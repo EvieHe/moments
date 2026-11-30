@@ -1,4 +1,3 @@
-#if DEBUG
 import SwiftUI
 import UIKit
 import PhotosUI
@@ -385,4 +384,3 @@ final class JournalLiftLabController: UIViewController, PHPickerViewControllerDe
         } catch { status.text = error.localizedDescription }
     }
 }
-#endif

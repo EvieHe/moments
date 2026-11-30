@@ -13,81 +13,90 @@ struct NotebookSettings: View {
     @State private var confirmRestore = false
     @State private var confirmExport = false
     @State private var showingPairing = false
-    #if DEBUG
     @State private var showingJournalLab = false
-    #endif
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 31) {
-                Text("留存")
-                    .font(Paper.display(31))
-                    .foregroundStyle(Paper.ink)
-                    .padding(.top, 18)
-
-                HStack(alignment: .lastTextBaseline, spacing: 10) {
-                    Text("\(store.checkedDays.count)")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    Text("留存")
                         .font(Paper.display(31))
-                    Text("天")
-                        .font(Paper.display(16))
-                        .foregroundStyle(Paper.quiet)
-                    Spacer()
-                    if store.currentStreak() > 0 {
-                        Text("连续 \(store.currentStreak()) 天")
-                            .font(Paper.body(13))
-                            .foregroundStyle(Paper.accent)
+                        .foregroundStyle(Paper.ink)
+                        .padding(.top, 18)
+    
+                    Button { showingJournalLab = true } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            settingsRow("手帐体验（实验）", symbol: "scissors")
+                            Text("照片抠图、拖拽与悬停展开；不写入正式记录")
+                                .font(Paper.body(12))
+                                .foregroundStyle(Paper.quiet)
+                                .padding(.leading, 37)
+                        }
                     }
-                }
-                .foregroundStyle(Paper.ink)
-                Hairline()
-
-                Button { showingPairing = true } label: {
-                    settingsRow(exchange.isPaired ? "与 TA 再次连接" : "附近配对 TA", symbol: "person.2")
-                }
-
-                NavigationLink {
-                    PointHistoryScreen()
-                } label: {
-                    HStack {
-                        settingsRow("我的积分", symbol: "sparkle")
-                        Text("\(store.pointBalance)")
-                            .font(Paper.latin(16))
-                            .foregroundStyle(Paper.accent)
-                    }
-                }
-
-                Button { confirmExport = true } label: {
-                    settingsRow("导出资料备份", symbol: "square.and.arrow.up")
-                }
-                Button { showImporter = true } label: {
-                    settingsRow("导入资料备份", symbol: "arrow.down.doc")
-                }
-
-                #if DEBUG
-                Button { showingJournalLab = true } label: {
-                    settingsRow("手帐技术验证（J0）", symbol: "scissors")
-                }
-                #endif
-
-                if store.archivedEntitlementCount > 0 {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("待与 TA 核对的礼物资料：\(store.archivedEntitlementCount) 条")
-                            .font(Paper.display(14))
-                            .foregroundStyle(Paper.accent)
-                        Text("备份中的已送券和抽奖机会已安全留档，不会自动恢复为可用或可抽取；需要双方重新核验。")
-                            .font(Paper.display(13))
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.journalLab")
+    
+                    HStack(alignment: .lastTextBaseline, spacing: 10) {
+                        Text("\(store.checkedDays.count)")
+                            .font(Paper.display(31))
+                        Text("天")
+                            .font(Paper.display(16))
                             .foregroundStyle(Paper.quiet)
+                        Spacer()
+                        if store.currentStreak() > 0 {
+                            Text("连续 \(store.currentStreak()) 天")
+                                .font(Paper.body(13))
+                                .foregroundStyle(Paper.accent)
+                        }
                     }
+                    .foregroundStyle(Paper.ink)
+                    Hairline()
+    
+                    Button { showingPairing = true } label: {
+                        settingsRow(exchange.isPaired ? "与 TA 再次连接" : "附近配对 TA", symbol: "person.2")
+                    }
+    
+                    NavigationLink {
+                        PointHistoryScreen()
+                    } label: {
+                        HStack {
+                            settingsRow("我的积分", symbol: "sparkle")
+                            Text("\(store.pointBalance)")
+                                .font(Paper.latin(16))
+                                .foregroundStyle(Paper.accent)
+                        }
+                    }
+    
+                    Button { confirmExport = true } label: {
+                        settingsRow("导出资料备份", symbol: "square.and.arrow.up")
+                    }
+                    Button { showImporter = true } label: {
+                        settingsRow("导入资料备份", symbol: "arrow.down.doc")
+                    }
+    
+                    if store.archivedEntitlementCount > 0 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("待与 TA 核对的礼物资料：\(store.archivedEntitlementCount) 条")
+                                .font(Paper.display(14))
+                                .foregroundStyle(Paper.accent)
+                            Text("备份中的已送券和抽奖机会已安全留档，不会自动恢复为可用或可抽取；需要双方重新核验。")
+                                .font(Paper.display(13))
+                                .foregroundStyle(Paper.quiet)
+                        }
+                    }
+    
+                    Text("本机存储 · 旧版整本自动共享已停用")
+                        .font(Paper.body(12))
+                        .foregroundStyle(Paper.quiet)
+                        .frame(maxWidth: .infinity)
+                    Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
+                        .font(Paper.body(11))
+                        .foregroundStyle(Paper.quiet)
+                        .frame(maxWidth: .infinity)
                 }
-
-                Spacer()
-                Text("本机存储 · 旧版整本自动共享已停用")
-                    .font(Paper.body(12))
-                    .foregroundStyle(Paper.quiet)
-                    .frame(maxWidth: .infinity)
+                .padding(.horizontal, 26)
+                .padding(.bottom, 32)
             }
-            .padding(.horizontal, 26)
-            .padding(.bottom, 32)
             .watercolorPage()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -110,11 +119,9 @@ struct NotebookSettings: View {
             } message: {
                 Text("此版本的资料备份文件尚未加密，请不要分享到公共聊天或不可信的存储位置。恢复旧礼物权益仍需与 TA 核对。")
             }
-            #if DEBUG
             .fullScreenCover(isPresented: $showingJournalLab) {
                 JournalLiftLab { showingJournalLab = false }
             }
-            #endif
             .sheet(isPresented: $showingPairing) { NearbyPairingView() }
             .sheet(isPresented: $showShare) {
                 if let exportURL { SystemShare(items: [exportURL]) }

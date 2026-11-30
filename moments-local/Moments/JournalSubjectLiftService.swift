@@ -1,4 +1,3 @@
-#if DEBUG
 import UIKit
 import Vision
 import CoreImage
@@ -104,4 +103,3 @@ final class JournalSubjectLiftService {
             labels: labels, cutouts: cutouts, elapsed: ProcessInfo.processInfo.systemUptime - start)
     }
 }
-#endif
