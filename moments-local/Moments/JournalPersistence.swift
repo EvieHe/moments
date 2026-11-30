@@ -199,7 +199,8 @@ final class JournalRepository {
                 "CREATE TABLE IF NOT EXISTS journal_drop(id TEXT PRIMARY KEY,owner TEXT NOT NULL,intent BLOB NOT NULL,receipt BLOB NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS journal_commit(id TEXT PRIMARY KEY,owner TEXT NOT NULL,receipt BLOB NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS journal_legacy_record(id TEXT PRIMARY KEY,owner TEXT NOT NULL,day TEXT NOT NULL,revision INTEGER NOT NULL,doc BLOB NOT NULL)",
-                "CREATE INDEX IF NOT EXISTS journal_legacy_day ON journal_legacy_record(owner,day)"
+                "CREATE INDEX IF NOT EXISTS journal_legacy_day ON journal_legacy_record(owner,day)",
+                "CREATE TABLE IF NOT EXISTS journal_migration(owner TEXT NOT NULL,day TEXT NOT NULL,source BLOB NOT NULL,receipt BLOB NOT NULL,PRIMARY KEY(owner,day))"
             ] { try run(sql) }
             try run("INSERT OR IGNORE INTO journal_meta VALUES('schema','1')")
             guard try exists("SELECT 1 FROM journal_meta WHERE key='schema' AND value='1'", []) else { throw JournalDataError.invalid }
@@ -380,5 +381,74 @@ final class JournalRepository {
     }
     func legacy(day: String, author: String) throws -> [JournalLegacyRecord] {
         try read(JournalLegacyRecord.self, "SELECT doc FROM journal_legacy_record WHERE owner=? AND day=? ORDER BY id", [.text(author), .text(day)])
+    }
+}
+
+
+// J1-B staged migration. Live source facts are rechecked inside the same write
+// transaction. The old UI continues to read/write V7; do not activate V8 on this
+// staging data until backup, reconciliation and native rendering gates pass.
+extension JournalRepository {
+    func legacySource(day: String, author: String) throws -> [JournalLegacyRecord] {
+        guard JournalDay.valid(day), UUID(uuidString: author) != nil else { throw JournalDataError.invalid }
+        var records: [JournalLegacyRecord] = []
+        try run("SELECT id,author,event_day,revision,payload FROM memory WHERE author=? AND event_day=? ORDER BY id",
+                [.text(author), .text(day)]) { stmt in
+            guard let id = sqlite3_column_text(stmt, 0), let who = sqlite3_column_text(stmt, 1),
+                  let key = sqlite3_column_text(stmt, 2) else { throw JournalDataError.invalid }
+            records.append(JournalLegacyRecord(id: String(cString: id), owner: String(cString: who),
+                day: String(cString: key), revision: Int(sqlite3_column_int64(stmt, 3)), payload: self.bytes(stmt, 4)))
+        }
+        return records
+    }
+
+    // Returns the staged receipt only if the authoritative V7 records are
+    // still identical. No automatic overwrite of staged/edited pages.
+    func legacyMigration(day: String, author: String) throws -> JournalLegacyReceipt? {
+        var stored: (Data, Data)?
+        try run("SELECT source,receipt FROM journal_migration WHERE owner=? AND day=?", [.text(author), .text(day)]) {
+            stored = (self.bytes($0, 0), self.bytes($0, 1))
+        }
+        guard let stored else { return nil }
+        let source = try decoder.decode([JournalLegacyRecord].self, from: stored.0)
+        guard try legacySource(day: day, author: author) == source else { throw JournalDataError.conflict }
+        return try decoder.decode(JournalLegacyReceipt.self, from: stored.1)
+    }
+
+    func stageLegacy(_ plan: JournalLegacyPlan) throws -> JournalLegacyReceipt {
+        try tx {
+            guard !plan.records.isEmpty, try legacySource(day: plan.day, author: plan.owner) == plan.records,
+                  plan.links.count == plan.records.count,
+                  Set(plan.links.map(\.memoryID)) == Set(plan.records.map(\.id)) else { throw JournalDataError.conflict }
+            if let old = try legacyMigration(day: plan.day, author: plan.owner) { return old }
+            if plan.owner == owner {
+                guard try page(day: plan.day) == nil, try draft(day: plan.day) == nil else { throw JournalDataError.conflict }
+            }
+            if let p = plan.page {
+                let ids = plan.links.flatMap(\.elementIDs)
+                guard plan.owner == owner, p.owner == owner, p.day == plan.day, p.revision == 1,
+                      plan.readOnlyReason == nil, ids.count == p.elements.count,
+                      Set(ids) == Set(p.elements.map(\.id)), p.elements.allSatisfy(\.importedCopy),
+                      Set(plan.assets.map(\.key)) == Set(p.elements.compactMap(\.mediaKey)) else { throw JournalDataError.invalid }
+                for asset in plan.assets { try register(asset) }
+                try checkAssets(p)
+                try writePage(p)
+                // Migration is not new creation: intentionally no award(), wish mutation or collection.
+            } else {
+                guard plan.readOnlyReason != nil, plan.assets.isEmpty,
+                      plan.links.allSatisfy({ $0.elementIDs.isEmpty }) else { throw JournalDataError.invalid }
+            }
+            // Preserve exact source records independently of the mutable V7 index.
+            let receipt = JournalLegacyReceipt(owner: plan.owner, day: plan.day,
+                pageID: plan.page?.id, links: plan.links, readOnlyReason: plan.readOnlyReason)
+            try run("INSERT INTO journal_migration VALUES(?,?,?,?)", [.text(plan.owner), .text(plan.day),
+                .blob(try encoder.encode(plan.records)), .blob(try encoder.encode(receipt))])
+            return receipt
+        }
+    }
+
+    func stagedLegacySource(day: String, author: String) throws -> [JournalLegacyRecord] {
+        try read([JournalLegacyRecord].self, "SELECT source FROM journal_migration WHERE owner=? AND day=?",
+                 [.text(author), .text(day)]).first ?? []
     }
 }
