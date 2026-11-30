@@ -115,5 +115,35 @@ try check(count("SELECT COUNT(*) FROM pragma_foreign_key_check") == 0, "foreign 
 sqlite3_close(db); db = open(); try sql("PRAGMA foreign_keys=ON"); r = repo(); try r.installSchema()
 try check(r.drop(a) == first && r.page(day: today)?.elements.contains(txt) == true, "persistent restart and retry")
 try check(count("SELECT SUM(delta) FROM point_event") == 3, "persistent reward remains unique")
+// J1-B staged conversion against actual SQLite repository, not a separate schema.
+let legacyDay = "2026-11-28"
+let source = try r.legacySource(day: legacyDay, author: owner)
+let item = JournalLegacyItem(record: source[0], createdAt: now, text: "原始记录",
+    mood: "calm", photos: [photo, nil])
+let plan = try JournalLegacyPlanner.make(items: [item], owner: owner, day: legacyDay, zone: zone.identifier, editable: true)
+let migrated = try r.stageLegacy(plan)
+try check(r.page(day: legacyDay)?.elements.map(\.kind) == [.text, .photo, .text], "migration real page layers")
+try check(migrated.links.first?.missingPhotoPositions == [1] && migrated.pageID == r.page(day: legacyDay)?.id, "missing photo and link")
+let regenerated = try JournalLegacyPlanner.make(items: [item], owner: owner, day: legacyDay, zone: zone.identifier, editable: true)
+try check(r.stageLegacy(regenerated) == migrated, "migration retry returns same receipt")
+try check(r.stagedLegacySource(day: legacyDay, author: owner) == source && count("SELECT COUNT(*) FROM memory") == 2, "migration preserves source")
+try check(count("SELECT SUM(delta) FROM point_event") == 3, "migration never rewards")
+let peerRecords = try r.legacySource(day: legacyDay, author: peer)
+let peerItem = JournalLegacyItem(record: peerRecords[0], createdAt: now, text: "TA", mood: nil, photos: [nil])
+let readOnly = try JournalLegacyPlanner.make(items: [peerItem], owner: peer, day: legacyDay, zone: zone.identifier, editable: false)
+let peerReceipt = try r.stageLegacy(readOnly)
+try check(peerReceipt.pageID == nil && peerReceipt.readOnlyReason != nil && r.stagedLegacySource(day: legacyDay, author: peer) == peerRecords, "peer read-only preserved")
+try sql("UPDATE memory SET revision=8 WHERE id='\(legacy)'")
+try fails(.conflict, "stale V7 source rejected") { _ = try r.stageLegacy(plan) }
+try check(r.page(day: legacyDay)?.id == migrated.pageID, "stale source does not overwrite")
+let otherDay = "2026-11-27", otherID = UUID().uuidString
+try sql("INSERT INTO memory VALUES('\(otherID)','\(owner)','\(otherDay)',1,X'7B7D')")
+let otherRecords = try r.legacySource(day: otherDay, author: owner)
+let otherItem = JournalLegacyItem(record: otherRecords[0], createdAt: now, text: "未迁移", mood: nil, photos: [])
+let otherPlan = try JournalLegacyPlanner.make(items: [otherItem], owner: owner, day: otherDay, zone: zone.identifier, editable: true)
+try sql("CREATE TRIGGER fail_migration BEFORE INSERT ON journal_migration BEGIN SELECT RAISE(ABORT,'injected'); END;")
+try fails(nil, "migration receipt failure rolls back whole page") { _ = try r.stageLegacy(otherPlan) }
+try check(r.page(day: otherDay) == nil && r.legacyMigration(day: otherDay, author: owner) == nil, "no half migrated page")
+try sql("DROP TRIGGER fail_migration")
 sqlite3_close(db)
 print("\(checks)/\(checks) passed")

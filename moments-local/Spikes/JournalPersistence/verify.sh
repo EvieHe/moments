@@ -10,5 +10,5 @@ if [[ "$(uname)" == Linux ]]; then
   printf 'module SQLite3 [system] { header "%s/sqlite3.h" link "sqlite3" export * }\n' "$include" > "$bin/SQLite3/module.modulemap"
   flags=(-I "$bin/SQLite3")
 fi
-swiftc ${flags[@]+"${flags[@]}"} ../../Moments/JournalInteractionCore.swift ../../Moments/JournalPersistence.swift main.swift -lsqlite3 -o "$bin/check"
+swiftc ${flags[@]+"${flags[@]}"} ../../Moments/JournalInteractionCore.swift ../../Moments/JournalPersistence.swift ../../Moments/JournalLegacyPlanner.swift main.swift -lsqlite3 -o "$bin/check"
 "$bin/check"
