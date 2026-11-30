@@ -13,6 +13,9 @@ struct NotebookSettings: View {
     @State private var confirmRestore = false
     @State private var confirmExport = false
     @State private var showingPairing = false
+    #if DEBUG
+    @State private var showingJournalLab = false
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -60,6 +63,12 @@ struct NotebookSettings: View {
                     settingsRow("导入资料备份", symbol: "arrow.down.doc")
                 }
 
+                #if DEBUG
+                Button { showingJournalLab = true } label: {
+                    settingsRow("手帐技术验证（J0）", symbol: "scissors")
+                }
+                #endif
+
                 if store.archivedEntitlementCount > 0 {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("待与 TA 核对的礼物资料：\(store.archivedEntitlementCount) 条")
@@ -101,6 +110,11 @@ struct NotebookSettings: View {
             } message: {
                 Text("此版本的资料备份文件尚未加密，请不要分享到公共聊天或不可信的存储位置。恢复旧礼物权益仍需与 TA 核对。")
             }
+            #if DEBUG
+            .fullScreenCover(isPresented: $showingJournalLab) {
+                JournalLiftLab { showingJournalLab = false }
+            }
+            #endif
             .sheet(isPresented: $showingPairing) { NearbyPairingView() }
             .sheet(isPresented: $showShare) {
                 if let exportURL { SystemShare(items: [exportURL]) }
