@@ -62,15 +62,13 @@ struct CalendarScreen: View {
         .watercolorPage()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedDay)
         .task(id: store.journalRevision) {
-            if store.journalAcceptanceEnabled {
-                do {
-                    let updated = try store.journal { repo, _ in try repo.pages() }
-                    let existingIDs = Set(journals.map(\.id))
-                    let current = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
-                    journals = journals.compactMap { current[$0.id] } + updated.filter { !existingIDs.contains($0.id) }.shuffled()
-                } catch {
-                    store.message = "首页手帐读取失败，仍可在日历中按日期重试。"
-                }
+            do {
+                let updated = try store.journal { repo, _ in try repo.pages() }
+                let existingIDs = Set(journals.map(\.id))
+                let current = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
+                journals = journals.compactMap { current[$0.id] } + updated.filter { !existingIDs.contains($0.id) }.shuffled()
+            } catch {
+                store.message = "首页手帐读取失败，仍可在日历中按日期重试。"
             }
         }
         .sheet(item: $focusedJournal) { JournalReading(page: $0) }
@@ -377,9 +375,7 @@ struct CalendarScreen: View {
                 }
             }
 
-            if store.journalAcceptanceEnabled {
-                CalendarJournal(day: JournalDay.key(selectedDay))
-            }
+            CalendarJournal(day: JournalDay.key(selectedDay))
 
             if dayEntries.isEmpty && !journalDays.contains(JournalDay.key(selectedDay)) {
                 Text("尚未记录")

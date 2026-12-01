@@ -254,8 +254,7 @@ struct EntryDetail: View {
                 }
             }
             .fullScreenCover(item: $preview) { item in
-                if store.journalAcceptanceEnabled,
-                   let data = try? Data(contentsOf: store.photoURL(item.filename), options: .mappedIfSafe),
+                if let data = try? Data(contentsOf: store.photoURL(item.filename), options: .mappedIfSafe),
                    let image = UIImage(data: data) {
                     JournalCaptureWorkspace(
                         source: CapturePhoto(data: data, image: image),

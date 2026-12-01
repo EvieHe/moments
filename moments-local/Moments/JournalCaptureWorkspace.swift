@@ -112,15 +112,10 @@ struct JournalCaptureWorkspace: View {
             let content = workspace(size: proxy.size)
                 .coordinateSpace(name: "capture")
                 .onPreferenceChange(CaptureFrames.self) { frames = $0 }
-            if store.journalAcceptanceEnabled {
-                CaptureTouchHost(content: content, canBegin: canBegin, touch: touch,
-                                 scroll: scrollVelocity)
-            } else {
-                content
-            }
+            CaptureTouchHost(content: content, canBegin: canBegin, touch: touch,
+                             scroll: scrollVelocity)
         }
         .task {
-            guard store.journalAcceptanceEnabled else { return }
             analyzer.analyze(source.data) { result in
                 analysis = result
                 if let point = pendingSubject {
@@ -255,10 +250,8 @@ struct JournalCaptureWorkspace: View {
             }
             Spacer()
             if screen == .photo {
-                if store.journalAcceptanceEnabled {
-                    icon("book.closed", label: "手帐") {
-                        if let recent { open(recent) } else { showList() }
-                    }
+                icon("book.closed", label: "手帐") {
+                    if let recent { open(recent) } else { showList() }
                 }
                 if let saveSource {
                     Button("保存") {
@@ -323,10 +316,8 @@ struct JournalCaptureWorkspace: View {
                     heldZoom = sourceZoom
                 }
                 .accessibilityActions {
-                    if store.journalAcceptanceEnabled {
-                        Button("提取照片主体") {
-                            lift(at: CGPoint(x: 0.5, y: 0.5), continuing: false, accessible: true)
-                        }
+                    Button("提取照片主体") {
+                        lift(at: CGPoint(x: 0.5, y: 0.5), continuing: false, accessible: true)
                     }
                 }
                 .clipped()
