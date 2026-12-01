@@ -1,4 +1,4 @@
-# M2/M4 · 可行性、架构与数据协议（V8.3）
+# M2/M4 · 可行性、架构与数据协议（V8.4）
 设计稿，不是原生实现。基线 5ee03e6：iOS17 SwiftUI、NotebookStore @MainActor、SQLite memory/memory_photo/checkin/point_event，MemoryEntry 作者与 ID；Wish.fulfilledMemoryID 仅一个旧 ID；SecureNearbyCoordinator 使用签名 GiftPayload 与 inbox/outbox，SQLite envelope ≤3,000,000 bytes、wire frame ≤3,200,000 bytes，旧 shareMemory ≤5照片、压缩总2.5MB；备份旧 JSON 限160MB、照片15MB。不能直接沿用旧 JPEG 分享函数传 PNG/整页。
 
 ## M2 风险先证伪
@@ -16,11 +16,17 @@ Apple 官方 UIKit 长按是连续手势（began/changed/ended/cancelled）：ht
 - StableCaptureHost 负责 root/safe area/scroll 坐标；计算 DisplayAnchor = touch + continuousOffset（靠近底栏缩减偏移，保证所有目标可达）；视觉浮层中心、目标解析、幽灵落点、精准放置同一 anchor。建议 DropHitResolver 输入不可变 hitRect/anchor/targetID、资格/当前页 revision，输出 eligibleTarget 或 canvasPreview/invalid；同一解析结果驱动高亮、dwell、release，几何不随高亮动画改变；重叠唯一确定，空白不吸附到错误目标。用 root→canvas 逆变换，考虑 scrollOffset、缩放、边缘裁剪，先计算与仓储相同的合法 rect，release 不使用未展示的临时新点或发生额外位移。
 - DropSession 区分 touchingEnded 与 presenting/committing 生命周期。opening/expanded 中退出、切换、取消及时重置 timer/动画 generation；release 只处理当前有效目标/已显示有效落点，不从 ended 隐式制造新的 canvasMoved；同一次释放最多一次 commitIntent；无命中/无主体/加载/取消给明确状态。CADisplayLink 停止不等于清空展示层；保存结果回来再完成动效/回弹。
 - QuickCaptureCoordinator 持有候选（media bytes、sourceID、sessionID）和持久化 intent（operationID、target day/pageID/expected revision、placement）；在保存中冻结相应按钮/目标，不发二次请求。失败区分 noSpace/draftExists/conflict/missingAsset/IO/unknown outcome，未知结果先查同 operation receipt，再用同 intent 重试；换目标/明确修改意图才生成新 op。媒体编码和 staging 后台执行，现有 DB 连接串行且不跨 actor 保留；通过 NotebookStore facade 调用 withJournalRepository → drop/undoDrop 或 draft command。正式快存禁止使用 JournalLiftLab.pages/collection、V7 save() 伪装落库、另建同日页。成功由持久化回执而非 UI 动效确认。
-- JournalRepository 需要补 owner-scoped 日页列表、最近更新时间（只在成功编辑/快存后刷新）、按 pageID/day 查询、持久化 operation receipt 查询；sticker library、read model 与 thumbnail cache 同源。NotebookStore 在提交成功后发布 revision 驱动的 journal read model 与现有积分/心愿刷新，CalendarScreen/MemoryCoverCarousel/日页阅读/编辑器与查看按钮读同一事实源；以 pageID+revision 缓存缩略图，失败显示真实摘要，不伪造。目标条仅显示真实已保存本人最近页，不写死日期。精确落点校验 pageID/revision，冲突保留候选提示重新放置。
+- JournalRepository 需要补 owner-scoped 日页列表、最近更新时间（只在成功编辑/快存后刷新）、按 pageID/day 查询、持久化 operation receipt 查询；sticker library、read model 与 thumbnail cache 同源。NotebookStore 在提交成功后发布 revision 驱动的 journal read model 与现有积分/心愿刷新，CalendarScreen/MemoryCoverCarousel/日页阅读/编辑器与查看按钮读同一事实源；以 pageID+revision 缓存缩略图，失败显示真实摘要，不伪造。列表读取真实本人日页（今天、最近、历史分页），不写死日期。精确落点校验 pageID/revision，冲突保留候选提示重新放置。
 - 相机与相册复用照片预览；补 NSCameraUsageDescription、授权拒绝/无设备降级，原图尽早显示；分析失败仍可保存原图。不要把 VisionKit 原生菜单和自定义连续长按并行。原图、候选、贴纸 PNG 路径按资源限制和隐私规范处理。
 
+## M2.2 CaptureWorkspace（替代旧目标条）
+- @MainActor 会话协调器持有 sessionID、originRoute、sourcePhotoID/index/mediaRef、sourceRecordDraftID、photoViewport、candidateID/mediaRef/analysisGeneration、lastJournalID/day、journalViewport、selectedElementID、pendingOperationID。源记录与目标页草稿独立；临时源图/候选 pin 与正式媒体/草稿引用独立，关闭只释放会话引用。重启恢复已落盘草稿，未持久化候选不可恢复须提示；正式保存不随会话清理。
+- 状态 record→photo→lifting→minimizing→journalList(candidateDocked/dragging)→hoverOpening→canvasDrop→committing→editor/error；photo↔list/editor 恢复上下文。UIKit稳定root持有手势/浮层与照片共享几何；不能在活跃触摸中 push/sheet 替换宿主。原图大rect→小照片rect，保持sourceID/比例，贴纸始终root坐标，过渡稳定且用户真实移动才启用目标命中；release无效停靠候选，不写入。列表分页稳定排序(updatedAt desc,dayKey desc,pageID)，冻结行ID/顺序，边缘滚动更新可见几何；仅本人可写，今日虚拟空项。target/ghost/释放同一锚点与合法位置。
+- tap/drag/precise 共用 use case：校验target/pageID/revision、媒体stage、repo.drop或draft command→真实receipt→publish read model→editorRoute(pageID,day,elementID,revision)。有草稿只追加草稿；普通放置已提交，新编辑以回执revision建草稿。回图flush草稿、保留viewport/selection/会话undo；失败不丢内容。opID幂等，未知结果查回执再重试。重复提取同一素材媒体可复用，每次明确放置独立elementID。
+- 原记录保存独立：激活后 JournalRecordGroup+JournalPage 同事务、源记录ID幂等，在最新revision上追加，不覆盖已保存贴纸；已有草稿明确冲突处理。原图取消/失败不回滚独立贴纸；已保存源照片再次查看不重复记事。保持V8.3日期双区、迁移/备份/冻结约束。此次完整单机交付需基本真实编辑和照片往返，不以只读展示或实验替代。
+ 
 ## 架构
-QuickCaptureCoordinator + DropSession（稳定 UIKit 宿主、只负责手势和目标）、AutoPlacementEngine（纯函数）、JournalRepository + JournalEditorModel（主 actor、临时画布与 command stack）、MediaAssetStore（串行 actor 文件/哈希/引用）、SubjectLiftService（可注入 fake）、JournalRenderer（同一 document → 阅读/缩略图/导出，编辑手柄另层）、JournalExchangeAdapter（复用安全身份、配对、outbox/inbox）、BackupV3Adapter。现有 NotebookStore 作为公开协调入口，不平行再建一套积分/日期/心愿。SwiftUI Canvas 可用于绘制/导出但可编辑元素用可命中 View 或 UIKit bridge；统一文档坐标。优先 iOS17 API（MagnifyGesture/RotateGesture），手势会话聚合。媒体后台处理，UI 只消费状态/缓存。
+CaptureWorkspaceCoordinator + QuickCaptureCoordinator + DropSession（稳定 UIKit 宿主、只负责手势和目标）、AutoPlacementEngine（纯函数）、JournalRepository + JournalEditorModel（主 actor、临时画布与 command stack）、MediaAssetStore（串行 actor 文件/哈希/引用）、SubjectLiftService（可注入 fake）、JournalRenderer（同一 document → 阅读/缩略图/导出，编辑手柄另层）、JournalExchangeAdapter（复用安全身份、配对、outbox/inbox）、BackupV3Adapter。现有 NotebookStore 作为公开协调入口，不平行再建一套积分/日期/心愿。SwiftUI Canvas 可用于绘制/导出但可编辑元素用可命中 View 或 UIKit bridge；统一文档坐标。优先 iOS17 API（MagnifyGesture/RotateGesture），手势会话聚合。媒体后台处理，UI 只消费状态/缓存。
  
 ## 日历读模型与 MVP 阅读路径
 基线 CalendarScreen.selectedDayMemories L310–359 仅读 store.entries(on:) 并渲染 MemoryExcerpt，body L50–53 仅挂载该区域；JournalRepository.page(day:) 已有单日本人页查询，但无公开 pageID/资产解析和 NotebookStore 联动。不得读取 JournalLiftLab 临时数组。
@@ -63,7 +69,7 @@ TA：协商 journalTransferV1 capability（通过新增兼容握手字段/签名
 ## 正式路径接入与激活关卡（本轮实施主线）
 当前 J1-A/J1-B 只有显式仓储及 staging，V7 写入口/读模型/备份仍为事实源。禁止把实验搬到＋、静默启用 journal_drop 后日历仍只读 memory、或写两份事实源。按纵向可验收切片执行：
 1. 修 J0 命中/状态/反馈核心并加入回归，真实 iPhone 相册/相机/连续触摸 gate。内部 fixture 可使用隔离沙箱，但不当产品验收；设置里的实验入口从正式界面移除或仅 Debug 内部不可作为用户主入口。
-2. 在同一原生组件上完成正式＋→相机/相册→自动预览→拖入→仓储→回执→日页查看的纵向切片。开发环境用独立测试资料（真实 DB/重启），正式用户数据仍不启用。先完成真实只读日页、日历同页手帐与记事、首页和贴纸库同源读取，再接完整自由编辑器；保留日期/心愿上下文。
+2. 在同一原生组件上完成正式＋→原记录→点击照片预览→提取→缩小照片/列表→点选或拖入→仓储→回执→编辑与原图往返的纵向切片。开发环境用独立测试资料（真实 DB/重启），正式用户数据仍不启用。先完成真实只读日页、日历同页手帐与记事、首页和贴纸库同源读取，再接完整自由编辑器；保留日期/心愿上下文。
 3. 激活前完成 J1-B 整库迁移/校验、旧写入口冻结、缺图及只读详情、V3 备份/恢复、旧心愿路由。启用后以 V8 日页为唯一可编辑事实源；原始 V7 记录作为不可变来源与兼容只读；不能在有两个可写事实源时开放正式快存。失败回到未激活的旧版本并保留数据；不让用户卸载 App。原有抽奖、打卡、心愿、礼物规则不变。
 4. 真实 iPhone 覆盖安装后，从＋完成照片、贴纸直接保存与悬停精准落点，查看真实日页、关闭重开、日历/首页同步、备份恢复与旧功能回归。先把单机核心做完整，再交付双机交换；不得宣称整个 V8 完成或掩盖尚未接入的分享。
  
