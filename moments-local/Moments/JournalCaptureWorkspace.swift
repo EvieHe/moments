@@ -45,7 +45,7 @@ struct JournalCaptureWorkspace: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let source: CapturePhoto
-    let saveSource: () -> Bool
+    let saveSource: (() -> Bool)?
     let close: () -> Void
 
     @State private var screen = Screen.photo
@@ -260,10 +260,12 @@ struct JournalCaptureWorkspace: View {
                         if let recent { open(recent) } else { showList() }
                     }
                 }
-                Button("保存") {
-                    if !saveSource() { alert = "原记录保存失败，请重试。" }
+                if let saveSource {
+                    Button("保存") {
+                        if !saveSource() { alert = "原记录保存失败，请重试。" }
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
                 }
-                .frame(minWidth: 44, minHeight: 44)
             } else {
                 if let page = activePage {
                     Text(page.day).font(Paper.display(18))

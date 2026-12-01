@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MemoryExcerpt: View {
     let entry: MemoryEntry
@@ -253,7 +254,17 @@ struct EntryDetail: View {
                 }
             }
             .fullScreenCover(item: $preview) { item in
-                PhotoLightbox(filename: item.filename)
+                if store.journalAcceptanceEnabled,
+                   let data = try? Data(contentsOf: store.photoURL(item.filename), options: .mappedIfSafe),
+                   let image = UIImage(data: data) {
+                    JournalCaptureWorkspace(
+                        source: CapturePhoto(data: data, image: image),
+                        saveSource: nil,
+                        close: { preview = nil }
+                    )
+                } else {
+                    PhotoLightbox(filename: item.filename)
+                }
             }
             .sheet(isPresented: $showingPair) { NearbyPairingView() }
             .sheet(isPresented: $isEditing) {
