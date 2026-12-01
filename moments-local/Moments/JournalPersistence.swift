@@ -77,12 +77,19 @@ enum JournalDay {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
     static func valid(_ key: String) -> Bool {
-        guard key.utf8.count == 10 else { return false }
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian); f.timeZone = TimeZone(secondsFromGMT: 0)
-        f.dateFormat = "yyyy-MM-dd"; f.isLenient = false
-        guard let date = f.date(from: key) else { return false }
-        return f.string(from: date) == key
+        localDate(key, zone: TimeZone(secondsFromGMT: 0)!) != nil
+    }
+
+    static func localDate(_ key: String, zone: TimeZone = .current) -> Date? {
+        guard key.utf8.count == 10 else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.isLenient = false
+        guard let date = formatter.date(from: key), formatter.string(from: date) == key else { return nil }
+        return date
     }
 }
 
@@ -101,6 +108,7 @@ struct JournalQuickDrop: Codable, Equatable {
     let expectedRevision: Int? // mandatory for precise placement, 0 = new page
     let sourceSession: UUID
     var expectedPageID: UUID? = nil
+    var draftSession: UUID? = nil
 }
 
 struct JournalDropReceipt: Codable, Equatable {
@@ -110,6 +118,7 @@ struct JournalDropReceipt: Codable, Equatable {
     let element: JournalElement?
     let revision: Int?
     var undone: Bool = false
+    var inDraft: Bool? = nil
 }
 
 struct JournalCommitReceipt: Codable, Equatable {
@@ -118,6 +127,7 @@ struct JournalCommitReceipt: Codable, Equatable {
     let day: String
     let pageID: UUID
     let revision: Int
+    var removed: Bool? = nil
 }
 
 struct JournalLegacyRecord: Codable, Equatable {
@@ -191,6 +201,7 @@ final class JournalRepository {
             for sql in [
                 "CREATE TABLE IF NOT EXISTS journal_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS journal_page(id TEXT PRIMARY KEY,owner TEXT NOT NULL,day TEXT NOT NULL,revision INTEGER NOT NULL,doc BLOB NOT NULL,UNIQUE(owner,day))",
+                "CREATE TABLE IF NOT EXISTS journal_page_activity(owner TEXT NOT NULL,day TEXT NOT NULL,updated REAL NOT NULL,PRIMARY KEY(owner,day))",
                 "CREATE TABLE IF NOT EXISTS journal_media(id TEXT PRIMARY KEY,doc BLOB NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS journal_page_asset(page_id TEXT NOT NULL REFERENCES journal_page(id) ON DELETE CASCADE,element_id TEXT NOT NULL,asset_id TEXT NOT NULL REFERENCES journal_media(id) ON DELETE RESTRICT,PRIMARY KEY(page_id,element_id))",
                 "CREATE TABLE IF NOT EXISTS journal_sticker(owner TEXT NOT NULL,asset_id TEXT NOT NULL REFERENCES journal_media(id) ON DELETE RESTRICT,archived INTEGER NOT NULL DEFAULT 0,last_used REAL NOT NULL,PRIMARY KEY(owner,asset_id))",
@@ -211,6 +222,20 @@ final class JournalRepository {
     }
     func draft(day: String) throws -> JournalDraft? {
         try read(JournalDraft.self, "SELECT doc FROM journal_draft WHERE owner=? AND day=?", [.text(owner), .text(day)]).first
+    }
+    func pages() throws -> [JournalPage] {
+        try read(JournalPage.self, """
+            SELECT p.doc FROM journal_page p
+            LEFT JOIN journal_page_activity a ON a.owner=p.owner AND a.day=p.day
+            WHERE p.owner=? ORDER BY a.updated DESC,p.day DESC
+            """, [.text(owner)])
+    }
+    func drafts() throws -> [JournalDraft] {
+        try read(JournalDraft.self, "SELECT doc FROM journal_draft WHERE owner=? ORDER BY day DESC", [.text(owner)])
+    }
+    func dropReceipt(_ id: UUID) throws -> JournalDropReceipt? {
+        try read(JournalDropReceipt.self, "SELECT receipt FROM journal_drop WHERE id=? AND owner=?",
+                 [.text(id.uuidString), .text(owner)]).first
     }
     private func media(_ key: String) throws -> JournalMedia? {
         try read(JournalMedia.self, "SELECT doc FROM journal_media WHERE id=?", [.text(key)]).first
@@ -233,6 +258,10 @@ final class JournalRepository {
         guard p.valid, p.owner == owner, !p.elements.isEmpty else { throw JournalDataError.invalid }
         try run("INSERT INTO journal_page VALUES(?,?,?,?,?) ON CONFLICT(owner,day) DO UPDATE SET revision=excluded.revision,doc=excluded.doc WHERE journal_page.id=excluded.id", [.text(p.id.uuidString), .text(owner), .text(p.day), .int(p.revision), .blob(try encoder.encode(p))])
         guard sqlite3_changes(db) == 1 else { throw JournalDataError.conflict }
+        try run("""
+            INSERT INTO journal_page_activity VALUES(?,?,?)
+            ON CONFLICT(owner,day) DO UPDATE SET updated=excluded.updated
+            """, [.text(owner), .text(p.day), .int(Int(now().timeIntervalSince1970 * 1000))])
         try run("DELETE FROM journal_page_asset WHERE page_id=?", [.text(p.id.uuidString)])
         for e in p.elements { if let key = e.mediaKey { try run("INSERT INTO journal_page_asset VALUES(?,?,?)", [.text(p.id.uuidString), .text(e.id.uuidString), .text(key)]) } }
     }
@@ -255,33 +284,48 @@ final class JournalRepository {
                 guard previous.0 == intent else { throw JournalDataError.conflict }
                 return try decoder.decode(JournalDropReceipt.self, from: previous.1)
             }
+            var targetDraft: JournalDraft?
             if let day = request.day {
                 guard JournalDay.valid(day), day <= today else { throw JournalDataError.invalid }
-                guard try draft(day: day) == nil else { throw JournalDataError.draftExists }
+                targetDraft = try draft(day: day)
+                guard targetDraft?.session == request.draftSession else {
+                    if request.draftSession == nil { throw JournalDataError.draftExists }
+                    throw JournalDataError.conflict
+                }
             } else {
-                guard request.media.kind == .sticker, request.point == nil, request.expectedRevision == nil, request.expectedPageID == nil else { throw JournalDataError.invalid }
+                guard request.media.kind == .sticker, request.point == nil, request.expectedRevision == nil, request.expectedPageID == nil,
+                      request.draftSession == nil else { throw JournalDataError.invalid }
             }
             try register(request.media)
-            if request.media.kind == .sticker { try collect(request.media) }
+            if request.media.kind == .sticker && targetDraft == nil { try collect(request.media) }
             let receipt: JournalDropReceipt
             if let day = request.day {
                 let existing = try page(day: day)
-                var p = existing ?? JournalPage(id: UUID(), owner: owner, day: day, originZone: zone.identifier, revision: 0)
+                var p = targetDraft?.page ?? existing ?? JournalPage(id: UUID(), owner: owner, day: day, originZone: zone.identifier, revision: 0)
                 guard p.elements.count < 200, p.revision < Int.max else { throw JournalDataError.noSpace }
                 guard let size = JournalAutoPlacement.size(aspect: CGFloat(request.media.width) / CGFloat(request.media.height), longEdge: request.media.kind == .photo ? 240 : 120) else { throw JournalDataError.invalid }
                 let rect: CGRect
                 if let point = request.point {
-                    guard request.expectedPageID == existing?.id, request.expectedRevision == p.revision, point.x.isFinite, point.y.isFinite,
-                          CGRect(x: 0, y: 0, width: 360, height: p.height).contains(point) else { throw JournalDataError.conflict }
-                    rect = CGRect(x: min(360 - size.width, max(0, point.x - size.width / 2)), y: min(p.height - size.height, max(0, point.y - size.height / 2)), width: size.width, height: size.height)
+                    guard request.expectedPageID == (targetDraft?.page.id ?? existing?.id), request.expectedRevision == p.revision, point.x.isFinite, point.y.isFinite,
+                          let placed = JournalAutoPlacement.preciseRect(at: point, size: size, pageHeight: p.height)
+                    else { throw JournalDataError.conflict }
+                    rect = placed
                 } else {
                     guard request.expectedRevision == nil, request.expectedPageID == nil, let placement = JournalAutoPlacement.place(size: size, pageHeight: p.height, occupied: p.elements.map(\.occupied)) else { throw JournalDataError.noSpace }
                     p.height = placement.pageHeight; rect = placement.rect
                 }
                 let element = JournalElement(id: UUID(), kind: request.media.kind == .sticker ? .sticker : .photo, mediaKey: request.media.key, rect: rect)
-                p.elements.append(element); p.revision += 1
-                try writePage(p); try award(day: day)
-                receipt = JournalDropReceipt(operation: request.id, day: day, pageID: p.id, element: element, revision: p.revision)
+                p.elements.append(element)
+                if var draft = targetDraft {
+                    draft.page = p
+                    try writeDraft(draft)
+                } else {
+                    p.revision += 1
+                    try writePage(p)
+                    try award(day: day)
+                }
+                receipt = JournalDropReceipt(operation: request.id, day: day, pageID: p.id,
+                    element: element, revision: p.revision, inDraft: targetDraft == nil ? nil : true)
             } else { receipt = JournalDropReceipt(operation: request.id, day: nil, pageID: nil, element: nil, revision: nil) }
             try run("INSERT INTO journal_drop VALUES(?,?,?,?)", [.text(request.id.uuidString), .text(owner), .blob(intent), .blob(try encoder.encode(receipt))])
             return receipt
@@ -303,28 +347,35 @@ final class JournalRepository {
     }
     func saveDraft(_ draft: JournalDraft, assets: [JournalMedia] = []) throws {
         try tx {
-            let p = draft.page
-            guard p.owner == owner, p.valid, p.day <= today, p.revision == draft.baseRevision else { throw JournalDataError.invalid }
-            let current = try page(day: p.day)
-            guard (current?.revision ?? 0) == draft.baseRevision, current == nil || current?.id == p.id else { throw JournalDataError.conflict }
-            if let old = try self.draft(day: p.day), old.session != draft.session { throw JournalDataError.conflict }
             for asset in assets { try register(asset) }
-            try checkAssets(p)
-            try run("INSERT INTO journal_draft VALUES(?,?,?) ON CONFLICT(owner,day) DO UPDATE SET doc=excluded.doc", [.text(owner), .text(p.day), .blob(try encoder.encode(draft))])
-            try run("DELETE FROM journal_draft_asset WHERE owner=? AND day=?", [.text(owner), .text(p.day)])
-            for key in Set(p.elements.compactMap(\.mediaKey)) { try run("INSERT INTO journal_draft_asset VALUES(?,?,?)", [.text(owner), .text(p.day), .text(key)]) }
+            try writeDraft(draft)
         }
     }
-    func commitDraft(day: String, session: UUID, operation: UUID) throws -> JournalCommitReceipt {
+    private func writeDraft(_ draft: JournalDraft) throws {
+        let p = draft.page
+        guard p.owner == owner, p.valid, p.day <= today, p.revision == draft.baseRevision else { throw JournalDataError.invalid }
+        let current = try page(day: p.day)
+        guard (current?.revision ?? 0) == draft.baseRevision, current == nil || current?.id == p.id else { throw JournalDataError.conflict }
+        if let old = try self.draft(day: p.day), old.session != draft.session { throw JournalDataError.conflict }
+        try checkAssets(p)
+        try run("INSERT INTO journal_draft VALUES(?,?,?) ON CONFLICT(owner,day) DO UPDATE SET doc=excluded.doc", [.text(owner), .text(p.day), .blob(try encoder.encode(draft))])
+        try run("DELETE FROM journal_draft_asset WHERE owner=? AND day=?", [.text(owner), .text(p.day)])
+        for key in Set(p.elements.compactMap(\.mediaKey)) {
+            try run("INSERT INTO journal_draft_asset VALUES(?,?,?)", [.text(owner), .text(p.day), .text(key)])
+        }
+    }
+    func commitDraft(day: String, session: UUID, operation: UUID, removeEmptyPage: Bool = false) throws -> JournalCommitReceipt {
         try tx {
             if let old = try read(JournalCommitReceipt.self, "SELECT receipt FROM journal_commit WHERE id=? AND owner=?", [.text(operation.uuidString), .text(owner)]).first {
-                guard old.day == day, old.session == session else { throw JournalDataError.conflict }
+                guard old.day == day, old.session == session, (old.removed == true) == removeEmptyPage else { throw JournalDataError.conflict }
                 return old
             }
             guard let draft = try draft(day: day), draft.session == session else { throw JournalDataError.conflict }
             var p = draft.page
             let existing = try page(day: day)
-            guard p.owner == owner, p.valid, !p.elements.isEmpty, p.day == day,
+            guard p.owner == owner, p.valid, p.day == day,
+                  removeEmptyPage == p.elements.isEmpty,
+                  !removeEmptyPage || (existing != nil && draft.wishID == nil),
                   p.revision == draft.baseRevision, (existing?.revision ?? 0) == draft.baseRevision,
                   existing == nil || existing?.id == p.id, p.revision < Int.max else { throw JournalDataError.conflict }
             try checkAssets(p)
@@ -333,11 +384,16 @@ final class JournalRepository {
                 try collect(asset)
             }
             p.revision += 1
-            try writePage(p)
-            if p.elements.contains(where: { !$0.importedCopy }) { try award(day: day) }
-            if let wish = draft.wishID { try fulfillWish(wish, p.id) }
+            if removeEmptyPage {
+                try run("DELETE FROM journal_page WHERE id=? AND owner=?", [.text(p.id.uuidString), .text(owner)])
+            } else {
+                try writePage(p)
+                if p.elements.contains(where: { !$0.importedCopy }) { try award(day: day) }
+                if let wish = draft.wishID { try fulfillWish(wish, p.id) }
+            }
             try run("DELETE FROM journal_draft WHERE owner=? AND day=?", [.text(owner), .text(day)])
-            let receipt = JournalCommitReceipt(operation: operation, session: session, day: day, pageID: p.id, revision: p.revision)
+            let receipt = JournalCommitReceipt(operation: operation, session: session, day: day,
+                pageID: p.id, revision: p.revision, removed: removeEmptyPage ? true : nil)
             try run("INSERT INTO journal_commit VALUES(?,?,?)", [.text(operation.uuidString), .text(owner), .blob(try encoder.encode(receipt))])
             return receipt
         }

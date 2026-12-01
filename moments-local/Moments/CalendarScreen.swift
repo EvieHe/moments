@@ -5,6 +5,9 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Binding var selectedDay: Date
+    @State private var journals: [JournalPage] = []
+    @State private var focusedJournal: JournalPage?
+    private var journalDays: Set<String> { Set(journals.map(\.day)) }
     @Binding var focusedEntry: MemoryEntry?
     @Binding var showingNearby: Bool
     @Binding var showingSettings: Bool
@@ -58,6 +61,24 @@ struct CalendarScreen: View {
         .scrollIndicators(.hidden)
         .watercolorPage()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedDay)
+        .task(id: store.journalRevision) {
+            if store.journalAcceptanceEnabled {
+                do {
+                    let updated = try store.journal { repo, _ in try repo.pages() }
+                    let existingIDs = Set(journals.map(\.id))
+                    let current = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
+                    journals = journals.compactMap { current[$0.id] } + updated.filter { !existingIDs.contains($0.id) }.shuffled()
+                } catch {
+                    store.message = "首页手帐读取失败，仍可在日历中按日期重试。"
+                }
+            }
+        }
+        .sheet(item: $focusedJournal) { JournalReading(page: $0) }
+        .onChange(of: selectedDay) { _, day in
+            if !Calendar.current.isDate(month, equalTo: day, toGranularity: .month) {
+                month = Calendar.current.notebookMonthStart(day)
+            }
+        }
         .onAppear { capsuleOrder = TimeCapsuleSelection.shuffledIDs(from: store.entries) }
         .onChange(of: store.entries.map(\.id)) { _ in
             capsuleOrder = TimeCapsuleSelection.shuffledIDs(from: store.entries)
@@ -72,7 +93,25 @@ struct CalendarScreen: View {
     private var cover: some View {
         // Time is the emotional first screen, not another view of the selected
         // calendar month. Old memories and photo-less entries belong here too.
-        if !timeCapsule.isEmpty {
+        if !journals.isEmpty {
+            CoverCarousel(count: min(8, journals.count), presentingDetail: focusedJournal != nil,
+                          label: { "手帐 \(journals[$0].day)" },
+                          open: { index in
+                              let journal = journals[index]
+                              if let date = JournalDay.localDate(journal.day) { selectedDay = date }
+                              focusedJournal = journal
+                          }) { index, width, height, primary in
+                VStack(spacing: 5) {
+                    JournalPaper(page: journals[index], width: min(width - 16, (height - 43) * 0.75),
+                                 media: store.journalMedia, preview: true)
+                        .accessibilityHidden(true)
+                    Text(journals[index].day).font(Paper.latin(13)).foregroundStyle(Paper.quiet)
+                }
+                .frame(width: width, height: height)
+                .watercolorSurface(radius: 16, tone: .cream)
+                .shadow(color: Paper.ink.opacity(primary ? 0.14 : 0.06), radius: primary ? 12 : 6, y: 4)
+            }
+        } else if !timeCapsule.isEmpty {
             MemoryCoverCarousel(entries: timeCapsule, focusedEntry: $focusedEntry)
                 .id(timeCapsule.map(\.id))
         } else {
@@ -219,7 +258,7 @@ struct CalendarScreen: View {
                         Image(systemName: "checkmark")
                             .font(.system(size: 8, weight: .semibold))
                             .foregroundStyle(Paper.accent)
-                    } else if !dayEntries.isEmpty {
+                    } else if !dayEntries.isEmpty || journalDays.contains(JournalDay.key(date)) {
                         CalendarPaintShape()
                             .fill(Paper.paintBorder)
                             .frame(width: 5, height: 5)
@@ -338,7 +377,11 @@ struct CalendarScreen: View {
                 }
             }
 
-            if dayEntries.isEmpty {
+            if store.journalAcceptanceEnabled {
+                CalendarJournal(day: JournalDay.key(selectedDay))
+            }
+
+            if dayEntries.isEmpty && !journalDays.contains(JournalDay.key(selectedDay)) {
                 Text("尚未记录")
                     .font(Paper.display(16))
                     .foregroundStyle(Paper.quiet)

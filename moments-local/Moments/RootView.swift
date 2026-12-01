@@ -41,6 +41,11 @@ struct NotebookRoot: View {
 
             navigation
         }
+        .onChange(of: store.journalRevision) { _, _ in
+            if let day = store.journalPreferredDay, let date = JournalDay.localDate(day) {
+                selectedDay = date
+            }
+        }
         .sheet(isPresented: $creating) {
             EntryEditor(entry: nil, initialDate: .now) // Global + always records today; calendar-specific entry retains its date.
         }

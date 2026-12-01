@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import AVFoundation
 
 struct EntryEditor: View {
     @EnvironmentObject private var store: NotebookStore
@@ -17,6 +18,10 @@ struct EntryEditor: View {
     @State private var newPhotos: [Data] = []
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var isImporting = false
+
+    @State private var preview: CapturePhoto?
+    @State private var camera = false
+    @State private var savedFromPreview = false
 
     init(entry: MemoryEntry?, initialDate: Date, fulfillingWishID: UUID? = nil) {
         self.entry = entry
@@ -106,13 +111,7 @@ struct EntryEditor: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("保存") {
-                        do {
-                            try store.save(text: text, date: date, mood: mood,
-                                           keepingPhotos: keptPhotos, newPhotos: newPhotos,
-                                           editing: entry, fulfilling: fulfillingWishID)
-                            NotebookFeedback.success()
-                            dismiss()
-                        } catch { store.message = error.localizedDescription }
+                        if saveRecord() { dismiss() }
                     }
                     .foregroundStyle(Paper.accent)
                     .fontWeight(.semibold)
@@ -127,6 +126,27 @@ struct EntryEditor: View {
                 }
             }
         }
+        .fullScreenCover(item: $preview, onDismiss: {
+            if savedFromPreview { dismiss() }
+        }) { photo in
+            JournalCaptureWorkspace(source: photo, saveSource: {
+                guard saveRecord() else { return false }
+                savedFromPreview = true
+                preview = nil
+                return true
+            }, close: { preview = nil })
+            .environmentObject(store)
+        }
+        .fullScreenCover(isPresented: $camera) {
+            RecordCamera { image in
+                camera = false
+                if let image, let data = Self.downsampleJPEG(image),
+                   keptPhotos.count + newPhotos.count < 5 {
+                    newPhotos.append(data)
+                }
+            }
+            .ignoresSafeArea()
+        }
         .onChange(of: pickerItems) { _, items in
             guard !items.isEmpty else { return }
             Task {
@@ -136,29 +156,77 @@ struct EntryEditor: View {
         }
     }
 
+    private func saveRecord() -> Bool {
+        do {
+            try store.save(text: text, date: date, mood: mood, keepingPhotos: keptPhotos,
+                           newPhotos: newPhotos, editing: entry, fulfilling: fulfillingWishID)
+            NotebookFeedback.success()
+            return true
+        } catch {
+            store.message = error.localizedDescription
+            return false
+        }
+    }
+
+    private func showPhoto(_ data: Data?) {
+        guard let data, let image = UIImage(data: data) else {
+            store.message = "无法读取这张照片。"
+            return
+        }
+        textFocused = false
+        preview = CapturePhoto(data: data, image: image)
+    }
+
+    private func takePhoto() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            store.message = "当前设备无法拍照，可从相册选择。"
+            return
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            camera = true
+        case .notDetermined:
+            Task { @MainActor in
+                if await AVCaptureDevice.requestAccess(for: .video) { camera = true }
+                else { store.message = "可以在系统设置允许相机访问，或从相册选择。" }
+            }
+        default:
+            store.message = "可以在系统设置允许相机访问，或从相册选择。"
+        }
+    }
+
     private var photoPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !keptPhotos.isEmpty || !newPhotos.isEmpty {
                 selectedPhotoStrip
             }
-            PhotosPicker(selection: $pickerItems,
-                         maxSelectionCount: max(1, 5 - keptPhotos.count - newPhotos.count),
-                         matching: .images) {
-                HStack(spacing: 10) {
-                    Image(systemName: "photo.badge.plus")
-                        .font(.system(size: 18, weight: .ultraLight))
-                    Text("添加照片")
-                        .font(Paper.display(16))
-                    if isImporting { ProgressView().padding(.leading, 6) }
-                    Spacer()
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .light))
+            HStack(spacing: 12) {
+                PhotosPicker(selection: $pickerItems,
+                             maxSelectionCount: max(1, 5 - keptPhotos.count - newPhotos.count),
+                             matching: .images) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "photo.badge.plus")
+                            .font(.system(size: 18, weight: .ultraLight))
+                        Text("添加照片")
+                            .font(Paper.display(16))
+                        if isImporting { ProgressView().padding(.leading, 6) }
+                        Spacer()
+                        Image(systemName: "plus")
+                            .font(.system(size: 13, weight: .light))
+                    }
+                    .foregroundStyle(Paper.ink)
+                    .padding(18)
+                    .watercolorSurface(radius: 12)
                 }
-                .foregroundStyle(Paper.ink)
-                .padding(18)
-                .watercolorSurface(radius: 12)
+                .buttonStyle(.plain)
+                Button(action: takePhoto) {
+                    Image(systemName: "camera")
+                        .frame(width: 52, height: 52)
+                        .watercolorSurface(radius: 12)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("拍照")
             }
-            .buttonStyle(.plain)
             .disabled(isImporting || keptPhotos.count + newPhotos.count >= 5)
         }
     }
@@ -171,6 +239,8 @@ struct EntryEditor: View {
                         LocalPhoto(filename: name, corner: 4)
                             .frame(width: 135, height: 156)
                             .clipped()
+                    } onOpen: {
+                        showPhoto(try? Data(contentsOf: store.photoURL(name)))
                     } onRemove: {
                         removeKeptPhoto(name)
                     }
@@ -188,6 +258,8 @@ struct EntryEditor: View {
                         }
                         .frame(width: 135, height: 156)
                         .clipped()
+                    } onOpen: {
+                        if newPhotos.indices.contains(index) { showPhoto(newPhotos[index]) }
                     } onRemove: {
                         removeNewPhoto(index)
                     }
@@ -212,8 +284,11 @@ struct EntryEditor: View {
     }
 
     private func photoThumb<Content: View>(@ViewBuilder content: () -> Content,
+                                           onOpen: @escaping () -> Void,
                                            onRemove: @escaping () -> Void) -> some View {
-        content()
+        Button(action: onOpen, label: content)
+            .buttonStyle(.plain)
+            .accessibilityLabel("查看照片")
             .overlay(alignment: .topTrailing) {
                 Button(action: onRemove) {
                     Image(systemName: "xmark")
@@ -255,5 +330,32 @@ struct EntryEditor: View {
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
         return resized.jpegData(compressionQuality: 0.83)
+    }
+}
+
+private struct RecordCamera: UIViewControllerRepresentable {
+    let finish: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let finish: (UIImage?) -> Void
+
+        init(finish: @escaping (UIImage?) -> Void) { self.finish = finish }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { finish(nil) }
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            finish(info[.originalImage] as? UIImage)
+        }
     }
 }

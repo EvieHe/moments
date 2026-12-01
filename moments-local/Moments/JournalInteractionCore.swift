@@ -59,7 +59,7 @@ struct JournalDropSession {
         defer { phase = .ended }
         switch phase {
         case .opening:
-            if case .page(let day) = target { return .automatic(day) }
+            if hit == target, case .page(let day) = target { return .automatic(day) }
         case .expanded:
             if case .page(let day) = target {
                 if movedInCanvas, let canvas { return .precise(day, canvas) }
@@ -92,6 +92,13 @@ struct JournalAutoPlacement {
         guard aspect.isFinite, aspect > 0, longEdge.isFinite, longEdge > 0, longEdge <= width - 2 * margin else { return nil }
         return aspect >= 1 ? CGSize(width: longEdge, height: longEdge / aspect)
             : CGSize(width: longEdge * aspect, height: longEdge)
+    }
+
+    static func preciseRect(at point: CGPoint, size: CGSize, pageHeight: CGFloat) -> CGRect? {
+        guard CGRect(x: 0, y: 0, width: width, height: pageHeight).contains(point) else { return nil }
+        return CGRect(x: min(width - size.width, max(0, point.x - size.width / 2)),
+                      y: min(pageHeight - size.height, max(0, point.y - size.height / 2)),
+                      width: size.width, height: size.height)
     }
 
     static func place(size: CGSize, pageHeight: CGFloat, occupied: [CGRect]) -> Result? {

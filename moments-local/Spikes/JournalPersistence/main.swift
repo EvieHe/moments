@@ -86,6 +86,16 @@ try r.saveDraft(draft)
 try check(r.draft(day: today) == draft && r.page(day: today)?.elements.count == 2, "draft isolated from published page")
 try fails(.draftExists, "quick drop protects draft") { _ = try r.drop(request()) }
 try fails(.conflict, "second edit session rejected") { try r.saveDraft(JournalDraft(session: UUID(), baseRevision: draft.baseRevision, page: draftPage)) }
+var draftDrop = request()
+draftDrop.draftSession = draft.session
+let staged = try r.drop(draftDrop)
+try check(staged.inDraft == true && r.draft(day: today)?.page.elements.count == 4 &&
+          r.page(day: today)?.elements.count == 2 && r.stickers().isEmpty,
+          "explicit draft drop appends without publishing or collecting")
+try check(r.dropReceipt(draftDrop.id) == staged && r.drop(draftDrop) == staged &&
+          r.draft(day: today)?.page.elements.count == 4, "draft insertion receipt is idempotent")
+try check(r.pages().map(\.day) == [today] && repo(peer).pages().isEmpty,
+          "list is owner scoped and excludes drafts")
 let operation = UUID(); let committed = try r.commitDraft(day: today, session: draft.session, operation: operation)
 try check(r.draft(day: today) == nil && r.page(day: today)?.elements.contains(txt) == true, "draft commit atomically publishes")
 try check(r.commitDraft(day: today, session: draft.session, operation: operation) == committed, "draft commit replay")

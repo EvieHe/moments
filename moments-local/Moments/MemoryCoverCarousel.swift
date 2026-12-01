@@ -23,9 +23,12 @@ enum MemoryCoverPresentation {
 /// A tactile cover carousel for actual memories: swipe turns the page, a
 /// deliberate tap opens a record. Its photo, captions and rounded shape all
 /// share one explicit geometry, so scaled-to-fill photos cannot enlarge the card.
-struct MemoryCoverCarousel: View {
-    let entries: [MemoryEntry]
-    @Binding var focusedEntry: MemoryEntry?
+struct CoverCarousel<Card: View>: View {
+    let count: Int
+    let presentingDetail: Bool
+    let label: (Int) -> String
+    let open: (Int) -> Void
+    @ViewBuilder let card: (Int, CGFloat, CGFloat, Bool) -> Card
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,8 +46,8 @@ struct MemoryCoverCarousel: View {
     }
 
     private var autoEnabled: Bool {
-        entries.count > 1 && !paused && !dragging && !reduceMotion && !voiceOver
-            && scenePhase == .active && focusedEntry == nil
+        count > 1 && !paused && !dragging && !reduceMotion && !voiceOver
+            && scenePhase == .active && !presentingDetail
     }
 
     var body: some View {
@@ -56,11 +59,9 @@ struct MemoryCoverCarousel: View {
                 let spread = min(geometry.size.width * 0.34, 122)
 
                 ZStack {
-                    ForEach(entries.indices, id: \.self) { index in
+                    ForEach(0..<count, id: \.self) { index in
                         let distance = relativeDistance(index)
-                        coverCard(entries[index],
-                                  width: cardWidth, height: cardHeight,
-                                  isPrimary: distance == 0)
+                        card(index, cardWidth, cardHeight, distance == 0)
                             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .onTapGesture {
                                 // A swipe is never an instruction to open a detail.
@@ -69,7 +70,7 @@ struct MemoryCoverCarousel: View {
                                 lastManualAction = .now
                                 if distance == 0 {
                                     NotebookFeedback.softImpact()
-                                    focusedEntry = entries[index]
+                                    open(index)
                                 } else {
                                     change(by: distance, userInitiated: true)
                                 }
@@ -90,11 +91,11 @@ struct MemoryCoverCarousel: View {
                             .zIndex(Double(3 - abs(distance)))
                             .allowsHitTesting(abs(distance) <= 1)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(MemoryCoverPresentation.spokenSummary(for: entries[index]))
+                            .accessibilityLabel(label(index))
                             .accessibilityAddTraits(.isButton)
                             .accessibilityAction {
                                 if distance == 0 {
-                                    focusedEntry = entries[index]
+                                    open(index)
                                 } else {
                                     change(by: distance, userInitiated: true)
                                 }
@@ -110,10 +111,10 @@ struct MemoryCoverCarousel: View {
             // clipped to its rounded card, not this outer carousel viewport.
             .frame(height: cardHeight + 35)
 
-            if entries.count > 1 {
+            if count > 1 {
                 HStack(spacing: 8) {
                     Spacer()
-                    ForEach(entries.indices, id: \.self) { index in
+                    ForEach(0..<count, id: \.self) { index in
                         Button {
                             let distance = relativeDistance(index)
                             if distance != 0 { change(by: distance, userInitiated: true) }
@@ -157,8 +158,66 @@ struct MemoryCoverCarousel: View {
                 }
             }
         }
-        .onChange(of: entries.count) { _ in
-            if active >= entries.count { active = max(entries.count - 1, 0) }
+        .onChange(of: count) { _ in
+            if active >= count { active = max(count - 1, 0) }
+        }
+    }
+
+    private func relativeDistance(_ index: Int) -> Int {
+        guard count > 0 else { return 0 }
+        let distance = (index - active + count) % count
+        return distance > count / 2 ? distance - count : distance
+    }
+
+    private var horizontalSwipe: some Gesture {
+        DragGesture(minimumDistance: 14)
+            .onChanged { value in
+                let x = value.translation.width
+                let y = value.translation.height
+                guard abs(x) > abs(y) * 1.4 else { return }
+                dragging = true
+                dragX = min(max(x, -95), 95)
+            }
+            .onEnded { value in
+                let x = value.translation.width
+                let y = value.translation.height
+                let horizontal = abs(x) > 14 && abs(x) > abs(y) * 1.4
+                // Prevent a Button-like accidental detail opening on touch-up,
+                // including a short swipe below the page-turn threshold.
+                if horizontal { lastSwipeAt = .now }
+                dragging = false
+                if horizontal && abs(x) > 52 {
+                    change(by: x < 0 ? 1 : -1, userInitiated: true)
+                }
+                withAnimation(reduceMotion ? nil :
+                              .spring(response: 0.36, dampingFraction: 0.86)) {
+                    dragX = 0
+                }
+            }
+    }
+
+    private func change(by amount: Int, userInitiated: Bool) {
+        guard count > 0 else { return }
+        if userInitiated {
+            lastManualAction = .now
+            NotebookFeedback.selection()
+        }
+        withAnimation(reduceMotion ? nil :
+                      .spring(response: 0.63, dampingFraction: 0.88)) {
+            active = (active + amount % count + count) % count
+        }
+    }
+}
+
+struct MemoryCoverCarousel: View {
+    let entries: [MemoryEntry]
+    @Binding var focusedEntry: MemoryEntry?
+
+    var body: some View {
+        CoverCarousel(count: entries.count, presentingDetail: focusedEntry != nil,
+                      label: { MemoryCoverPresentation.spokenSummary(for: entries[$0]) },
+                      open: { focusedEntry = entries[$0] }) { index, width, height, primary in
+            coverCard(entries[index], width: width, height: height, isPrimary: primary)
         }
     }
 
@@ -254,51 +313,5 @@ struct MemoryCoverCarousel: View {
         }
         .shadow(color: Paper.ink.opacity(isPrimary ? 0.14 : 0.06),
                 radius: isPrimary ? 14 : 8, y: isPrimary ? 8 : 4)
-    }
-
-    private func relativeDistance(_ index: Int) -> Int {
-        let count = entries.count
-        guard count > 0 else { return 0 }
-        let distance = (index - active + count) % count
-        return distance > count / 2 ? distance - count : distance
-    }
-
-    private var horizontalSwipe: some Gesture {
-        DragGesture(minimumDistance: 14)
-            .onChanged { value in
-                let x = value.translation.width
-                let y = value.translation.height
-                guard abs(x) > abs(y) * 1.4 else { return }
-                dragging = true
-                dragX = min(max(x, -95), 95)
-            }
-            .onEnded { value in
-                let x = value.translation.width
-                let y = value.translation.height
-                let horizontal = abs(x) > 14 && abs(x) > abs(y) * 1.4
-                // Prevent a Button-like accidental detail opening on touch-up,
-                // including a short swipe below the page-turn threshold.
-                if horizontal { lastSwipeAt = .now }
-                dragging = false
-                if horizontal && abs(x) > 52 {
-                    change(by: x < 0 ? 1 : -1, userInitiated: true)
-                }
-                withAnimation(reduceMotion ? nil :
-                              .spring(response: 0.36, dampingFraction: 0.86)) {
-                    dragX = 0
-                }
-            }
-    }
-
-    private func change(by amount: Int, userInitiated: Bool) {
-        guard !entries.isEmpty else { return }
-        if userInitiated {
-            lastManualAction = .now
-            NotebookFeedback.selection()
-        }
-        withAnimation(reduceMotion ? nil :
-                      .spring(response: 0.63, dampingFraction: 0.88)) {
-            active = (active + amount % entries.count + entries.count) % entries.count
-        }
     }
 }

@@ -12,6 +12,10 @@ final class NotebookStore: ObservableObject {
     @Published private(set) var verifiedPair: MomentsPairTrust?
     @Published var message: String?
 
+    let journalAcceptanceEnabled: Bool
+    @Published private(set) var journalRevision = 0
+    private(set) var journalPreferredDay: String?
+
     let deviceID: String
     var linkedPeerID: String? { snapshot.linkedPeerID }
 
@@ -24,7 +28,8 @@ final class NotebookStore: ObservableObject {
     var pointHistory: [SQLiteNotebookDatabase.PointRecord] { (try? database?.pointEvents()) ?? [] }
     var archivedEntitlementCount: Int { (try? database?.archivedEntitlementCount()) ?? 0 }
 
-    init(rootURL: URL? = nil) {
+    init(rootURL: URL? = nil, journalAcceptanceEnabled: Bool = false) {
+        self.journalAcceptanceEnabled = journalAcceptanceEnabled && rootURL != nil
         let base = rootURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Moments", isDirectory: true)
         imagesRoot = base.appendingPathComponent("Photos", isDirectory: true)
@@ -142,6 +147,22 @@ final class NotebookStore: ObservableObject {
             day = previous
         }
         return count
+    }
+
+    func journal<T>(_ body: (JournalRepository, JournalMediaStore) throws -> T) throws -> T {
+        guard journalAcceptanceEnabled, let database else { throw JournalDataError.invalid }
+        return try database.withJournalRepository(body)
+    }
+
+    func journalChanged(preferredDay: String? = nil) {
+        journalPreferredDay = preferredDay
+        journalRevision += 1
+        refreshDomains()
+    }
+
+    var journalMedia: JournalMediaStore {
+        JournalMediaStore(root: imagesRoot.deletingLastPathComponent()
+            .appendingPathComponent("JournalMedia", isDirectory: true))
     }
 
     func photoURL(_ filename: String) -> URL {

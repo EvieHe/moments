@@ -13,7 +13,6 @@ struct NotebookSettings: View {
     @State private var confirmRestore = false
     @State private var confirmExport = false
     @State private var showingPairing = false
-    @State private var showingJournalLab = false
 
     var body: some View {
         NavigationStack {
@@ -23,18 +22,6 @@ struct NotebookSettings: View {
                         .font(Paper.display(31))
                         .foregroundStyle(Paper.ink)
                         .padding(.top, 18)
-    
-                    Button { showingJournalLab = true } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            settingsRow("手帐体验（实验）", symbol: "scissors")
-                            Text("照片抠图、拖拽与悬停展开；不写入正式记录")
-                                .font(Paper.body(12))
-                                .foregroundStyle(Paper.quiet)
-                                .padding(.leading, 37)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.journalLab")
     
                     HStack(alignment: .lastTextBaseline, spacing: 10) {
                         Text("\(store.checkedDays.count)")
@@ -118,9 +105,6 @@ struct NotebookSettings: View {
                 }
             } message: {
                 Text("此版本的资料备份文件尚未加密，请不要分享到公共聊天或不可信的存储位置。恢复旧礼物权益仍需与 TA 核对。")
-            }
-            .fullScreenCover(isPresented: $showingJournalLab) {
-                JournalLiftLab { showingJournalLab = false }
             }
             .sheet(isPresented: $showingPairing) { NearbyPairingView() }
             .sheet(isPresented: $showShare) {
