@@ -129,7 +129,7 @@ struct EntryEditor: View {
         .fullScreenCover(item: $preview, onDismiss: {
             if savedFromPreview { dismiss() }
         }) { photo in
-            JournalCaptureWorkspace(source: photo, saveSource: {
+            JournalCaptureWorkspace(source: photo, recordDate: date, saveSource: {
                 guard saveRecord() else { return false }
                 savedFromPreview = true
                 preview = nil

@@ -258,6 +258,7 @@ struct EntryDetail: View {
                    let image = UIImage(data: data) {
                     JournalCaptureWorkspace(
                         source: CapturePhoto(data: data, image: image),
+                        recordDate: entry?.date ?? .now,
                         saveSource: nil,
                         close: { preview = nil }
                     )
