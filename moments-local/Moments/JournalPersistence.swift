@@ -447,7 +447,25 @@ final class JournalRepository {
 // J1-B staged migration. Live source facts are rechecked inside the same write
 // transaction. The old UI continues to read/write V7; do not activate V8 on this
 // staging data until backup, reconciliation and native rendering gates pass.
+struct JournalLegacyGroup: Equatable {
+    let author: String
+    let day: String
+}
+
 extension JournalRepository {
+    func legacySourceGroups() throws -> [JournalLegacyGroup] {
+        var groups: [JournalLegacyGroup] = []
+        try run("SELECT DISTINCT author,event_day FROM memory ORDER BY event_day,author") { stmt in
+            guard let author = sqlite3_column_text(stmt, 0), let day = sqlite3_column_text(stmt, 1)
+            else { throw JournalDataError.invalid }
+            let group = JournalLegacyGroup(author: String(cString: author), day: String(cString: day))
+            guard UUID(uuidString: group.author) != nil, JournalDay.valid(group.day)
+            else { throw JournalDataError.invalid }
+            groups.append(group)
+        }
+        return groups
+    }
+
     func legacySource(day: String, author: String) throws -> [JournalLegacyRecord] {
         guard JournalDay.valid(day), UUID(uuidString: author) != nil else { throw JournalDataError.invalid }
         var records: [JournalLegacyRecord] = []

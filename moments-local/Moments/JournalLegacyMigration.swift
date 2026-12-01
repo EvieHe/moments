@@ -10,6 +10,22 @@ struct JournalLegacyMigration {
     let photosRoot: URL
     let localOwner: String
 
+    /// Resumable staging. Each group commits independently, so retrying after an
+    /// interruption reuses its receipt and verifies that the V7 source still matches.
+    func stageAll(now: Date = .now, zone: TimeZone = .current) throws -> [JournalLegacyReceipt] {
+        let groups = try repository.legacySourceGroups()
+        let receipts = try groups.map { group in
+            try stage(day: group.day, author: group.author, now: now, zone: zone)
+        }
+
+        guard try repository.legacySourceGroups() == groups else { throw JournalDataError.conflict }
+        for (group, receipt) in zip(groups, receipts) {
+            guard try repository.legacyMigration(day: group.day, author: group.author) == receipt
+            else { throw JournalDataError.conflict }
+        }
+        return receipts
+    }
+
     func stage(day: String, author: String, now: Date = .now, zone: TimeZone = .current) throws -> JournalLegacyReceipt {
         if let existing = try repository.legacyMigration(day: day, author: author) { return existing }
         let records = try repository.legacySource(day: day, author: author)

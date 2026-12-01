@@ -31,7 +31,10 @@ final class JournalLegacyMigrationTests: XCTestCase {
         try db.withJournalRepository { repository, media in
             let migration = JournalLegacyMigration(repository: repository, media: media,
                 photosRoot: root.appendingPathComponent("Photos"), localOwner: owner)
-            let receipt = try migration.stage(day: day, author: owner)
+            let staged = try migration.stageAll(now: now)
+            XCTAssertEqual(staged.count, 2)
+            XCTAssertEqual(try migration.stageAll(now: now), staged)
+            let receipt = try XCTUnwrap(staged.first { $0.owner == owner })
             XCTAssertEqual(try migration.stage(day: day, author: owner), receipt)
             let page = try XCTUnwrap(repository.page(day: day))
             XCTAssertEqual(page.id, receipt.pageID)
@@ -48,7 +51,7 @@ final class JournalLegacyMigrationTests: XCTestCase {
             snapshot.entries[0].text = "旧版仍在编辑"
             snapshot.entries[0].revision = 4
             try db.save(snapshot)
-            XCTAssertThrowsError(try migration.stage(day: day, author: owner))
+            XCTAssertThrowsError(try migration.stageAll(now: now))
             XCTAssertEqual(try repository.page(day: day), page)
         }
     }
