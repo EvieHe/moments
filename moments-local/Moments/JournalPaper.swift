@@ -8,6 +8,7 @@ struct JournalPaper: View {
     var preview = false
     var selected: UUID?
     var ghost: (CGRect, UIImage)?
+    var animateInsertion = false
     var select: ((UUID?) -> Void)?
     var move: ((UUID, CGSize) -> Void)?
     @GestureState private var translation: CGSize = .zero
@@ -40,6 +41,7 @@ struct JournalPaper: View {
                                                      height: value.translation.height / ratio))
                         }, including: move != nil && selected == element.id ? .all : .none)
                     .allowsHitTesting(select != nil)
+                    .transition(animateInsertion ? .opacity : .identity)
             }
             if let (rect, image) = ghost {
                 Image(uiImage: image).resizable().scaledToFit()

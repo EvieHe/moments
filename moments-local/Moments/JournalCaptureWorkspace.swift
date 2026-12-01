@@ -83,11 +83,6 @@ struct JournalCaptureWorkspace: View {
     @State private var alert: String?
     @State private var pendingSubject: CGPoint?
     @State private var inFlightID: UUID?
-    @State private var settledSticker: UIImage?
-    @State private var settledScale: CGFloat = 1
-    @State private var settledOpacity: Double = 1
-    @State private var settledAnchor: CGPoint = .zero
-    @State private var landingTask: Task<Void, Never>?
 
     private var defaultDay: String { JournalDay.key(min(recordDate, .now)) }
     private var currentDay: String? {
@@ -205,15 +200,7 @@ struct JournalCaptureWorkspace: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            if let settledSticker {
-                Image(uiImage: settledSticker).resizable().scaledToFit()
-                    .frame(width: 104, height: 104)
-                    .scaleEffect(settledScale)
-                    .opacity(settledOpacity)
-                    .position(settledAnchor)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) {
@@ -350,6 +337,7 @@ struct JournalCaptureWorkspace: View {
                 JournalPaper(page: page, width: width, media: store.journalMedia,
                     selected: selections[page.day],
                     ghost: ghost.flatMap { rect in candidate.map { (rect, $0.image) } },
+                    animateInsertion: !reduceMotion,
                     select: tracking ? nil : { selections[page.day] = $0 },
                     move: tracking ? nil : { id, delta in moveLayer(id, delta: delta, on: page) })
                     .captureRegion(.canvas)
@@ -363,39 +351,40 @@ struct JournalCaptureWorkspace: View {
                     .padding(16)
             }
             .captureRegion(.canvasViewport)
-            if !tracking {
-                HStack {
-                    icon("arrow.uturn.backward", label: "撤销编辑") { history(page, backward: true) }
-                        .disabled(undo[page.day, default: []].isEmpty)
-                    icon("arrow.uturn.forward", label: "重做编辑") { history(page, backward: false) }
-                        .disabled(redo[page.day, default: []].isEmpty)
-                    Spacer()
-                    if let id = selections[page.day] {
-                        icon("rotate.right", label: "旋转贴纸") {
-                            edit(page) { p in
-                                if let index = p.elements.firstIndex(where: { $0.id == id }) {
-                                    p.elements[index].rotation =
-                                        (p.elements[index].rotation + .pi / 12).truncatingRemainder(dividingBy: 2 * .pi)
-                                }
+            HStack {
+                icon("arrow.uturn.backward", label: "撤销编辑") { history(page, backward: true) }
+                    .disabled(undo[page.day, default: []].isEmpty)
+                icon("arrow.uturn.forward", label: "重做编辑") { history(page, backward: false) }
+                    .disabled(redo[page.day, default: []].isEmpty)
+                Spacer()
+                if let id = selections[page.day] {
+                    icon("rotate.right", label: "旋转贴纸") {
+                        edit(page) { p in
+                            if let index = p.elements.firstIndex(where: { $0.id == id }) {
+                                p.elements[index].rotation =
+                                    (p.elements[index].rotation + .pi / 12).truncatingRemainder(dividingBy: 2 * .pi)
                             }
                         }
-                        Menu {
-                            Button("放大") { resizeLayer(id, factor: 1.15, on: page) }
-                            Button("缩小") { resizeLayer(id, factor: 1 / 1.15, on: page) }
-                            Button("移到最前") { orderLayer(id, front: true, on: page) }
-                            Button("移到最后") { orderLayer(id, front: false, on: page) }
-                        } label: {
-                            Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("更多图层操作")
-                        icon("trash", label: "删除图层") {
-                            edit(page) { $0.elements.removeAll { $0.id == id } }
-                            selections[page.day] = nil
-                        }
+                    }
+                    Menu {
+                        Button("放大") { resizeLayer(id, factor: 1.15, on: page) }
+                        Button("缩小") { resizeLayer(id, factor: 1 / 1.15, on: page) }
+                        Button("移到最前") { orderLayer(id, front: true, on: page) }
+                        Button("移到最后") { orderLayer(id, front: false, on: page) }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("更多图层操作")
+                    icon("trash", label: "删除图层") {
+                        edit(page) { $0.elements.removeAll { $0.id == id } }
+                        selections[page.day] = nil
                     }
                 }
-                .padding(.horizontal, 14)
             }
+            .padding(.horizontal, 14)
+            .opacity(tracking ? 0 : 1)
+            .allowsHitTesting(!tracking)
+            .accessibilityHidden(tracking)
         }
         .disabled(saving)
         .id(page.day)
@@ -615,8 +604,6 @@ struct JournalCaptureWorkspace: View {
             let receipt = try store.journal { repo, _ in
                 try repo.drop(request)
             }
-            let sticker = candidate?.image
-            let releasedAt = anchor
             candidate = nil
             retry = nil
             anchor = .zero
@@ -628,17 +615,24 @@ struct JournalCaptureWorkspace: View {
                     redo[day] = nil
                 }
                 selections[day] = element.id
-                focusOnOpen = request.point == nil ? element.id : nil
-                do { try reload() }
-                catch { alert = "贴纸已保存，手帐读取失败，请重新打开该日期。" }
-                let logicalWidth = frames[.canvas]?.width ?? (frames[.photo]?.width ?? 392) - 32
-                let scale = logicalWidth / 360
-                let viewport = frames[.canvasViewport] ?? frames[.photo] ?? .zero
-                let center = CGPoint(x: viewport.midX + (element.rect.midX - 180) * scale,
-                                     y: viewport.minY + min(element.rect.midY * scale + 16, viewport.height * 0.55))
-                settle(sticker, from: releasedAt, towards: center, scale: min(1, scale * 1.15))
-                drawerOpen = false
-                change(.canvas(day))
+                let viewport = frames[.canvasViewport]
+                let paper = frames[.canvas]
+                let isVisible = paper.map { frame in
+                    let scale = frame.width / JournalAutoPlacement.width
+                    let rect = CGRect(x: frame.minX + element.rect.minX * scale,
+                                      y: frame.minY + element.rect.minY * scale,
+                                      width: element.rect.width * scale,
+                                      height: element.rect.height * scale)
+                    return viewport?.contains(rect) == true
+                } ?? false
+                let shouldScroll = request.point == nil && (currentDay != day || !isVisible)
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+                    drawerOpen = false
+                    focusOnOpen = shouldScroll ? element.id : nil
+                    screen = .canvas(day)
+                    do { try reload() }
+                    catch { alert = "贴纸已保存，手帐读取失败，请重新打开该日期。" }
+                }
                 show(receipt.inDraft == true ? "已贴入草稿" : "已放入 \(day)",
                      undo: receipt.inDraft == true ? nil : receipt.operation, temporary: true)
             } else {
@@ -651,27 +645,6 @@ struct JournalCaptureWorkspace: View {
                 try? reload()
             } else { retry = request }
             show(errorText(error))
-        }
-    }
-
-    private func settle(_ image: UIImage?, from origin: CGPoint, towards destination: CGPoint, scale: CGFloat) {
-        guard !reduceMotion, let image else { return }
-        landingTask?.cancel()
-        settledSticker = image
-        settledAnchor = origin
-        settledOpacity = 1
-        settledScale = 1
-        landingTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(16))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.24)) {
-                settledAnchor = destination
-                settledScale = scale
-                settledOpacity = 0
-            }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            settledSticker = nil
         }
     }
 
