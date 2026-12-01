@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import SQLite3
 
 // J1 foundation. Calls are serialized by NotebookStore on its existing connection.

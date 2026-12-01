@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 // No I/O and no mutation of V7. A plan is only staged until the activation gate.
 struct JournalLegacyItem {

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import SQLite3
 
 let owner = UUID().uuidString, peer = UUID().uuidString

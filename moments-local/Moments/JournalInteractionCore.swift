@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 // Shared by the iOS spike and the production capture path when the gate passes.
 enum JournalDropTarget: Equatable {
