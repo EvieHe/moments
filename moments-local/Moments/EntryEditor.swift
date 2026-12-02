@@ -45,6 +45,20 @@ private struct EntryEditorForm: View {
     @State private var isImporting = false
 
     @State private var camera = false
+    @State private var confirmClose = false
+
+    private var hasRecordContent: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !keptPhotos.isEmpty || !newPhotos.isEmpty
+    }
+
+    private var hasUnsavedRecord: Bool {
+        if let entry {
+            return text != entry.text || mood != entry.mood || keptPhotos != entry.photos
+                || !newPhotos.isEmpty || !Calendar.current.isDate(date, inSameDayAs: entry.date)
+        }
+        return hasRecordContent
+    }
 
     init(entry: MemoryEntry?, initialDate: Date, fulfillingWishID: UUID?,
          capture: JournalCapture, close: @escaping () -> Void) {
@@ -117,8 +131,12 @@ private struct EntryEditorForm: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { close() }
-                        .foregroundStyle(Paper.quiet)
+                    Button(hasUnsavedRecord ? "取消" : "关闭") {
+                        if hasUnsavedRecord { confirmClose = true }
+                        else { close() }
+                    }
+                    .disabled(capture.saving || capture.canRetry)
+                    .foregroundStyle(Paper.quiet)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("保存") {
@@ -126,8 +144,7 @@ private struct EntryEditorForm: View {
                     }
                     .foregroundStyle(Paper.accent)
                     .fontWeight(.semibold)
-                    .disabled(capture.saving || isImporting || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                              && keptPhotos.isEmpty && newPhotos.isEmpty))
+                    .disabled(capture.saving || capture.canRetry || isImporting || !hasRecordContent)
                     .accessibilityIdentifier("editor.save")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -136,6 +153,12 @@ private struct EntryEditorForm: View {
                         .foregroundStyle(Paper.accent)
                 }
             }
+        }
+        .interactiveDismissDisabled(hasUnsavedRecord || capture.saving || capture.canRetry)
+        .confirmationDialog("关闭这次记录？", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("放弃未保存的记录", role: .destructive) { close() }
+        } message: {
+            Text("已经贴进手帐的贴纸会保留。")
         }
         .fullScreenCover(isPresented: $camera) {
             RecordCamera { image in
