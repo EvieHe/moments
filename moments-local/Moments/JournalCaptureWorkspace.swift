@@ -7,761 +7,669 @@ struct CapturePhoto: Identifiable {
     let image: UIImage
 }
 
-private enum CaptureRegion: Hashable {
-    case photo, drawer, canvas, canvasViewport
+enum JournalCaptureRegion: Hashable {
+    case photo, photoViewport, editorTop, homeViewport, editorViewport, paperViewport
+    case paper(String), date(String), cover(String), dayPreview(String)
 }
 
-private struct CaptureFrames: PreferenceKey {
-    static let defaultValue: [CaptureRegion: CGRect] = [:]
-    static func reduce(value: inout [CaptureRegion: CGRect], nextValue: () -> [CaptureRegion: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, current in current })
+private struct JournalCaptureFrames: PreferenceKey {
+    static let defaultValue: [JournalCaptureRegion: CGRect] = [:]
+
+    static func reduce(value: inout [JournalCaptureRegion: CGRect], nextValue: () -> [JournalCaptureRegion: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
-private extension View {
-    func captureRegion(_ region: CaptureRegion) -> some View {
+private struct JournalCaptureKey: EnvironmentKey {
+    static let defaultValue: JournalCapture? = nil
+}
+
+extension EnvironmentValues {
+    var journalCapture: JournalCapture? {
+        get { self[JournalCaptureKey.self] }
+        set { self[JournalCaptureKey.self] = newValue }
+    }
+}
+
+extension View {
+    func journalCaptureRegion(_ region: JournalCaptureRegion) -> some View {
         background {
             GeometryReader { proxy in
-                Color.clear.preference(key: CaptureFrames.self,
-                    value: [region: proxy.frame(in: .named("capture"))])
+                Color.clear.preference(key: JournalCaptureFrames.self,
+                    value: [region: proxy.frame(in: .named("journalCapture"))])
             }
         }
     }
 }
 
-struct JournalCaptureWorkspace: View {
-    private enum Screen: Equatable { case photo, canvas(String) }
-    private struct Candidate {
+@MainActor
+final class JournalCapture: ObservableObject {
+    enum Route: Equatable { case origin, photo, home, paper(String) }
+
+    private struct HeldSticker {
         let image: UIImage
         let size: CGSize
+        let centerOffset: CGSize
     }
-    private struct Destination {
+
+    private struct Placement {
         let day: String
-        let point: CGPoint?
+        let point: CGPoint
+        let rect: CGRect
+    }
+
+    private struct Destination {
+        let id: UUID
+        let day: String
+        let point: CGPoint
         let page: JournalPage?
+        let draft: JournalDraft?
     }
 
-    @EnvironmentObject private var store: NotebookStore
-    @Environment(\.scenePhase) private var phase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let source: CapturePhoto
-    let recordDate: Date
-    let saveSource: (() -> Bool)?
-    let close: () -> Void
+    @Published private(set) var route: Route = .origin
+    @Published private(set) var source: CapturePhoto?
+    @Published private(set) var finger: CGPoint = .zero
+    @Published private var held: HeldSticker?
+    @Published private var pendingGhost: (day: String, rect: CGRect, image: UIImage)?
+    @Published private(set) var hoveredDay: String?
+    @Published private(set) var saving = false
+    @Published private(set) var notice: String?
+    @Published private(set) var undoOperation: UUID?
+    @Published private(set) var retry: JournalQuickDrop?
+    private var retryStaging: (() -> Void)?
+    private var saveOriginal: (() -> Void)?
 
-    @State private var screen = Screen.photo
-    @State private var frames: [CaptureRegion: CGRect] = [:]
-    @State private var sourceZoom: CGFloat = 1
-    @State private var heldZoom: CGFloat = 1
-    @State private var analyzer = JournalSubjectLiftService()
-    @State private var analysis: Result<JournalLiftResult, Error>?
-    @State private var candidate: Candidate?
-    @State private var pages: [JournalPage] = []
-    @State private var drafts: [String: JournalDraft] = [:]
-    @State private var pendingDrafts: Set<String> = []
-    @State private var selections: [String: UUID] = [:]
-    @State private var canvasOffsets: [String: CGFloat] = [:]
-    @State private var focusOnOpen: UUID?
-    @State private var undo: [String: [JournalPage]] = [:]
-    @State private var redo: [String: [JournalPage]] = [:]
+    var canRetry: Bool { retry != nil || retryStaging != nil }
+    var canSaveOriginal: Bool { saveOriginal != nil }
 
-    @State private var drawerOpen = false
-    @State private var tracking = false
-    @State private var dragged = false
-    @State private var start = CGPoint.zero
-    @State private var anchor = CGPoint.zero
-    @State private var ghost: CGRect?
-    @State private var ghostPoint: CGPoint?
-    @State private var dates = false
-    @State private var chosenDate = Date.now
-    @State private var saving = false
-    @State private var retry: JournalQuickDrop?
-    @State private var notice: String?
-    @State private var undoOperation: UUID?
-    @State private var noticeToken = UUID()
-    @State private var confirmCandidateExit = false
-    @State private var confirmEmptyPage = false
-    @State private var alert: String?
-    @State private var pendingSubject: CGPoint?
-    @State private var inFlightID: UUID?
-
-    private var defaultDay: String { JournalDay.key(min(recordDate, .now)) }
-    private var currentDay: String? {
-        if case .canvas(let day) = screen { return day }
-        return nil
+    var isCarrying: Bool { held != nil }
+    var hidesOrigin: Bool {
+        switch route {
+        case .home, .paper: return true
+        case .photo, .origin: return false
+        }
     }
-    private var activePage: JournalPage? {
-        guard case .canvas(let day) = screen else { return nil }
-        return page(on: day)
-    }
+    var isBrowsing: Bool { route == .home && isCarrying }
 
-    var body: some View {
-        GeometryReader { proxy in
-            let content = workspace(size: proxy.size)
-                .coordinateSpace(name: "capture")
-                .onPreferenceChange(CaptureFrames.self) { frames = $0 }
-            CaptureTouchHost(content: content, canBegin: canBegin, touch: touch,
-                             scroll: scrollVelocity)
-        }
-        .task {
-            analyzer.analyze(source.data) { result in
-                analysis = result
-                if let point = pendingSubject {
-                    pendingSubject = nil
-                    lift(at: point, continuing: tracking)
-                }
-            }
-        }
-        .onChange(of: phase) { _, value in
-            if value != .active {
-                cancelTouch()
-                if case .canvas(let day) = screen { _ = flushDraft(day) }
-            }
-        }
-        .sheet(isPresented: $dates) {
-            NavigationStack {
-                DatePicker("手帐日期", selection: $chosenDate, in: ...Date.now, displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .padding(20)
-                    .navigationTitle("选择手帐日期")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("取消") { dates = false } }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("确定") {
-                                dates = false
-                                let day = JournalDay.key(chosenDate)
-                                choose(day)
-                            }
-                        }
-                    }
-            }
-            .presentationDetents([.medium, .large])
-        }
-        .alert("保留待放置的贴纸？", isPresented: $confirmCandidateExit) {
-            Button("继续放置", role: .cancel) {}
-            Button("丢弃贴纸", role: .destructive) {
-                candidate = nil
-                retry = nil
-                returnToPhoto()
-            }
-        } message: {
-            Text("这张贴纸还没有保存。")
-        }
-        .confirmationDialog("清空这一天的手帐？", isPresented: $confirmEmptyPage, titleVisibility: .visible) {
-            Button("清空手帐", role: .destructive) {
-                if case .canvas(let day) = screen { finish(day, allowEmptyPage: true) }
-            }
-            Button("继续编辑", role: .cancel) {}
-        } message: {
-            Text("这一天的纸面内容会被清空。")
-        }
-        .alert("操作未完成", isPresented: Binding(get: { alert != nil }, set: { if !$0 { alert = nil } })) {
-            Button("好", role: .cancel) { alert = nil }
-        } message: { Text(alert ?? "") }
-        .statusBarHidden(screen == .photo)
+    private var frames: [JournalCaptureRegion: CGRect] = [:]
+    private var hostBounds = CGRect.zero
+    private var store: NotebookStore?
+    private let analyzer = JournalSubjectLiftService()
+    private var analysis: Result<JournalLiftResult, Error>?
+    private var waitingForSubject: CGPoint?
+    private var tracking = false
+    private var pickup = CGPoint.zero
+    private var editorEntry: CGPoint?
+    private var paperEntry: CGPoint?
+    private var originDay = ""
+    private var hasEditor = false
+    private var hasHome = false
+    private var reduceMotion = false
+    private weak var homeScroll: UIScrollView?
+    private weak var editorScroll: UIScrollView?
+    private weak var paperScroll: UIScrollView?
+    private var edgeScrollTask: Task<Void, Never>?
+    private var hoverTask: Task<Void, Never>?
+    private var hoverTarget: JournalCaptureRegion?
+    private var noticeTask: Task<Void, Never>?
+    private var layoutReadyAt = TimeInterval.zero
+
+    func configure(store: NotebookStore, hasHome: Bool, reduceMotion: Bool) {
+        self.store = store
+        self.hasHome = hasHome
+        self.reduceMotion = reduceMotion
     }
 
-    private func workspace(size: CGSize) -> some View {
-        ZStack(alignment: .topLeading) {
-            (screen == .photo ? Color.black : Paper.canvas).ignoresSafeArea()
-            VStack(spacing: 0) {
-                header
-                if let day = currentDay {
-                    canvas(activePage ?? blankPage(day), width: max(1, size.width - 32))
-                        .overlay(alignment: .top) {
-                            if drawerOpen {
-                                photo
-                                    .frame(height: size.height * 0.42)
-                                    .background(.black, in: RoundedRectangle(cornerRadius: 12))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                                    .captureRegion(.drawer)
-                                    .padding(.horizontal, 12)
-                                    .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
-                                    .opacity(ghost == nil ? 1 : 0.36)
-                            }
-                        }
-                    if candidate != nil && !tracking && !saving {
-                        candidateActions(day: day)
-                    }
-                } else {
-                    photo
-                    if candidate != nil && !tracking && !saving {
-                        candidateActions(day: defaultDay)
-                    }
-                }
-            }
-            if (tracking || saving), let candidate {
-                Image(uiImage: candidate.image)
-                    .resizable().scaledToFit()
-                    .frame(width: 108, height: 108)
-                    .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
-                    .position(anchor)
-                    .opacity(ghost == nil ? 1 : 0.35)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottom) {
-            if let notice {
-                HStack(spacing: 12) {
-                    Text(notice).font(Paper.body(14))
-                    if let op = undoOperation { Button("撤销") { undoDrop(op) } }
-                    if let retry, !saving {
-                        Button("重试") { commit(retry) }
-                    } else if let day = currentDay, pendingDrafts.contains(day) {
-                        Button("重试") {
-                            if flushDraft(day) { show("草稿已保存", temporary: true) }
-                        }
-                    }
-                }
-                .padding(.horizontal, 16).frame(minHeight: 44)
-                .background(.regularMaterial, in: Capsule())
-                .padding(12)
+    func showPhoto(_ photo: CapturePhoto, day: String, fromEditor: Bool, save: (() -> Void)? = nil) {
+        guard !saving else { return }
+        cancelDrag(restoreOrigin: false)
+        source = photo
+        originDay = day
+        hasEditor = fromEditor
+        analysis = nil
+        retry = nil
+        retryStaging = nil
+        saveOriginal = save
+        show(nil)
+        setRoute(.photo)
+        analyzer.analyze(photo.data) { [weak self] result in
+            guard let self, self.source?.id == photo.id else { return }
+            self.analysis = result
+            if let point = self.waitingForSubject, self.tracking {
+                self.waitingForSubject = nil
+                self.lift(at: point)
             }
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 4) {
-            icon("chevron.left", label: "返回原照片") {
-                if currentDay != nil {
-                    requestReturnToPhoto()
-                } else if candidate != nil {
-                    confirmCandidateExit = true
-                } else {
-                    cancelTouch()
-                    close()
-                }
-            }
-            Spacer()
-            if let day = currentDay {
-                Button(day) { chooseDate() }
-                    .font(Paper.display(18))
-                    .accessibilityLabel("更换手帐日期，当前 \(day)")
-                Spacer()
-                if let draft = drafts[day] {
-                    Button("完成") {
-                        if draft.page.elements.isEmpty { confirmEmptyPage = true }
-                        else { finish(day) }
-                    }
-                    .frame(minWidth: 44, minHeight: 44)
-                }
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                        drawerOpen.toggle()
-                    }
-                } label: {
-                    Image(uiImage: source.image)
-                        .resizable().scaledToFit()
-                        .frame(maxWidth: 44, maxHeight: 44)
-                        .padding(3)
-                        .background(.white)
-                        .shadow(color: .black.opacity(0.17), radius: 3, y: 2)
-                        .frame(width: 56, height: 56)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(drawerOpen ? "收起原照片" : "展开原照片取贴纸")
-            } else if let saveSource {
-                Button("保存") {
-                    if candidate != nil {
-                        show("请先放置或丢弃这张贴纸")
-                    } else if !saveSource() {
-                        alert = "原记录保存失败，请重试。"
-                    }
-                }
-                .frame(minWidth: 44, minHeight: 44)
-            }
-        }
-        .foregroundStyle(screen == .photo ? Color.white : Paper.ink)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 60)
-        .disabled(tracking || saving)
+    func closePhoto() {
+        guard !saving else { return }
+        cancelDrag(restoreOrigin: false)
+        source = nil
+        saveOriginal = nil
+        analysis = nil
+        show(nil)
+        setRoute(.origin)
     }
 
-    private var photo: some View {
-        GeometryReader { proxy in
-            let aspect = source.image.size.width / source.image.size.height
-            let width = min(proxy.size.width, proxy.size.height * aspect)
-            Image(uiImage: source.image)
-                .resizable().scaledToFit()
-                .frame(width: width * sourceZoom, height: width / aspect * sourceZoom)
-                .captureRegion(.photo)
-                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-                .gesture(MagnificationGesture()
-                    .onChanged { sourceZoom = min(4, max(1, heldZoom * $0)) }
-                    .onEnded { _ in heldZoom = sourceZoom })
-                .onTapGesture(count: 2) {
-                    sourceZoom = sourceZoom > 1 ? 1 : 2
-                    heldZoom = sourceZoom
-                }
-                .accessibilityActions {
-                    Button("提取照片主体") {
-                        lift(at: CGPoint(x: 0.5, y: 0.5), continuing: false, accessible: true)
-                    }
-                }
-                .clipped()
-        }
-        .clipped()
+    func saveSource() {
+        guard !saving, !tracking else { return }
+        saveOriginal?()
     }
 
-    private func candidateActions(day: String) -> some View {
-        HStack(spacing: 12) {
-            if let candidate {
-                Image(uiImage: candidate.image).resizable().scaledToFit()
-                    .frame(width: 42, height: 42)
-                    .accessibilityLabel("待放置贴纸")
-            }
-            Button("贴到 \(day)") { choose(day) }
-                .buttonStyle(.borderedProminent)
-                .tint(Paper.accent)
-            Button("换一页") { chooseDate() }
-            icon("xmark", label: "丢弃待放置贴纸") {
-                candidate = nil
-                retry = nil
-                notice = nil
-            }
-        }
-        .font(Paper.body(14))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .padding(.bottom, notice == nil ? 6 : 52)
-        .padding(.horizontal, 12)
+    func returnToOrigin() {
+        guard !saving else { return }
+        cancelDrag(restoreOrigin: false)
+        setRoute(.origin)
     }
 
-    private func canvas(_ page: JournalPage, width: CGFloat) -> some View {
-        VStack(spacing: 4) {
-            ScrollView {
-                JournalPaper(page: page, width: width, media: store.journalMedia,
-                    selected: selections[page.day],
-                    ghost: ghost.flatMap { rect in candidate.map { (rect, $0.image) } },
-                    animateInsertion: !reduceMotion,
-                    select: tracking ? nil : { selections[page.day] = $0 },
-                    move: tracking ? nil : { id, delta in moveLayer(id, delta: delta, on: page) })
-                    .captureRegion(.canvas)
-                    .background {
-                        CaptureScrollPosition(initial: focusOnOpen.flatMap { id in
-                            page.elements.first(where: { $0.id == id }).map { max(0, ($0.rect.minY - 30) * width / 360) }
-                        } ?? canvasOffsets[page.day, default: 0], focus: focusOnOpen) { offset in
-                            canvasOffsets[page.day] = offset
-                        }
-                    }
-                    .padding(16)
-            }
-            .captureRegion(.canvasViewport)
-            HStack {
-                icon("arrow.uturn.backward", label: "撤销编辑") { history(page, backward: true) }
-                    .disabled(undo[page.day, default: []].isEmpty)
-                icon("arrow.uturn.forward", label: "重做编辑") { history(page, backward: false) }
-                    .disabled(redo[page.day, default: []].isEmpty)
-                Spacer()
-                if let id = selections[page.day] {
-                    icon("rotate.right", label: "旋转贴纸") {
-                        edit(page) { p in
-                            if let index = p.elements.firstIndex(where: { $0.id == id }) {
-                                p.elements[index].rotation =
-                                    (p.elements[index].rotation + .pi / 12).truncatingRemainder(dividingBy: 2 * .pi)
-                            }
-                        }
-                    }
-                    Menu {
-                        Button("放大") { resizeLayer(id, factor: 1.15, on: page) }
-                        Button("缩小") { resizeLayer(id, factor: 1 / 1.15, on: page) }
-                        Button("移到最前") { orderLayer(id, front: true, on: page) }
-                        Button("移到最后") { orderLayer(id, front: false, on: page) }
-                    } label: {
-                        Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("更多图层操作")
-                    icon("trash", label: "删除图层") {
-                        edit(page) { $0.elements.removeAll { $0.id == id } }
-                        selections[page.day] = nil
-                    }
-                }
-            }
-            .padding(.horizontal, 14)
-            .opacity(tracking ? 0 : 1)
-            .allowsHitTesting(!tracking)
-            .accessibilityHidden(tracking)
-        }
-        .disabled(saving)
-        .id(page.day)
+    func updateFrames(_ frames: [JournalCaptureRegion: CGRect], bounds: CGRect? = nil) {
+        self.frames = frames
+        if let bounds { hostBounds = bounds }
+        if isBrowsing { updateHover(at: finger) }
     }
 
-    private func icon(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+    func canBegin(at point: CGPoint) -> Bool {
+        route == .photo && !saving && !tracking && frames[.photo]?.contains(point) == true
+            && frames[.photoViewport]?.contains(point) == true
     }
 
-    private func chooseDate() {
-        chosenDate = JournalDay.localDate(currentDay ?? defaultDay) ?? .now
-        dates = true
-    }
-
-    private func page(on day: String) -> JournalPage? {
-        drafts[day]?.page ?? pages.first { $0.day == day }
-    }
-
-    private func blankPage(_ day: String) -> JournalPage {
-        JournalPage(id: UUID(), owner: store.deviceID, day: day,
-                    originZone: TimeZone.current.identifier, revision: 0)
-    }
-
-    private func reload() throws {
-        let values = try store.journal { repo, _ in (try repo.pages(), try repo.drafts()) }
-        pages = values.0
-        drafts = Dictionary(uniqueKeysWithValues: values.1.map { ($0.page.day, $0) })
-    }
-
-    private func change(_ screen: Screen) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) { self.screen = screen }
-    }
-
-    private func requestReturnToPhoto() {
-        if candidate != nil { confirmCandidateExit = true }
-        else { returnToPhoto() }
-    }
-
-    private func returnToPhoto() {
-        if let day = currentDay, !flushDraft(day) { return }
-        drawerOpen = false
-        change(.photo)
-    }
-
-    private func canBegin(_ point: CGPoint) -> Bool {
-        guard !saving, !tracking, candidate == nil, pendingSubject == nil,
-              screen == .photo || drawerOpen else { return false }
-        return frames[.photo]?.contains(point) == true
-            && (screen == .photo || frames[.drawer]?.contains(point) == true)
-    }
-
-    private func touch(_ state: UIGestureRecognizer.State, _ point: CGPoint) {
-        switch state {
-        case .began:
-            guard let frame = frames[.photo], !frame.isEmpty else { return }
-            tracking = true
-            dragged = false
-            start = point
-            anchor = point
-            let normalized = CGPoint(x: (point.x - frame.minX) / frame.width,
-                                     y: (point.y - frame.minY) / frame.height)
-            if analysis == nil {
-                pendingSubject = normalized
-                show("正在识别主体")
-            } else {
-                lift(at: normalized, continuing: true)
-            }
-        case .changed:
-            guard tracking else { return }
-            updateDrop(at: point)
-        case .ended:
-            guard tracking else { return }
-            updateDrop(at: point)
-            let target = ghostPoint
-            let moved = dragged
-            clearTouch()
-            if let day = currentDay, candidate != nil {
-                if let target {
-                    place(Destination(day: day, point: target, page: activePage ?? blankPage(day)))
-                } else if !moved {
-                    choose(day)
-                }
-            }
-        case .cancelled, .failed:
-            cancelTouch()
+    func registerScroller(_ scroll: UIScrollView, for surface: JournalCaptureRegion) {
+        switch surface {
+        case .homeViewport: homeScroll = scroll
+        case .editorViewport: editorScroll = scroll
+        case .paperViewport: paperScroll = scroll
         default: break
         }
     }
 
-    private func lift(at point: CGPoint, continuing: Bool, accessible: Bool = false) {
-        guard (screen == .photo || drawerOpen), !saving, candidate == nil else { return }
-        guard case .success(let result) = analysis,
-              let index = result.subject(x: point.x, y: point.y) ?? (accessible ? result.cutouts.keys.min() : nil),
-              let cutout = result.cutouts[index],
-              let size = JournalAutoPlacement.size(aspect: CGFloat(cutout.width) / CGFloat(cutout.height)) else {
-            cancelTouch()
-            show(analysis == nil ? "正在识别主体，请稍后再试" : "没有找到可提取的主体", temporary: true)
-            return
+    private func startEdgeScrolling() {
+        edgeScrollTask?.cancel()
+        edgeScrollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled, let self, self.isCarrying else { return }
+                self.scrollAtEdge()
+            }
         }
-        if !continuing && anchor == .zero, let frame = frames[.photo] {
-            anchor = CGPoint(x: frame.midX, y: frame.midY)
-        }
-        candidate = Candidate(image: UIImage(cgImage: cutout), size: size)
-        retry = nil
-        notice = nil
-        undoOperation = nil
-        tracking = continuing
-        NotebookFeedback.softImpact()
-        if accessible, let day = currentDay { choose(day) }
     }
 
-    private func updateDrop(at point: CGPoint) {
-        anchor = point
-        if hypot(point.x - start.x, point.y - start.y) > 12 { dragged = true }
-        ghost = nil
-        ghostPoint = nil
-        guard let day = currentDay, let candidate,
-              dragged,
-              let drawer = frames[.drawer], !drawer.contains(point),
-              let viewport = frames[.canvasViewport], viewport.contains(point),
-              let frame = frames[.canvas], frame.width > 0, frame.contains(point) else { return }
-        let logical = CGPoint(x: (point.x - frame.minX) * 360 / frame.width,
-                              y: (point.y - frame.minY) * 360 / frame.width)
-        let page = activePage ?? blankPage(day)
-        guard let rect = JournalAutoPlacement.preciseRect(at: logical, size: candidate.size, pageHeight: page.height)
-        else { return }
-        ghost = rect
-        ghostPoint = logical
+    private func scrollAtEdge() {
+        guard isLayoutReady else { return }
+        let scroller: UIScrollView?
+        let surface: JournalCaptureRegion
+        switch route {
+        case .home: (scroller, surface) = (homeScroll, .homeViewport)
+        case .origin: (scroller, surface) = (editorScroll, .editorViewport)
+        case .paper: (scroller, surface) = (paperScroll, .paperViewport)
+        case .photo: return
+        }
+
+        guard let scroller, let frame = frames[surface]?.intersection(hostBounds),
+              frame.contains(finger) else { return }
+        let band: CGFloat = 38
+        let above = finger.y - frame.minY
+        let below = frame.maxY - finger.y
+        let speed = below < band ? (band - below) / 7 : above < band ? -(band - above) / 7 : 0
+        guard speed != 0 else { return }
+        let offset = scroller.contentOffset
+        let inset = scroller.adjustedContentInset
+        let top = -inset.top
+        let bottom = max(top, scroller.contentSize.height - scroller.bounds.height + inset.bottom)
+        let next = min(bottom, max(top, offset.y + speed))
+        if next != offset.y {
+            scroller.setContentOffset(CGPoint(x: offset.x, y: next), animated: false)
+        }
     }
 
-    private func clearTouch() {
+    func touch(_ state: UIGestureRecognizer.State, at point: CGPoint) {
+        switch state {
+        case .began:
+            guard canBegin(at: point), let photo = frames[.photo], !photo.isEmpty else { return }
+            tracking = true
+            pickup = point
+            finger = point
+            let normalized = CGPoint(x: (point.x - photo.minX) / photo.width,
+                                     y: (point.y - photo.minY) / photo.height)
+            if analysis == nil {
+                waitingForSubject = normalized
+                show("正在识别照片主体")
+            } else {
+                lift(at: normalized)
+            }
+        case .changed:
+            guard tracking else { return }
+            finger = point
+            advance(at: point)
+        case .ended:
+            guard tracking else { return }
+            finger = point
+            let sticker = held
+            let destination = placement(at: point)
+            cancelDrag(restoreOrigin: destination == nil)
+            if let sticker, let destination { save(sticker, at: destination) }
+        case .cancelled, .failed:
+            cancelDrag()
+        default: break
+        }
+    }
+
+    func cancelDrag(restoreOrigin: Bool = true) {
+        guard tracking || held != nil else { return }
         tracking = false
-        ghost = nil
-        ghostPoint = nil
-    }
-
-    private func cancelTouch() {
-        pendingSubject = nil
-        clearTouch()
-    }
-
-    private func scrollVelocity() -> (CGRect, CGFloat)? {
-        guard tracking, ghost != nil, let viewport = frames[.canvasViewport] else { return nil }
-        let distance = viewport.maxY - anchor.y
-        guard distance < 36 else { return nil }
-        return (viewport, max(1, (36 - distance) / 5))
-    }
-
-    private func choose(_ day: String) {
-        guard !saving, !tracking else { return }
-        if let currentDay, !flushDraft(currentDay) { return }
-        do { try reload() }
-        catch {
-            show("手帐读取失败，请重试")
-            return
-        }
-        if candidate != nil {
-            place(Destination(day: day, point: nil, page: nil))
-        } else {
-            focusOnOpen = nil
-            change(.canvas(day))
+        edgeScrollTask?.cancel()
+        edgeScrollTask = nil
+        waitingForSubject = nil
+        held = nil
+        editorEntry = nil
+        paperEntry = nil
+        stopHover()
+        if notice == "正在识别照片主体" { show(nil) }
+        if restoreOrigin {
+            switch route {
+            case .home, .paper: setRoute(.origin)
+            case .origin, .photo: break
+            }
         }
     }
 
-    private func place(_ destination: Destination) {
-        guard !saving, let candidate else { return }
-        if let currentDay, !flushDraft(currentDay) { return }
-        let day = destination.day
-        let point = destination.point
-        let draftSession = drafts[day]?.session
-        let session = source.id
-        if let retry, retry.day == day, retry.point == point,
-           retry.expectedRevision == destination.page?.revision {
-            commit(retry)
+    private func lift(at normalized: CGPoint) {
+        guard case .success(let result) = analysis,
+              let subject = result.subject(x: normalized.x, y: normalized.y),
+              let cutout = result.cutouts[subject],
+              let size = JournalAutoPlacement.size(aspect: CGFloat(cutout.width) / CGFloat(cutout.height))
+        else {
+            show("没有找到可提取的主体", temporary: true)
             return
         }
 
+        let relative = result.positionInCutout(subject, at: normalized)
+        held = HeldSticker(image: UIImage(cgImage: cutout), size: size,
+            centerOffset: CGSize(width: (0.5 - relative.x) * size.width,
+                                 height: (0.5 - relative.y) * size.height))
+        show(nil)
+        NotebookFeedback.softImpact()
+        startEdgeScrolling()
+        advance(at: finger)
+    }
+
+    private func advance(at point: CGPoint) {
+        guard held != nil, isLayoutReady else { return }
+        switch route {
+        case .photo:
+            guard let photo = frames[.photo], let viewport = frames[.photoViewport],
+                  crossesPhotoEdge(point, frame: photo.intersection(viewport)) else { return }
+            if hasEditor {
+                editorEntry = point
+                setRoute(.origin)
+            } else if hasHome {
+                setRoute(.home)
+            } else {
+                openDay(originDay)
+            }
+        case .origin:
+            guard hasHome, let entry = editorEntry, let top = frames[.editorTop],
+                  point.y < top.midY - 8, entry.y - point.y >= 36 else { return }
+            setRoute(.home)
+        case .home:
+            updateHover(at: point)
+        case .paper:
+            break
+        }
+    }
+
+    private func crossesPhotoEdge(_ point: CGPoint, frame: CGRect) -> Bool {
+        let dx = point.x - pickup.x
+        let dy = point.y - pickup.y
+        return (dx <= -24 && point.x <= frame.minX + 18)
+            || (dx >= 24 && point.x >= frame.maxX - 18)
+            || (dy <= -24 && point.y <= frame.minY + 18)
+            || (dy >= 24 && point.y >= frame.maxY - 18)
+    }
+
+    private func setRoute(_ route: Route) {
+        guard route != self.route else { return }
+        if self.route == .photo { saveOriginal = nil }
+        stopHover()
+        layoutReadyAt = ProcessInfo.processInfo.systemUptime + (reduceMotion ? 0.04 : 0.22)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) { self.route = route }
+        if route == .home {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(230))
+                guard let self, self.isBrowsing else { return }
+                self.updateHover(at: self.finger)
+            }
+        }
+    }
+
+    private var isLayoutReady: Bool {
+        ProcessInfo.processInfo.systemUptime >= layoutReadyAt
+    }
+
+    @discardableResult
+    func openHomeTarget(_ day: String) -> Bool {
+        guard isBrowsing else { return false }
+        openDay(day)
+        return true
+    }
+
+    private func openDay(_ day: String) {
+        guard day <= JournalDay.key(.now) else {
+            show("请选择今天或之前的手帐", temporary: true)
+            return
+        }
+        paperEntry = finger
+        setRoute(.paper(day))
+        NotebookFeedback.selection()
+    }
+
+    private func homeTarget(at point: CGPoint) -> (JournalCaptureRegion, String)? {
+        guard frames[.homeViewport]?.intersection(hostBounds).contains(point) == true else { return nil }
+        return frames.compactMap { region, frame -> (JournalCaptureRegion, String, CGFloat)? in
+            let day: String
+            switch region {
+            case .date(let value), .cover(let value), .dayPreview(let value): day = value
+            default: return nil
+            }
+            guard day <= JournalDay.key(.now), frame.contains(point) else { return nil }
+            return (region, day, hypot(frame.midX - point.x, frame.midY - point.y))
+        }.min { $0.2 < $1.2 }.map { ($0.0, $0.1) }
+    }
+
+    private func updateHover(at point: CGPoint) {
+        guard isLayoutReady else { return }
+        let target = homeTarget(at: point)
+        guard target?.0 != hoverTarget else { return }
+        stopHover()
+        guard let (region, day) = target else { return }
+        hoverTarget = region
+        hoveredDay = day
+        hoverTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, self.isBrowsing,
+                  self.homeTarget(at: self.finger)?.0 == region else { return }
+            self.openDay(day)
+        }
+    }
+
+    private func stopHover() {
+        hoverTask?.cancel()
+        hoverTask = nil
+        hoverTarget = nil
+        if hoveredDay != nil { hoveredDay = nil }
+    }
+
+    private func placement(at touch: CGPoint) -> Placement? {
+        guard isLayoutReady, let held else { return nil }
+        let day: String
+        switch route {
+        case .origin where hasEditor && editorEntry != nil:
+            day = originDay
+        case .paper(let target):
+            guard let paperEntry, hypot(touch.x - paperEntry.x, touch.y - paperEntry.y) >= 8 else { return nil }
+            day = target
+        default:
+            return nil
+        }
+
+        guard day <= JournalDay.key(.now), let frame = frames[.paper(day)], frame.width > 0,
+              let viewport = frames[route == .origin ? .editorViewport : .paperViewport],
+              viewport.intersection(hostBounds).contains(touch),
+              frame.contains(touch) else { return nil }
+        let scale = frame.width / JournalAutoPlacement.width
+        let logical = CGPoint(x: (touch.x - frame.minX) / scale,
+                              y: (touch.y - frame.minY) / scale)
+        let bounds = CGRect(x: 0, y: 0, width: JournalAutoPlacement.width, height: frame.height / scale)
+        let center = CGPoint(x: min(bounds.maxX - 0.01, max(0, logical.x + held.centerOffset.width)),
+                             y: min(bounds.maxY - 0.01, max(0, logical.y + held.centerOffset.height)))
+        guard let rect = JournalAutoPlacement.preciseRect(at: center, size: held.size, pageHeight: bounds.height)
+        else { return nil }
+        return Placement(day: day, point: center, rect: rect)
+    }
+
+    func ghost(for day: String) -> (CGRect, UIImage)? {
+        if let pendingGhost, pendingGhost.day == day { return (pendingGhost.rect, pendingGhost.image) }
+        guard let held, let placement = placement(at: finger), placement.day == day else { return nil }
+        return (placement.rect, held.image)
+    }
+
+    @ViewBuilder
+    func floatingSticker() -> some View {
+        if let held, placement(at: finger) == nil {
+            Image(uiImage: held.image)
+                .resizable().scaledToFit()
+                .frame(width: held.size.width, height: held.size.height)
+                .shadow(color: .black.opacity(0.20), radius: 8, y: 4)
+                .position(x: finger.x + held.centerOffset.width,
+                          y: finger.y + held.centerOffset.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func save(_ sticker: HeldSticker, at placement: Placement) {
+        guard let store, let source, !saving else { return }
+        let destination: Destination
+        do {
+            destination = try store.journal { repo, _ in
+                let draft = try repo.draft(day: placement.day)
+                let page = try draft?.page ?? repo.page(day: placement.day)
+                return Destination(id: UUID(), day: placement.day, point: placement.point, page: page, draft: draft)
+            }
+        } catch {
+            show("无法读取手帐，请重新放置", temporary: true)
+            return
+        }
+
+        pendingGhost = (placement.day, placement.rect, sticker.image)
+        stage(sticker.image, for: destination, sourceID: source.id)
+    }
+
+    private func stage(_ image: UIImage, for destination: Destination, sourceID: UUID) {
+        guard let store, !saving else { return }
         saving = true
-        retry = nil
-
-        show("正在保存")
-        let operation = UUID()
-        inFlightID = operation
+        retryStaging = nil
+        show("正在保存贴纸")
         let media = store.journalMedia
-        let cutout = candidate.image
-        let targetPageID = page(on: day)?.id
-        DispatchQueue.global(qos: .userInitiated).async {
-            let staged = Result {
-                guard let data = cutout.pngData() else { throw JournalDataError.invalid }
-                return try media.stage(data, kind: .sticker)
-            }
-            DispatchQueue.main.async {
-                guard inFlightID == operation else { return }
-                switch staged {
-                case .success(let asset):
-                    commit(JournalQuickDrop(id: operation, day: day, media: asset, point: point,
-                        expectedRevision: destination.page?.revision, sourceSession: session,
-                        expectedPageID: point == nil ? nil : targetPageID, draftSession: draftSession))
-                case .failure(let error):
-                    saving = false
-                    inFlightID = nil
-                    show(errorText(error))
-                }
+        Task { @MainActor in
+            do {
+                let asset = try await Task.detached(priority: .userInitiated) {
+                    guard let png = image.pngData() else { throw JournalDataError.invalid }
+                    return try media.stage(png, kind: .sticker)
+                }.value
+                commit(JournalQuickDrop(id: destination.id, day: destination.day, media: asset,
+                    point: destination.point, expectedRevision: destination.page?.revision ?? 0,
+                    sourceSession: sourceID, expectedPageID: destination.page?.id,
+                    draftSession: destination.draft?.session))
+            } catch {
+                saving = false
+                pendingGhost = nil
+                retryStaging = { [weak self] in self?.stage(image, for: destination, sourceID: sourceID) }
+                show("贴纸保存失败")
             }
         }
+    }
+
+    func retrySave() {
+        guard !saving else { return }
+        if let retry { commit(retry) }
+        else { retryStaging?() }
     }
 
     private func commit(_ request: JournalQuickDrop) {
-        saving = true
-        show("正在保存")
-        defer { saving = false; inFlightID = nil }
+        guard let store else { return }
+        defer { saving = false }
+        retry = nil
+        pendingGhost = nil
         do {
-            let previousDraft = request.day.flatMap { drafts[$0] }
-            let receipt = try store.journal { repo, _ in
-                try repo.drop(request)
-            }
-            candidate = nil
-            retry = nil
-            anchor = .zero
+            let receipt = try store.journal { repo, _ in try repo.drop(request) }
             store.journalChanged(preferredDay: receipt.inDraft == true ? nil : receipt.day)
             NotebookFeedback.success()
-            if let day = receipt.day, let element = receipt.element {
-                if receipt.inDraft == true, let old = previousDraft?.page {
-                    undo[day] = Array((undo[day, default: []] + [old]).suffix(30))
-                    redo[day] = nil
-                }
-                selections[day] = element.id
-                let viewport = frames[.canvasViewport]
-                let paper = frames[.canvas]
-                let isVisible = paper.map { frame in
-                    let scale = frame.width / JournalAutoPlacement.width
-                    let rect = CGRect(x: frame.minX + element.rect.minX * scale,
-                                      y: frame.minY + element.rect.minY * scale,
-                                      width: element.rect.width * scale,
-                                      height: element.rect.height * scale)
-                    return viewport?.contains(rect) == true
-                } ?? false
-                let shouldScroll = request.point == nil && (currentDay != day || !isVisible)
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
-                    drawerOpen = false
-                    focusOnOpen = shouldScroll ? element.id : nil
-                    screen = .canvas(day)
-                    do { try reload() }
-                    catch { alert = "贴纸已保存，手帐读取失败，请重新打开该日期。" }
-                }
-                show(receipt.inDraft == true ? "已贴入草稿" : "已放入 \(day)",
-                     undo: receipt.inDraft == true ? nil : receipt.operation, temporary: true)
-            } else {
-                show("已收藏", temporary: true)
-            }
+            show(receipt.inDraft == true ? "已保存到手帐草稿" : "贴纸已保存",
+                 undo: receipt.operation, temporary: true)
+        } catch JournalDataError.conflict {
+            show("手帐已更新，请重新长按放置", temporary: true)
+        } catch JournalDataError.draftExists {
+            show("手帐已更新，请重新长按放置", temporary: true)
+        } catch JournalDataError.noSpace {
+            show("这页已贴满", temporary: true)
         } catch {
-            if let failure = error as? JournalDataError,
-               failure == .conflict || failure == .draftExists || failure == .noSpace {
-                retry = nil
-                try? reload()
-            } else { retry = request }
-            show(errorText(error))
+            retry = request
+            show("贴纸保存失败")
         }
     }
 
-    private func undoDrop(_ operation: UUID) {
+    func undo() {
+        guard let operation = undoOperation, let store else { return }
         do {
             _ = try store.journal { repo, _ in try repo.undoDrop(operation) }
             store.journalChanged()
-            try reload()
             show("已撤销", temporary: true)
-        } catch { show(errorText(error)) }
-    }
-
-    private func finish(_ day: String, allowEmptyPage: Bool = false) {
-        guard flushDraft(day), let draft = drafts[day] else { return }
-        do {
-            _ = try store.journal { repo, _ in
-                try repo.commitDraft(day: day, session: draft.session, operation: UUID(), removeEmptyPage: allowEmptyPage)
-            }
-            store.journalChanged()
-            try reload()
-            undo[day] = nil
-            redo[day] = nil
-            show(allowEmptyPage ? "已清空手帐" : "已保存手帐", temporary: true)
-            NotebookFeedback.success()
-        } catch { show(errorText(error)) }
-    }
-
-    private func resizeLayer(_ id: UUID, factor: CGFloat, on page: JournalPage) {
-        edit(page) { modified in
-            guard let index = modified.elements.firstIndex(where: { $0.id == id }) else { return }
-            let element = modified.elements[index]
-            modified.elements[index].scale = max(0.25, min(3, element.scale * factor))
-        }
-    }
-
-    private func orderLayer(_ id: UUID, front: Bool, on page: JournalPage) {
-        edit(page) { modified in
-            guard let index = modified.elements.firstIndex(where: { $0.id == id }) else { return }
-            let layer = modified.elements.remove(at: index)
-            modified.elements.insert(layer, at: front ? modified.elements.count : 0)
-        }
-    }
-
-    private func moveLayer(_ id: UUID, delta: CGSize, on page: JournalPage) {
-        edit(page) { modified in
-            guard let index = modified.elements.firstIndex(where: { $0.id == id }) else { return }
-            let rect = modified.elements[index].rect
-            modified.elements[index].rect.origin = CGPoint(
-                x: min(360 - rect.width, max(0, rect.minX + delta.width)),
-                y: min(page.height - rect.height, max(0, rect.minY + delta.height)))
-        }
-    }
-
-    private func edit(_ page: JournalPage, _ update: (inout JournalPage) -> Void) {
-        var edited = page
-        update(&edited)
-        guard edited != page else { return }
-        persistDraft(edited)
-        undo[page.day] = Array((undo[page.day, default: []] + [page]).suffix(30))
-        redo[page.day] = nil
-    }
-
-    private func persistDraft(_ page: JournalPage) {
-        var draft = drafts[page.day] ?? JournalDraft(session: UUID(), baseRevision: page.revision, page: page)
-        draft.page = page
-        drafts[page.day] = draft
-        pendingDrafts.insert(page.day)
-        _ = flushDraft(page.day)
-    }
-
-    private func flushDraft(_ day: String) -> Bool {
-        guard pendingDrafts.contains(day), let draft = drafts[day] else { return true }
-        do {
-            try store.journal { repo, _ in try repo.saveDraft(draft) }
-            pendingDrafts.remove(day)
-            return true
         } catch {
-            show("修改还没写入草稿")
-            return false
+            show("无法撤销已改动的贴纸", temporary: true)
         }
     }
 
-    private func history(_ page: JournalPage, backward: Bool) {
-        let day = page.day
-        let stack = backward ? undo[day] : redo[day]
-        guard let previous = stack?.last else { return }
-        persistDraft(previous)
-        if backward {
-            undo[day]?.removeLast()
-            redo[day, default: []].append(page)
-        } else {
-            redo[day]?.removeLast()
-            undo[day, default: []].append(page)
-        }
-    }
-
-    private func show(_ text: String, undo: UUID? = nil, temporary: Bool = false) {
-        let token = UUID()
-        noticeToken = token
-        notice = text
+    private func show(_ message: String?, undo: UUID? = nil, temporary: Bool = false) {
+        noticeTask?.cancel()
+        notice = message
         undoOperation = undo
         if temporary {
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(5))
-                if noticeToken == token { notice = nil; undoOperation = nil }
+            noticeTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled { self?.show(nil) }
+            }
+        }
+    }
+}
+
+@MainActor
+struct JournalCaptureWorkspace<Content: View>: View {
+    @EnvironmentObject private var store: NotebookStore
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var capture = JournalCapture()
+    let hasHome: Bool
+    let content: (JournalCapture) -> Content
+    @State private var zoom: CGFloat = 1
+    @GestureState private var magnification: CGFloat = 1
+
+    init(hasHome: Bool, @ViewBuilder content: @escaping (JournalCapture) -> Content) {
+        self.hasHome = hasHome
+        self.content = content
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                content(capture)
+                    .environment(\.journalCapture, capture)
+
+                if case .paper(let day) = capture.route {
+                    destination(day)
+                        .transition(.opacity)
+                }
+                if let photo = capture.source, capture.route == .photo || capture.isCarrying {
+                    photoPreview(photo)
+                        .scaleEffect(capture.route == .photo ? 1 : 0.30, anchor: .topTrailing)
+                        .opacity(capture.route == .photo ? 1 : 0)
+                        .allowsHitTesting(capture.route == .photo)
+                        .accessibilityHidden(capture.route != .photo)
+                }
+
+                capture.floatingSticker()
+                    .zIndex(2)
+            }
+            .overlay(alignment: .bottom) {
+                if let notice = capture.notice {
+                    HStack(spacing: 12) {
+                        Text(notice)
+                        if capture.undoOperation != nil {
+                            Button("撤销") { capture.undo() }
+                        } else if capture.canRetry, !capture.saving {
+                            Button("重试") { capture.retrySave() }
+                        }
+                    }
+                    .font(Paper.body(14))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 8)
+                }
+            }
+            .background {
+                CaptureTouchHost(canBegin: capture.canBegin, touch: capture.touch)
+            }
+            .coordinateSpace(name: "journalCapture")
+            .onPreferenceChange(JournalCaptureFrames.self) {
+                capture.updateFrames($0, bounds: CGRect(origin: .zero, size: proxy.size))
+            }
+            .onAppear { capture.configure(store: store, hasHome: hasHome, reduceMotion: reduceMotion) }
+            .onChange(of: reduceMotion) { _, value in
+                capture.configure(store: store, hasHome: hasHome, reduceMotion: value)
+            }
+            .onChange(of: scenePhase) { _, value in
+                if value != .active { capture.cancelDrag() }
             }
         }
     }
 
-    private func errorText(_ error: Error) -> String {
-        switch error as? JournalDataError {
-        case .noSpace: return "这页已满，请换一页"
-        case .missingAsset: return "素材无法读取，请重试"
-        case .conflict, .draftExists: return "手帐已更新，请重新放置"
-        default: return "未能保存，请重试"
+    private func photoPreview(_ photo: CapturePhoto) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("返回") { capture.closePhoto() }
+                    .frame(minWidth: 44, minHeight: 44)
+                Spacer()
+                if capture.canSaveOriginal {
+                    Button("保存") { capture.saveSource() }
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            .disabled(capture.isCarrying)
+            .padding(.horizontal, 16)
+
+            GeometryReader { proxy in
+                let aspect = photo.image.size.width / photo.image.size.height
+                let width = min(proxy.size.width, proxy.size.height * aspect) * min(4, max(1, zoom * magnification))
+                Image(uiImage: photo.image)
+                    .resizable().scaledToFit()
+                    .frame(width: width, height: width / aspect)
+                    .journalCaptureRegion(.photo)
+                    .accessibilityLabel("照片，长按主体并拖动可制作贴纸")
+                    .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                    .gesture(MagnifyGesture()
+                        .updating($magnification) { value, scale, _ in scale = value.magnification }
+                        .onEnded { zoom = min(4, max(1, zoom * $0.magnification)) })
+                    .onTapGesture(count: 2) { zoom = zoom > 1 ? 1 : 2 }
+            }
+            .clipped()
+            .journalCaptureRegion(.photoViewport)
+            .onAppear { zoom = 1 }
         }
+        .foregroundStyle(.white)
+        .background(Color.black.ignoresSafeArea())
+    }
+
+    private func destination(_ day: String) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("返回") { capture.returnToOrigin() }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .disabled(capture.isCarrying || capture.saving)
+                Spacer()
+                Text(day).font(Paper.display(20))
+                Spacer()
+                Color.clear.frame(width: 44, height: 1)
+            }
+            .padding(.horizontal, 16)
+            ScrollView {
+                JournalDropPaper(capture: capture, day: day)
+                    .padding(16)
+                    .background(CaptureScrollProbe { capture.registerScroller($0, for: .paperViewport) })
+            }
+            .journalCaptureRegion(.paperViewport)
+        }
+        .watercolorPage()
+        .id(day)
     }
 }

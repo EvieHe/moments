@@ -22,7 +22,14 @@ struct JournalLiftResult {
     let maskHeight: Int
     let labels: [UInt8]
     let cutouts: [Int: CGImage]
+    let bounds: [Int: CGRect]
     let elapsed: TimeInterval
+
+    func positionInCutout(_ subject: Int, at point: CGPoint) -> CGPoint {
+        guard let rect = bounds[subject], !rect.isEmpty else { return CGPoint(x: 0.5, y: 0.5) }
+        return CGPoint(x: min(1, max(0, (point.x - rect.minX) / rect.width)),
+                       y: min(1, max(0, (point.y - rect.minY) / rect.height)))
+    }
 
     // Top-left normalized coordinates; 0 is background.
     func subject(x: CGFloat, y: CGFloat) -> Int? {
@@ -79,6 +86,16 @@ final class JournalSubjectLiftService {
             }
             labels = copy
         }
+        var bounds: [Int: CGRect] = [:]
+        for (offset, label) in labels.enumerated() where label != 0 {
+            let pixel = CGRect(x: offset % width, y: offset / width, width: 1, height: 1)
+            let index = Int(label)
+            bounds[index] = bounds[index]?.union(pixel) ?? pixel
+        }
+        for (index, rect) in bounds {
+            bounds[index] = CGRect(x: rect.minX / CGFloat(width), y: rect.minY / CGFloat(height),
+                                   width: rect.width / CGFloat(width), height: rect.height / CGFloat(height))
+        }
         let context = CIContext(options: [.cacheIntermediates: false])
         var cutouts: [Int: CGImage] = [:]
         // Bounded experiment: pre-render up to eight subjects so lifting
@@ -100,6 +117,6 @@ final class JournalSubjectLiftService {
         }
         guard !cutouts.isEmpty else { throw JournalLiftError.noSubjects }
         return JournalLiftResult(source: image, maskWidth: width, maskHeight: height,
-            labels: labels, cutouts: cutouts, elapsed: ProcessInfo.processInfo.systemUptime - start)
+            labels: labels, cutouts: cutouts, bounds: bounds, elapsed: ProcessInfo.processInfo.systemUptime - start)
     }
 }

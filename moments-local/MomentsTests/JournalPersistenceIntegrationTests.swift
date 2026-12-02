@@ -4,6 +4,55 @@ import UIKit
 
 @MainActor
 final class JournalPersistenceIntegrationTests: XCTestCase {
+    func testConsecutivePreciseDropsMoveAndUndoSurviveReopening() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let owner = UUID().uuidString
+        let legacy = root.appendingPathComponent("notebook.json")
+        let day = JournalDay.key(.now)
+        let source = UUID()
+        let starts = [CGPoint(x: 90, y: 110), CGPoint(x: 220, y: 240), CGPoint(x: 100, y: 390)]
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = 1
+
+        let (db, _) = try SQLiteNotebookDatabase.open(root: root, legacyURL: legacy, deviceID: owner)
+        let expected = try db.withJournalRepository { repo, media in
+            var receipts: [JournalDropReceipt] = []
+            let colors: [UIColor] = [.red, .blue, .green]
+            for (index, point) in starts.enumerated() {
+                let image = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24), format: format)
+                    .image { context in
+                        colors[index].setFill()
+                        context.fill(CGRect(x: 5, y: 5, width: 14, height: 14))
+                    }
+                let asset = try media.stage(XCTUnwrap(image.pngData()), kind: .sticker)
+                let page = try repo.page(day: day)
+                let request = JournalQuickDrop(id: UUID(), day: day, media: asset, point: point,
+                    expectedRevision: page?.revision ?? 0, sourceSession: source, expectedPageID: page?.id)
+                let receipt = try repo.drop(request)
+                let element = try XCTUnwrap(receipt.element)
+                XCTAssertEqual(CGPoint(x: element.rect.midX, y: element.rect.midY), point)
+                XCTAssertEqual(try repo.drop(request), receipt)
+                receipts.append(receipt)
+            }
+            XCTAssertTrue(try repo.undoDrop(receipts[2].operation).undone)
+            let page = try XCTUnwrap(repo.page(day: day))
+            let first = try XCTUnwrap(page.elements.first)
+            try repo.moveSticker(first.id, by: CGSize(width: 10, height: 20), on: page, draftSession: nil)
+            return try XCTUnwrap(repo.page(day: day))
+        }
+
+        let (reopened, _) = try SQLiteNotebookDatabase.open(root: root, legacyURL: legacy, deviceID: owner)
+        try reopened.withJournalRepository { repo, _ in
+            let page = try XCTUnwrap(repo.page(day: day))
+            XCTAssertEqual(page, expected)
+            XCTAssertEqual(page.elements.count, 2)
+            XCTAssertEqual(page.elements.map { CGPoint(x: $0.rect.midX, y: $0.rect.midY) },
+                           [CGPoint(x: 100, y: 130), starts[1]])
+        }
+    }
+
     func testActualMediaAndWishAdapter() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

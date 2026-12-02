@@ -334,15 +334,53 @@ final class JournalRepository {
             return receipt
         }
     }
+    func moveSticker(_ id: UUID, by delta: CGSize, on displayed: JournalPage, draftSession: UUID?) throws {
+        try tx {
+            var draft = try draft(day: displayed.day)
+            guard draft?.session == draftSession,
+                  var page = try draft?.page ?? self.page(day: displayed.day),
+                  page.id == displayed.id, page.revision == displayed.revision,
+                  let index = page.elements.firstIndex(where: { $0.id == id && $0.kind == .sticker }),
+                  let before = displayed.elements.first(where: { $0.id == id }),
+                  page.elements[index] == before, delta.width.isFinite, delta.height.isFinite
+            else { throw JournalDataError.conflict }
+
+            let rect = before.rect
+            page.elements[index].rect.origin = CGPoint(
+                x: min(JournalAutoPlacement.width - rect.width, max(0, rect.minX + delta.width)),
+                y: min(page.height - rect.height, max(0, rect.minY + delta.height)))
+            if draft != nil {
+                draft?.page = page
+                if let draft { try writeDraft(draft) }
+            } else {
+                guard page.revision < Int.max else { throw JournalDataError.conflict }
+                page.revision += 1
+                try writePage(page)
+            }
+        }
+    }
+
     func undoDrop(_ id: UUID) throws -> JournalDropReceipt {
         try tx {
             guard var receipt = try read(JournalDropReceipt.self, "SELECT receipt FROM journal_drop WHERE id=? AND owner=?", [.text(id.uuidString), .text(owner)]).first else { throw JournalDataError.notFound }
             if receipt.undone { return receipt }
-            guard let day = receipt.day, let element = receipt.element, var p = try page(day: day), p.id == receipt.pageID,
-                  try draft(day: day) == nil, let index = p.elements.firstIndex(where: { $0.id == element.id }), p.elements[index] == element else { throw JournalDataError.conflict }
-            p.elements.remove(at: index)
-            if p.elements.isEmpty { try run("DELETE FROM journal_page WHERE id=?", [.text(p.id.uuidString)]) }
-            else { guard p.revision < Int.max else { throw JournalDataError.conflict }; p.revision += 1; try writePage(p) }
+            guard let day = receipt.day, let element = receipt.element else { throw JournalDataError.conflict }
+            var draft = try draft(day: day)
+            guard draft == nil || receipt.inDraft == true,
+                  var page = try draft?.page ?? self.page(day: day), page.id == receipt.pageID,
+                  let index = page.elements.firstIndex(where: { $0.id == element.id }),
+                  page.elements[index] == element else { throw JournalDataError.conflict }
+            page.elements.remove(at: index)
+            if draft != nil {
+                draft?.page = page
+                if let draft { try writeDraft(draft) }
+            } else if page.elements.isEmpty {
+                try run("DELETE FROM journal_page WHERE id=?", [.text(page.id.uuidString)])
+            } else {
+                guard page.revision < Int.max else { throw JournalDataError.conflict }
+                page.revision += 1
+                try writePage(page)
+            }
             receipt.undone = true
             try run("UPDATE journal_drop SET receipt=? WHERE id=? AND owner=?", [.blob(try encoder.encode(receipt)), .text(id.uuidString), .text(owner)])
             return receipt

@@ -10,47 +10,57 @@ struct NotebookRoot: View {
     @State private var page: MomentsPage = .time
     @State private var selectedDay = Date()
     @State private var creating = false
+    @State private var editingEntry: MemoryEntry?
     @State private var showingSettings = false
     @State private var showingNearby = false
     @State private var focusedEntry: MemoryEntry?
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            WatercolorBackdrop().ignoresSafeArea()
-            Group {
-                switch page {
-                case .time:
-                    CalendarScreen(selectedDay: $selectedDay,
-                                   focusedEntry: $focusedEntry,
-                                   showingNearby: $showingNearby,
-                                   showingSettings: $showingSettings,
-                                   onCreateMemory: { creating = true })
-                case .wishes:
-                    WishListView(showingSettings: $showingSettings)
-                case .gifts:
-                    GiftHomeView(showingSettings: $showingSettings,
-                                 showingNearby: $showingNearby)
+        JournalCaptureWorkspace(hasHome: true) { capture in
+            GeometryReader { proxy in
+                ZStack(alignment: .bottom) {
+                    home(browsingForDrop: capture.isBrowsing)
+                        .allowsHitTesting(capture.route == .home || (capture.route == .origin && focusedEntry == nil && !editorOpen))
+                        .accessibilityHidden(capture.route != .home && (editorOpen || focusedEntry != nil || capture.route != .origin))
+
+                    if let entry = focusedEntry {
+                        EntryDetail(entryID: entry.id, onClose: { focusedEntry = nil },
+                                    onEdit: { editingEntry = $0 })
+                            .opacity(capture.hidesOrigin ? 0 : 1)
+                            .allowsHitTesting(capture.route == .origin && !editorOpen)
+                            .accessibilityHidden(capture.route != .origin || editorOpen)
+                    }
+
+                    if editorOpen {
+                        Color.black.opacity(0.22)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                            .opacity(capture.hidesOrigin ? 0 : 1)
+
+                        EntryEditor(entry: editingEntry, initialDate: .now, onClose: endRecord)
+                            .frame(height: proxy.size.height * 0.88)
+                            .clipShape(RoundedRectangle(cornerRadius: 22))
+                            .overlay(alignment: .top) {
+                                Color.clear.frame(height: 22)
+                                    .journalCaptureRegion(.editorTop)
+                                    .allowsHitTesting(false)
+                            }
+                            .offset(y: capture.hidesOrigin ? proxy.size.height : 0)
+                            .opacity(capture.hidesOrigin ? 0 : 1)
+                            .allowsHitTesting(capture.route == .origin && !capture.isCarrying)
+                            .accessibilityHidden(capture.route != .origin)
+                            .transition(.move(edge: .bottom))
+                    }
                 }
             }
-            .id(page)
-            .transition(.opacity.combined(with: .offset(y: 8)))
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                // Reserve 48pt add + 7pt gap + 63pt navigation + 14pt margin.
-                Color.clear.frame(height: 132)
+            .onChange(of: capture.route) { _, route in
+                if route == .home { page = .time }
             }
-
-            navigation
         }
         .onChange(of: store.journalRevision) { _, _ in
             if let day = store.journalPreferredDay, let date = JournalDay.localDate(day) {
                 selectedDay = date
             }
-        }
-        .sheet(isPresented: $creating) {
-            EntryEditor(entry: nil, initialDate: .now) // Global + always records today; calendar-specific entry retains its date.
-        }
-        .sheet(item: $focusedEntry) { entry in
-            EntryDetail(entryID: entry.id)
         }
         .sheet(isPresented: $showingSettings) {
             NotebookSettings()
@@ -68,11 +78,55 @@ struct NotebookRoot: View {
         }
     }
 
+    private var editorOpen: Bool { creating || editingEntry != nil }
+
+    private func beginRecord() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { creating = true }
+    }
+
+    private func endRecord() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+            creating = false
+            editingEntry = nil
+        }
+    }
+
+    private func home(browsingForDrop: Bool) -> some View {
+        ZStack(alignment: .bottom) {
+            WatercolorBackdrop().ignoresSafeArea()
+            Group {
+                switch page {
+                case .time:
+                    CalendarScreen(selectedDay: $selectedDay,
+                                   focusedEntry: $focusedEntry,
+                                   showingNearby: $showingNearby,
+                                   showingSettings: $showingSettings,
+                                   onCreateMemory: { beginRecord() })
+                case .wishes:
+                    WishListView(showingSettings: $showingSettings)
+                case .gifts:
+                    GiftHomeView(showingSettings: $showingSettings,
+                                 showingNearby: $showingNearby)
+                }
+            }
+            .id(page)
+            .transition(.opacity.combined(with: .offset(y: 8)))
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // Reserve 48pt add + 7pt gap + 63pt navigation + 14pt margin.
+                Color.clear.frame(height: 132)
+            }
+
+            navigation
+                .allowsHitTesting(!browsingForDrop)
+                .accessibilityHidden(browsingForDrop)
+        }
+    }
+
     private var navigation: some View {
         VStack(spacing: 7) {
             Button {
                 NotebookFeedback.softImpact()
-                creating = true
+                beginRecord()
             } label: {
                 ZStack {
                     WatercolorArt(name: "add-paint")

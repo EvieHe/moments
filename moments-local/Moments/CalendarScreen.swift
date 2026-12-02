@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CalendarScreen: View {
     @EnvironmentObject private var store: NotebookStore
+    @Environment(\.journalCapture) private var capture
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Binding var selectedDay: Date
@@ -27,6 +28,7 @@ struct CalendarScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 EditorialHeader(showingNearby: $showingNearby, showingSettings: $showingSettings)
+                    .allowsHitTesting(capture?.isBrowsing != true)
                     .padding(.bottom, 24)
                 cover
                     .padding(.bottom, 32)
@@ -57,7 +59,9 @@ struct CalendarScreen: View {
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
+            .background(CaptureScrollProbe { capture?.registerScroller($0, for: .homeViewport) })
         }
+        .journalCaptureRegion(.homeViewport)
         .scrollIndicators(.hidden)
         .watercolorPage()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedDay)
@@ -96,6 +100,7 @@ struct CalendarScreen: View {
                           label: { "手帐 \(journals[$0].day)" },
                           open: { index in
                               let journal = journals[index]
+                              if capture?.openHomeTarget(journal.day) == true { return }
                               if let date = JournalDay.localDate(journal.day) { selectedDay = date }
                               focusedJournal = journal
                           }) { index, width, height, primary in
@@ -108,9 +113,17 @@ struct CalendarScreen: View {
                 .frame(width: width, height: height)
                 .watercolorSurface(radius: 16, tone: .cream)
                 .shadow(color: Paper.ink.opacity(primary ? 0.14 : 0.06), radius: primary ? 12 : 6, y: 4)
+                .journalCaptureRegion(.cover(journals[index].day))
+                .overlay {
+                    if capture?.hoveredDay == journals[index].day {
+                        RoundedRectangle(cornerRadius: 16).strokeBorder(Paper.accent, lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                }
             }
         } else if !timeCapsule.isEmpty {
             MemoryCoverCarousel(entries: timeCapsule, focusedEntry: $focusedEntry)
+                .allowsHitTesting(capture?.isBrowsing != true)
                 .id(timeCapsule.map(\.id))
         } else {
             VStack(spacing: 12) {
@@ -120,6 +133,7 @@ struct CalendarScreen: View {
                     .font(Paper.display(21))
                     .foregroundStyle(Paper.ink)
                 Button("记录第一刻") { onCreateMemory() }
+                    .disabled(capture?.isBrowsing == true)
                     .font(Paper.display(16))
                     .padding(.horizontal, 20)
                     .frame(minHeight: 44)
@@ -274,8 +288,15 @@ struct CalendarScreen: View {
             .frame(maxWidth: .infinity)
             .frame(height: 57)
             .contentShape(Rectangle())
+            .journalCaptureRegion(.date(JournalDay.key(date)))
+            .overlay {
+                if capture?.hoveredDay == JournalDay.key(date) {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(Paper.accent, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
+            }
 
-        if today {
+        if today && capture?.isBrowsing != true {
             // Avoid a Button recognizer competing with a second long-press
             // recognizer on the same cell. A stationary hold wins; a short tap
             // selects. Moving beyond the limit cancels the hold so month
@@ -317,6 +338,7 @@ struct CalendarScreen: View {
     }
 
     private func selectDay(_ date: Date) {
+        if capture?.openHomeTarget(JournalDay.key(date)) == true { return }
         guard !Calendar.current.isDate(date, inSameDayAs: selectedDay) else { return }
         NotebookFeedback.selection()
         withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.83)) {

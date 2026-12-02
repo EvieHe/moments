@@ -4,13 +4,38 @@ import UIKit
 import AVFoundation
 
 struct EntryEditor: View {
-    @EnvironmentObject private var store: NotebookStore
+    @Environment(\.journalCapture) private var capture
     @Environment(\.dismiss) private var dismiss
+    let entry: MemoryEntry?
+    let initialDate: Date
+    var fulfillingWishID: UUID? = nil
+    var onClose: (() -> Void)? = nil
+
+    var body: some View {
+        if let capture {
+            form(capture)
+        } else {
+            JournalCaptureWorkspace(hasHome: false) { capture in
+                form(capture)
+            }
+        }
+    }
+
+    private func form(_ capture: JournalCapture) -> some View {
+        EntryEditorForm(entry: entry, initialDate: initialDate, fulfillingWishID: fulfillingWishID,
+                        capture: capture, close: onClose ?? { dismiss() })
+    }
+}
+
+private struct EntryEditorForm: View {
+    @EnvironmentObject private var store: NotebookStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var textFocused: Bool
 
     let entry: MemoryEntry?
     let fulfillingWishID: UUID?
+    @ObservedObject var capture: JournalCapture
+    let close: () -> Void
     @State private var text: String
     @State private var date: Date
     @State private var mood: NotebookMood?
@@ -19,13 +44,14 @@ struct EntryEditor: View {
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var isImporting = false
 
-    @State private var preview: CapturePhoto?
     @State private var camera = false
-    @State private var savedFromPreview = false
 
-    init(entry: MemoryEntry?, initialDate: Date, fulfillingWishID: UUID? = nil) {
+    init(entry: MemoryEntry?, initialDate: Date, fulfillingWishID: UUID?,
+         capture: JournalCapture, close: @escaping () -> Void) {
         self.entry = entry
         self.fulfillingWishID = fulfillingWishID
+        self.capture = capture
+        self.close = close
         _text = State(initialValue: entry?.text ?? "")
         _date = State(initialValue: entry?.date ?? initialDate)
         _mood = State(initialValue: entry?.mood)
@@ -48,25 +74,8 @@ struct EntryEditor: View {
 
                     photoPicker
 
-                    ZStack(alignment: .topLeading) {
-                        if text.isEmpty {
-                            Text("这一刻……")
-                                .font(Paper.display(18))
-                                .foregroundStyle(Paper.quiet.opacity(0.75))
-                                .padding(.top, 11)
-                                .padding(.leading, 5)
-                                .allowsHitTesting(false)
-                        }
-                        TextEditor(text: $text)
-                            .focused($textFocused)
-                            .font(Paper.body(20))
-                            .foregroundStyle(Paper.ink)
-                            .scrollContentBackground(.hidden)
-                            .frame(minHeight: 220)
-                            .accessibilityIdentifier("editor.text")
-                    }
-                    .padding(10)
-                    .watercolorSurface(radius: 15)
+                    JournalDropPaper(capture: capture, day: JournalDay.key(date),
+                                     text: $text, textFocus: $textFocused)
 
                     Hairline()
 
@@ -98,7 +107,9 @@ struct EntryEditor: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 35)
+                .background(CaptureScrollProbe { capture.registerScroller($0, for: .editorViewport) })
             }
+            .journalCaptureRegion(.editorViewport)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .watercolorPage()
@@ -106,16 +117,16 @@ struct EntryEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
+                    Button("取消") { close() }
                         .foregroundStyle(Paper.quiet)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("保存") {
-                        if saveRecord() { dismiss() }
+                        if saveRecord() { close() }
                     }
                     .foregroundStyle(Paper.accent)
                     .fontWeight(.semibold)
-                    .disabled(isImporting || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    .disabled(capture.saving || isImporting || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                               && keptPhotos.isEmpty && newPhotos.isEmpty))
                     .accessibilityIdentifier("editor.save")
                 }
@@ -125,17 +136,6 @@ struct EntryEditor: View {
                         .foregroundStyle(Paper.accent)
                 }
             }
-        }
-        .fullScreenCover(item: $preview, onDismiss: {
-            if savedFromPreview { dismiss() }
-        }) { photo in
-            JournalCaptureWorkspace(source: photo, recordDate: date, saveSource: {
-                guard saveRecord() else { return false }
-                savedFromPreview = true
-                preview = nil
-                return true
-            }, close: { preview = nil })
-            .environmentObject(store)
         }
         .fullScreenCover(isPresented: $camera) {
             RecordCamera { image in
@@ -174,7 +174,11 @@ struct EntryEditor: View {
             return
         }
         textFocused = false
-        preview = CapturePhoto(data: data, image: image)
+        capture.showPhoto(CapturePhoto(data: data, image: image), day: JournalDay.key(date), fromEditor: true) {
+            guard saveRecord() else { return }
+            capture.closePhoto()
+            close()
+        }
     }
 
     private func takePhoto() {

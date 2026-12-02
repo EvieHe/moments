@@ -11,20 +11,23 @@ struct JournalPaper: View {
     var animateInsertion = false
     var select: ((UUID?) -> Void)?
     var move: ((UUID, CGSize) -> Void)?
+    var transparent = false
     @GestureState private var translation: CGSize = .zero
     @GestureState private var moving: UUID? = nil
 
     var body: some View {
         let ratio = width / JournalAutoPlacement.width
         ZStack(alignment: .topLeading) {
-            Color(red: 1, green: 0.988, blue: 0.96)
-                .onTapGesture { select?(nil) }
+            if !transparent {
+                Color(red: 1, green: 0.988, blue: 0.96)
+                    .onTapGesture { select?(nil) }
+            }
             ForEach(page.elements) { element in
                 let offset = moving == element.id ? translation : .zero
                 layer(element)
                     .frame(width: element.rect.width * ratio, height: element.rect.height * ratio)
                     .overlay {
-                        if selected == element.id {
+                        if selected == element.id || moving == element.id {
                             RoundedRectangle(cornerRadius: 3).strokeBorder(Paper.accent, lineWidth: 1)
                         }
                     }
@@ -39,8 +42,10 @@ struct JournalPaper: View {
                         .onEnded { value in
                             move?(element.id, CGSize(width: value.translation.width / ratio,
                                                      height: value.translation.height / ratio))
-                        }, including: move != nil && selected == element.id ? .all : .none)
-                    .allowsHitTesting(select != nil)
+                        }, including: move != nil && selected == element.id && element.kind == .sticker ? .all : .subviews)
+                    .gesture(holdToMove(element.id, ratio: ratio),
+                             including: move != nil && selected != element.id && element.kind == .sticker ? .all : .subviews)
+                    .allowsHitTesting(select != nil && (!transparent || element.kind == .sticker))
                     .transition(animateInsertion ? .opacity : .identity)
             }
             if let (rect, image) = ghost {
@@ -53,6 +58,25 @@ struct JournalPaper: View {
         }
         .frame(width: width, height: (preview ? JournalAutoPlacement.segment : page.height) * ratio)
         .clipped()
+    }
+
+    private func holdToMove(_ id: UUID, ratio: CGFloat) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.30)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .updating($moving) { value, moving, _ in
+                if case .second(true, _) = value { moving = id }
+            }
+            .updating($translation) { value, offset, _ in
+                if case .second(true, let drag?) = value { offset = drag.translation }
+            }
+            .onEnded { value in
+                guard case .second(true, let drag) = value else { return }
+                select?(id)
+                if let drag, drag.translation != .zero {
+                    move?(id, CGSize(width: drag.translation.width / ratio,
+                                     height: drag.translation.height / ratio))
+                }
+            }
     }
 
     @ViewBuilder
@@ -75,6 +99,7 @@ struct JournalPaper: View {
 
 struct CalendarJournal: View {
     @EnvironmentObject private var store: NotebookStore
+    @Environment(\.journalCapture) private var capture
     let day: String
     @State private var page: JournalPage?
     @State private var reading = false
@@ -83,7 +108,9 @@ struct CalendarJournal: View {
     var body: some View {
         Group {
             if let page {
-                Button { reading = true } label: {
+                Button {
+                    if capture?.openHomeTarget(day) != true { reading = true }
+                } label: {
                     Color.clear.aspectRatio(0.75, contentMode: .fit)
                         .overlay {
                             GeometryReader { proxy in
@@ -95,6 +122,13 @@ struct CalendarJournal: View {
                         .shadow(color: .black.opacity(0.08), radius: 5, y: 2)
                 }
                 .buttonStyle(.plain)
+                .journalCaptureRegion(.dayPreview(day))
+                .overlay {
+                    if capture?.hoveredDay == day {
+                        RoundedRectangle(cornerRadius: 6).strokeBorder(Paper.accent, lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .accessibilityLabel("阅读手帐 \(day)")
             } else if failed {
                 Button("手帐读取失败，重试", action: reload)
@@ -120,16 +154,14 @@ struct CalendarJournal: View {
 
 
 struct JournalReading: View {
-    @EnvironmentObject private var store: NotebookStore
     @Environment(\.dismiss) private var dismiss
     let page: JournalPage
 
     var body: some View {
         NavigationStack {
-            GeometryReader { proxy in
+            JournalCaptureWorkspace(hasHome: false) { capture in
                 ScrollView {
-                    JournalPaper(page: page, width: max(1, proxy.size.width - 32),
-                                 media: store.journalMedia)
+                    JournalDropPaper(capture: capture, day: page.day)
                         .padding(16)
                 }
                 .watercolorPage()
@@ -139,6 +171,116 @@ struct JournalReading: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } }
             }
+        }
+    }
+}
+
+
+/// The composer and the opened hand journal use the same logical paper and
+/// drop mapping. Only the composer supplies a text editor beneath the layers.
+@MainActor
+struct JournalDropPaper: View {
+    @EnvironmentObject private var store: NotebookStore
+    @ObservedObject var capture: JournalCapture
+    let day: String
+    var text: Binding<String>?
+    var textFocus: FocusState<Bool>.Binding?
+    @State private var selected: UUID?
+    @State private var page: JournalPage?
+    @State private var draft: JournalDraft?
+
+    var body: some View {
+        let current = page?.day == day ? page : nil
+        let document = current ?? JournalPage(id: UUID(), owner: store.deviceID, day: day,
+            originZone: TimeZone.current.identifier, revision: 0)
+        VStack(alignment: .trailing, spacing: 12) {
+            paper(document)
+            if let draft, draft.page.day == day, !draft.page.elements.isEmpty {
+                Button("完成手帐") { publish(draft) }
+                    .disabled(capture.isCarrying || capture.saving)
+            }
+        }
+        .task(id: day) { reload() }
+        .onChange(of: store.journalRevision) { _, _ in reload() }
+    }
+
+    private func paper(_ document: JournalPage) -> some View {
+        Color.clear
+            .aspectRatio(JournalAutoPlacement.width / document.height, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    ZStack(alignment: .topLeading) {
+                        if let text, let textFocus {
+                            TextEditor(text: text)
+                                .focused(textFocus)
+                                .font(Paper.body(20))
+                                .foregroundStyle(Paper.ink)
+                                .scrollContentBackground(.hidden)
+                                .padding(12)
+                                .accessibilityLabel("这一刻")
+                                .accessibilityIdentifier("editor.text")
+                            if text.wrappedValue.isEmpty {
+                                Text("这一刻……")
+                                    .font(Paper.display(18))
+                                    .foregroundStyle(Paper.quiet)
+                                    .padding(.top, 20)
+                                    .padding(.leading, 18)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        JournalPaper(page: document, width: proxy.size.width, media: store.journalMedia,
+                            selected: selected, ghost: capture.ghost(for: day),
+                            select: capture.isCarrying ? nil : { selected = $0 },
+                            move: capture.isCarrying || capture.saving ? nil : { id, delta in
+                                move(id, by: delta, on: document)
+                            },
+                            transparent: text != nil)
+                    }
+                    .journalCaptureRegion(.paper(day))
+                }
+            }
+            .background(Color(red: 1, green: 0.988, blue: 0.96))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func reload() {
+        do {
+            (page, draft) = try store.journal { repo, _ in
+                let draft = try repo.draft(day: day)
+                let page = try draft?.page ?? repo.page(day: day)
+                return (page, draft)
+            }
+            if let selected, page?.elements.contains(where: { $0.id == selected }) != true {
+                self.selected = nil
+            }
+        } catch {
+            store.message = "手帐读取失败，请重新打开。"
+        }
+    }
+
+    private func publish(_ draft: JournalDraft) {
+        do {
+            _ = try store.journal { repo, _ in
+                try repo.commitDraft(day: day, session: draft.session, operation: UUID())
+            }
+            store.journalChanged()
+            NotebookFeedback.success()
+        } catch {
+            reload()
+            store.message = "手帐未完成，请重试。"
+        }
+    }
+
+    private func move(_ id: UUID, by delta: CGSize, on page: JournalPage) {
+        do {
+            try store.journal { repo, _ in
+                try repo.moveSticker(id, by: delta, on: page, draftSession: draft?.session)
+            }
+            selected = id
+            store.journalChanged()
+        } catch {
+            reload()
+            store.message = "贴纸位置未保存，请重试。"
         }
     }
 }

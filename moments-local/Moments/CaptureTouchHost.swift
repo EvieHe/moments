@@ -1,167 +1,144 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
-/// The recognizer lives above the changing photo, list and canvas subtrees.
-struct CaptureTouchHost<Content: View>: UIViewControllerRepresentable {
-    let content: Content
+/// The window owns the primary gesture so replacing the photo or composer
+/// cannot take the drag away from the finger that started it.
+struct CaptureTouchHost: UIViewRepresentable {
     let canBegin: (CGPoint) -> Bool
     let touch: (UIGestureRecognizer.State, CGPoint) -> Void
-    let scroll: () -> (CGRect, CGFloat)?
 
-    func makeUIViewController(context: Context) -> Controller {
-        Controller(root: content, canBegin: canBegin, touch: touch, scroll: scroll)
+    func makeUIView(context: Context) -> Anchor {
+        let anchor = Anchor()
+        anchor.isUserInteractionEnabled = false
+        return anchor
     }
 
-    func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.canBegin = canBegin
-        controller.touch = touch
-        controller.scroll = scroll
-        controller.host.rootView = content
+    func updateUIView(_ view: Anchor, context: Context) {
+        view.canBegin = canBegin
+        view.onTouch = touch
     }
 
-    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
-        controller.stopScrolling()
+    static func dismantleUIView(_ view: Anchor, coordinator: ()) {
+        view.detach()
     }
 
-    final class Controller: UIViewController, UIGestureRecognizerDelegate {
-        let host: UIHostingController<Content>
-        var canBegin: (CGPoint) -> Bool
-        var touch: (UIGestureRecognizer.State, CGPoint) -> Void
-        var scroll: () -> (CGRect, CGFloat)?
-        private var clock: CADisplayLink?
-        private var activePoint = CGPoint.zero
+    final class Anchor: UIView, UIGestureRecognizerDelegate {
+        var canBegin: ((CGPoint) -> Bool)?
+        var onTouch: ((UIGestureRecognizer.State, CGPoint) -> Void)?
+        private lazy var recognizer: PrimaryHold = {
+            let gesture = PrimaryHold(target: self, action: #selector(handle(_:)))
+            gesture.delegate = self
+            gesture.cancelsTouchesInView = true
+            gesture.delaysTouchesEnded = false
+            return gesture
+        }()
 
-        init(root: Content, canBegin: @escaping (CGPoint) -> Bool,
-             touch: @escaping (UIGestureRecognizer.State, CGPoint) -> Void,
-             scroll: @escaping () -> (CGRect, CGFloat)?) {
-            host = UIHostingController(rootView: root)
-            self.canBegin = canBegin
-            self.touch = touch
-            self.scroll = scroll
-            super.init(nibName: nil, bundle: nil)
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            detach()
+            window?.addGestureRecognizer(recognizer)
         }
 
-        required init?(coder: NSCoder) { return nil }
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            host.view.backgroundColor = .clear
-            host.safeAreaRegions = []
-            addChild(host)
-            view.addSubview(host.view)
-            host.view.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                host.view.topAnchor.constraint(equalTo: view.topAnchor),
-                host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-            ])
-            host.didMove(toParent: self)
-            let press = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
-            press.minimumPressDuration = 0.48
-            press.allowableMovement = 12
-            press.delegate = self
-            view.addGestureRecognizer(press)
+        func detach() {
+            recognizer.view?.removeGestureRecognizer(recognizer)
         }
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            if gestureRecognizer.state == .began || gestureRecognizer.state == .changed {
-                self.touch(.cancelled, activePoint)
-                stopScrolling()
-                return false
-            }
-            return canBegin(touch.location(in: host.view))
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            recognizer.primary == nil && gesture.state == .possible
+                && canBegin?(touch.location(in: self)) == true
         }
 
-        @objc private func handle(_ press: UILongPressGestureRecognizer) {
-            activePoint = press.location(in: host.view)
-            touch(press.state, activePoint)
-            if press.state == .began {
-                stopScrolling()
-                let clock = CADisplayLink(target: self, selector: #selector(tick))
-                clock.add(to: .main, forMode: .common)
-                self.clock = clock
-            } else if press.state != .changed {
-                stopScrolling()
-            }
+        @objc private func handle(_ gesture: PrimaryHold) {
+            guard let window else { return }
+            onTouch?(gesture.state, convert(gesture.point, from: window))
         }
+    }
 
-        func stopScrolling() {
-            clock?.invalidate()
-            clock = nil
-        }
+    final class PrimaryHold: UIGestureRecognizer {
+        private(set) var primary: UITouch?
+        private(set) var point = CGPoint.zero
+        private var start = CGPoint.zero
+        private var timer: Timer?
 
-        @objc private func tick() {
-            guard let (viewport, speed) = scroll(),
-                  let scroller = scrollView(in: host.view, matching: viewport) else { return }
-            let old = scroller.contentOffset
-            let inset = scroller.adjustedContentInset
-            let minY = -inset.top
-            let maxY = max(minY, scroller.contentSize.height - scroller.bounds.height + inset.bottom)
-            let y = min(maxY, max(minY, old.y + speed))
-            guard y != old.y else { return }
-            scroller.setContentOffset(CGPoint(x: old.x, y: y), animated: false)
-            touch(.changed, activePoint)
-        }
-
-        private func scrollView(in view: UIView, matching frame: CGRect) -> UIScrollView? {
-            if let scroll = view as? UIScrollView {
-                let rect = scroll.convert(scroll.bounds, to: host.view)
-                if abs(rect.midY - frame.midY) < 12 && abs(rect.height - frame.height) < 20 {
-                    return scroll
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard primary == nil, let touch = touches.first else { return }
+            primary = touch
+            for other in touches where other !== touch { ignore(other, for: event) }
+            point = touch.location(in: view)
+            start = point
+            let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.primary != nil, self.state == .possible else { return }
+                    self.state = .began
                 }
             }
-            for child in view.subviews {
-                if let match = scrollView(in: child, matching: frame) { return match }
+            self.timer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let primary, touches.contains(primary) else { return }
+            point = primary.location(in: view)
+            if state == .possible {
+                if hypot(point.x - start.x, point.y - start.y) > 12 { state = .failed }
+            } else if state == .began || state == .changed {
+                state = .changed
             }
-            return nil
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let primary, touches.contains(primary) else { return }
+            point = primary.location(in: view)
+            state = state == .possible ? .failed : .ended
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let primary, touches.contains(primary) else { return }
+            state = state == .possible ? .failed : .cancelled
+        }
+
+        override func reset() {
+            super.reset()
+            timer?.invalidate()
+            timer = nil
+            primary = nil
         }
     }
 }
 
-/// Captures the canvas viewport without changing the scroll view's delegate.
-struct CaptureScrollPosition: UIViewRepresentable {
-    let initial: CGFloat
-    let focus: UUID?
-    let onOffset: (CGFloat) -> Void
 
-    func makeUIView(context: Context) -> Probe { Probe() }
+struct CaptureScrollProbe: UIViewRepresentable {
+    let connect: (UIScrollView) -> Void
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        return view
+    }
 
     func updateUIView(_ view: Probe, context: Context) {
-        view.onOffset = onOffset
-        view.initial = initial
-        if view.focus != focus {
-            view.focus = focus
-            if focus != nil { view.restore() }
-        }
+        view.connect = connect
+        view.findScrollView()
     }
 
     final class Probe: UIView {
-        var initial: CGFloat = 0
-        var focus: UUID?
-        var onOffset: ((CGFloat) -> Void)?
-        private var observation: NSKeyValueObservation?
+        var connect: ((UIScrollView) -> Void)?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            observation = nil
-            if window != nil { restore() }
+            findScrollView()
         }
 
-        func restore() {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, window != nil else { return }
-                var ancestor = superview
-                while let view = ancestor, !(view is UIScrollView) { ancestor = view.superview }
-                guard let scroll = ancestor as? UIScrollView else { return }
-                scroll.layoutIfNeeded()
-                let top = -scroll.adjustedContentInset.top
-                let bottom = max(top, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
-                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: min(bottom, max(top, initial))), animated: false)
-                observation = scroll.observe(\.contentOffset, options: [.new]) { [weak self] _, change in
-                    guard let offset = change.newValue else { return }
-                    DispatchQueue.main.async { [weak self] in self?.onOffset?(offset.y) }
+        func findScrollView() {
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let scroll = view as? UIScrollView {
+                    connect?(scroll)
+                    return
                 }
+                ancestor = view.superview
             }
         }
     }
