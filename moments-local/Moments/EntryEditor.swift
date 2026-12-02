@@ -168,13 +168,13 @@ private struct EntryEditorForm: View {
         }
     }
 
-    private func showPhoto(_ data: Data?) {
+    private func showPhoto(_ data: Data?, thumbnail: String) {
         guard let data, let image = UIImage(data: data) else {
             store.message = "无法读取这张照片。"
             return
         }
         textFocused = false
-        capture.showPhoto(CapturePhoto(data: data, image: image), day: JournalDay.key(date), fromEditor: true) {
+        capture.showPhoto(CapturePhoto(data: data, image: image), day: JournalDay.key(date), fromEditor: true, thumbnail: thumbnail) {
             guard saveRecord() else { return }
             capture.closePhoto()
             close()
@@ -244,10 +244,11 @@ private struct EntryEditorForm: View {
                             .frame(width: 135, height: 156)
                             .clipped()
                     } onOpen: {
-                        showPhoto(try? Data(contentsOf: store.photoURL(name)))
+                        showPhoto(try? Data(contentsOf: store.photoURL(name)), thumbnail: "editor-" + name)
                     } onRemove: {
                         removeKeptPhoto(name)
                     }
+                    .journalCaptureRegion(.thumbnail("editor-" + name))
                 }
                 ForEach(newPhotos.indices, id: \.self) { index in
                     photoThumb {
@@ -263,10 +264,11 @@ private struct EntryEditorForm: View {
                         .frame(width: 135, height: 156)
                         .clipped()
                     } onOpen: {
-                        if newPhotos.indices.contains(index) { showPhoto(newPhotos[index]) }
+                        if newPhotos.indices.contains(index) { showPhoto(newPhotos[index], thumbnail: "import-\(index)") }
                     } onRemove: {
                         removeNewPhoto(index)
                     }
+                    .journalCaptureRegion(.thumbnail("import-\(index)"))
                 }
             }
         }

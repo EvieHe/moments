@@ -220,7 +220,7 @@ private struct EntryDetailContent: View {
                                     return
                                 }
                                 capture.showPhoto(CapturePhoto(data: data, image: image),
-                                                  day: JournalDay.key(entry.date), fromEditor: false)
+                                                  day: JournalDay.key(entry.date), fromEditor: false, thumbnail: "detail-" + name)
                             } label: {
                                 LocalPhoto(filename: name)
                                     .frame(height: 352)
@@ -228,6 +228,7 @@ private struct EntryDetailContent: View {
                                     .clipped()
                             }
                             .buttonStyle(PaperPressStyle(scale: 0.99))
+                            .journalCaptureRegion(.thumbnail("detail-" + name))
                             .accessibilityLabel("查看照片")
                             .pageReveal()
                         }

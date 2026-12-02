@@ -45,7 +45,7 @@ struct NotebookRoot: View {
                                     .journalCaptureRegion(.editorTop)
                                     .allowsHitTesting(false)
                             }
-                            .offset(y: capture.hidesOrigin ? proxy.size.height : 0)
+                            .offset(y: capture.hidesOrigin ? proxy.size.height : (reduceMotion ? 0 : proxy.size.height * 0.32 * capture.drawerProgress))
                             .opacity(capture.hidesOrigin ? 0 : 1)
                             .allowsHitTesting(capture.route == .origin && !capture.isCarrying)
                             .accessibilityHidden(capture.route != .origin)

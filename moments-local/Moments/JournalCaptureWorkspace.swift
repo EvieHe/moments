@@ -9,7 +9,41 @@ struct CapturePhoto: Identifiable {
 
 enum JournalCaptureRegion: Hashable {
     case photo, photoViewport, editorTop, homeViewport, editorViewport, paperViewport
-    case paper(String), date(String), cover(String), dayPreview(String)
+    case thumbnail(String), composerPaper(String), paper(String), date(String), cover(String), dayPreview(String)
+}
+
+struct JournalHoverRing: View {
+    let capture: JournalCapture?
+    let region: JournalCaptureRegion
+    let radius: CGFloat
+    var body: some View {
+        if let capture {
+            JournalObservedHoverRing(capture: capture, region: region, radius: radius)
+        }
+    }
+}
+
+private struct JournalObservedHoverRing: View {
+    @ObservedObject var capture: JournalCapture
+    let region: JournalCaptureRegion
+    let radius: CGFloat
+
+    var body: some View {
+        if capture.highlightedRegion == region {
+            TimelineView(.animation) { tick in
+                let progress = min(1, max(0, tick.date.timeIntervalSince(capture.hoverStart)))
+                RoundedRectangle(cornerRadius: radius)
+                    .fill(Paper.accent.opacity(0.08))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: radius)
+                            .trim(from: 0, to: CGFloat(progress))
+                            .stroke(Paper.accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
 }
 
 private struct JournalCaptureFrames: PreferenceKey {
@@ -71,7 +105,6 @@ final class JournalCapture: ObservableObject {
     @Published private(set) var finger: CGPoint = .zero
     @Published private var held: HeldSticker?
     @Published private var pendingGhost: (day: String, rect: CGRect, image: UIImage)?
-    @Published private(set) var hoveredDay: String?
     @Published private(set) var saving = false
     @Published private(set) var notice: String?
     @Published private(set) var undoOperation: UUID?
@@ -99,6 +132,12 @@ final class JournalCapture: ObservableObject {
     private var waitingForSubject: CGPoint?
     private var tracking = false
     private var pickup = CGPoint.zero
+    @Published private(set) var drawerProgress: CGFloat = 0
+    private var drawerStartY: CGFloat?
+    private var drawerTopY: CGFloat?
+    private(set) var thumbnailFrame: CGRect?
+    private(set) var hoverStart = Date.distantPast
+    @Published private(set) var highlightedRegion: JournalCaptureRegion?
     private var editorEntry: CGPoint?
     private var paperEntry: CGPoint?
     private var originDay = ""
@@ -120,15 +159,17 @@ final class JournalCapture: ObservableObject {
         self.reduceMotion = reduceMotion
     }
 
-    func showPhoto(_ photo: CapturePhoto, day: String, fromEditor: Bool, save: (() -> Void)? = nil) {
+    func showPhoto(_ photo: CapturePhoto, day: String, fromEditor: Bool, thumbnail: String, save: (() -> Void)? = nil) {
         guard !saving else { return }
         cancelDrag(restoreOrigin: false)
         source = photo
+        thumbnailFrame = frames[.thumbnail(thumbnail)]
         originDay = day
         hasEditor = fromEditor
         analysis = nil
         retry = nil
         retryStaging = nil
+        pendingGhost = nil
         saveOriginal = save
         show(nil)
         setRoute(.photo)
@@ -261,6 +302,8 @@ final class JournalCapture: ObservableObject {
         edgeScrollTask = nil
         waitingForSubject = nil
         held = nil
+        drawerStartY = nil
+        drawerProgress = 0
         editorEntry = nil
         paperEntry = nil
         stopHover()
@@ -294,12 +337,14 @@ final class JournalCapture: ObservableObject {
     }
 
     private func advance(at point: CGPoint) {
-        guard held != nil, isLayoutReady else { return }
+        guard held != nil else { return }
         switch route {
         case .photo:
             guard let photo = frames[.photo], let viewport = frames[.photoViewport],
                   crossesPhotoEdge(point, frame: photo.intersection(viewport)) else { return }
             if hasEditor {
+                drawerTopY = frames[.editorTop]?.midY
+                drawerStartY = nil
                 editorEntry = point
                 setRoute(.origin)
             } else if hasHome {
@@ -308,9 +353,13 @@ final class JournalCapture: ObservableObject {
                 openDay(originDay)
             }
         case .origin:
-            guard hasHome, let entry = editorEntry, let top = frames[.editorTop],
-                  point.y < top.midY - 8, entry.y - point.y >= 36 else { return }
-            setRoute(.home)
+            guard hasHome, editorEntry != nil, let top = drawerTopY else { return }
+            // Arm the edge only after the finger has been inside the revealed editor.
+            if point.y >= top + 54 { drawerStartY = top + 54 }
+            guard let start = drawerStartY else { return }
+            let progress = min(1, max(0, (start - point.y) / 65))
+            if progress != drawerProgress { drawerProgress = progress }
+            if progress >= 1 { setRoute(.home) }
         case .home:
             updateHover(at: point)
         case .paper:
@@ -383,7 +432,8 @@ final class JournalCapture: ObservableObject {
         stopHover()
         guard let (region, day) = target else { return }
         hoverTarget = region
-        hoveredDay = day
+        hoverStart = Date()
+        highlightedRegion = region
         hoverTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled, let self, self.isBrowsing,
@@ -396,11 +446,11 @@ final class JournalCapture: ObservableObject {
         hoverTask?.cancel()
         hoverTask = nil
         hoverTarget = nil
-        if hoveredDay != nil { hoveredDay = nil }
+        if highlightedRegion != nil { highlightedRegion = nil }
     }
 
     private func placement(at touch: CGPoint) -> Placement? {
-        guard isLayoutReady, let held else { return nil }
+        guard drawerProgress == 0 || route != .origin, let held else { return nil }
         let day: String
         switch route {
         case .origin where hasEditor && editorEntry != nil:
@@ -412,7 +462,7 @@ final class JournalCapture: ObservableObject {
             return nil
         }
 
-        guard day <= JournalDay.key(.now), let frame = frames[.paper(day)], frame.width > 0,
+        guard day <= JournalDay.key(.now), let frame = frames[route == .origin ? .composerPaper(day) : .paper(day)], frame.width > 0,
               let viewport = frames[route == .origin ? .editorViewport : .paperViewport],
               viewport.intersection(hostBounds).contains(touch),
               frame.contains(touch) else { return nil }
@@ -469,7 +519,7 @@ final class JournalCapture: ObservableObject {
         guard let store, !saving else { return }
         saving = true
         retryStaging = nil
-        show("正在保存贴纸")
+        show(nil)
         let media = store.journalMedia
         Task { @MainActor in
             do {
@@ -483,7 +533,6 @@ final class JournalCapture: ObservableObject {
                     draftSession: destination.draft?.session))
             } catch {
                 saving = false
-                pendingGhost = nil
                 retryStaging = { [weak self] in self?.stage(image, for: destination, sourceID: sourceID) }
                 show("贴纸保存失败")
             }
@@ -500,18 +549,21 @@ final class JournalCapture: ObservableObject {
         guard let store else { return }
         defer { saving = false }
         retry = nil
-        pendingGhost = nil
         do {
             let receipt = try store.journal { repo, _ in try repo.drop(request) }
+            pendingGhost = nil
             store.journalChanged(preferredDay: receipt.inDraft == true ? nil : receipt.day)
             NotebookFeedback.success()
-            show(receipt.inDraft == true ? "已保存到手帐草稿" : "贴纸已保存",
+            show(receipt.inDraft == true ? "已贴入草稿" : nil,
                  undo: receipt.operation, temporary: true)
         } catch JournalDataError.conflict {
+            pendingGhost = nil
             show("手帐已更新，请重新长按放置", temporary: true)
         } catch JournalDataError.draftExists {
+            pendingGhost = nil
             show("手帐已更新，请重新长按放置", temporary: true)
         } catch JournalDataError.noSpace {
+            pendingGhost = nil
             show("这页已贴满", temporary: true)
         } catch {
             retry = request
@@ -569,21 +621,20 @@ struct JournalCaptureWorkspace<Content: View>: View {
                     destination(day)
                         .transition(.opacity)
                 }
-                if let photo = capture.source, capture.route == .photo || capture.isCarrying {
+                if let photo = capture.source {
                     photoPreview(photo)
-                        .scaleEffect(capture.route == .photo ? 1 : 0.30, anchor: .topTrailing)
-                        .opacity(capture.route == .photo ? 1 : 0)
                         .allowsHitTesting(capture.route == .photo)
                         .accessibilityHidden(capture.route != .photo)
+
                 }
 
                 capture.floatingSticker()
                     .zIndex(2)
             }
             .overlay(alignment: .bottom) {
-                if let notice = capture.notice {
+                if capture.notice != nil || capture.undoOperation != nil {
                     HStack(spacing: 12) {
-                        Text(notice)
+                        if let notice = capture.notice { Text(notice) }
                         if capture.undoOperation != nil {
                             Button("撤销") { capture.undo() }
                         } else if capture.canRetry, !capture.saving {
@@ -626,17 +677,24 @@ struct JournalCaptureWorkspace<Content: View>: View {
                 }
             }
             .disabled(capture.isCarrying)
+            .opacity(capture.route == .photo ? 1 : 0)
             .padding(.horizontal, 16)
 
             GeometryReader { proxy in
                 let aspect = photo.image.size.width / photo.image.size.height
                 let width = min(proxy.size.width, proxy.size.height * aspect) * min(4, max(1, zoom * magnification))
+                let target = capture.thumbnailFrame ?? .zero
+                let returning = capture.route != .photo && !reduceMotion && !target.isEmpty
+                let viewport = proxy.frame(in: .named("journalCapture"))
                 Image(uiImage: photo.image)
-                    .resizable().scaledToFit()
-                    .frame(width: width, height: width / aspect)
+                    .resizable().scaledToFill()
+                    .frame(width: returning ? target.width : width, height: returning ? target.height : width / aspect)
+                    .clipped()
                     .journalCaptureRegion(.photo)
                     .accessibilityLabel("照片，长按主体并拖动可制作贴纸")
-                    .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                    .position(x: returning ? target.midX - viewport.minX : proxy.size.width / 2,
+                              y: returning ? target.midY - viewport.minY : proxy.size.height / 2)
+                    .opacity(capture.route == .photo ? 1 : 0)
                     .gesture(MagnifyGesture()
                         .updating($magnification) { value, scale, _ in scale = value.magnification }
                         .onEnded { zoom = min(4, max(1, zoom * $0.magnification)) })
@@ -647,7 +705,7 @@ struct JournalCaptureWorkspace<Content: View>: View {
             .onAppear { zoom = 1 }
         }
         .foregroundStyle(.white)
-        .background(Color.black.ignoresSafeArea())
+        .background(Color.black.opacity(capture.route == .photo ? 1 : 0).ignoresSafeArea())
     }
 
     private func destination(_ day: String) -> some View {

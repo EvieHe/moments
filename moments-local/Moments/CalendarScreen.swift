@@ -115,10 +115,7 @@ struct CalendarScreen: View {
                 .shadow(color: Paper.ink.opacity(primary ? 0.14 : 0.06), radius: primary ? 12 : 6, y: 4)
                 .journalCaptureRegion(.cover(journals[index].day))
                 .overlay {
-                    if capture?.hoveredDay == journals[index].day {
-                        RoundedRectangle(cornerRadius: 16).strokeBorder(Paper.accent, lineWidth: 2)
-                            .allowsHitTesting(false)
-                    }
+                    JournalHoverRing(capture: capture, region: .cover(journals[index].day), radius: 16)
                 }
             }
         } else if !timeCapsule.isEmpty {
@@ -290,10 +287,7 @@ struct CalendarScreen: View {
             .contentShape(Rectangle())
             .journalCaptureRegion(.date(JournalDay.key(date)))
             .overlay {
-                if capture?.hoveredDay == JournalDay.key(date) {
-                    RoundedRectangle(cornerRadius: 8).strokeBorder(Paper.accent, lineWidth: 2)
-                        .allowsHitTesting(false)
-                }
+                JournalHoverRing(capture: capture, region: .date(JournalDay.key(date)), radius: 8)
             }
 
         if today && capture?.isBrowsing != true {

@@ -124,10 +124,7 @@ struct CalendarJournal: View {
                 .buttonStyle(.plain)
                 .journalCaptureRegion(.dayPreview(day))
                 .overlay {
-                    if capture?.hoveredDay == day {
-                        RoundedRectangle(cornerRadius: 6).strokeBorder(Paper.accent, lineWidth: 2)
-                            .allowsHitTesting(false)
-                    }
+                    JournalHoverRing(capture: capture, region: .dayPreview(day), radius: 6)
                 }
                 .accessibilityLabel("阅读手帐 \(day)")
             } else if failed {
@@ -236,7 +233,7 @@ struct JournalDropPaper: View {
                             },
                             transparent: text != nil)
                     }
-                    .journalCaptureRegion(.paper(day))
+                    .journalCaptureRegion(text == nil ? .paper(day) : .composerPaper(day))
                 }
             }
             .background(Color(red: 1, green: 0.988, blue: 0.96))
