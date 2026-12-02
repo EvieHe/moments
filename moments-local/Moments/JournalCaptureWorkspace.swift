@@ -67,6 +67,7 @@ struct JournalCaptureWorkspace: View {
 
     @State private var drawerOpen = false
     @State private var tracking = false
+    @State private var dragged = false
     @State private var start = CGPoint.zero
     @State private var anchor = CGPoint.zero
     @State private var ghost: CGRect?
@@ -445,6 +446,7 @@ struct JournalCaptureWorkspace: View {
         case .began:
             guard let frame = frames[.photo], !frame.isEmpty else { return }
             tracking = true
+            dragged = false
             start = point
             anchor = point
             let normalized = CGPoint(x: (point.x - frame.minX) / frame.width,
@@ -462,8 +464,7 @@ struct JournalCaptureWorkspace: View {
             guard tracking else { return }
             updateDrop(at: point)
             let target = ghostPoint
-            let moved = hypot(point.x - start.x, point.y - start.y) > 12
-            if moved && currentDay != nil && candidate == nil { pendingSubject = nil }
+            let moved = dragged
             clearTouch()
             if let day = currentDay, candidate != nil {
                 if let target {
@@ -497,15 +498,16 @@ struct JournalCaptureWorkspace: View {
         undoOperation = nil
         tracking = continuing
         NotebookFeedback.softImpact()
-        if !continuing, let day = currentDay { choose(day) }
+        if accessible, let day = currentDay { choose(day) }
     }
 
     private func updateDrop(at point: CGPoint) {
         anchor = point
+        if hypot(point.x - start.x, point.y - start.y) > 12 { dragged = true }
         ghost = nil
         ghostPoint = nil
         guard let day = currentDay, let candidate,
-              hypot(point.x - start.x, point.y - start.y) > 12,
+              dragged,
               let drawer = frames[.drawer], !drawer.contains(point),
               let viewport = frames[.canvasViewport], viewport.contains(point),
               let frame = frames[.canvas], frame.width > 0, frame.contains(point) else { return }
