@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -24,25 +25,31 @@ struct JournalHoverRing: View {
 }
 
 private struct JournalObservedHoverRing: View {
-    @ObservedObject var capture: JournalCapture
+    let capture: JournalCapture
     let region: JournalCaptureRegion
     let radius: CGFloat
+    @State private var startedAt: Date?
 
     var body: some View {
-        if capture.highlightedRegion == region {
-            TimelineView(.animation) { tick in
-                let progress = min(1, max(0, tick.date.timeIntervalSince(capture.hoverStart)))
-                RoundedRectangle(cornerRadius: radius)
-                    .fill(Paper.accent.opacity(0.08))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius)
-                            .trim(from: 0, to: CGFloat(progress))
-                            .stroke(Paper.accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        let outline = RoundedRectangle(cornerRadius: radius)
+        Color.clear
+            .overlay {
+                if let startedAt {
+                    TimelineView(.animation) { tick in
+                        let progress = min(1, max(0, tick.date.timeIntervalSince(startedAt)))
+                        outline.fill(Paper.accent.opacity(0.08))
+                            .overlay {
+                                outline.trim(from: 0, to: CGFloat(progress))
+                                    .stroke(Paper.accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                            }
                     }
+                }
+            }
+            .onReceive(capture.$highlightedRegion.removeDuplicates()) { active in
+                startedAt = active == region ? capture.hoverStart : nil
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-        }
     }
 }
 

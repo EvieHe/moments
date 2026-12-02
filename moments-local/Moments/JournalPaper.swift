@@ -112,14 +112,31 @@ struct JournalPaper: View {
             }
     }
 
+    // Journal media paths include the content hash. Keep recurring paper and
+    // cover renders from touching the same image files on every drag sample.
+    private static let layerImages: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.totalCostLimit = 24 * 1024 * 1024
+        return cache
+    }()
+
+    private func image(for key: String) -> UIImage? {
+        guard let url = media.url(forKey: key) else { return nil }
+        if let cached = Self.layerImages.object(forKey: url as NSURL) { return cached }
+        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
+        if let bitmap = image.cgImage {
+            Self.layerImages.setObject(image, forKey: url as NSURL, cost: bitmap.bytesPerRow * bitmap.height)
+        }
+        return image
+    }
+
     @ViewBuilder
     private func layer(_ element: JournalElement) -> some View {
         if element.kind == .text {
             Text(element.text ?? "").font(Paper.body(18 * width / 360))
                 .foregroundStyle(Paper.ink)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        } else if let key = element.mediaKey, let url = media.url(forKey: key),
-                  let image = UIImage(contentsOfFile: url.path) {
+        } else if let key = element.mediaKey, let image = image(for: key) {
             Image(uiImage: image).resizable().scaledToFit()
         } else {
             Image(systemName: "photo").foregroundStyle(Paper.quiet)
