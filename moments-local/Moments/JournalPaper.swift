@@ -23,6 +23,7 @@ struct JournalPaper: View {
             if !transparent {
                 Color(red: 1, green: 0.988, blue: 0.96)
                     .onTapGesture { select?(nil) }
+                    .allowsHitTesting(select != nil)
             }
             ForEach(page.elements) { element in
                 let offset = moving == element.id ? boundedTranslation(translation, for: element, ratio: ratio) : .zero
@@ -168,9 +169,11 @@ struct CalendarJournal: View {
                                 JournalPaper(page: page, width: proxy.size.width,
                                              media: store.journalMedia, preview: true)
                             }
+                            .allowsHitTesting(false)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .shadow(color: .black.opacity(0.08), radius: 5, y: 2)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .journalCaptureRegion(.dayPreview(day))

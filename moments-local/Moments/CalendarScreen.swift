@@ -107,6 +107,7 @@ struct CalendarScreen: View {
                 VStack(spacing: 5) {
                     JournalPaper(page: journals[index], width: min(width - 16, (height - 43) * 0.75),
                                  media: store.journalMedia, preview: true)
+                        .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     Text(journals[index].day).font(Paper.latin(13)).foregroundStyle(Paper.quiet)
                 }
