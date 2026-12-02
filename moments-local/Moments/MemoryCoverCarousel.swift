@@ -26,6 +26,7 @@ enum MemoryCoverPresentation {
 struct CoverCarousel<Card: View>: View {
     let count: Int
     let presentingDetail: Bool
+    var opensSideCards = false
     let label: (Int) -> String
     let open: (Int) -> Void
     @ViewBuilder let card: (Int, CGFloat, CGFloat, Bool) -> Card
@@ -39,7 +40,6 @@ struct CoverCarousel<Card: View>: View {
     @State private var dragging = false
     @State private var dragX: CGFloat = 0
     @State private var lastManualAction = Date.distantPast
-    @State private var lastSwipeAt = Date.distantPast
 
     private var cardHeight: CGFloat {
         dynamicTypeSize.isAccessibilitySize ? 405 : 332
@@ -61,20 +61,20 @@ struct CoverCarousel<Card: View>: View {
                 ZStack {
                     ForEach(0..<count, id: \.self) { index in
                         let distance = relativeDistance(index)
-                        card(index, cardWidth, cardHeight, distance == 0)
-                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .onTapGesture {
-                                // A swipe is never an instruction to open a detail.
-                                guard !dragging,
-                                      Date().timeIntervalSince(lastSwipeAt) > 0.4 else { return }
-                                lastManualAction = .now
-                                if distance == 0 {
-                                    NotebookFeedback.softImpact()
-                                    open(index)
-                                } else {
-                                    change(by: distance, userInitiated: true)
-                                }
+                        Button {
+                            guard !dragging else { return }
+                            lastManualAction = .now
+                            if distance == 0 || opensSideCards {
+                                NotebookFeedback.softImpact()
+                                open(index)
+                            } else {
+                                change(by: distance, userInitiated: true)
                             }
+                        } label: {
+                            card(index, cardWidth, cardHeight, distance == 0)
+                                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+                            .buttonStyle(.plain)
                             .scaleEffect(distance == 0 ? 1 : (abs(distance) == 1 ? 0.83 : 0.7))
                             .rotation3DEffect(
                                 .degrees(Double(-distance) * 9),
@@ -90,17 +90,8 @@ struct CoverCarousel<Card: View>: View {
                             .opacity(abs(distance) > 1 ? 0.4 : 1)
                             .zIndex(Double(3 - abs(distance)))
                             .allowsHitTesting(abs(distance) <= 1)
-                            .accessibilityElement(children: .ignore)
                             .accessibilityLabel(label(index))
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityAction {
-                                if distance == 0 {
-                                    open(index)
-                                } else {
-                                    change(by: distance, userInitiated: true)
-                                }
-                            }
-                            .accessibilityHidden(distance != 0)
+                            .accessibilityHidden(distance != 0 && !opensSideCards)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -182,9 +173,6 @@ struct CoverCarousel<Card: View>: View {
                 let x = value.translation.width
                 let y = value.translation.height
                 let horizontal = abs(x) > 14 && abs(x) > abs(y) * 1.4
-                // Prevent a Button-like accidental detail opening on touch-up,
-                // including a short swipe below the page-turn threshold.
-                if horizontal { lastSwipeAt = .now }
                 dragging = false
                 if horizontal && abs(x) > 52 {
                     change(by: x < 0 ? 1 : -1, userInitiated: true)

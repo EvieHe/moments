@@ -7,11 +7,14 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Binding var selectedDay: Date
     @State private var journals: [JournalPage] = []
-    @State private var focusedJournal: JournalPage?
-    private var journalDays: Set<String> { Set(journals.map(\.day)) }
+    @State private var draftDays: Set<String> = []
+    private var journalDays: Set<String> { Set(journals.map(\.day)).union(draftDays) }
     @Binding var focusedEntry: MemoryEntry?
     @Binding var showingNearby: Bool
     @Binding var showingSettings: Bool
+    var showingJournal: Bool
+    var browsingForDrop: Bool
+    var onOpenJournal: (String) -> Void
     var onCreateMemory: () -> Void = {}
 
     @State private var month = Calendar.current.notebookMonthStart(.now)
@@ -28,7 +31,7 @@ struct CalendarScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 EditorialHeader(showingNearby: $showingNearby, showingSettings: $showingSettings)
-                    .allowsHitTesting(capture?.isBrowsing != true)
+                    .allowsHitTesting(!browsingForDrop)
                     .padding(.bottom, 24)
                 cover
                     .padding(.bottom, 32)
@@ -67,7 +70,10 @@ struct CalendarScreen: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedDay)
         .task(id: store.journalRevision) {
             do {
-                let updated = try store.journal { repo, _ in try repo.pages() }
+                let (updated, drafts) = try store.journal { repo, _ in
+                    (try repo.pages(), try repo.drafts())
+                }
+                draftDays = Set(drafts.map { $0.page.day })
                 let existingIDs = Set(journals.map(\.id))
                 let current = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
                 journals = journals.compactMap { current[$0.id] } + updated.filter { !existingIDs.contains($0.id) }.shuffled()
@@ -75,7 +81,6 @@ struct CalendarScreen: View {
                 store.message = "首页手帐读取失败，仍可在日历中按日期重试。"
             }
         }
-        .sheet(item: $focusedJournal) { JournalReading(page: $0) }
         .onChange(of: selectedDay) { _, day in
             if !Calendar.current.isDate(month, equalTo: day, toGranularity: .month) {
                 month = Calendar.current.notebookMonthStart(day)
@@ -96,14 +101,9 @@ struct CalendarScreen: View {
         // Time is the emotional first screen, not another view of the selected
         // calendar month. Old memories and photo-less entries belong here too.
         if !journals.isEmpty {
-            CoverCarousel(count: min(8, journals.count), presentingDetail: focusedJournal != nil,
-                          label: { "手帐 \(journals[$0].day)" },
-                          open: { index in
-                              let journal = journals[index]
-                              if capture?.openHomeTarget(journal.day) == true { return }
-                              if let date = JournalDay.localDate(journal.day) { selectedDay = date }
-                              focusedJournal = journal
-                          }) { index, width, height, primary in
+            CoverCarousel(count: min(8, journals.count), presentingDetail: showingJournal || browsingForDrop,
+                          opensSideCards: true, label: { "手帐 \(journals[$0].day)" },
+                          open: { index in openJournal(journals[index].day) }) { index, width, height, primary in
                 VStack(spacing: 5) {
                     JournalPaper(page: journals[index], width: min(width - 16, (height - 43) * 0.75),
                                  media: store.journalMedia, preview: true)
@@ -120,7 +120,7 @@ struct CalendarScreen: View {
             }
         } else if !timeCapsule.isEmpty {
             MemoryCoverCarousel(entries: timeCapsule, focusedEntry: $focusedEntry)
-                .allowsHitTesting(capture?.isBrowsing != true)
+                .allowsHitTesting(!browsingForDrop)
                 .id(timeCapsule.map(\.id))
         } else {
             VStack(spacing: 12) {
@@ -130,7 +130,7 @@ struct CalendarScreen: View {
                     .font(Paper.display(21))
                     .foregroundStyle(Paper.ink)
                 Button("记录第一刻") { onCreateMemory() }
-                    .disabled(capture?.isBrowsing == true)
+                    .disabled(browsingForDrop)
                     .font(Paper.display(16))
                     .padding(.horizontal, 20)
                     .frame(minHeight: 44)
@@ -290,7 +290,7 @@ struct CalendarScreen: View {
                 JournalHoverRing(capture: capture, region: .date(JournalDay.key(date)), radius: 8)
             }
 
-        if today && capture?.isBrowsing != true {
+        if today && !browsingForDrop {
             // Avoid a Button recognizer competing with a second long-press
             // recognizer on the same cell. A stationary hold wins; a short tap
             // selects. Moving beyond the limit cancels the hold so month
@@ -329,6 +329,10 @@ struct CalendarScreen: View {
                 .accessibilityLabel(Calendar.current.notebookDayKey(date) + (checked ? " 已打卡" : ""))
                 .accessibilityIdentifier("calendar.day." + Calendar.current.notebookDayKey(date))
         }
+    }
+
+    private func openJournal(_ day: String) {
+        if capture?.openHomeTarget(day) != true { onOpenJournal(day) }
     }
 
     private func selectDay(_ date: Date) {
@@ -391,7 +395,7 @@ struct CalendarScreen: View {
                 }
             }
 
-            CalendarJournal(day: JournalDay.key(selectedDay))
+            CalendarJournal(day: JournalDay.key(selectedDay), onOpen: openJournal)
 
             if dayEntries.isEmpty && !journalDays.contains(JournalDay.key(selectedDay)) {
                 Text("尚未记录")

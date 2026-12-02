@@ -98,6 +98,16 @@ struct CaptureTouchHost: UIViewRepresentable {
             state = state == .possible ? .failed : .cancelled
         }
 
+        // The hold owns only the picking finger. Other fingers can continue
+        // to tap or scroll in the destination while this one stays down.
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
+            false
+        }
+
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+            state == .possible
+        }
+
         override func reset() {
             super.reset()
             timer?.invalidate()

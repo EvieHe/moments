@@ -11,7 +11,9 @@ struct JournalPaper: View {
     var animateInsertion = false
     var select: ((UUID?) -> Void)?
     var move: ((UUID, CGSize) -> Void)?
+    var remove: ((UUID) -> Void)?
     var transparent = false
+    @Namespace private var paperCoordinates
     @GestureState private var translation: CGSize = .zero
     @GestureState private var moving: UUID? = nil
 
@@ -23,7 +25,7 @@ struct JournalPaper: View {
                     .onTapGesture { select?(nil) }
             }
             ForEach(page.elements) { element in
-                let offset = moving == element.id ? translation : .zero
+                let offset = moving == element.id ? boundedTranslation(translation, for: element, ratio: ratio) : .zero
                 layer(element)
                     .frame(width: element.rect.width * ratio, height: element.rect.height * ratio)
                     .overlay {
@@ -36,7 +38,7 @@ struct JournalPaper: View {
                     .position(x: element.rect.midX * ratio + offset.width,
                               y: element.rect.midY * ratio + offset.height)
                     .onTapGesture { select?(element.id) }
-                    .gesture(DragGesture(minimumDistance: 4)
+                    .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(paperCoordinates))
                         .updating($moving) { _, value, _ in value = element.id }
                         .updating($translation) { value, state, _ in state = value.translation }
                         .onEnded { value in
@@ -45,8 +47,31 @@ struct JournalPaper: View {
                         }, including: move != nil && selected == element.id && element.kind == .sticker ? .all : .subviews)
                     .gesture(holdToMove(element.id, ratio: ratio),
                              including: move != nil && selected != element.id && element.kind == .sticker ? .all : .subviews)
-                    .allowsHitTesting(select != nil && (!transparent || element.kind == .sticker))
+                    .allowsHitTesting(select != nil && element.kind == .sticker)
+                    .accessibilityLabel(element.kind == .sticker ? Text("贴纸") : Text(element.text ?? "照片"))
+                    .accessibilityActions {
+                        if let select, element.kind == .sticker {
+                            Button("选中贴纸") { select(element.id) }
+                        }
+                    }
                     .transition(animateInsertion ? .opacity : .identity)
+            }
+            if let remove, moving == nil, let selected,
+               let element = page.elements.first(where: { $0.id == selected && $0.kind == .sticker }) {
+                Button(role: .destructive) { remove(selected) } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Paper.paintInk)
+                        .frame(width: 28, height: 28)
+                        .background(.regularMaterial, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("删除选中的贴纸")
+                .accessibilityIdentifier("journal.sticker.delete")
+                .position(x: min(max(22, element.occupied.maxX * ratio), width - 22),
+                          y: max(22, element.occupied.minY * ratio - 12))
             }
             if let (rect, image) = ghost {
                 Image(uiImage: image).resizable().scaledToFit()
@@ -57,12 +82,20 @@ struct JournalPaper: View {
             }
         }
         .frame(width: width, height: (preview ? JournalAutoPlacement.segment : page.height) * ratio)
+        .coordinateSpace(name: paperCoordinates)
         .clipped()
+    }
+
+    private func boundedTranslation(_ delta: CGSize, for element: JournalElement, ratio: CGFloat) -> CGSize {
+        CGSize(width: min((JournalAutoPlacement.width - element.rect.maxX) * ratio,
+                          max(-element.rect.minX * ratio, delta.width)),
+               height: min((page.height - element.rect.maxY) * ratio,
+                           max(-element.rect.minY * ratio, delta.height)))
     }
 
     private func holdToMove(_ id: UUID, ratio: CGFloat) -> some Gesture {
         LongPressGesture(minimumDuration: 0.30)
-            .sequenced(before: DragGesture(minimumDistance: 0))
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(paperCoordinates)))
             .updating($moving) { value, moving, _ in
                 if case .second(true, _) = value { moving = id }
             }
@@ -102,14 +135,15 @@ struct CalendarJournal: View {
     @Environment(\.journalCapture) private var capture
     let day: String
     @State private var page: JournalPage?
-    @State private var reading = false
+    let onOpen: (String) -> Void
     @State private var failed = false
+    @State private var hasDraft = false
 
     var body: some View {
         Group {
             if let page {
                 Button {
-                    if capture?.openHomeTarget(day) != true { reading = true }
+                    onOpen(day)
                 } label: {
                     Color.clear.aspectRatio(0.75, contentMode: .fit)
                         .overlay {
@@ -126,24 +160,29 @@ struct CalendarJournal: View {
                 .overlay {
                     JournalHoverRing(capture: capture, region: .dayPreview(day), radius: 6)
                 }
-                .accessibilityLabel("阅读手帐 \(day)")
+                .accessibilityLabel(hasDraft ? "继续编辑手帐 \(day)" : "阅读手帐 \(day)")
+            } else if hasDraft {
+                Button("继续编辑手帐") { onOpen(day) }
+                    .journalCaptureRegion(.dayPreview(day))
+                    .overlay {
+                        JournalHoverRing(capture: capture, region: .dayPreview(day), radius: 6)
+                    }
             } else if failed {
                 Button("手帐读取失败，重试", action: reload)
             }
         }
         .task(id: store.journalRevision) { reload() }
-        .sheet(isPresented: $reading) {
-            if let page {
-                JournalReading(page: page)
-            }
-        }
     }
 
     private func reload() {
         do {
-            page = try store.journal { repo, _ in try repo.page(day: day) }
+            (page, hasDraft) = try store.journal { repo, _ in
+                (try repo.page(day: day), try repo.draft(day: day) != nil)
+            }
             failed = false
         } catch {
+            page = nil
+            hasDraft = false
             failed = true
         }
     }
@@ -151,27 +190,28 @@ struct CalendarJournal: View {
 
 
 struct JournalReading: View {
-    @Environment(\.dismiss) private var dismiss
-    let page: JournalPage
+    let day: String
+    let capture: JournalCapture
+    let onClose: () -> Void
 
     var body: some View {
         NavigationStack {
-            JournalCaptureWorkspace(hasHome: false) { capture in
-                ScrollView {
-                    JournalDropPaper(capture: capture, day: page.day)
-                        .padding(16)
-                }
-                .watercolorPage()
+            ScrollView {
+                JournalDropPaper(capture: capture, day: day, showsEmptyState: true)
+                    .padding(16)
             }
-            .navigationTitle(page.day)
+            .watercolorPage()
+            .navigationTitle(day)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭", action: onClose)
+                }
             }
+            .accessibilityIdentifier("journal.reading")
         }
     }
 }
-
 
 /// The composer and the opened hand journal use the same logical paper and
 /// drop mapping. Only the composer supplies a text editor beneath the layers.
@@ -180,25 +220,74 @@ struct JournalDropPaper: View {
     @EnvironmentObject private var store: NotebookStore
     @ObservedObject var capture: JournalCapture
     let day: String
+    var showsEmptyState = false
     var text: Binding<String>?
     var textFocus: FocusState<Bool>.Binding?
     @State private var selected: UUID?
     @State private var page: JournalPage?
     @State private var draft: JournalDraft?
+    @State private var hasPublishedPage = false
+    @State private var loaded = false
+    private enum DestructiveEdit {
+        case lastSticker(UUID, JournalPage)
+        case removePublished(JournalDraft)
+        case discardEmptyDraft(JournalDraft)
+
+        var title: String {
+            switch self {
+            case .lastSticker: return "删除最后一张贴纸？"
+            case .removePublished: return "移除这一天的手帐页？"
+            case .discardEmptyDraft: return "放弃空草稿？"
+            }
+        }
+    }
+
+    @State private var destructiveEdit: DestructiveEdit?
+    @State private var confirmingEdit = false
 
     var body: some View {
         let current = page?.day == day ? page : nil
         let document = current ?? JournalPage(id: UUID(), owner: store.deviceID, day: day,
             originZone: TimeZone.current.identifier, revision: 0)
         VStack(alignment: .trailing, spacing: 12) {
-            paper(document)
-            if let draft, draft.page.day == day, !draft.page.elements.isEmpty {
-                Button("完成手帐") { publish(draft) }
-                    .disabled(capture.isCarrying || capture.saving)
+            if showsEmptyState, loaded, document.elements.isEmpty {
+                Text("这一天的手帐还没有内容")
+                    .font(Paper.body(16))
+                    .foregroundStyle(Paper.quiet)
+                    .frame(maxWidth: .infinity, minHeight: 140)
+            } else {
+                paper(document)
+            }
+            if let draft, draft.page.day == day {
+                let canRemovePublished = hasPublishedPage && draft.wishID == nil
+                Button(draft.page.elements.isEmpty && !canRemovePublished ? "放弃空草稿" : "完成手帐") {
+                    if draft.page.elements.isEmpty {
+                        confirm(canRemovePublished ? .removePublished(draft) : .discardEmptyDraft(draft))
+                    } else {
+                        publish(draft)
+                    }
+                }
+                .disabled(capture.isCarrying || capture.saving)
             }
         }
         .task(id: day) { reload() }
         .onChange(of: store.journalRevision) { _, _ in reload() }
+        .confirmationDialog(destructiveEdit?.title ?? "", isPresented: $confirmingEdit,
+                            titleVisibility: .visible, presenting: destructiveEdit) { edit in
+            switch edit {
+            case .lastSticker(let id, let displayed):
+                Button("删除贴纸与手帐页", role: .destructive) { remove(id, on: displayed) }
+            case .removePublished(let draft):
+                Button("移除手帐页", role: .destructive) { publish(draft, removeEmptyPage: true) }
+            case .discardEmptyDraft(let draft):
+                Button("放弃草稿", role: .destructive) { discard(draft) }
+            }
+        }
+    }
+
+    private func confirm(_ edit: DestructiveEdit) {
+        destructiveEdit = edit
+        confirmingEdit = true
     }
 
     private func paper(_ document: JournalPage) -> some View {
@@ -216,6 +305,7 @@ struct JournalDropPaper: View {
                                 .padding(12)
                                 .accessibilityLabel("这一刻")
                                 .accessibilityIdentifier("editor.text")
+                                .simultaneousGesture(TapGesture().onEnded { selected = nil })
                             if text.wrappedValue.isEmpty {
                                 Text("这一刻……")
                                     .font(Paper.display(18))
@@ -231,6 +321,13 @@ struct JournalDropPaper: View {
                             move: capture.isCarrying || capture.saving ? nil : { id, delta in
                                 move(id, by: delta, on: document)
                             },
+                            remove: capture.isCarrying || capture.saving ? nil : { id in
+                                if draft == nil && document.elements.count == 1 {
+                                    confirm(.lastSticker(id, document))
+                                } else {
+                                    remove(id, on: document)
+                                }
+                            },
                             transparent: text != nil)
                     }
                     .journalCaptureRegion(text == nil ? .paper(day) : .composerPaper(day))
@@ -242,11 +339,12 @@ struct JournalDropPaper: View {
 
     private func reload() {
         do {
-            (page, draft) = try store.journal { repo, _ in
+            (page, draft, hasPublishedPage) = try store.journal { repo, _ in
+                let published = try repo.page(day: day)
                 let draft = try repo.draft(day: day)
-                let page = try draft?.page ?? repo.page(day: day)
-                return (page, draft)
+                return (draft?.page ?? published, draft, published != nil)
             }
+            loaded = true
             if let selected, page?.elements.contains(where: { $0.id == selected }) != true {
                 self.selected = nil
             }
@@ -255,10 +353,10 @@ struct JournalDropPaper: View {
         }
     }
 
-    private func publish(_ draft: JournalDraft) {
+    private func publish(_ draft: JournalDraft, removeEmptyPage: Bool = false) {
         do {
             _ = try store.journal { repo, _ in
-                try repo.commitDraft(day: day, session: draft.session, operation: UUID())
+                try repo.commitDraft(day: day, session: draft.session, operation: UUID(), removeEmptyPage: removeEmptyPage)
             }
             store.journalChanged()
             NotebookFeedback.success()
@@ -268,12 +366,37 @@ struct JournalDropPaper: View {
         }
     }
 
+    private func discard(_ draft: JournalDraft) {
+        do {
+            try store.journal { repo, _ in try repo.discardDraft(day: day, session: draft.session) }
+            store.journalChanged()
+        } catch {
+            reload()
+            store.message = "草稿未移除，请重试。"
+        }
+    }
+
+    private func remove(_ id: UUID, on document: JournalPage) {
+        do {
+            try store.journal { repo, _ in
+                try repo.removeSticker(id, on: document, draftSession: draft?.session)
+            }
+            selected = nil
+            store.journalChanged()
+            NotebookFeedback.selection()
+        } catch {
+            reload()
+            store.message = "贴纸未删除，请重试。"
+        }
+    }
+
     private func move(_ id: UUID, by delta: CGSize, on page: JournalPage) {
         do {
             try store.journal { repo, _ in
                 try repo.moveSticker(id, by: delta, on: page, draftSession: draft?.session)
             }
             selected = id
+            reload()
             store.journalChanged()
         } catch {
             reload()

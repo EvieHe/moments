@@ -335,29 +335,49 @@ final class JournalRepository {
         }
     }
     func moveSticker(_ id: UUID, by delta: CGSize, on displayed: JournalPage, draftSession: UUID?) throws {
+        guard delta.width.isFinite, delta.height.isFinite else { throw JournalDataError.invalid }
+        try editSticker(id, on: displayed, draftSession: draftSession) { page, index in
+            let rect = page.elements[index].rect
+            page.elements[index].rect.origin = CGPoint(
+                x: min(JournalAutoPlacement.width - rect.width, max(0, rect.minX + delta.width)),
+                y: min(page.height - rect.height, max(0, rect.minY + delta.height)))
+        }
+    }
+
+    func removeSticker(_ id: UUID, on displayed: JournalPage, draftSession: UUID?) throws {
+        try editSticker(id, on: displayed, draftSession: draftSession) { page, index in
+            page.elements.remove(at: index)
+        }
+    }
+
+    private func editSticker(_ id: UUID, on displayed: JournalPage, draftSession: UUID?,
+                             change: (inout JournalPage, Int) -> Void) throws {
         try tx {
-            var draft = try draft(day: displayed.day)
+            let draft = try draft(day: displayed.day)
             guard draft?.session == draftSession,
                   var page = try draft?.page ?? self.page(day: displayed.day),
                   page.id == displayed.id, page.revision == displayed.revision,
                   let index = page.elements.firstIndex(where: { $0.id == id && $0.kind == .sticker }),
-                  let before = displayed.elements.first(where: { $0.id == id }),
-                  page.elements[index] == before, delta.width.isFinite, delta.height.isFinite
+                  page.elements[index] == displayed.elements.first(where: { $0.id == id })
             else { throw JournalDataError.conflict }
 
-            let rect = before.rect
-            page.elements[index].rect.origin = CGPoint(
-                x: min(JournalAutoPlacement.width - rect.width, max(0, rect.minX + delta.width)),
-                y: min(page.height - rect.height, max(0, rect.minY + delta.height)))
-            if draft != nil {
-                draft?.page = page
-                if let draft { try writeDraft(draft) }
+            change(&page, index)
+            if var draft {
+                draft.page = page
+                try writeDraft(draft)
+            } else if page.elements.isEmpty {
+                try removePage(page)
             } else {
                 guard page.revision < Int.max else { throw JournalDataError.conflict }
                 page.revision += 1
                 try writePage(page)
             }
         }
+    }
+
+    private func removePage(_ page: JournalPage) throws {
+        try run("DELETE FROM journal_page WHERE id=? AND owner=?", [.text(page.id.uuidString), .text(owner)])
+        try run("DELETE FROM journal_page_activity WHERE day=? AND owner=?", [.text(page.day), .text(owner)])
     }
 
     func undoDrop(_ id: UUID) throws -> JournalDropReceipt {
@@ -375,7 +395,7 @@ final class JournalRepository {
                 draft?.page = page
                 if let draft { try writeDraft(draft) }
             } else if page.elements.isEmpty {
-                try run("DELETE FROM journal_page WHERE id=?", [.text(page.id.uuidString)])
+                try removePage(page)
             } else {
                 guard page.revision < Int.max else { throw JournalDataError.conflict }
                 page.revision += 1
@@ -426,7 +446,7 @@ final class JournalRepository {
             }
             p.revision += 1
             if removeEmptyPage {
-                try run("DELETE FROM journal_page WHERE id=? AND owner=?", [.text(p.id.uuidString), .text(owner)])
+                try removePage(p)
             } else {
                 try writePage(p)
                 if p.elements.contains(where: { !$0.importedCopy }) { try award(day: day) }

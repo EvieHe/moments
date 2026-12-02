@@ -14,14 +14,15 @@ struct NotebookRoot: View {
     @State private var showingSettings = false
     @State private var showingNearby = false
     @State private var focusedEntry: MemoryEntry?
+    @State private var focusedJournalDay: String?
 
     var body: some View {
         JournalCaptureWorkspace(hasHome: true) { capture in
             GeometryReader { proxy in
                 ZStack(alignment: .bottom) {
                     home(browsingForDrop: capture.isBrowsing)
-                        .allowsHitTesting(capture.route == .home || (capture.route == .origin && focusedEntry == nil && !editorOpen))
-                        .accessibilityHidden(capture.route != .home && (editorOpen || focusedEntry != nil || capture.route != .origin))
+                        .allowsHitTesting(capture.route == .home || (capture.route == .origin && focusedEntry == nil && focusedJournalDay == nil && !editorOpen))
+                        .accessibilityHidden(capture.route != .home && (editorOpen || focusedEntry != nil || focusedJournalDay != nil || capture.route != .origin))
 
                     if let entry = focusedEntry {
                         EntryDetail(entryID: entry.id, onClose: { focusedEntry = nil },
@@ -29,6 +30,12 @@ struct NotebookRoot: View {
                             .opacity(capture.hidesOrigin ? 0 : 1)
                             .allowsHitTesting(capture.route == .origin && !editorOpen)
                             .accessibilityHidden(capture.route != .origin || editorOpen)
+                    }
+
+                    if let day = focusedJournalDay {
+                        JournalReading(day: day, capture: capture, onClose: closeJournal)
+                            .id(day)
+                            .transition(.opacity)
                     }
 
                     if editorOpen {
@@ -78,6 +85,19 @@ struct NotebookRoot: View {
         }
     }
 
+    private func openJournal(_ day: String) {
+        if let date = JournalDay.localDate(day) { selectedDay = date }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) {
+            focusedJournalDay = day
+        }
+    }
+
+    private func closeJournal() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) {
+            focusedJournalDay = nil
+        }
+    }
+
     private var editorOpen: Bool { creating || editingEntry != nil }
 
     private func beginRecord() {
@@ -101,6 +121,9 @@ struct NotebookRoot: View {
                                    focusedEntry: $focusedEntry,
                                    showingNearby: $showingNearby,
                                    showingSettings: $showingSettings,
+                                   showingJournal: focusedJournalDay != nil,
+                                   browsingForDrop: browsingForDrop,
+                                   onOpenJournal: openJournal,
                                    onCreateMemory: { beginRecord() })
                 case .wishes:
                     WishListView(showingSettings: $showingSettings)

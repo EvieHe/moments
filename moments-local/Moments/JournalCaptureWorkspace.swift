@@ -141,6 +141,7 @@ final class JournalCapture: ObservableObject {
     private var editorEntry: CGPoint?
     private var paperEntry: CGPoint?
     private var originDay = ""
+    private var photoReturnRoute: Route = .origin
     private var hasEditor = false
     private var hasHome = false
     private var reduceMotion = false
@@ -160,8 +161,9 @@ final class JournalCapture: ObservableObject {
     }
 
     func showPhoto(_ photo: CapturePhoto, day: String, fromEditor: Bool, thumbnail: String, save: (() -> Void)? = nil) {
-        guard !saving else { return }
+        guard !saving, !canRetry else { return }
         cancelDrag(restoreOrigin: false)
+        photoReturnRoute = .origin
         source = photo
         thumbnailFrame = frames[.thumbnail(thumbnail)]
         originDay = day
@@ -183,14 +185,23 @@ final class JournalCapture: ObservableObject {
         }
     }
 
+    func reopenSource(from day: String) {
+        guard source != nil, !isCarrying, !saving, !canRetry else { return }
+        thumbnailFrame = frames[.thumbnail("destination-source")]
+        photoReturnRoute = .paper(day)
+        setRoute(.photo)
+    }
+
     func closePhoto() {
         guard !saving else { return }
         cancelDrag(restoreOrigin: false)
-        source = nil
-        saveOriginal = nil
-        analysis = nil
+        if photoReturnRoute == .origin {
+            source = nil
+            analysis = nil
+        }
         show(nil)
-        setRoute(.origin)
+        setRoute(photoReturnRoute)
+        photoReturnRoute = .origin
     }
 
     func saveSource() {
@@ -198,10 +209,14 @@ final class JournalCapture: ObservableObject {
         saveOriginal?()
     }
 
-    func returnToOrigin() {
+    func leaveDestination() {
         guard !saving else { return }
-        cancelDrag(restoreOrigin: false)
-        setRoute(.origin)
+        if isCarrying && hasHome {
+            setRoute(.home)
+        } else if !isCarrying {
+            discardPendingSave()
+            setRoute(.origin)
+        }
     }
 
     func updateFrames(_ frames: [JournalCaptureRegion: CGRect], bounds: CGRect? = nil) {
@@ -310,8 +325,8 @@ final class JournalCapture: ObservableObject {
         if notice == "正在识别照片主体" { show(nil) }
         if restoreOrigin {
             switch route {
-            case .home, .paper: setRoute(.origin)
-            case .origin, .photo: break
+            case .home: setRoute(.origin)
+            case .origin, .photo, .paper: break
             }
         }
     }
@@ -342,7 +357,10 @@ final class JournalCapture: ObservableObject {
         case .photo:
             guard let photo = frames[.photo], let viewport = frames[.photoViewport],
                   crossesPhotoEdge(point, frame: photo.intersection(viewport)) else { return }
-            if hasEditor {
+            if case .paper(let day) = photoReturnRoute {
+                photoReturnRoute = .origin
+                openDay(day)
+            } else if hasEditor {
                 drawerTopY = frames[.editorTop]?.midY
                 drawerStartY = nil
                 editorEntry = point
@@ -355,9 +373,9 @@ final class JournalCapture: ObservableObject {
         case .origin:
             guard hasHome, editorEntry != nil, let top = drawerTopY else { return }
             // Arm the edge only after the finger has been inside the revealed editor.
-            if point.y >= top + 54 { drawerStartY = top + 54 }
+            if point.y >= top + 14 { drawerStartY = top + 14 }
             guard let start = drawerStartY else { return }
-            let progress = min(1, max(0, (start - point.y) / 65))
+            let progress = min(1, max(0, (start - point.y) / 24))
             if progress != drawerProgress { drawerProgress = progress }
             if progress >= 1 { setRoute(.home) }
         case .home:
@@ -539,6 +557,14 @@ final class JournalCapture: ObservableObject {
         }
     }
 
+    func discardPendingSave() {
+        guard canRetry, !saving else { return }
+        retry = nil
+        retryStaging = nil
+        pendingGhost = nil
+        show(nil)
+    }
+
     func retrySave() {
         guard !saving else { return }
         if let retry { commit(retry) }
@@ -625,7 +651,6 @@ struct JournalCaptureWorkspace<Content: View>: View {
                     photoPreview(photo)
                         .allowsHitTesting(capture.route == .photo)
                         .accessibilityHidden(capture.route != .photo)
-
                 }
 
                 capture.floatingSticker()
@@ -639,6 +664,7 @@ struct JournalCaptureWorkspace<Content: View>: View {
                             Button("撤销") { capture.undo() }
                         } else if capture.canRetry, !capture.saving {
                             Button("重试") { capture.retrySave() }
+                            Button("取消") { capture.discardPendingSave() }
                         }
                     }
                     .font(Paper.body(14))
@@ -656,6 +682,7 @@ struct JournalCaptureWorkspace<Content: View>: View {
                 capture.updateFrames($0, bounds: CGRect(origin: .zero, size: proxy.size))
             }
             .onAppear { capture.configure(store: store, hasHome: hasHome, reduceMotion: reduceMotion) }
+            .onChange(of: capture.source?.id) { _, _ in zoom = 1 }
             .onChange(of: reduceMotion) { _, value in
                 capture.configure(store: store, hasHome: hasHome, reduceMotion: value)
             }
@@ -696,13 +723,18 @@ struct JournalCaptureWorkspace<Content: View>: View {
                               y: returning ? target.midY - viewport.minY : proxy.size.height / 2)
                     .opacity(capture.route == .photo ? 1 : 0)
                     .gesture(MagnifyGesture()
-                        .updating($magnification) { value, scale, _ in scale = value.magnification }
-                        .onEnded { zoom = min(4, max(1, zoom * $0.magnification)) })
-                    .onTapGesture(count: 2) { zoom = zoom > 1 ? 1 : 2 }
+                        .updating($magnification) { value, scale, _ in
+                            if !capture.isCarrying { scale = value.magnification }
+                        }
+                        .onEnded {
+                            if !capture.isCarrying { zoom = min(4, max(1, zoom * $0.magnification)) }
+                        })
+                    .onTapGesture(count: 2) {
+                        if !capture.isCarrying { zoom = zoom > 1 ? 1 : 2 }
+                    }
             }
             .clipped()
             .journalCaptureRegion(.photoViewport)
-            .onAppear { zoom = 1 }
         }
         .foregroundStyle(.white)
         .background(Color.black.opacity(capture.route == .photo ? 1 : 0).ignoresSafeArea())
@@ -711,13 +743,30 @@ struct JournalCaptureWorkspace<Content: View>: View {
     private func destination(_ day: String) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Button("返回") { capture.returnToOrigin() }
+                Button("返回") { capture.leaveDestination() }
                     .frame(minWidth: 44, minHeight: 44)
-                    .disabled(capture.isCarrying || capture.saving)
+                    .disabled(capture.saving || (capture.isCarrying && !hasHome))
                 Spacer()
                 Text(day).font(Paper.display(20))
                 Spacer()
-                Color.clear.frame(width: 44, height: 1)
+                if let photo = capture.source {
+                    Button { capture.reopenSource(from: day) } label: {
+                        Image(uiImage: photo.image)
+                            .resizable().scaledToFill()
+                            .frame(width: 32, height: 28)
+                            .clipped()
+                            .padding(2)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 3))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .journalCaptureRegion(.thumbnail("destination-source"))
+                    .disabled(capture.isCarrying || capture.saving || capture.canRetry)
+                    .accessibilityLabel("返回原照片")
+                } else {
+                    Color.clear.frame(width: 44, height: 1)
+                }
             }
             .padding(.horizontal, 16)
             ScrollView {

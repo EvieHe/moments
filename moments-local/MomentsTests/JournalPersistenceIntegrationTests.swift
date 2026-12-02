@@ -53,6 +53,51 @@ final class JournalPersistenceIntegrationTests: XCTestCase {
         }
     }
 
+    func testDeleteStickerPreservesOtherLayersAndDraftIsolation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let legacy = root.appendingPathComponent("notebook.json")
+        let owner = UUID().uuidString
+        let day = JournalDay.key(.now)
+        let (db, _) = try SQLiteNotebookDatabase.open(root: root, legacyURL: legacy, deviceID: owner)
+        let expected = try db.withJournalRepository { repo, media in
+            let bytes = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24))
+                .image { context in
+                    UIColor.red.setFill()
+                    context.fill(CGRect(x: 0, y: 0, width: 24, height: 24))
+                }.pngData())
+            let asset = try media.stage(bytes, kind: .sticker)
+            var ids: [UUID] = []
+            for _ in 0..<2 {
+                let request = JournalQuickDrop(id: UUID(), day: day, media: asset,
+                    point: nil, expectedRevision: nil, sourceSession: UUID())
+                ids.append(try XCTUnwrap(repo.drop(request).element?.id))
+            }
+            let published = try XCTUnwrap(repo.page(day: day))
+            let draft = JournalDraft(session: UUID(), baseRevision: published.revision, page: published)
+            try repo.saveDraft(draft)
+            XCTAssertThrowsError(try repo.removeSticker(ids[0], on: published, draftSession: nil))
+            try repo.removeSticker(ids[0], on: published, draftSession: draft.session)
+            XCTAssertEqual(try repo.page(day: day), published)
+            XCTAssertEqual(try repo.draft(day: day)?.page.elements.map(\.id), [ids[1]])
+            _ = try repo.commitDraft(day: day, session: draft.session, operation: UUID())
+            XCTAssertEqual(try repo.stickers(), [asset])
+            return try XCTUnwrap(repo.page(day: day))
+        }
+
+        let (reopened, _) = try SQLiteNotebookDatabase.open(root: root, legacyURL: legacy, deviceID: owner)
+        try reopened.withJournalRepository { repo, _ in
+            let page = try XCTUnwrap(repo.page(day: day))
+            XCTAssertEqual(page, expected)
+            let last = try XCTUnwrap(page.elements.first)
+            try repo.removeSticker(last.id, on: page, draftSession: nil)
+            XCTAssertNil(try repo.page(day: day))
+            XCTAssertFalse(try repo.pages().contains { $0.day == day })
+            XCTAssertEqual(try repo.stickers().count, 1)
+        }
+        XCTAssertEqual(try reopened.pointBalance(), 3)
+    }
+
     func testActualMediaAndWishAdapter() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
