@@ -121,7 +121,9 @@ struct PaperObjectEditor: View {
                         Text("Crop width")
                         Slider(value: Binding(get: { layer.normalizedCrop.width }, set: { value in
                             var c = layer.normalizedCrop; c.width = value; c.x = min(c.x, 1-value); layer.crop = c
-                        }), in: 0.1...1).accessibilityLabel("Crop width")
+                        }), in: 0.1...1)
+                            .accessibilityLabel("Crop width")
+                            .accessibilityValue(Text("\(Int((layer.normalizedCrop.width * 100).rounded()))%"))
                         Text("Crop height")
                         Slider(value: Binding(get: { layer.normalizedCrop.height }, set: { value in
                             var c = layer.normalizedCrop; c.height = value; c.y = min(c.y, 1-value); layer.crop = c

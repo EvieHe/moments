@@ -25,3 +25,6 @@ Keep iOS17 minimum unless explicitly approved. Do not introduce external SDKs or
 
 ## Proposed milestone sequence (after baseline integration)
 P0 baseline repair and missing V2 acceptance, including screenshots and pressure tests. P1 interaction spike: capture overlay + gesture coordinator + alpha cache; compare side-by-side in real native flow, no persistence migration until validated. P2 coherent visual prototype: idle/selected/transform, collection tray, source photo and target calendar, cover/read; show at phone sizes; agree material changes. P3 implement chosen design with reusable motion and style tokens; async media/writer independently behind verified command boundary. P4 instrument, run full acceptance matrix, and hand off only remaining real-device tests. Each change preserves prior accepted features; include commit, scenario evidence, screenshots and known limitations. Never close V2 section because the proposed polish looks attractive.
+
+## Global motion gate
+[MOTION.md](MOTION.md) is normative for all new motion work: M01–M15 and M-A–M-E. First verify baseline and then create a comparison prototype; test enter, exit, cancel and interruption as first-class paths. No global animation on finger updates. Native UI state tests and device frame/haptic assessment are separate evidence.
