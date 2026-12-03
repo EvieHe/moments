@@ -924,8 +924,13 @@ struct PersonalRoot: View {
                     // Keep the TextField at a stable structural identity when
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
-                    paperLayer(primary, image: nil, day: day, size: size)
-                        .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
+                    if selection == primary.id && !typing && page.items.contains(where: \.isPrimary) {
+                        paperLayer(primary, image: nil, day: day, size: size)
+                            .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
+                    } else {
+                        primaryField(primary, day: day, size: size)
+                            .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
+                    }
                 }
                 if let held = capture.held, !capture.selectingPlacement, capture.validDrop(at: capture.finger, canvas: frame) {
                     let point = capture.placement(in: frame, at: capture.finger, held: held)
@@ -954,7 +959,58 @@ struct PersonalRoot: View {
         return note
     }
 
-    private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize) -> some View {
+    private func primaryField(_ layer: PersonalLayer, day: String, size: CGSize) -> some View {
+        let unit = size.width / 340
+        let logical = layer.logicalSize()
+        return TextField("What do you want to remember?", text: Binding(
+            get: { store.text(day) },
+            set: { value in perform { try store.draft(value, day: day) } }
+        ), axis: .vertical)
+        .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
+        .foregroundStyle(layer.noteColor)
+        .multilineTextAlignment(layer.noteTextAlignment)
+        .textFieldStyle(.plain)
+        .focused($typing)
+        .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+        .rotationEffect(.degrees(layer.angle))
+        .position(x: layer.at.x * size.width, y: layer.at.y * size.width)
+        .accessibilityIdentifier("journal-text")
+        .contextMenu {
+            if !(layer.content ?? "").isEmpty {
+                Button("Arrange text") { typing = false; selection = layer.id }
+            }
+        }
+    }
+
+    @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize) -> some View {
+        if !editing {
+            let unit = size.width / 340
+            let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+            let logical = layer.logicalSize(aspect: aspect)
+            if layer.isPhoto, let image {
+                Button {
+                    if let data = store.bytes(layer.sticker) { openPhoto(data, day: day) }
+                } label: {
+                    PaperObjectArt(layer: layer, image: image, unit: unit)
+                }
+                .buttonStyle(.plain)
+                .frame(width: logical.width * unit, height: logical.height * unit)
+                .rotationEffect(.degrees(layer.angle))
+                .position(x: layer.at.x * size.width, y: layer.at.y * size.width)
+                .accessibilityLabel("View original photo")
+            } else {
+                PaperObjectArt(layer: layer, image: image, unit: unit)
+                    .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+                    .rotationEffect(.degrees(layer.angle))
+                    .position(x: layer.at.x * size.width, y: layer.at.y * size.width)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            editableLayer(layer, image: image, day: day, size: size)
+        }
+    }
+
+    private func editableLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize) -> some View {
         let chosen = selection == layer.id && editing
         let unit = size.width / 340
         let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
@@ -981,21 +1037,7 @@ struct PersonalRoot: View {
                 guard layer.locked != true else { return }
                 commitTransform(layer, day: day, size: size, aspect: aspect, center: center)
             }
-        return Group {
-            if layer.isPrimary && editing && capture.held == nil {
-                TextField("What do you want to remember?", text: Binding(
-                    get: { store.text(day) },
-                    set: { value in perform { try store.draft(value, day: day) } }
-                ), axis: .vertical)
-                .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
-                .foregroundStyle(layer.noteColor)
-                .multilineTextAlignment(layer.noteTextAlignment)
-                .textFieldStyle(.plain).focused($typing)
-                .accessibilityIdentifier("journal-text")
-            } else {
-                PaperObjectArt(layer: layer, image: image, unit: unit)
-            }
-        }
+        return PaperObjectArt(layer: layer, image: image, unit: unit)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(Rectangle())
             .overlay {
@@ -1012,19 +1054,20 @@ struct PersonalRoot: View {
             .position(x: center.x + translation.width, y: center.y + translation.height)
             .onTapGesture(count: 2) {
                 if layer.isText {
-                    if editing && !layer.isPrimary { selection = layer.id; creatingText = false; objectStyle = true }
+                    if editing && layer.isPrimary { selection = nil; typing = true }
+                    else if editing { selection = layer.id; creatingText = false; objectStyle = true }
                 }
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
             }
             .onTapGesture {
-                if editing && !layer.isPrimary { selection = chosen ? nil : layer.id }
+                if editing { selection = chosen ? nil : layer.id }
             }
             .onLongPressGesture(minimumDuration: 0.4) {
                 if editing && !(layer.content ?? "").isEmpty && layer.isPrimary {
                     typing = false; selection = layer.id
                 }
             }
-            .gesture(transform, including: editing && layer.locked != true && (!layer.isPrimary || (chosen && !typing)) ? .all : .subviews)
+            .gesture(transform, including: editing && layer.locked != true ? .all : .subviews)
             .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto))
             .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : (layer.content ?? "Text"))
             .accessibilityAddTraits(layer.isText ? [] : .isButton)
@@ -1153,8 +1196,8 @@ struct PersonalRoot: View {
                 Button("Place in center") { capture.placeInCenter() }.font(.callout.weight(.semibold))
             } else {
                 tool("text.cursor", "Write text") {
-                    if page.items.isEmpty { typing = true }
-                    else { creatingText = true; objectStyle = true }
+                    if store.displayPage(day).items.isEmpty { typing = true }
+                    else { typing = false; creatingText = true; objectStyle = true }
                 }
                 tool("camera", "Take photo") {
                     typing = false

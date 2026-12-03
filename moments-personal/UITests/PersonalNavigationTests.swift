@@ -21,6 +21,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("A quiet afternoon")
+        XCTAssertEqual(field.value as? String, "A quiet afternoon", "The inline field must retain every typed character")
         first.buttons["journal-done"].tap()
         XCTAssertTrue(first.staticTexts["A quiet afternoon"].firstMatch.exists)
         first.terminate()
@@ -174,6 +175,7 @@ final class PersonalNavigationTests: XCTestCase {
         let field = first.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("First line of the day")
+        XCTAssertEqual(field.value as? String, "First line of the day")
         first.buttons["journal-done"].tap()
         XCTAssertTrue(first.staticTexts["First line of the day"].waitForExistence(timeout: 5))
         first.buttons["Edit journal"].tap()
@@ -184,6 +186,7 @@ final class PersonalNavigationTests: XCTestCase {
         first.buttons["Apply"].tap()
         XCTAssertTrue(first.buttons["Undo edit"].waitForExistence(timeout: 5))
         first.buttons["Undo edit"].tap()
+        XCTAssertFalse(first.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Second note")).firstMatch.exists)
         XCTAssertTrue(first.buttons["Redo edit"].isEnabled)
         first.buttons["Redo edit"].tap()
         first.buttons["journal-done"].tap()
