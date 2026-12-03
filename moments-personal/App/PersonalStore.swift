@@ -851,6 +851,19 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    func editIndependentText(_ layer: PersonalLayer, day: String, index: Int) throws {
+        guard layer.isText, !layer.isPrimary, layer.locked != true else { throw PersonalStorageError.invalid }
+        try write(draftDay: day + ":" + layer.id.uuidString) {
+            var page = Self.openPage(day, in: $0)
+            let existing = page.items.firstIndex(where: { $0.id == layer.id })
+            if (layer.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let existing { page.items.remove(at: existing) }
+            } else if let existing { page.items[existing] = layer }
+            else { page.items.insert(layer, at: min(max(0, index), page.items.count)) }
+            try Self.save(page, day: day, in: &$0)
+        }
+    }
+
     func update(_ layer: PersonalLayer, day: String) throws {
         try write {
             var page = Self.openPage(day, in: $0)

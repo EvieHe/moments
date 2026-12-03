@@ -402,6 +402,25 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(dest.page(day).layers, [sticker])
     }
 
+    func testIndependentInlineTextPersistsEachEditAndGroupsUndo() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        let original = try store.addText("First", day: day)
+        store.beginHistory()
+        try store.editIndependentText(original.reflowingText("Fi"), day: day, index: 0)
+        XCTAssertEqual(PersonalStore(root: root).page(day).items.first?.content, "Fi")
+        try store.editIndependentText(original.reflowingText(""), day: day, index: 0)
+        XCTAssertTrue(PersonalStore(root: root).page(day).items.isEmpty)
+        try store.editIndependentText(original.reflowingText("New text"), day: day, index: 0)
+        XCTAssertEqual(PersonalStore(root: root).page(day).items.first?.id, original.id)
+        store.closeDraftGroup()
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day).items, [original])
+        try store.redoEdit()
+        XCTAssertEqual(store.page(day).items.first?.content, "New text")
+    }
+
     func testTextReflowKeepsTopAndWidthHandleKeepsLeadingCorner() throws {
         var layer = PersonalLayer(sticker: "", at: .center, kind: .text)
         layer.content = "First"

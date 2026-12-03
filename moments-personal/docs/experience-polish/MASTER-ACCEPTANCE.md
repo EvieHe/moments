@@ -24,14 +24,14 @@
 | F02 | 5.1b | 点击素材直接落入当前纸面并选中；多选确定性排版、批量原子提交、取消零写入 | 真实入口单选/多选/取消→重启，核对实例数/位置 | U/S | P | B0部分覆盖 |
 | F03 | 5.1c | 长按收藏素材连续拖出托盘，同一手指可落贴或跨日；取消返回原托盘和筛选滚动位置 | 控制器+正常入口；取消、快速重复、无额外模式 | C/U/D | P | — |
 | F04 | 5.2a,7a | 贴纸、照片、文字均可拖动/缩放/旋转，控制点可用，锁定后不变形；选中可撤销 | 三种对象逐一验证坐标、锁定、重启与撤销 | S/U/D | P | B0部分覆盖 |
-| F05 | 5.2b | 五种真实 alpha 轮廓、宽度、阴影、独立实例样式，编辑实际纸面实时预览、取消精确还原 | 同素材两个实例对照；预览/应用/取消/重启；透明孔洞和边缘截图 | S/U/V | P | B0部分覆盖 |
+| F05 | 5.2b | 五种真实 alpha 轮廓、宽度、阴影、独立实例样式，编辑实际纸面实时预览、取消精确还原 | 同素材两个实例对照；预览/应用/取消/重启；透明孔洞和边缘截图 | S/U/V | P | E-20261203-04（待CI） |
 | F06 | 5.2c | 图层前移/后移/置顶/置底，复制、删除、撤销、锁定解锁、更多或双击打开原图 | 每种动作在真实入口执行，核对顺序/几何/媒体保留 | S/U | P | — |
 | F07 | 5.3a | 相机与相册直接入口，单图预览可保存/长按取贴，多图导入自动排版；加载、拒绝授权、取消和错误可恢复 | 单/多图和取消路径；无重复保存；系统相册/相机权限另验 | U/S/D | P | — |
-| F08 | 5.3b | 原始/白边/拍立得/圆角，非破坏裁剪，直接裁剪控制点及数值替代；替换保留位置/旋转/缩放；原图可读，删除照片不损害贴纸 | 图片尺寸比例/原始 digest、裁剪取消/应用、替换及重启；同源依赖保留 | S/U/V | P | E-20261203-02（待CI） |
-| F09 | 5.4a | 首条文字点纸面即写，独立文字块双击原地编辑；字体、字号、颜色、粗细、对齐、宽度；侧边控制点调整宽度并换行；清空不留空对象 | 中英长文本、换行、键盘、四种宽度、样式和撤销；阅读/导出一致 | S/U/V | P | E-20261203-03（待CI） |
+| F08 | 5.3b | 原始/白边/拍立得/圆角，非破坏裁剪，直接裁剪控制点及数值替代；替换保留位置/旋转/缩放；原图可读，删除照片不损害贴纸 | 图片尺寸比例/原始 digest、裁剪取消/应用、替换及重启；同源依赖保留 | S/U/V | P | E-20261203-04（待CI） |
+| F09 | 5.4a | 首条文字点纸面即写，独立文字块双击原地编辑；字体、字号、颜色、粗细、对齐、宽度；侧边控制点调整宽度并换行；清空不留空对象 | 中英长文本、换行、键盘、四种宽度、样式和撤销；阅读/导出一致 | S/U/V | P | E-20261203-04（待CI） |
 | F10 | 5.5 | 视觉纸材选择、实际纸面实时预览，取消/撤销可还原；默认纸材与全局主题独立 | 三纸材×三主题，切换/取消/重启，新旧页相互独立 | S/U/V | P | E-20261203-02（待CI） |
 | F11 | 6a,6b | 真实 Vision 取贴、450ms 左右长按、跨边缘同指连续落贴；跨日悬停/第二指/月份选择，原图可反复返回，区分来源/入口/目标日期 | C02-C08逐项；真实图片、跨日重复、原图保留 | C/S/U/D | P | — |
-| F12 | 6c | 无主体/离开/取消/后台/无效落点不写；稳定 pending ID、重试/丢弃、进程死亡恢复；不可写 sidecar 时明确仅会话恢复 | 注入写入失败、恢复重试两次、取消及重启，无重复记录 | S/C/U/D | P | — |
+| F12 | 6c | 无主体/离开/取消/后台/无效落点不写；稳定 pending ID、重试/丢弃、进程死亡恢复；不可写 sidecar 时明确仅会话恢复 | 注入写入失败、恢复重试两次、取消及重启，无重复记录 | S/C/U/D | P | E-20261203-04（待CI） |
 | F13 | 7a,7b | 点/双击/长按菜单/拖动/双指变换/控制点、空白滚动与纸面缩放、阅读相邻页、键盘和无障碍替代；冲突有唯一所有者 | 核心交互 C09-C12；无误触、退出可逆、语音辅助 | C/U/D | P | E-20261203-03（待CI） |
 | F14 | 8.1 | 日历/时间线记忆、月份滑动/箭头/年月跳转/Today、文本和日期搜索、代表贴纸、草稿标记、过去空白日期；返回原滚动位置 | 日历/时间线/搜索打开同日记录；空页不创建；切换和恢复位置 | S/U/V | P | B0部分覆盖 |
 | F15 | 8.2 | 封面浏览/吸附/定位/搜索、完整读写/相邻翻阅、PNG/PDF 导出、整页删除确认及恢复 | 正常入口打开、导出内容/分页/字体/布局、删除取消/恢复/重启 | S/U/V | P | — |
@@ -45,12 +45,12 @@
 |---|---|---|---|---|---|---|
 | C01 | E1 | 正常入口动作数：写记录3步（不含输入）；保留单图/首次取贴4步（系统 picker 子步骤另列）；同图再取2步；托盘复用2步；可见记录打开1步 | 记录真实入口和点击次数，不用测试专用捷径；列系统步骤及失败恢复 | U/V | P | — |
 | C02 | E2,M08 | 原图立即可见，后台预识别；长按命中真实主体，轻轮廓亮起、物件从原主体位置自然浮起、一次软触感；未识别有非阻塞反馈 | 真实 fixture Vision、无主体/识别中；对照原图/浮起帧、手感真机 | C/V/D | P | — |
-| C03 | E2,M09 | 单一 held overlay、固定手指所有权/抓取锚点、大小/阴影/坐标连续；跨过边缘原图缩到固定角落，纸面出现；反向拖动不中断 | 连续录屏和坐标断言；逆向、快速跨边界、旧 frame 不可落贴 | C/U/V/D | P | E-20261203-01（待CI） |
+| C03 | E2,M09 | 单一 held overlay、固定手指所有权/抓取锚点、大小/阴影/坐标连续；跨过边缘原图缩到固定角落，纸面出现；反向拖动不中断 | 连续录屏和坐标断言；逆向、快速跨边界、旧 frame 不可落贴 | C/U/V/D | P | E-20261203-04（待CI） |
 | C04 | M09a | 进入有效日期：主题色背景、细边框、进度条，一次轻 selection；同格移动不重复震动；快速跨格限频150ms；离开清零并取消；无效格无反馈 | 控制器事件计数、离开/重入/换格/未来日期；进度画面及实体触感 | C/V/D | P | B0部分覆盖 |
 | C05 | M09a | 停留1s 自动展开与第二指点击均产生一次独立软 impact；手指不松开，贴纸位置连续；打开不是保存，静止松手不能误贴 | 悬停/第二指/月切换/静止松手，检查零写入；真实双指与动效 | C/U/V/D | P | B0部分覆盖 |
 | C06 | E2,M09 | 纸面有效落点提示与实际判定相同，越界/工具栏/旧 viewport 不落；进入新目标后主动移动才能落；预览与最终位置≤2pt | 不同宽度/长页/滚动/键盘，坐标断言；观察边界切换无鬼影 | C/S/V/D | P | E-20261203-01（待CI） |
 | C07 | E2,M13 | 松手后自然贴合纸面（微小缩放/阴影收敛），稳定选中，工具栏不盖手指；成功仅在持久化完成后；慢保存显 pending，错误可重试/丢弃 | 同一落点几何、事务、失败注入、动画重入，检查无双写 | C/S/U/V/D | P | — |
-| C08 | E2 | 角落原图保留并返回同一来源；连续20次取贴/回原图/跨日放置，分析可复用，不反复打开 picker；退出恢复上下文 | 20次循环、取消、进程重启后按来源恢复；记录重复/丢失次数=0 | C/U/V/D | P | — |
+| C08 | E2 | 角落原图保留并返回同一来源；连续20次取贴/回原图/跨日放置，分析可复用，不反复打开 picker；退出恢复上下文 | 20次循环、取消、进程重启后按来源恢复；记录重复/丢失次数=0 | C/U/V/D | P | E-20261203-04（待CI） |
 | C09 | E3,M10 | 单指直接移动，双指以指间中心缩放/旋转，稳定对象 ID；一指先松/重新抓取/中断，最终只提交一次；锁定不可变形 | UIKit 与 SwiftUI17+ 技术 spike 对比；坐标/次数断言及真实多指 | C/S/U/D | P | — |
 | C10 | E3,M11 | 靠近纸面中心/边缘/其他物件时轻量对齐线，初始吸附5pt、脱离9pt；只在进入吸附时反馈一次；可自由脱离 | 吸附阈值/迟滞/多候选/快速离开，无强制网格或反复振动 | C/V/D | P | E-20261203-02（待CI） |
 | C11 | E3,7a | 空白单指滚动、空白双指纸面缩放，物件优先，取贴优先，边缘返回不冲突；锁定仍可选中 | 手势所有权矩阵，模拟器状态/真实双指；滚动与坐标一致 | C/U/D | P | E-20261203-03（待CI） |
@@ -67,12 +67,12 @@
 | M04 | M04 | 时间线与封面原生滚动/惯性/吸附，无重复弹跳，滑动不误点 | 快慢滑动、暂停、点击、返回位置 | U/V/D | P | — |
 | M05 | M05 | 日历/封面→手帐从真实来源展开；返回同源，交互式边缘返回可取消；源不存在用合适 fallback；iOS17兼容 | 稳定ID、正常入口、取消30–70%、20次进退、精确位置恢复 | U/V/D | N | — |
 | M06 | M06 | 全局+打开今天，纸面自然显现；Done仅收编辑工具，纸面/滚动不跳；Back恢复原Tab | 编辑/空白/键盘/待保存/快速返回，核对数据和位置 | U/V | P | — |
-| M07 | M07 | 原图打开/关闭/下拉退出，缩略图与大图同源；阅读预览独立无误编辑；重复返回不丢上下文 | 读写两路径、退出取消、来源缺失 fallback | U/V/D | P | — |
+| M07 | M07 | 原图打开/关闭/下拉退出，缩略图与大图同源；阅读预览独立无误编辑；重复返回不丢上下文 | 读写两路径、退出取消、来源缺失 fallback | U/V/D | P | E-20261203-04（待CI） |
 | M08 | M08 | 主体识别与拿起局部动效；原色和轮廓保留；同指抓取 | C02图像/录屏/事件证据 | C/V/D | P | — |
-| M09 | M09,M09a | 跨边缘、目标日历、悬停打开、进入纸面、返回原图均可中断可反向；单一持有对象不闪烁 | C03-C08、M09a事件与实体手感；录屏 | C/U/V/D | P | E-20261203-01（待CI） |
+| M09 | M09,M09a | 跨边缘、目标日历、悬停打开、进入纸面、返回原图均可中断可反向；单一持有对象不闪烁 | C03-C08、M09a事件与实体手感；录屏 | C/U/V/D | P | E-20261203-04（待CI） |
 | M10 | M10 | 拖动/缩放/旋转无插值滞后，松手从当前速度自然收敛（必要时），不会惯性漂移 | C09-C11、预览与持久化坐标、连续录屏 | C/V/D | P | — |
 | M11 | M11 | 选择边界/控制点局部出现，工具栏不变高；对齐反馈克制 | C10/C12，不触发全纸面布局或重复震动 | U/V/D | P | E-20261203-02（待CI） |
-| M12 | M12 | 托盘、样式、纸材面板跟手展开/折叠/关闭；释放速度决定收敛，取消还原；拖素材与拖面板不冲突 | 面板从中到大、下拉关闭、反向取消；20次，托盘滚动恢复 | U/V/D | P | — |
+| M12 | M12 | 托盘、样式、纸材面板跟手展开/折叠/关闭；释放速度决定收敛，取消还原；拖素材与拖面板不冲突 | 面板从中到大、下拉关闭、反向取消；20次，托盘滚动恢复 | U/V/D | P | E-20261203-04（待CI） |
 | M13 | M13 | 落贴/新增/复制/删除/撤销/重做局部动效，位置准确；不重排无关内容，不提前成功 | C07/F06/F18，操作后立即反向；事务次数与视觉 | S/U/V/D | P | — |
 | M14 | M14 | 阅读相邻日期跟手横向翻阅，未完成拖动可取消，无阅读/编辑/照片缩放冲突 | 首末日期、反向取消、长页纵滚 | U/V/D | P | — |
 | M15 | M15 | 键盘、系统 picker、警告框、备份/隐私遵循原生过渡，不额外叠动画；后台遮挡立即 | 键盘与选中、拒绝权限、取消备份、锁屏、错误恢复 | U/D | P | — |
@@ -99,7 +99,7 @@
 | Q02 | ENGINEERING transforms | 比较 UIKit pan/pinch/rotation 与 SwiftUI17+，独立手势会话、以 centroid 累积 affine transform、单次提交 | 记录技术选择、冲突矩阵、真实手势限制与C09/C11 | C/P/D | N | — |
 | Q03 | ENGINEERING alpha | Core Image morphology 或同等预计算轮廓，与旧方案边缘/半透明/孔洞对照，按 digest/style/radius/resolution 缓存，不在拖动帧内滤镜 | 对照图片、内存/耗时/重复渲染、边缘不裁切 | S/P/V | N | — |
 | Q04 | ENGINEERING media | 160/512/1600预览分级、后台ImageIO、请求合并/取消、邻页预取、内存限制、原图不改写 | 冷/热加载、快速滚动、重复请求和内存峰值；原图digest | S/P/U | P | — |
-| Q05 | ENGINEERING persistence | 串行增量持久化/可靠草稿日志、非主线程媒体写入、可恢复 pending、历史有界；不中断已证实原子性 | 迁移/断电/失败/撤销/重复提交/高频输入；主线程工作测量 | S/P | P | — |
+| Q05 | ENGINEERING persistence | 串行增量持久化/可靠草稿日志、非主线程媒体写入、可恢复 pending、历史有界；不中断已证实原子性 | 迁移/断电/失败/撤销/重复提交/高频输入；主线程工作测量 | S/P | P | E-20261203-04（待CI） |
 | Q06 | ENGINEERING layout | 精确文字测量与统一 read/edit/export 布局、逻辑坐标稳定；四宽度320/375/390/430、键盘、安全区、长中英文、多对象、三主题、6行月 | 自动化几何+截图；不支持的320用合成宽度，明确区别 | S/U/V | P | E-20261203-03（待CI） |
 | Q07 | ENGINEERING observability | Signpost：photo decode/analysis/hold/route stable/drop preview/commit/first frame/scroll；Instruments Time Profiler/SwiftUI/Hitches | 基线及候选的设备/OS/样本数/冷暖/p50/p95/内存/掉帧数据 | P | N | — |
 | Q08 | M-E,E2 | 触摸反馈P95≤100ms，热开页P95≤300ms，热识别长按阈值后P95≤100ms；持久保存P95≤500ms或明确pending（>150ms提示）；帧预算60Hz16.7ms/120Hz8.3ms | 测量点及工具明确；模拟器不能冒充真机，未达标记录原因和修复 | P/D | N | — |
@@ -152,3 +152,6 @@
 ### E-20261203-03 — inline text, intrinsic width and paper zoom
 - 前批实证：[47098247744](https://github.com/EvieHe/moments/actions/runs/47098247744)，26ca3f78，36/36 unit（2 alignment, 8 capture, 26 store）+10/10 UI=46/46；纸材取消/应用/撤销/重启、裁剪与多图数据、单overlay落点几何、吸附迟滞均通过对应测试。201,578,159-byte archive 16 images ~12.62s。整行视觉/实体触感仍未闭环。
 - IDs F09/F13/C11/C12/Q06. Design: existing independent text double-tap or contextual accessible action opens inline field, with a local draft and explicit Done, main Done/Back or background flush. Commit once, blank removes, failure retains current editor; original primary durable input unchanged. Add intrinsic width handle preserving rotated leading corner; use transient proposal, not persistence during drag. Blank-only MagnifyGesture scales paper layout (1–2x) with two-axis scrolling; retain physical-gesture and zoom-anchor verification. Existing creation style dialog retained. New reflow math tests and actual UI edit/undo/relaunch test. CI pending. Local independent draft not yet durable per-character if process is killed before flush; exact typography, handle hit areas, zoom centroid, conflict/cancellation and visual/device tests open. No row closed.
+
+### E-20261203-04 — reversible source, live styles, tray and durable inline edits
+- IDs F05/F08/F09/F12/C03/C08/M07/M09/M12/Q05. Existing independent text now persists every accepted change using per-object history grouping, including clear/retype and stable insertion index. Explicit Done closes history; prior local-only draft risk addressed, but synchronous full-manifest write performance remains Q05. Added crash/reopen/undo store test. Real-paper style proposal is transient (sticker medium/large, photo large initially with medium option); cancel/dismiss clears, apply commits once. Existing creation sheet kept. Tray handle uses live gesture translation and predicted release to settle, no motion on sticker finger; Reduce Motion disables settle animation. Source thumbnail dwell 0.55s returns to original with same held object, enter photo interior before leaving again; moving away cancels; controller test checks single final commit. Initial dwell value is a tuning decision, not a measured preference. All pending native CI, visual and real touch evidence open; no whole row closed. Tray scroll retention, stale frame generation, same-anchor motion, actual preview visibility and broader page transitions still open.

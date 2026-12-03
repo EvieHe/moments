@@ -26,6 +26,9 @@ struct PersonalRoot: View {
     @FocusState private var inlineFocused: Bool
     @State private var inlineText: PersonalLayer?
     @State private var inlineDraft = ""
+    @State private var inlineIndex = 0
+    @State private var stylePreview: PersonalLayer?
+    @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
     @GestureState private var paperMagnification: CGFloat = 1
     @State private var widthProposal: PersonalLayer?
@@ -61,6 +64,7 @@ struct PersonalRoot: View {
     @State private var paperPreview: PaperFinish?
     @State private var stickerStyle = false
     @State private var objectStyle = false
+    @State private var objectStyleDetent: PresentationDetent = .large
     @State private var creatingText = false
     @State private var replacementID: UUID?
     @State private var searchOpen = false
@@ -181,24 +185,38 @@ struct PersonalRoot: View {
             }
             if palette {
                 GeometryReader { geo in
+                    let baseHeight = geo.size.height * (paletteExpanded ? 0.93 : 0.58)
+                    let currentHeight = min(geo.size.height * 0.96, max(110, baseHeight - trayTranslation))
                     ZStack(alignment: .bottom) {
-                        Color.black.opacity(0.13).ignoresSafeArea()
-                            .onTapGesture { palette = false }
+                        Color.black.opacity(0.13 * min(1, currentHeight / max(1, baseHeight))).ignoresSafeArea()
+                            .onTapGesture { closePalette() }
                         VStack(spacing: 0) {
                             Capsule().fill(Color.secondary.opacity(0.45)).frame(width: 34, height: 4)
                                 .frame(height: 26).frame(maxWidth: .infinity)
                                 .contentShape(Rectangle())
-                                .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { paletteExpanded.toggle() } }
-                                .gesture(DragGesture(minimumDistance: 10).onEnded { value in
-                                    if value.translation.height < -20 { paletteExpanded = true }
-                                    else if value.translation.height > 35 {
-                                        if paletteExpanded { paletteExpanded = false } else { palette = false }
+                                .onTapGesture { withAnimation(panelMotion) { paletteExpanded.toggle() } }
+                                .gesture(DragGesture(minimumDistance: 6)
+                                    .updating($trayTranslation) { value, state, _ in
+                                        guard capture.held == nil else { return }
+                                        state = value.translation.height
                                     }
-                                })
+                                    .onEnded { value in
+                                        guard capture.held == nil else { return }
+                                        let projected = value.predictedEndTranslation.height
+                                        withAnimation(panelMotion) {
+                                            if projected < -45 { paletteExpanded = true }
+                                            else if projected > 65 {
+                                                if paletteExpanded { paletteExpanded = false }
+                                                else { palette = false }
+                                            }
+                                        }
+                                    })
                                 .accessibilityLabel("Expand or collapse stickers")
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { withAnimation(panelMotion) { paletteExpanded.toggle() } }
                             stickerPalette
                         }
-                        .frame(height: geo.size.height * (paletteExpanded ? 0.93 : 0.58))
+                        .frame(height: currentHeight)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21))
                         .clipShape(RoundedRectangle(cornerRadius: 21))
                     }
@@ -246,7 +264,7 @@ struct PersonalRoot: View {
         .onChange(of: reduceMotion) { _, value in capture.reduceMotion = value }
         .onChange(of: palette) { _, shown in
             capture.trayActive = shown && !selectingLibrary
-            if !shown { paletteExpanded = false }
+            if !shown && capture.held == nil { paletteExpanded = false }
         }
         .onChange(of: selectingLibrary) { _, selecting in capture.trayActive = palette && !selecting }
         .onChange(of: capture.route) { previous, next in
@@ -261,6 +279,7 @@ struct PersonalRoot: View {
             }
             resetTransform()
             paperPreview = nil
+            stylePreview = nil
             inlineText = nil
             inlineFocused = false
             paperZoom = 1
@@ -340,7 +359,7 @@ struct PersonalRoot: View {
         .sheet(isPresented: $transferOpen) { transferView }
         .sheet(item: $detail) { stickerDetail($0) }
          .sheet(isPresented: $subjectMenu) { subjects }
-        .sheet(isPresented: $objectStyle) {
+        .sheet(isPresented: $objectStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route {
                 if creatingText {
                     PaperObjectEditor(layer: PersonalLayer(sticker: "", at: .center, kind: .text),
@@ -354,19 +373,23 @@ struct PersonalRoot: View {
                 } else if let layer = store.displayPage(day).items.first(where: { $0.id == selection }) {
                     PaperObjectEditor(layer: layer, image: layer.isPhoto ? store.image(layer.sticker) : nil, creating: false) { revised in
                         changeSticker(revised, previous: layer, day: day)
+                        stylePreview = nil
                         objectStyle = false
-                    } cancel: { objectStyle = false }
+                    } cancel: { stylePreview = nil; objectStyle = false } preview: { stylePreview = $0 }
+                    .presentationDetents([.large, .medium], selection: $objectStyleDetent)
                 }
             }
         }
-        .sheet(isPresented: $stickerStyle) {
+        .sheet(isPresented: $stickerStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route,
                let layer = store.page(day).layers.first(where: { $0.id == selection }),
                let image = store.image(layer.sticker) {
                 StickerStyleEditor(layer: layer, image: image) { revised in
                     changeSticker(revised, previous: layer, day: day)
+                    stylePreview = nil
                     stickerStyle = false
-                } cancel: { stickerStyle = false }
+                } cancel: { stylePreview = nil; stickerStyle = false } preview: { stylePreview = $0 }
+                .presentationDetents([.medium, .large])
             }
         }
     }
@@ -850,8 +873,13 @@ struct PersonalRoot: View {
 
     private func paper(_ day: String) -> some View {
         var page = store.displayPage(day)
-        if let original = inlineText, let index = page.items.firstIndex(where: { $0.id == original.id }) {
-            page.items[index] = original.reflowingText(inlineDraft)
+        if let original = inlineText {
+            let draft = original.reflowingText(inlineDraft)
+            if let index = page.items.firstIndex(where: { $0.id == original.id }) { page.items[index] = draft }
+            else { page.items.insert(draft, at: min(inlineIndex, page.items.count)) }
+        }
+        if let proposal = stylePreview, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
+            page.items[index] = proposal
         }
         if let proposal = widthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
@@ -1064,6 +1092,8 @@ struct PersonalRoot: View {
         typing = false
         resetTransform()
         selection = layer.id
+        store.closeDraftGroup()
+        inlineIndex = store.displayPage(day).items.firstIndex(where: { $0.id == layer.id }) ?? 0
         inlineDraft = layer.content ?? ""
         inlineText = layer
     }
@@ -1073,7 +1103,8 @@ struct PersonalRoot: View {
         guard let original = inlineText else { return true }
         do {
             let updated = original.reflowingText(inlineDraft)
-            if updated != original { try store.update(updated, day: day) }
+            try store.editIndependentText(updated, day: day, index: inlineIndex)
+            store.closeDraftGroup()
             if inlineDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { selection = nil }
             inlineFocused = false
             inlineText = nil
@@ -1087,7 +1118,15 @@ struct PersonalRoot: View {
     private func inlineField(_ layer: PersonalLayer, day: String, size: CGSize) -> some View {
         let unit = size.width / 340
         let logical = layer.logicalSize()
-        return TextField("Text", text: $inlineDraft, axis: .vertical)
+        return TextField("Text", text: Binding(
+            get: { inlineDraft },
+            set: { value in
+                inlineDraft = value
+                guard let original = inlineText else { return }
+                do { try store.editIndependentText(original.reflowingText(value), day: day, index: inlineIndex) }
+                catch { show(error.localizedDescription) }
+            }
+        ), axis: .vertical)
             .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
             .foregroundStyle(layer.noteColor)
             .multilineTextAlignment(layer.noteTextAlignment)
@@ -1194,7 +1233,7 @@ struct PersonalRoot: View {
             .position(x: center.x + translation.width, y: center.y + translation.height)
             .onTapGesture(count: 2) {
                 if layer.isText {
-                    if editing && layer.isPrimary { selection = nil; typing = true }
+                    if editing && layer.isPrimary && finishInline(day) { selection = nil; typing = true }
                     else if editing { beginInline(layer, day: day) }
                 }
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
@@ -1316,7 +1355,9 @@ struct PersonalRoot: View {
                     changeSticker(revised, previous: layer, day: day)
                 }
                 } else {
-                    tool("slider.horizontal.3", layer.isPhoto ? "Photo style" : "Text style") { creatingText = false; objectStyle = true }
+                    tool("slider.horizontal.3", layer.isPhoto ? "Photo style" : "Text style") {
+                        creatingText = false; objectStyleDetent = .large; objectStyle = true
+                    }
                     if layer.isText && !layer.isPrimary {
                         tool("text.cursor", "Edit text on paper") { beginInline(layer, day: day) }
                     }
@@ -1385,7 +1426,7 @@ struct PersonalRoot: View {
                     pickerDay = day
                     gallery = true
                 }
-                tool("square.grid.2x2", "Choose from stickers") { palette = true }
+                tool("square.grid.2x2", "Choose from stickers") { withAnimation(panelMotion) { palette = true } }
                 tool("doc.plaintext", "Paper finish") {
                     paperPreview = store.displayPage(day).finish
                     paperChooser = true
@@ -1400,6 +1441,13 @@ struct PersonalRoot: View {
                             .matchedGeometryEffect(id: source.id, in: photoMotion)
                     }
                     .accessibilityLabel("Reopen original photo")
+                    .overlay {
+                        if capture.returningToSource {
+                            RoundedRectangle(cornerRadius: 5).strokeBorder(theme.ink, lineWidth: 1.5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .personalRegion(.sourceThumbnail)
                     .disabled(capture.held != nil)
                 } else if let source = page.layers.reversed().compactMap(\.sourcePhoto).first,
                           let image = store.image(source) {
@@ -1588,6 +1636,14 @@ struct PersonalRoot: View {
         .presentationDetents([.large])
     }
 
+    private var panelMotion: Animation? {
+        reduceMotion ? nil : .spring(duration: 0.29, bounce: 0.04)
+    }
+
+    private func closePalette() {
+        withAnimation(panelMotion) { palette = false }
+    }
+
     private var stickerPalette: some View {
         NavigationStack {
             collection { sticker in
@@ -1597,7 +1653,7 @@ struct PersonalRoot: View {
             }
             .navigationTitle("Choose a sticker")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { palette = false } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { closePalette() } }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Take photo") { beginTrayCapture(camera: true) }
@@ -1897,6 +1953,7 @@ struct PersonalRoot: View {
     }
 
     private func openPhoto(_ data: Data, day: String) {
+        guard finishInline(day) else { return }
         guard data.count <= 40_000_000, let image = PersonalStore.previewImage(data) else {
             show("Could not open this photo.")
             return
@@ -2065,6 +2122,7 @@ private struct StickerStyleEditor: View {
     let image: UIImage
     let apply: (PersonalLayer) -> Void
     let cancel: () -> Void
+    var preview: (PersonalLayer) -> Void = { _ in }
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -2073,7 +2131,7 @@ private struct StickerStyleEditor: View {
                         .frame(width: 110, height: 110)
                         .scaleEffect(min(1.4, layer.displayScale))
                         .rotationEffect(.degrees(layer.angle))
-                        .frame(maxWidth: .infinity, minHeight: 180)
+                        .frame(maxWidth: .infinity, minHeight: 124)
                         .background(Color(red: 0.97, green: 0.95, blue: 0.91), in: RoundedRectangle(cornerRadius: 12))
                     Text("Edge").font(.headline)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 5) {
@@ -2114,6 +2172,7 @@ private struct StickerStyleEditor: View {
                 }.padding(20)
             }
             .navigationTitle("Sticker style")
+            .onChange(of: layer) { _, value in preview(value) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }

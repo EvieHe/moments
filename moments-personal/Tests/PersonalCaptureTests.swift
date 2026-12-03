@@ -34,6 +34,35 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(capture.route, .paper(origin))
     }
 
+    func testHeldStickerCanDwellBackToPhotoAndContinueWithoutNewTouch() async throws {
+        let capture = try setup()
+        let source = capture.source?.id
+        var drops = 0
+        capture.onDrop = { _, _, _, _, _ in drops += 1 }
+        capture.frames[.sourceThumbnail] = CGRect(x: 270, y: 500, width: 55, height: 55)
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 200, y: 300))
+        capture.touch(.changed, at: CGPoint(x: 295, y: 525))
+        XCTAssertTrue(capture.returningToSource)
+        capture.touch(.changed, at: CGPoint(x: 210, y: 300))
+        XCTAssertFalse(capture.returningToSource)
+        try await Task.sleep(for: .milliseconds(650))
+        XCTAssertEqual(capture.route, .paper(origin))
+        capture.touch(.changed, at: CGPoint(x: 295, y: 525))
+        try await Task.sleep(for: .milliseconds(650))
+        XCTAssertEqual(capture.route, .photo)
+        XCTAssertEqual(capture.source?.id, source)
+        XCTAssertTrue(capture.isTracking)
+        XCTAssertNotNil(capture.held)
+        XCTAssertEqual(drops, 0)
+        capture.touch(.changed, at: CGPoint(x: 150, y: 300))
+        capture.touch(.changed, at: CGPoint(x: 325, y: 365))
+        XCTAssertEqual(capture.route, .paper(origin))
+        capture.touch(.changed, at: CGPoint(x: 195, y: 300))
+        capture.touch(.ended, at: CGPoint(x: 195, y: 300))
+        XCTAssertEqual(drops, 1)
+    }
+
     func testSingleOverlayProjectionMatchesFinalLandingAtSeveralWidths() throws {
         let capture = try setup()
         liftToPaper(capture)

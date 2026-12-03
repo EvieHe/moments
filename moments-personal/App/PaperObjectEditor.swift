@@ -85,6 +85,7 @@ struct PaperObjectEditor: View {
     let creating: Bool
     let apply: (PersonalLayer) -> Void
     let cancel: () -> Void
+    var preview: (PersonalLayer) -> Void = { _ in }
 
     var body: some View {
         NavigationStack {
@@ -149,6 +150,7 @@ struct PaperObjectEditor: View {
                 }.padding(20)
             }
             .navigationTitle(layer.isText ? (creating ? "Add text" : "Text style") : "Photo style")
+            .onChange(of: layer) { _, value in preview(value) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }

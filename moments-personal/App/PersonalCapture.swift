@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum PersonalRegion: Hashable {
-    case photo, paper(String), dates(String), material(String), trayViewport, top, viewport
+    case photo, paper(String), dates(String), material(String), trayViewport, top, viewport, sourceThumbnail
 }
 
 struct PersonalFrames: PreferenceKey {
@@ -54,6 +54,11 @@ final class PersonalCapture: ObservableObject {
     @Published var origin: String?
     @Published var selectingPlacement = false
     @Published private(set) var matching = false
+    @Published private(set) var returningToSource = false
+    private var sourceReturnTask: Task<Void, Never>?
+    private var sourceReturnArmed = false
+    private var photoReturnNeedsEntry = false
+    static let sourceReturnDuration: Double = 0.55
     var isTracking: Bool { tracking }
     private(set) var lastDropWasContinuous = false
     var frames: [PersonalRegion: CGRect] = [:] {
@@ -157,7 +162,7 @@ final class PersonalCapture: ObservableObject {
     }
 
     func canCommitContinuousDrop(at point: CGPoint, canvas: CGRect) -> Bool {
-        tracking && held != nil && validDrop(at: point, canvas: canvas) &&
+        tracking && held != nil && !returningToSource && validDrop(at: point, canvas: canvas) &&
         (entryPoint.map { hypot($0.x - point.x, $0.y - point.y) > 8 } ?? true)
     }
 
@@ -277,17 +282,50 @@ final class PersonalCapture: ObservableObject {
         guard held != nil else { return }
         switch route {
         case .photo:
-            guard let frame = frames[.photo], let day = origin,
-                  hypot(pickup.x - point.x, pickup.y - point.y) > 22,
+            guard let frame = frames[.photo], let day = origin else { return }
+            if photoReturnNeedsEntry {
+                if frame.insetBy(dx: 16, dy: 16).contains(point) {
+                    photoReturnNeedsEntry = false
+                    pickup = point
+                }
+                return
+            }
+            guard hypot(pickup.x - point.x, pickup.y - point.y) > 22,
                   !frame.insetBy(dx: 16, dy: 16).contains(point) else { return }
             transition(.paper(day))
             entryPoint = nil
             canExit = point.y > (frames[.top]?.maxY ?? 100) + 45
-        case .paper:
+        case .paper(let day):
+            if source != nil, held?.stickerKey == nil {
+                let inside = frames[.sourceThumbnail]?.contains(point) == true
+                if !inside {
+                    sourceReturnArmed = true
+                    stopSourceReturn()
+                } else if sourceReturnArmed {
+                    if !returningToSource {
+                        returningToSource = true
+                        targetSelection.selectionChanged()
+                        sourceReturnTask = Task { @MainActor [weak self] in
+                            try? await Task.sleep(for: .seconds(Self.sourceReturnDuration))
+                            guard !Task.isCancelled, let self, self.tracking,
+                                  self.route == .paper(day),
+                                  self.frames[.sourceThumbnail]?.contains(self.finger) == true else { return }
+                            self.stopSourceReturn()
+                            self.sourceReturnArmed = false
+                            self.photoReturnNeedsEntry = true
+                            self.origin = day
+                            self.transition(.photo)
+                            self.targetOpening.impactOccurred()
+                        }
+                    }
+                    return
+                }
+            }
             let top = frames[.top]?.maxY ?? 65
             if point.y > top + 45 { canExit = true }
             if canExit && point.y < top - 3 {
                 canExit = false
+                stopSourceReturn()
                 transition(.targets)
                 updateTarget(at: point)
             }
@@ -364,6 +402,9 @@ final class PersonalCapture: ObservableObject {
 
     private func resetHolding() {
         stopHover()
+        stopSourceReturn()
+        sourceReturnArmed = false
+        photoReturnNeedsEntry = false
         tracking = false
         lastTargetFeedbackTime = nil
         libraryOrigin = nil
@@ -372,6 +413,12 @@ final class PersonalCapture: ObservableObject {
         selectingPlacement = false
         canExit = false
         entryPoint = nil
+    }
+
+    private func stopSourceReturn() {
+        sourceReturnTask?.cancel()
+        sourceReturnTask = nil
+        returningToSource = false
     }
 
     private func stopHover() {

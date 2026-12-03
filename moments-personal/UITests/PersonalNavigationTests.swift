@@ -155,6 +155,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch.exists)
         app.buttons["Sticker style"].tap()
         XCTAssertTrue(app.buttons["edge-Cream"].waitForExistence(timeout: 5))
+        if !app.buttons["edge-Cream"].isHittable { app.swipeUp() }
         app.buttons["edge-Cream"].tap()
         app.buttons["Cancel"].tap()
         app.buttons["Sticker style"].tap()
