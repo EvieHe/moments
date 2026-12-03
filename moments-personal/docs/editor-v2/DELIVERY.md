@@ -16,3 +16,6 @@ Direct camera/library and text focus entries; editor four-column library tray ta
 
 ## Native compatibility increment N1b (CI pending)
 Adds persisted optional sticker scale/edge/width/shadow, simultaneous transform gestures and a style panel with live preview, Apply/Cancel, size/rotation accessibility alternatives. Old whiteEdge decode remains compatible. Tests cover legacy defaults, style backup/restart and style sheet cancellation. B01–B03 partial CODE ONLY: real touch conflicts, selection handles, style bounds, alpha-dilation accuracy/performance and paper preview consistency still need validation. This remains the v1 sticker area, not a unified editor. Existing rotate/white-edge shortcuts retained during transition. No M1–M5 release gate is closed.
+
+## Verified N1 + browser design validation
+Native e6a692a built and 21/21 tests passed in [run 47059567263](https://github.com/EvieHe/moments/actions/runs/47059567263), confirmed from job logs (10 store, 5 capture controller, 6 UI). See [STATUS.md](STATUS.md) for row-level progress. [Browser prototype](prototype/index.html) exercised 19 scenario groups; browser test double and sample cutouts do not replace native storage or physical gestures. M1 and M2 remain open.

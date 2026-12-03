@@ -1,0 +1,35 @@
+# V2 implementation status (2026-12-03)
+
+Native source baseline e6a692a, [CI run 47059567263](https://github.com/EvieHe/moments/actions/runs/47059567263) verified from job logs: **21/21** (10 store, 5 capture-controller, 6 UI). Browser prototype is separately exercised in 19 scenario groups (see prototype README). Native CI does not verify physical gestures, exact rendered outlines or native media permissions.
+
+| Acceptance | Native | Prototype evidence / residual gap |
+|---|---|---|
+| A01 | CI PASS for existing note/draft flow | note and serialized reopen; final unified text model open |
+| A02 | CODE ONLY direct camera entry | system camera and permission device check open |
+| A03 | CODE ONLY direct single-photo entry | actual single/multi file import browser PASS; native multi-photo and cancellation open |
+| A04 | CI PASS tap from real store tray and select | tray tap PASS; placement heuristics and visual sizing open |
+| A05 | NOT IMPLEMENTED in full | tray drag source present, not tested; multi-add/empty flows open |
+| A06 | NOT IMPLEMENTED unified model | multi-photo/objects in prototype, layout stress open |
+| B01 | CODE ONLY sticker gesture | browser direct drag PASS; native other kinds and device gestures open |
+| B02 | CI PASS persisted sticker scale/angle, style UI | browser resize handle PASS; native handles/all kinds/physical pinch open |
+| B03 | CI PASS sticker style persist/cancel | browser style apply/cancel PASS; contour quality/performance and per-instance visual evidence open |
+| B04 | NOT IMPLEMENTED native free photo edit | browser import/frame PASS, crop/replace untested |
+| B05 | NOT IMPLEMENTED native text object styling | browser text object present, typography/long-content verification open |
+| B06 | NOT IMPLEMENTED in full | browser duplicate/arrange/lock PASS |
+| B07 | PARTIAL native single operation Undo | browser delete/undo/redo PASS; native unified history open |
+| B08 | NOT IMPLEMENTED native transfer | browser copy/move PASS |
+| B09 | PARTIAL native existing finish/theme | browser paper/read PASS; native preview/history open |
+| C01 | CI PASS existing mocked controller | browser known-subject lift PASS; actual device Vision/hand feel open |
+| C02 | CI PASS controller hover/selection and stationary release | browser hover/drop PASS; physical second finger open |
+| C03 | CODE ONLY source thumbnail with selection | browser repeat-lift path exercised; native cross-date source semantics open |
+| C04 | CI PASS mocked cancellation | browser invalid drop PASS; device system interruption open |
+| C05 | CI PASS store idempotency + R1 in-session retry | process-death recovery and actual UI fault injection open |
+| D01 | CI PASS same-entry/draft | browser cover/timeline serialized rehydration PASS; full search/location/scroll retention open |
+| D02 | NOT IMPLEMENTED native shared renderer/export/recent deletion | prototype read mode only verified; other paths open |
+| D03 | PARTIAL native remove preserves placement CI PASS | browser removal PASS; complete management/search/usage open |
+| D04 | PARTIAL existing JSON round-trip | large archive and unified migration open |
+| D05 | NOT IMPLEMENTED full settings | privacy/space/recently-deleted native open |
+| D06 | NOT VERIFIED | browser width overflow check PASS; screenshots at 390 only; device layout/VoiceOver open |
+| D07 | NOT VERIFIED | scale and timing measurements open |
+
+Interpretation: partial CI PASS is explicitly limited to the described sub-behavior; it does not close that row or stage. No release gate M1–M5 is fully accepted. Continue from the shared renderer, migration, full command history and media pipeline; do not replace proven native capture with browser sample simulation.

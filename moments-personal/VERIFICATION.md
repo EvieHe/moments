@@ -23,3 +23,6 @@ The 15-test successful run above remains the baseline, not a result for this inc
 
 ## Editor V2 N1a
 See docs/editor-v2/DELIVERY.md. Direct entries and collection tap-to-place regression test submitted; CI pending. R1 run 47055296894 succeeded. Real photo capture, gesture and layout remain unverified.
+
+## Verified Editor V2 compatibility increments
+Source e6a692a938fa081b7b4b40750e8aed112828093d, [CI 47059567263](https://github.com/EvieHe/moments/actions/runs/47059567263) successful. XCTest logs: 15 unit tests (10 store, 5 capture controller), 6 UI tests, zero failures. UI test verifies collection tap-to-place, style cancel/apply; storage verifies legacy decode, new scale/style cold read and backup. Physical touch, native photo library/camera, contour and performance still require device evidence. [Full V2 status](docs/editor-v2/STATUS.md). Browser prototype separately validated, not an iOS simulator result.
