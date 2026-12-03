@@ -243,6 +243,49 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.page(old).layers.last, a)
     }
 
+    func testUnifiedObjectsPreserveOriginalsOrderAndGeometry() throws {
+        let root = directory(), dest = directory()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: dest) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        try store.draft("First memory", day: day)
+        let added = try store.keepPhotos([png(.blue), png(.green)], day: day)
+        XCTAssertEqual(added.count, 2)
+        let note = try store.addText("另一条回忆", day: day)
+        let sticker = try store.place(png(.red), original: nil, day: day, at: LayerPoint(x: 0.5, y: 1.4)).layer
+        let before = store.page(day)
+        XCTAssertEqual(before.items.count, 5)
+        XCTAssertGreaterThan(before.paperHeight, 340)
+        XCTAssertEqual(before.layers, [sticker])
+        XCTAssertEqual(before.photos.count, 2)
+        var photo = added[0]
+        photo.crop = PhotoCrop(x: 0.1, y: 0.2, width: 0.7, height: 0.7)
+        photo.photoFrame = .polaroid
+        photo.angle = 23; photo.scale = 1.2
+        try store.update(photo, day: day)
+        try store.arrangeLayer(note.id, day: day, offset: 5)
+        let restored = PersonalStore(root: dest)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day), store.page(day))
+        XCTAssertEqual(restored.bytes(photo.sticker), store.bytes(photo.sticker))
+        XCTAssertEqual(restored.page(day).items.first(where: { $0.id == sticker.id })?.at, sticker.at)
+        XCTAssertEqual(restored.page(day).items.last?.id, note.id)
+        XCTAssertTrue(restored.searchDays("另一条").contains(day))
+    }
+
+    func testLegacyPageMigratesEveryKindWithStableIDs() throws {
+        let old = """
+        {"text":"Old note","photos":["abc"],"layers":[{"id":"00000000-0000-0000-0000-000000000001","sticker":"def","at":{"x":0.5,"y":0.5},"angle":0,"whiteEdge":true}],"finish":"Fine paper"}
+        """
+        let first = try JSONDecoder().decode(PersonalPage.self, from: Data(old.utf8))
+        let second = try JSONDecoder().decode(PersonalPage.self, from: Data(old.utf8))
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(first.items.map(\.objectKind), [.text, .sticker, .photo])
+        XCTAssertEqual(first.text, "Old note")
+        XCTAssertEqual(first.photos, ["abc"])
+        XCTAssertEqual(first.layers.first?.id.uuidString, "00000000-0000-0000-0000-000000000001")
+        XCTAssertEqual(try JSONDecoder().decode(PersonalPage.self, from: JSONEncoder().encode(first)), first)
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))

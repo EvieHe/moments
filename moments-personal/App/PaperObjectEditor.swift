@@ -1,0 +1,154 @@
+import SwiftUI
+import UIKit
+
+extension PersonalLayer {
+    func noteFont(size: CGFloat) -> Font {
+        let design: Font.Design = (typeface ?? .system) == .serif ? .serif : (typeface ?? .system) == .mono ? .monospaced : .default
+        return .system(size: size, weight: bold == true ? .semibold : .regular, design: design)
+    }
+
+    var noteColor: Color {
+        switch ink ?? .black {
+        case .black: Color(red: 0.18, green: 0.17, blue: 0.16)
+        case .coffee: PaperTheme.coffee.ink
+        case .moss: PaperTheme.moss.ink
+        case .rose: PaperTheme.rose.ink
+        }
+    }
+
+    var noteTextAlignment: TextAlignment {
+        switch alignment ?? .leading {
+        case .leading: .leading
+        case .center: .center
+        case .trailing: .trailing
+        }
+    }
+}
+
+struct PaperObjectArt: View {
+    let layer: PersonalLayer
+    let image: UIImage?
+    let unit: CGFloat
+
+    var body: some View {
+        switch layer.objectKind {
+        case .sticker:
+            if let image {
+                PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
+                               width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
+            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
+        case .photo:
+            if let image {
+                PaperPhotoArt(image: image, crop: layer.normalizedCrop, style: layer.photoFrame ?? .original)
+            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
+        case .text:
+            Text(layer.content ?? "")
+                .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
+                .foregroundStyle(layer.noteColor)
+                .multilineTextAlignment(layer.noteTextAlignment)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: layer.noteTextAlignment == .leading ? .leading : layer.noteTextAlignment == .trailing ? .trailing : .center)
+        }
+    }
+}
+
+struct PaperPhotoArt: View {
+    let image: UIImage
+    let crop: PhotoCrop
+    let style: PhotoFrameStyle
+    var body: some View {
+        GeometryReader { geometry in
+            let inset: CGFloat = style == .white || style == .polaroid ? 5 : 0
+            let foot: CGFloat = style == .polaroid ? 22 : inset
+            let width = max(1, geometry.size.width - inset * 2)
+            let height = max(1, geometry.size.height - inset - foot)
+            let fullWidth = width / max(0.1, crop.width)
+            let fullHeight = height / max(0.1, crop.height)
+            ZStack(alignment: .topLeading) {
+                if inset > 0 { Color.white }
+                Image(uiImage: image).resizable()
+                    .frame(width: fullWidth, height: fullHeight)
+                    .offset(x: -crop.x * fullWidth, y: -crop.y * fullHeight)
+                    .frame(width: width, height: height, alignment: .topLeading)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: style == .rounded ? 12 : 0))
+                    .offset(x: inset, y: inset)
+            }
+        }.shadow(color: style == .original ? .clear : .black.opacity(0.12), radius: 2, y: 2)
+    }
+}
+
+struct PaperObjectEditor: View {
+    @State var layer: PersonalLayer
+    let image: UIImage?
+    let creating: Bool
+    let apply: (PersonalLayer) -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if layer.isText {
+                        TextEditor(text: Binding(get: { layer.content ?? "" }, set: { layer.content = $0 }))
+                            .font(layer.noteFont(size: layer.noteSize)).foregroundStyle(layer.noteColor)
+                            .frame(minHeight: 110).accessibilityIdentifier("object-text")
+                        Picker("Typeface", selection: Binding(get: { layer.typeface ?? .system }, set: { layer.typeface = $0 })) {
+                            ForEach(NoteTypeface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.segmented)
+                        Picker("Ink", selection: Binding(get: { layer.ink ?? .black }, set: { layer.ink = $0 })) {
+                            ForEach(NoteInk.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        Picker("Alignment", selection: Binding(get: { layer.alignment ?? .leading }, set: { layer.alignment = $0 })) {
+                            ForEach(NoteAlignment.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.segmented)
+                        Toggle("Bold", isOn: Binding(get: { layer.bold ?? false }, set: { layer.bold = $0 }))
+                        Text("Font size · \(Int(layer.noteSize))")
+                        Slider(value: Binding(get: { layer.noteSize }, set: { layer.fontSize = $0 }), in: 11...36, step: 1)
+                        Text("Text width · \(Int(layer.noteWidth))")
+                        Slider(value: Binding(get: { layer.noteWidth }, set: { layer.textWidth = $0 }), in: 70...320)
+                    } else if let image {
+                        PaperPhotoArt(image: image, crop: layer.normalizedCrop, style: layer.photoFrame ?? .original)
+                            .frame(width: 160, height: 160 / layer.logicalAspect + ((layer.photoFrame ?? .original) == .polaroid ? 22 : 0))
+                            .frame(maxWidth: .infinity)
+                        Picker("Frame", selection: Binding(get: { layer.photoFrame ?? .original }, set: { layer.photoFrame = $0 })) {
+                            ForEach(PhotoFrameStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        Text("Crop width")
+                        Slider(value: Binding(get: { layer.normalizedCrop.width }, set: { value in
+                            var c = layer.normalizedCrop; c.width = value; c.x = min(c.x, 1-value); layer.crop = c
+                        }), in: 0.1...1)
+                        Text("Crop height")
+                        Slider(value: Binding(get: { layer.normalizedCrop.height }, set: { value in
+                            var c = layer.normalizedCrop; c.height = value; c.y = min(c.y, 1-value); layer.crop = c
+                        }), in: 0.1...1)
+                        Text("Horizontal crop position")
+                        Slider(value: Binding(get: { layer.normalizedCrop.x }, set: { value in
+                            var c = layer.normalizedCrop; c.x = value; layer.crop = c
+                        }), in: 0...max(0.001, 1-layer.normalizedCrop.width))
+                            .disabled(layer.normalizedCrop.width >= 1)
+                        Text("Vertical crop position")
+                        Slider(value: Binding(get: { layer.normalizedCrop.y }, set: { value in
+                            var c = layer.normalizedCrop; c.y = value; layer.crop = c
+                        }), in: 0...max(0.001, 1-layer.normalizedCrop.height))
+                            .disabled(layer.normalizedCrop.height >= 1)
+                        Button("Reset crop") { layer.crop = nil }
+                    }
+                    Text("Size · \(Int(layer.displayScale * 100))%")
+                    Slider(value: Binding(get: { layer.displayScale }, set: { layer.scale = $0 }), in: 0.25...2.5)
+                    Text("Rotation · \(Int(layer.angle))°")
+                    Slider(value: Binding(get: { layer.angle.truncatingRemainder(dividingBy: 360) }, set: { layer.angle = $0 }), in: -360...360)
+                }.padding(20)
+            }
+            .navigationTitle(layer.isText ? (creating ? "Add text" : "Text style") : "Photo style")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") { apply(layer) }
+                        .disabled(creating && (layer.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+}

@@ -33,6 +33,9 @@ struct PersonalRoot: View {
     @State private var liveScale: CGFloat = 1
     @State private var liveRotation: Angle = .zero
     @State private var stickerStyle = false
+    @State private var objectStyle = false
+    @State private var creatingText = false
+    @State private var replacementID: UUID?
     @State private var searchOpen = false
     @State private var searchText = ""
     @State private var monthJump = false
@@ -53,7 +56,7 @@ struct PersonalRoot: View {
     @State private var settings = false
     @State private var confirmingSource = false
     @State private var gallery = false
-    @State private var picker: PhotosPickerItem?
+    @State private var picker: [PhotosPickerItem] = []
     @State private var pickerDay: String?
     @State private var camera = false
     @State private var loadingPhoto = false
@@ -114,7 +117,9 @@ struct PersonalRoot: View {
             capture.reduceMotion = reduceMotion
             capture.onNotice = { show($0) }
             capture.onDrop = { image, original, key, day, point in
-                saveDrop(image, original, key, day, point)
+                let frame = capture.frames[.paper(day)]
+                let logicalY = frame.map { point.y * $0.height / max(1, $0.width) } ?? point.y
+                saveDrop(image, original, key, day, LayerPoint(x: point.x, y: logicalY))
             }
             capture.onLeave = { selection = nil; editing = false }
         }
@@ -147,10 +152,19 @@ struct PersonalRoot: View {
             Button("Take photo") { takePhoto() }
             Button("Keep writing") { confirmingSource = false }
         }
-        .photosPicker(isPresented: $gallery, selection: $picker, matching: .images)
-        .onChange(of: picker) { _, item in
-            guard let item, let day = pickerDay else { return }
-            importPhoto(item, day: day)
+        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 12 : 1, matching: .images)
+        .onChange(of: picker) { _, items in
+            guard !items.isEmpty, let day = pickerDay else { return }
+            importPhotos(items, day: day)
+        }
+        .onChange(of: gallery) { _, shown in
+            if !shown && picker.isEmpty && !loadingPhoto { replacementID = nil }
+        }
+        .overlay {
+            if loadingPhoto {
+                ProgressView("Opening photos…").padding(22)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
         }
         .fullScreenCover(isPresented: $camera) {
             PersonalCamera { image in
@@ -183,6 +197,28 @@ struct PersonalRoot: View {
         .sheet(item: $detail) { stickerDetail($0) }
         .sheet(isPresented: $palette) { stickerPalette }
         .sheet(isPresented: $subjectMenu) { subjects }
+        .sheet(isPresented: $objectStyle) {
+            if case .paper(let day) = capture.route {
+                if creatingText {
+                    PaperObjectEditor(layer: PersonalLayer(sticker: "", at: .center, kind: .text),
+                                      image: nil, creating: true) { revised in
+                        perform {
+                            let added = try store.addText(revised.content ?? "", day: day)
+                            var value = revised
+                            value.id = added.id; value.at = added.at
+                            try store.update(value, day: day)
+                            selection = value.id
+                        }
+                        creatingText = false; objectStyle = false
+                    } cancel: { creatingText = false; objectStyle = false }
+                } else if let layer = store.displayPage(day).items.first(where: { $0.id == selection }) {
+                    PaperObjectEditor(layer: layer, image: layer.isPhoto ? store.image(layer.sticker) : nil, creating: false) { revised in
+                        changeSticker(revised, previous: layer, day: day)
+                        objectStyle = false
+                    } cancel: { objectStyle = false }
+                }
+            }
+        }
         .sheet(isPresented: $stickerStyle) {
             if case .paper(let day) = capture.route,
                let layer = store.page(day).layers.first(where: { $0.id == selection }),
@@ -642,7 +678,7 @@ struct PersonalRoot: View {
     }
 
     private func paper(_ day: String) -> some View {
-        let page = store.page(day)
+        let page = store.displayPage(day)
         return VStack(spacing: 0) {
             bar(capture.held != nil && !capture.selectingPlacement
                 ? "↑ Other dates" : PersonalDay.label(day), back: {
@@ -690,40 +726,11 @@ struct PersonalRoot: View {
                     (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
                     finish: page.finish)
                     .accessibilityAddTraits(.isHeader)
-                if editing {
-                    TextField("What do you want to remember?", text: Binding(
-                        get: { store.text(day) },
-                        set: { value in do { try store.draft(value, day: day) }
-                            catch { show("Could not save your draft.", retry: { perform { try store.draft(value, day: day) } }) } }
-                    ), axis: .vertical)
-                    .focused($typing)
-                    .lineLimit(2...5).textFieldStyle(.plain)
-                    .accessibilityIdentifier("journal-text")
-                } else if !page.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(page.text).font(.body).textSelection(.enabled)
-                }
                 if capture.selectingPlacement {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
                 }
-                if editing || !page.layers.isEmpty || capture.held != nil {
+                if editing || page.hasContent || capture.held != nil {
                     canvas(day, page: page).id("sticker-canvas")
-                }
-                ForEach(page.photos, id: \.self) { key in
-                    if let image = store.image(key) {
-                        Button {
-                            if let data = store.bytes(key) { openPhoto(data, day: day) }
-                        } label: {
-                            Image(uiImage: image).resizable().scaledToFit()
-                                .clipShape(.rect(cornerRadius: 6))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open original photo")
-                        .contextMenu {
-                            if editing {
-                                Button("Remove photo", role: .destructive) { confirmPhoto = (key, day) }
-                            }
-                        }
-                    }
                 }
             }
             .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
@@ -741,10 +748,19 @@ struct PersonalRoot: View {
                         if capture.selectingPlacement { capture.choosePoint(point) }
                         else { selection = nil }
                     }
-                ForEach(page.layers) { layer in
-                    if let image = store.image(layer.sticker) {
-                        paperLayer(layer, image: image, day: day, size: size)
-                    }
+                ForEach(page.items) { layer in
+                    paperLayer(layer, image: layer.isText ? nil : store.image(layer.sticker), day: day, size: size)
+                }
+                if editing && !page.items.contains(where: \.isPrimary) && page.items.isEmpty && capture.held == nil {
+                    TextField("What do you want to remember?", text: Binding(
+                        get: { store.text(day) },
+                        set: { value in perform { try store.draft(value, day: day) } }
+                    ), axis: .vertical)
+                    .font(.system(size: 16)).focused($typing)
+                    .textFieldStyle(.plain).lineLimit(2...5)
+                    .frame(width: size.width - 24)
+                    .position(x: size.width / 2, y: 30)
+                    .accessibilityIdentifier("journal-text")
                 }
                 if let held = capture.held, !capture.selectingPlacement, frame.contains(capture.finger) {
                     let point = capture.placement(in: frame, at: capture.finger, held: held)
@@ -763,18 +779,30 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .frame(height: 340)
+        .frame(height: paperHeight(page))
         .personalRegion(.paper(day))
     }
 
-    private func paperLayer(_ layer: PersonalLayer, image: UIImage, day: String, size: CGSize) -> some View {
+    private func paperHeight(_ page: PersonalPage) -> CGFloat {
+        // Use the available phone width, not the current paper height, as the
+        // scaling basis. GeometryReader below uses exactly the same width.
+        let width = max(100, UIScreen.main.bounds.width - 50)
+        return page.paperHeight * width / 340
+    }
+
+    private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize) -> some View {
         let chosen = selection == layer.id && editing
-        let stamp = PersonalCapture.fit(image.size, max: size.width * 0.32 * layer.displayScale)
+        let unit = size.width / 340
+        let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+        let logical = layer.logicalSize(aspect: aspect)
+        let stamp = CGSize(width: logical.width * unit, height: logical.height * unit)
+        let center = CGPoint(x: layer.at.x * size.width, y: layer.at.y * 340 * unit)
         let translation = chosen ? move : .zero
         let transform = DragGesture(minimumDistance: 5, coordinateSpace: .named("personalCapture"))
             .simultaneously(with: MagnificationGesture())
             .simultaneously(with: RotationGesture())
             .onChanged { value in
+                guard layer.locked != true else { return }
                 if selection != layer.id {
                     selection = layer.id
                     move = .zero
@@ -786,21 +814,34 @@ struct PersonalRoot: View {
                 liveRotation = value.second ?? .zero
             }
             .onEnded { _ in
+                guard layer.locked != true else { return }
                 var revised = layer
                 revised.scale = min(2.5, max(0.25, layer.displayScale * liveScale))
                 revised.angle = (layer.angle + liveRotation.degrees).truncatingRemainder(dividingBy: 360)
-                let bounds = revised.rotatedSize(PersonalCapture.fit(image.size, max: size.width * 0.32 * revised.displayScale))
-                revised.at = LayerPoint.at(CGPoint(x: layer.at.x * size.width + move.width,
-                                                   y: layer.at.y * size.height + move.height),
-                                           in: CGRect(origin: .zero, size: size), size: bounds)
-                move = .zero
-                liveScale = 1
-                liveRotation = .zero
+                let logicalBounds = revised.rotatedSize(revised.logicalSize(aspect: aspect))
+                let bounds = CGSize(width: logicalBounds.width * unit, height: logicalBounds.height * unit)
+                let point = LayerPoint.at(CGPoint(x: center.x + move.width, y: center.y + move.height),
+                                          in: CGRect(origin: .zero, size: size), size: bounds)
+                revised.at = LayerPoint(x: point.x, y: point.y * size.height / (340 * unit))
+                move = .zero; liveScale = 1; liveRotation = .zero
                 changeSticker(revised, previous: layer, day: day)
             }
-        return PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
-                              width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
-            .frame(width: stamp.width, height: stamp.height)
+        return Group {
+            if layer.isPrimary && editing && capture.held == nil {
+                TextField("What do you want to remember?", text: Binding(
+                    get: { store.text(day) },
+                    set: { value in perform { try store.draft(value, day: day) } }
+                ), axis: .vertical)
+                .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
+                .foregroundStyle(layer.noteColor)
+                .multilineTextAlignment(layer.noteTextAlignment)
+                .textFieldStyle(.plain).focused($typing)
+                .accessibilityIdentifier("journal-text")
+            } else {
+                PaperObjectArt(layer: layer, image: image, unit: unit)
+            }
+        }
+            .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(Rectangle())
             .overlay {
                 if chosen {
@@ -810,13 +851,17 @@ struct PersonalRoot: View {
             }
             .scaleEffect(chosen ? liveScale : 1)
             .rotationEffect(.degrees(layer.angle + (chosen ? liveRotation.degrees : 0)))
-            .position(x: layer.at.x * size.width + translation.width, y: layer.at.y * size.height + translation.height)
-            .onTapGesture { selection = chosen ? nil : layer.id }
-            .gesture(transform, including: layer.locked == true ? .subviews : .all)
-            .allowsHitTesting(editing && capture.held == nil)
-            .accessibilityLabel("Placed sticker")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { selection = chosen ? nil : layer.id }
+            .position(x: center.x + translation.width, y: center.y + translation.height)
+            .onTapGesture(count: 2) {
+                if layer.isText { selection = layer.id; creatingText = false; objectStyle = true }
+                else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
+            }
+            .onTapGesture { if editing { selection = chosen ? nil : layer.id } }
+            .gesture(transform, including: editing && layer.locked != true && !layer.isPrimary ? .all : .subviews)
+            .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto))
+            .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : (layer.content ?? "Text"))
+            .accessibilityAddTraits(layer.isText ? [] : .isButton)
+            .accessibilityAction { if editing { selection = chosen ? nil : layer.id } }
     }
 
     private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) {
@@ -829,7 +874,8 @@ struct PersonalRoot: View {
 
     private func paperToolbar(_ day: String, page: PersonalPage) -> some View {
         HStack(spacing: 4) {
-            if let layer = page.layers.first(where: { $0.id == selection }) {
+            if let layer = page.items.first(where: { $0.id == selection }) {
+                if layer.isSticker {
                 tool("slider.horizontal.3", "Sticker style") { stickerStyle = true }
                 tool("rotate.right", "Rotate sticker") {
                     var revised = layer
@@ -842,8 +888,16 @@ struct PersonalRoot: View {
                     revised.edge = revised.whiteEdge ? .white : .original
                     changeSticker(revised, previous: layer, day: day)
                 }
+                } else {
+                    tool("slider.horizontal.3", layer.isPhoto ? "Photo style" : "Text style") { creatingText = false; objectStyle = true }
+                    if layer.isPhoto {
+                        tool("photo.on.rectangle", "Replace photo") {
+                            replacementID = layer.id; pickerDay = day; gallery = true
+                        }
+                    }
+                }
                 tool("trash", "Remove placement") {
-                    let index = page.layers.firstIndex(where: { $0.id == layer.id }) ?? 0
+                    let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
                     perform {
                         try store.remove(layer.id, day: day)
                         selection = nil
@@ -860,11 +914,11 @@ struct PersonalRoot: View {
                             show("Duplicated.", undo: { try store.remove(copy.id, day: day) })
                         }
                     }
-                    ForEach([("Bring forward", 1), ("Send backward", -1), ("Bring to front", page.layers.count), ("Send to back", -page.layers.count)], id: \.0) { action in
+                    ForEach([("Bring forward", 1), ("Send backward", -1), ("Bring to front", page.items.count), ("Send to back", -page.items.count)], id: \.0) { action in
                         Button(action.0) {
                             perform {
                                 try store.arrangeLayer(layer.id, day: day, offset: action.1)
-                                show("Order updated.", undo: { try store.replaceLayers(page.layers, day: day) })
+                                show("Order updated.", undo: { try store.replaceItems(page.items, day: day) })
                             }
                         }
                     }
@@ -872,8 +926,8 @@ struct PersonalRoot: View {
                         var revised = layer; revised.locked = !(layer.locked ?? false)
                         changeSticker(revised, previous: layer, day: day)
                     }
-                    Button("Use in calendar") { perform { try store.representative(day, id: layer.id) } }
-                    if let source = layer.sourcePhoto {
+                    if layer.isSticker { Button("Use in calendar") { perform { try store.representative(day, id: layer.id) } } }
+                    if let source = layer.isPhoto ? layer.sticker : layer.sourcePhoto {
                         Button("Open original photo") {
                             if let data = store.bytes(source) { openPhoto(data, day: day) }
                         }
@@ -887,7 +941,10 @@ struct PersonalRoot: View {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
                 Button("Place in center") { capture.placeInCenter() }.font(.callout.weight(.semibold))
             } else {
-                tool("text.cursor", "Write text") { typing = true }
+                tool("text.cursor", "Write text") {
+                    if page.items.isEmpty { typing = true }
+                    else { creatingText = true; objectStyle = true }
+                }
                 tool("camera", "Take photo") {
                     typing = false
                     pickerDay = day
@@ -1282,7 +1339,7 @@ struct PersonalRoot: View {
     }
 
     private func pageTitle(_ day: String) -> String {
-        let line = store.text(day).split(separator: "\n").first.map(String.init) ?? ""
+        let line = store.displayPage(day).allText.split(separator: "\n").first.map(String.init) ?? ""
         return line.isEmpty ? (day == PersonalDay.today ? "Today" : PersonalDay.label(day)) : String(line.prefix(55))
     }
 
@@ -1325,16 +1382,27 @@ struct PersonalRoot: View {
         }
     }
 
-    private func importPhoto(_ item: PhotosPickerItem, day: String) {
+    private func importPhotos(_ items: [PhotosPickerItem], day: String) {
         guard !loadingPhoto else { return }
+        let replacement = replacementID
         loadingPhoto = true
         Task { @MainActor in
-            defer { loadingPhoto = false; picker = nil }
+            defer { loadingPhoto = false; picker = []; replacementID = nil }
             do {
-                guard let data = try await item.loadTransferable(type: Data.self) else { throw PersonalStorageError.invalid }
-                guard capture.route == .paper(day) else { return }
-                openPhoto(data, day: day)
-            } catch { show("Could not open this photo.") }
+                var photos: [Data] = []
+                for item in items {
+                    guard let data = try await item.loadTransferable(type: Data.self) else { throw PersonalStorageError.invalid }
+                    photos.append(data)
+                }
+                guard capture.route == .paper(day), let first = photos.first else { return }
+                if let replacement { try store.replacePhoto(first, objectID: replacement, day: day) }
+                else if photos.count == 1 { openPhoto(first, day: day) }
+                else {
+                    let added = try store.keepPhotos(photos, day: day)
+                    selection = added.last?.id
+                    show("Photos added.")
+                }
+            } catch { show("Could not open these photos.") }
         }
     }
 

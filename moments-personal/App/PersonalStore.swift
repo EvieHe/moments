@@ -76,9 +76,27 @@ enum StickerEdge: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
 }
 
+enum PaperObjectKind: String, Codable { case sticker, photo, text }
+enum PhotoFrameStyle: String, Codable, CaseIterable { case original = "Original", white = "White edge", polaroid = "Polaroid", rounded = "Rounded" }
+enum NoteTypeface: String, Codable, CaseIterable { case system = "Sans", serif = "Serif", mono = "Mono" }
+enum NoteInk: String, Codable, CaseIterable { case black = "Black", coffee = "Coffee", moss = "Moss", rose = "Rose" }
+enum NoteAlignment: String, Codable, CaseIterable { case leading = "Left", center = "Center", trailing = "Right" }
+
+struct PhotoCrop: Codable, Equatable {
+    var x: Double = 0
+    var y: Double = 0
+    var width: Double = 1
+    var height: Double = 1
+    var valid: Bool {
+        [x, y, width, height].allSatisfy(\.isFinite) &&
+        x >= 0 && y >= 0 && width >= 0.1 && height >= 0.1 &&
+        x + width <= 1.000001 && y + height <= 1.000001
+    }
+}
+
 struct PersonalLayer: Identifiable, Codable, Equatable {
     var id = UUID()
-    let sticker: String
+    var sticker: String
     var at: LayerPoint
     var angle: Double = 0
     var whiteEdge = true
@@ -89,6 +107,52 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var edgeWidth: Double?
     var shadow: Bool?
     var locked: Bool?
+    var kind: PaperObjectKind?
+    var content: String?
+    var primaryNote: Bool?
+    var photoFrame: PhotoFrameStyle?
+    var crop: PhotoCrop?
+    var photoAspect: Double?
+    var textWidth: Double?
+    var fontSize: Double?
+    var typeface: NoteTypeface?
+    var ink: NoteInk?
+    var alignment: NoteAlignment?
+    var bold: Bool?
+
+    var objectKind: PaperObjectKind { kind ?? .sticker }
+    var isSticker: Bool { objectKind == .sticker }
+    var isPrimary: Bool { objectKind == .text && primaryNote == true }
+    var isText: Bool { objectKind == .text }
+    var isPhoto: Bool { objectKind == .photo }
+    var noteWidth: Double { min(320, max(70, textWidth ?? 280)) }
+    var noteSize: Double { min(36, max(11, fontSize ?? 16)) }
+    var normalizedCrop: PhotoCrop { crop ?? PhotoCrop() }
+    var logicalAspect: Double {
+        let crop = normalizedCrop
+        return min(4, max(0.25, (photoAspect ?? 1) * crop.width / max(0.1, crop.height)))
+    }
+
+    // Coordinates use a fixed 340-point basis; extending the paper does not
+    // renormalize existing objects. Text height follows line wrapping.
+    func logicalSize(aspect: Double = 1) -> CGSize {
+        switch objectKind {
+        case .sticker:
+            let edge = 340 * 0.32 * displayScale
+            let ratio = max(0.01, aspect)
+            return ratio >= 1 ? CGSize(width: edge, height: edge / ratio) : CGSize(width: edge * ratio, height: edge)
+        case .photo:
+            let width = 190 * displayScale
+            return CGSize(width: width, height: width / logicalAspect + ((photoFrame ?? .original) == .polaroid ? 24 : 0))
+        case .text:
+            let width = noteWidth
+            let capacity = max(1, Int(width / (noteSize * 0.84)))
+            let lines = (content ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+                .reduce(0) { total, line in total + max(1, Int(ceil(Double(line.count) / Double(capacity)))) }
+            return CGSize(width: width * displayScale,
+                          height: max(40, Double(lines) * noteSize * 1.48 + 12) * displayScale)
+        }
+    }
 
     var displayScale: Double { min(2.5, max(0.25, scale ?? 1)) }
     var displayEdge: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
@@ -103,14 +167,108 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
 }
 
 struct PersonalPage: Codable, Equatable {
-    var text = ""
-    var photos: [String] = []
-    var layers: [PersonalLayer] = []
+    // Single ordered collection for every object; v1 properties below are
+    // compatibility projections, not a second source of truth.
+    var items: [PersonalLayer] = []
     var finish: PaperFinish = .fine
     var representative: UUID?
 
-    var hasContent: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !photos.isEmpty || !layers.isEmpty
+    init(finish: PaperFinish = .fine) { self.finish = finish }
+
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
+        representative = try c.decodeIfPresent(UUID.self, forKey: .representative)
+        if let objects = try c.decodeIfPresent([PersonalLayer].self, forKey: .items) {
+            items = objects
+        } else {
+            let oldText = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+            let oldLayers = try c.decodeIfPresent([PersonalLayer].self, forKey: .layers) ?? []
+            let oldPhotos = try c.decodeIfPresent([String].self, forKey: .photos) ?? []
+            // Maintain original sticker order/relative placement. Place the
+            // legacy note above that region and old photos beneath it.
+            text = oldText
+            let offset = items.first.map { ($0.at.y * 340 + $0.logicalSize().height / 2 + 12) / 340 } ?? 0
+            items.append(contentsOf: oldLayers.map { value in
+                var layer = value
+                layer.at.y += offset
+                return layer
+            })
+            photos = oldPhotos
+        }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(items, forKey: .items)
+        try c.encode(finish, forKey: .finish)
+        try c.encodeIfPresent(representative, forKey: .representative)
+    }
+
+    var text: String {
+        get { items.first(where: \.isPrimary)?.content ?? "" }
+        set {
+            if let i = items.firstIndex(where: \.isPrimary) {
+                if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { items.remove(at: i) }
+                else { items[i].content = newValue }
+            } else if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                var item = PersonalLayer(id: Self.stableID("primary"), sticker: "", at: .center)
+                item.kind = .text
+                item.primaryNote = true
+                item.content = newValue
+                item.at = nextPosition(size: item.logicalSize(), topIfEmpty: true)
+                items.append(item)
+            }
+        }
+    }
+
+    var photos: [String] {
+        get {
+            var seen = Set<String>()
+            return items.filter(\.isPhoto).map(\.sticker).filter { seen.insert($0).inserted }
+        }
+        set {
+            items.removeAll { $0.isPhoto && !newValue.contains($0.sticker) }
+            for key in newValue where !items.contains(where: { $0.isPhoto && $0.sticker == key }) {
+                var item = PersonalLayer(id: Self.stableID("photo:" + key), sticker: key, at: .center)
+                item.kind = .photo
+                item.at = nextPosition(size: item.logicalSize(), topIfEmpty: true)
+                items.append(item)
+            }
+        }
+    }
+
+    var layers: [PersonalLayer] {
+        get { items.filter(\.isSticker) }
+        set {
+            var remaining = newValue[...]
+            var result: [PersonalLayer] = []
+            for item in items {
+                if item.isSticker {
+                    if let next = remaining.popFirst() { result.append(next) }
+                } else { result.append(item) }
+            }
+            result.append(contentsOf: remaining)
+            items = result
+        }
+    }
+
+    var hasContent: Bool { items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    var allText: String { items.filter(\.isText).compactMap(\.content).joined(separator: "\n") }
+    var paperHeight: Double { max(340, bottom + 24) }
+    private var bottom: Double {
+        items.map { $0.at.y * 340 + Double($0.rotatedSize($0.logicalSize()).height) / 2 }.max() ?? 0
+    }
+
+    func nextPosition(size: CGSize, topIfEmpty: Bool = false) -> LayerPoint {
+        let top = items.isEmpty && topIfEmpty ? 18 : bottom + 18
+        return LayerPoint(x: 0.5, y: (top + Double(size.height) / 2) / 340)
+    }
+
+    private static func stableID(_ input: String) -> UUID {
+        let bytes = Array(SHA256.hash(data: Data(input.utf8)))
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
     }
 }
 
@@ -134,7 +292,7 @@ struct PersonalNotebook: Codable, Equatable {
 }
 
 struct PersonalBackup: Codable {
-    var version = 1
+    var version = 2
     let notebook: PersonalNotebook
     let media: [String: Data]
 }
@@ -188,6 +346,12 @@ final class PersonalStore: ObservableObject {
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
+    }
+
+    func displayPage(_ day: String) -> PersonalPage {
+        var value = page(day)
+        if let draft = notebook.drafts[day] { value.text = draft }
+        return value
     }
 
     func text(_ day: String) -> String { notebook.drafts[day] ?? page(day).text }
@@ -280,10 +444,53 @@ final class PersonalStore: ObservableObject {
     }
 
     func keepPhoto(_ data: Data, day: String) throws {
+        _ = try keepPhotos([data], day: day)
+    }
+
+    func keepPhotos(_ data: [Data], day: String) throws -> [PersonalLayer] {
+        let staged = try data.map { bytes -> (String, Double) in
+            guard let image = UIImage(data: bytes), image.size.height > 0 else { throw PersonalStorageError.invalid }
+            return (try stage(bytes), Double(image.size.width / image.size.height))
+        }
+        var added: [PersonalLayer] = []
+        try write {
+            var page = Self.openPage(day, in: $0)
+            for (key, aspect) in staged where !page.photos.contains(key) {
+                var object = PersonalLayer(sticker: key, at: .center)
+                object.kind = .photo
+                object.photoAspect = aspect
+                object.at = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
+                page.items.append(object)
+                added.append(object)
+            }
+            try Self.save(page, day: day, in: &$0)
+        }
+        return added
+    }
+
+    func addText(_ text: String, day: String) throws -> PersonalLayer {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw PersonalStorageError.invalid }
+        var object = PersonalLayer(sticker: "", at: .center)
+        object.kind = .text
+        object.content = text
+        try write {
+            var page = Self.openPage(day, in: $0)
+            object.at = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
+            page.items.append(object)
+            try Self.save(page, day: day, in: &$0)
+        }
+        return object
+    }
+
+    func replacePhoto(_ data: Data, objectID: UUID, day: String) throws {
+        guard let image = UIImage(data: data), image.size.height > 0 else { throw PersonalStorageError.invalid }
         let key = try stage(data)
         try write {
             var page = Self.openPage(day, in: $0)
-            if !page.photos.contains(key) { page.photos.append(key) }
+            guard let i = page.items.firstIndex(where: { $0.id == objectID && $0.isPhoto }) else { throw PersonalStorageError.invalid }
+            page.items[i].sticker = key
+            page.items[i].photoAspect = Double(image.size.width / image.size.height)
+            page.items[i].crop = nil
             try Self.save(page, day: day, in: &$0)
         }
     }
@@ -337,8 +544,12 @@ final class PersonalStore: ObservableObject {
     func update(_ layer: PersonalLayer, day: String) throws {
         try write {
             var page = Self.openPage(day, in: $0)
-            guard let index = page.layers.firstIndex(where: { $0.id == layer.id }) else { return }
-            page.layers[index] = layer
+            guard let index = page.items.firstIndex(where: { $0.id == layer.id }) else { return }
+            if layer.isText && (layer.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                page.items.remove(at: index)
+            } else {
+                page.items[index] = layer
+            }
             try Self.save(page, day: day, in: &$0)
         }
     }
@@ -346,7 +557,7 @@ final class PersonalStore: ObservableObject {
     func remove(_ id: UUID, day: String) throws {
         try write {
             var page = Self.openPage(day, in: $0)
-            page.layers.removeAll { $0.id == id }
+            page.items.removeAll { $0.id == id }
             try Self.save(page, day: day, in: &$0)
         }
     }
@@ -354,11 +565,11 @@ final class PersonalStore: ObservableObject {
     // Restore just the removed instance, at its original stacking position.
     // Do not overwrite edits or placements made since the deletion.
     func restoreRemovedLayer(_ layer: PersonalLayer, day: String, index: Int) throws {
-        guard bytes(layer.sticker) != nil else { throw PersonalStorageError.invalid }
+        guard layer.isText || bytes(layer.sticker) != nil else { throw PersonalStorageError.invalid }
         try write {
             var page = Self.openPage(day, in: $0)
-            guard !page.layers.contains(where: { $0.id == layer.id }) else { return }
-            page.layers.insert(layer, at: min(max(0, index), page.layers.count))
+            guard !page.items.contains(where: { $0.id == layer.id }) else { return }
+            page.items.insert(layer, at: min(max(0, index), page.items.count))
             try Self.save(page, day: day, in: &$0)
         }
     }
@@ -366,7 +577,7 @@ final class PersonalStore: ObservableObject {
     func removePhoto(_ key: String, day: String) throws {
         try write {
             var page = Self.openPage(day, in: $0)
-            page.photos.removeAll { $0 == key }
+            page.items.removeAll { $0.isPhoto && $0.sticker == key }
             try Self.save(page, day: day, in: &$0)
         }
     }
@@ -395,7 +606,7 @@ final class PersonalStore: ObservableObject {
         return visibleDays.filter { day in
             day.localizedCaseInsensitiveContains(q) ||
             PersonalDay.label(day).localizedCaseInsensitiveContains(q) ||
-            text(day).localizedCaseInsensitiveContains(q)
+            displayPage(day).allText.localizedCaseInsensitiveContains(q)
         }
     }
 
@@ -445,10 +656,11 @@ final class PersonalStore: ObservableObject {
         var copy = layer
         copy.id = UUID()
         copy.locked = false
-        copy.at = LayerPoint(x: min(0.8, layer.at.x + 0.04), y: min(0.8, layer.at.y + 0.04))
+        copy.primaryNote = false
+        copy.at = LayerPoint(x: min(0.8, layer.at.x + 0.04), y: layer.at.y + 0.04)
         try write {
             var page = Self.openPage(day, in: $0)
-            page.layers.append(copy)
+            page.items.append(copy)
             try Self.save(page, day: day, in: &$0)
         }
         return copy
@@ -457,10 +669,18 @@ final class PersonalStore: ObservableObject {
     func arrangeLayer(_ id: UUID, day: String, offset: Int) throws {
         try write {
             var page = Self.openPage(day, in: $0)
-            guard let index = page.layers.firstIndex(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
-            let target = max(0, min(page.layers.count - 1, index + offset))
-            let layer = page.layers.remove(at: index)
-            page.layers.insert(layer, at: target)
+            guard let index = page.items.firstIndex(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
+            let target = max(0, min(page.items.count - 1, index + offset))
+            let layer = page.items.remove(at: index)
+            page.items.insert(layer, at: target)
+            try Self.save(page, day: day, in: &$0)
+        }
+    }
+
+    func replaceItems(_ items: [PersonalLayer], day: String) throws {
+        try write {
+            var page = Self.openPage(day, in: $0)
+            page.items = items
             try Self.save(page, day: day, in: &$0)
         }
     }
@@ -478,10 +698,15 @@ final class PersonalStore: ObservableObject {
         try write {
             var source = Self.openPage(from, in: $0)
             var target = Self.openPage(to, in: $0)
-            guard var layer = source.layers.first(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
-            if moving { source.layers.removeAll { $0.id == id } }
+            guard var layer = source.items.first(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
+            if moving { source.items.removeAll { $0.id == id } }
             else { layer.id = UUID() }
-            target.layers.append(layer)
+            if layer.isPrimary {
+                layer.primaryNote = false
+                // Primary-note IDs are page-scoped; transfer must be distinct.
+                layer.id = UUID()
+            }
+            target.items.append(layer)
             try Self.save(source, day: from, in: &$0)
             try Self.save(target, day: to, in: &$0)
         }
@@ -525,9 +750,8 @@ final class PersonalStore: ObservableObject {
         var result = Set(notebook.stickers.keys)
         result.formUnion(notebook.stickers.values.compactMap(\.sourcePhoto))
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
-            result.formUnion(page.photos)
-            result.formUnion(page.layers.map(\.sticker))
-            result.formUnion(page.layers.compactMap(\.sourcePhoto))
+            result.formUnion(page.items.filter { !$0.isText }.map(\.sticker))
+            result.formUnion(page.items.compactMap(\.sourcePhoto))
         }
         return result
     }
@@ -547,15 +771,19 @@ final class PersonalStore: ObservableObject {
         guard data.count <= Self.backupLimit else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
         let required = Self.referencedKeys(backup.notebook)
-        guard backup.version == 1, required == Set(backup.media.keys),
+        guard (1...2).contains(backup.version), required == Set(backup.media.keys),
               backup.notebook.pages.keys.allSatisfy({ PersonalDay.date($0) != nil }),
               backup.notebook.drafts.keys.allSatisfy({ PersonalDay.date($0) != nil }),
               (backup.notebook.deletedPages ?? [:]).keys.allSatisfy({ PersonalDay.date($0) != nil }),
-              (Array(backup.notebook.pages.values) + Array((backup.notebook.deletedPages ?? [:]).values)).flatMap(\.layers).allSatisfy({
+              (Array(backup.notebook.pages.values) + Array((backup.notebook.deletedPages ?? [:]).values)).flatMap(\.items).allSatisfy({
                   $0.at.x.isFinite && $0.at.y.isFinite && $0.angle.isFinite &&
                   ($0.scale.map { $0.isFinite && (0.25...2.5).contains($0) } ?? true) &&
                   ($0.edgeWidth.map { $0.isFinite && (1...6).contains($0) } ?? true) &&
-                  (0...1).contains($0.at.x) && (0...1).contains($0.at.y)
+                  ($0.crop?.valid ?? true) &&
+                  ($0.photoAspect.map { $0.isFinite && $0 > 0 } ?? true) &&
+                  ($0.textWidth.map { $0.isFinite && (70...320).contains($0) } ?? true) &&
+                  ($0.fontSize.map { $0.isFinite && (11...36).contains($0) } ?? true) &&
+                  (0...1).contains($0.at.x) && (0...1000).contains($0.at.y)
               }) else { throw PersonalStorageError.invalid }
         for (key, bytes) in backup.media {
             guard Self.digest(bytes) == key, bytes.count <= 40_000_000, UIImage(data: bytes) != nil else {
