@@ -341,6 +341,27 @@ final class PersonalStoreTests: XCTestCase {
         print("PERF synthetic_512px_media_commit n=20 p50_ms=\(p50) p95_ms=\(p95)")
     }
 
+    func testStickerAspectAndBackgroundPaperPreviewRemainStableAfterRestart() async throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let bitmap = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 100), format: format).image { ctx in
+            UIColor.red.setFill(); ctx.cgContext.fill(CGRect(x: 0, y: 0, width: 300, height: 100))
+        }
+        let data = try XCTUnwrap(bitmap.pngData())
+        let receipt = try store.place(data, original: nil, day: day, at: .center)
+        XCTAssertEqual(try XCTUnwrap(receipt.layer.stickerAspect), 3, accuracy: 0.001)
+        XCTAssertEqual(receipt.layer.logicalSize().height, 108.8 / 3, accuracy: 0.001)
+        let reopened = PersonalStore(root: root)
+        XCTAssertNil(reopened.cachedPaperImage(receipt.layer.sticker))
+        let loaded = await reopened.paperImage(receipt.layer.sticker)
+        XCTAssertNotNil(loaded)
+        XCTAssertNotNil(reopened.cachedPaperImage(receipt.layer.sticker))
+        XCTAssertEqual(reopened.page(day).layers.first, receipt.layer)
+        XCTAssertEqual(reopened.bytes(receipt.layer.sticker), data)
+    }
+
     func testAsyncMediaStagingHasDurablePendingBeforeCommitAndStableRetryID() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

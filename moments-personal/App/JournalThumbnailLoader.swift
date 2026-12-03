@@ -118,3 +118,27 @@ struct JournalThumbnail<Content: View>: View {
         }
     }
 }
+
+
+/// Each paper object owns its image load instead of forcing the root to
+/// synchronously decode the complete page. A previously loaded medium tier
+/// may be drawn immediately while full preview resolution is prepared.
+@MainActor
+struct JournalPaperMedia<Content: View>: View {
+    let store: PersonalStore
+    let key: String
+    @ViewBuilder let content: (UIImage?) -> Content
+    @State private var loaded: UIImage?
+    @State private var loadedKey: String?
+
+    var body: some View {
+        content(store.cachedPaperImage(key) ?? (loadedKey == key ? loaded : nil) ?? store.cachedThumbnail(key, tier: .medium))
+            .task(id: key) {
+                let requested = key
+                let image = await store.paperImage(requested)
+                guard !Task.isCancelled else { return }
+                loadedKey = requested
+                loaded = image
+            }
+    }
+}

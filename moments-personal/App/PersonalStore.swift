@@ -136,6 +136,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoFrame: PhotoFrameStyle?
     var crop: PhotoCrop?
     var photoAspect: Double?
+    var stickerAspect: Double?
     var textWidth: Double?
     var fontSize: Double?
     var typeface: NoteTypeface?
@@ -166,11 +167,11 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
 
     // Coordinates use a fixed 340-point basis; extending the paper does not
     // renormalize existing objects. Text height follows line wrapping.
-    func logicalSize(aspect: Double = 1) -> CGSize {
+    func logicalSize(aspect: Double? = nil) -> CGSize {
         switch objectKind {
         case .sticker:
             let edge = 340 * 0.32 * displayScale
-            let ratio = max(0.01, aspect)
+            let ratio = min(100, max(0.01, stickerAspect ?? aspect ?? 1))
             return ratio >= 1 ? CGSize(width: edge, height: edge / ratio) : CGSize(width: edge * ratio, height: edge)
         case .photo:
             let pad = photoPadding
@@ -765,8 +766,50 @@ final class PersonalStore: ObservableObject {
         return UIImage(cgImage: thumbnail)
     }
 
+    func cachedPaperImage(_ key: String) -> UIImage? {
+        cache.object(forKey: key as NSString) ?? cachedThumbnail(key, tier: .detail)
+    }
+
+    func cachePaperImage(_ image: UIImage, key: String) {
+        let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 1
+        cache.setObject(image, forKey: key as NSString, cost: cost)
+    }
+
+    func paperImage(_ key: String) async -> UIImage? {
+        if let cached = cachedPaperImage(key) { return cached }
+        guard let image = await thumbnail(key, tier: .detail), !Task.isCancelled else { return nil }
+        cachePaperImage(image, key: key)
+        return image
+    }
+
+    func prefetchPaperNeighbours(_ day: String) async {
+        let days = visibleDays
+        guard let index = days.firstIndex(of: day) else { return }
+        let neighbours = [index - 1, index + 1].filter { days.indices.contains($0) }
+        var seen = Set<String>()
+        for i in neighbours {
+            for item in page(days[i]).items.filter({ !$0.isText }).prefix(3) {
+                guard !Task.isCancelled else { return }
+                if seen.insert(item.sticker).inserted { _ = await thumbnail(item.sticker, tier: .medium) }
+            }
+        }
+    }
+
+    private func mediaAspect(_ key: String) -> Double? {
+        if let image = cachedPaperImage(key) {
+            return Double(image.size.width / max(1, image.size.height))
+        }
+        guard let url = thumbnailURL(key), let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let h = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              w > 0, h > 0 else { return nil }
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        return (5...8).contains(orientation) ? h / w : w / h
+    }
+
     func image(_ key: String) -> UIImage? {
-        if let image = cache.object(forKey: key as NSString) { return image }
+        if let image = cachedPaperImage(key) { return image }
         guard let data = bytes(key), let image = Self.previewImage(data) else { return nil }
         let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 1
         cache.setObject(image, forKey: key as NSString, cost: cost)
@@ -911,7 +954,8 @@ final class PersonalStore: ObservableObject {
     }
 
     private func insert(_ key: String, source: String?, day: String, at: LayerPoint, id: UUID) throws -> Placement {
-        let layer = PersonalLayer(id: id, sticker: key, at: at, sourcePhoto: source)
+        var layer = PersonalLayer(id: id, sticker: key, at: at, sourcePhoto: source)
+        layer.stickerAspect = mediaAspect(key).map { min(100, max(0.01, $0)) }
         let newlyCollected = notebook.stickers[key] == nil
         try write {
             if newlyCollected { $0.stickers[key] = PersonalSticker(id: key, sourcePhoto: source, day: day, created: .now) }
@@ -1129,6 +1173,7 @@ final class PersonalStore: ObservableObject {
             for key in keys {
                 guard let item = $0.stickers[key], bytes(key) != nil else { throw PersonalStorageError.invalid }
                 var layer = PersonalLayer(sticker: key, at: .center, sourcePhoto: item.sourcePhoto)
+                layer.stickerAspect = mediaAspect(key).map { min(100, max(0.01, $0)) }
                 layer.at = page.freePosition(for: layer)
                 page.items.append(layer)
                 inserted.append(layer)
@@ -1160,6 +1205,7 @@ final class PersonalStore: ObservableObject {
             cache.removeObject(forKey: key as NSString)
             removed += Int64(values.fileSize ?? 0)
         }
+        if removed > 0 { thumbnailLoader.clear(); StickerContourCache.shared.clear() }
         return removed
     }
 
@@ -1202,6 +1248,7 @@ final class PersonalStore: ObservableObject {
                       item.edgeWidth.map({ $0.isFinite && (1...6).contains($0) }) ?? true,
                       item.crop?.valid ?? true,
                       item.photoAspect.map({ $0.isFinite && $0 > 0 }) ?? true,
+                      item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,
                       item.textWidth.map({ $0.isFinite && (70...320).contains($0) }) ?? true,
                       item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true
                 else { throw PersonalStorageError.invalid }

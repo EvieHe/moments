@@ -1205,6 +1205,12 @@ struct PersonalRoot: View {
         .scrollBounceBehavior(.always)
         .scrollDisabled(transformOwner != nil || widthProposal != nil || paperMagnification != 1 || capture.held != nil)
         .scrollDismissesKeyboard(.interactively)
+        .task(id: day) {
+            // Visible paper items load independently first. Only a bounded
+            // number of neighboring medium previews is warmed.
+            await Task.yield()
+            await store.prefetchPaperNeighbours(day)
+        }
     }
 
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> some View {
@@ -1249,8 +1255,13 @@ struct PersonalRoot: View {
                         if editing && inlineText?.id == layer.id {
                             inlineField(layer, day: day, size: size, board: board).zIndex(Double(index))
                         } else {
-                            paperLayer(layer, image: layer.isText ? nil : store.image(layer.sticker), day: day, size: size, board: board)
-                                .zIndex(Double(index))
+                            if layer.isText {
+                                paperLayer(layer, image: nil, day: day, size: size, board: board).zIndex(Double(index))
+                            } else {
+                                JournalPaperMedia(store: store, key: layer.sticker) { image in
+                                    paperLayer(layer, image: image, day: day, size: size, board: board)
+                                }.zIndex(Double(index))
+                            }
                         }
                     }
                 }
@@ -1431,7 +1442,7 @@ struct PersonalRoot: View {
                     transformOwner = layer.id
                     selection = layer.id
                     alignmentPeers = store.displayPage(day).items.filter { $0.id != layer.id }.map { item -> CGRect in
-                        let imageAspect = item.isText ? 1 : store.image(item.sticker).map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+                        let imageAspect = item.isText ? 1 : store.cachedPaperImage(item.sticker).map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
                         let bounds = item.rotatedSize(item.logicalSize(aspect: imageAspect))
                         let location = board.local(item.at)
                         return CGRect(x: location.x - bounds.width * unit / 2,
@@ -1718,14 +1729,15 @@ struct PersonalRoot: View {
                     }
                     .personalRegion(.sourceThumbnail)
                     .disabled(capture.held != nil)
-                } else if let source = page.items.reversed().compactMap({ $0.isPhoto ? $0.sticker : $0.sourcePhoto }).first,
-                          let image = store.image(source) {
+                } else if let source = page.items.reversed().compactMap({ $0.isPhoto ? $0.sticker : $0.sourcePhoto }).first {
                     Button {
                         if let original = store.bytes(source) { openPhoto(original, day: day) }
                     } label: {
-                        Image(uiImage: image).resizable().scaledToFill()
-                            .frame(width: 33, height: 37).clipShape(.rect(cornerRadius: 3))
+                        JournalThumbnail(store: store, key: source, tier: .small, showProgress: false) { image in
+                            Image(uiImage: image).resizable().scaledToFill()
+                        }.frame(width: 33, height: 37).clipShape(.rect(cornerRadius: 3))
                     }
+                    .frame(width: 44, height: 44)
                     .accessibilityLabel("Reopen original photo")
                 }
             }
@@ -2307,6 +2319,9 @@ struct PersonalRoot: View {
 
     private func completeDrop(_ receipt: PersonalStore.Placement, select: Bool) {
         pendingDrop = nil
+        if let art = pendingArt, art.id == receipt.layer.id {
+            store.cachePaperImage(art.image, key: receipt.layer.sticker)
+        }
         pendingArt = nil
         if select { selection = receipt.layer.id }
         if !reduceMotion {
