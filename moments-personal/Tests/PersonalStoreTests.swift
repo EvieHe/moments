@@ -316,6 +316,36 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(PersonalStore(root: root).page(day), store.page(day))
     }
 
+    func testExpandedSignedBoardPlacementSurvivesPendingUndoAndArchive() throws {
+        let root = directory(), restoredRoot = directory()
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: restoredRoot)
+        }
+        let day = PersonalDay.today, store = PersonalStore(root: root)
+        let original = try png(.brown), image = try png(.red)
+        let first = try store.place(image, original: original, day: day, at: .center).layer
+        let point = LayerPoint(x: -2.25, y: 4.75)
+        let id = UUID()
+        let pending = try store.preparePending(id: id, data: nil, original: nil, key: first.sticker, day: day, point: point)
+        let reopened = PersonalStore(root: root)
+        reopened.beginHistory()
+        let receipt = try reopened.commitPending(pending)
+        XCTAssertEqual(receipt.layer.at, point)
+        XCTAssertEqual(reopened.page(day).layers.first, first)
+        try reopened.undoEdit()
+        XCTAssertEqual(reopened.page(day).layers, [first])
+        try reopened.redoEdit()
+        XCTAssertEqual(reopened.page(day).layers.last?.at, point)
+        let restored = PersonalStore(root: restoredRoot)
+        try restored.restore(reopened.backup())
+        XCTAssertEqual(restored.page(day).layers, reopened.page(day).layers)
+        XCTAssertEqual(restored.bytes(first.sticker), image)
+        XCTAssertEqual(restored.bytes(try XCTUnwrap(first.sourcePhoto)), original)
+        XCTAssertThrowsError(try reopened.preparePending(id: UUID(), data: nil, original: nil, key: first.sticker,
+                                                         day: day, point: LayerPoint(x: 1001, y: 0)))
+    }
+
     func testPendingPlacementSurvivesProcessRestartAndCommitsOnce() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

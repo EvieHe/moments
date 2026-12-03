@@ -53,6 +53,27 @@ final class PersonalCaptureTests: XCTestCase {
         withExtendedLifetime((root, pointer)) {}
     }
 
+    func testHeldPreviewUsesBoardBasisNotExpandedWorkspaceWidth() throws {
+        let capture = try setup()
+        liftToPaper(capture)
+        let canvas = CGRect(x: -200, y: -100, width: 1000, height: 1200)
+        let basis = CGRect(x: 100, y: 200, width: 170, height: 170)
+        capture.frames[.paper(origin)] = canvas
+        capture.frames[.paperBasis(origin)] = basis
+        capture.frames[.viewport] = CGRect(x: 0, y: 70, width: 330, height: 480)
+        capture.touch(.changed, at: CGPoint(x: 175, y: 350))
+        let preview = try XCTUnwrap(capture.presentation.snapshot.rect)
+        XCTAssertEqual(max(preview.width, preview.height), 170 * 0.32, accuracy: 0.001)
+        var committed: LayerPoint?
+        capture.onDrop = { _, _, _, _, point in
+            committed = PaperBoardGeometry.logicalDrop(point, canvas: canvas, basisFrame: basis)
+        }
+        capture.touch(.ended, at: capture.finger)
+        let logical = try XCTUnwrap(committed)
+        XCTAssertEqual(basis.minX + logical.x * basis.width, preview.midX, accuracy: 0.001)
+        XCTAssertEqual(basis.minY + logical.y * basis.width, preview.midY, accuracy: 0.001)
+    }
+
     func testFreshLayoutRejectsOldRouteAndRequiresViewportBeforeDrop() throws {
         let capture = try setup()
         capture.requiresFreshFrames = true

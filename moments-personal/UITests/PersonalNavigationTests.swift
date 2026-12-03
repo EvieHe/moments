@@ -354,6 +354,37 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto() throws {
+        continueAfterFailure = false
+        let app = app(run: UUID().uuidString, backup: try photoBackup())
+        app.buttons["tab-Journals"].tap()
+        let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Add photo"].exists)
+        let fit = app.buttons["Fit all content"]
+        XCTAssertTrue(fit.waitForExistence(timeout: 5))
+        app.buttons["Zoom out canvas"].tap()
+        XCTAssertEqual(fit.value as? String, "74%")
+        fit.tap()
+        let scale = try XCTUnwrap(fit.value as? String)
+        let original = app.buttons["Reopen original photo"]
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
+        original.tap()
+        XCTAssertTrue(app.buttons["Keep photo"].waitForExistence(timeout: 5))
+        app.buttons["Back"].tap()
+        XCTAssertTrue(fit.waitForExistence(timeout: 5))
+        XCTAssertEqual(fit.value as? String, scale)
+        XCTAssertTrue(app.buttons["journal-done"].exists)
+        captureScreenshot(app, name: "Existing-journal-fit-and-source-return")
+        original.tap()
+        XCTAssertTrue(app.buttons["Keep photo"].waitForExistence(timeout: 5))
+        app.buttons["Back"].tap()
+        XCTAssertTrue(fit.waitForExistence(timeout: 5))
+        XCTAssertEqual(fit.value as? String, scale)
+    }
+
+    @MainActor
     func testPhotoReaderPreviewAndStyleCancelPreserveOriginal() throws {
         continueAfterFailure = false
         let run = UUID().uuidString

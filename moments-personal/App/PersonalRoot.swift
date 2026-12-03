@@ -992,6 +992,7 @@ struct PersonalRoot: View {
                     HStack(spacing: 0) {
                         tool("minus.magnifyingglass", "Zoom out canvas") { setBoardZoom(paperZoom / 1.35) }
                         tool("arrow.up.left.and.arrow.down.right", "Fit all content") { fitBoard(day) }
+                            .accessibilityValue("\(Int((displayedPaperZoom * 100).rounded()))%")
                         tool("plus.magnifyingglass", "Zoom in canvas") { setBoardZoom(paperZoom * 1.35) }
                     }.background(.regularMaterial, in: Capsule()).padding(8)
                 }
