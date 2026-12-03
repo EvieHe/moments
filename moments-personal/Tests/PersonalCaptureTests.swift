@@ -53,6 +53,41 @@ final class PersonalCaptureTests: XCTestCase {
         withExtendedLifetime((root, pointer)) {}
     }
 
+    func testTwentyContinuousLiftsReturnToSameSourceAndCommitExactlyOnce() throws {
+        let capture = try setup()
+        let source = capture.source?.id
+        var drops: [String] = []
+        capture.onDrop = { _, _, _, day, _ in drops.append(day) }
+        var day = origin
+        var samples: [Double] = []
+        for index in 0..<20 {
+            if index > 0 { capture.reopenPhoto() }
+            XCTAssertEqual(capture.source?.id, source)
+            let start = ProcessInfo.processInfo.systemUptime
+            capture.touch(.began, at: CGPoint(x: 85, y: 165))
+            XCTAssertNotNil(capture.held)
+            samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            capture.touch(.changed, at: CGPoint(x: 325, y: 365))
+            XCTAssertEqual(capture.route, .paper(day))
+            if index.isMultiple(of: 3) {
+                capture.touch(.changed, at: CGPoint(x: 112, y: 42))
+                XCTAssertEqual(capture.route, .targets)
+                day = day == origin ? previous : origin
+                capture.selectDate(day)
+            }
+            capture.touch(.changed, at: CGPoint(x: 195, y: 300))
+            capture.touch(.ended, at: CGPoint(x: 195, y: 300))
+            capture.touch(.ended, at: CGPoint(x: 195, y: 300))
+            XCTAssertEqual(drops.count, index + 1)
+            XCTAssertEqual(drops.last, day)
+            XCTAssertNil(capture.held)
+            XCTAssertEqual(capture.source?.id, source)
+        }
+        let p50 = try XCTUnwrap(JournalTrace.percentile(samples, 0.5))
+        let p95 = try XCTUnwrap(JournalTrace.percentile(samples, 0.95))
+        print("PERF controller_cached_fixture_lift n=20 p50_ms=\(p50) p95_ms=\(p95)")
+    }
+
     func testPhotoBoundaryReleaseWithoutFurtherMoveDoesNotSave() throws {
         let capture = try setup()
         var count = 0

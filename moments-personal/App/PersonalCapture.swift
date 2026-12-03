@@ -101,10 +101,17 @@ final class PersonalCapture: ObservableObject {
 
     @Published var route: Route = .home {
         didSet {
-            if oldValue != route && requiresFreshFrames { invalidateLayout() }
+            if oldValue != route {
+                if let span = routeTrace { JournalTrace.end(span); routeTrace = nil }
+                if route != .home { routeTrace = JournalTrace.begin("RouteToLayout") }
+                if requiresFreshFrames { invalidateLayout() }
+            }
             refreshPresentation()
         }
     }
+    private var routeTrace: JournalTrace.Span?
+    private var liftTrace: JournalTrace.Span?
+    private var lastReady = false
     @Published private(set) var layoutEpoch = 0
     var requiresFreshFrames = false
 
@@ -123,6 +130,17 @@ final class PersonalCapture: ObservableObject {
             case (.paper(let day), .paper(let reportedDay)), (.paper(let day), .paperBasis(let reportedDay)): return day == reportedDay
             default: return false
             }
+        }
+        let ready: Bool
+        switch route {
+        case .photo: ready = frames[.photo] != nil
+        case .paper(let day): ready = frames[.paper(day)] != nil && frames[.viewport] != nil
+        case .targets: ready = frames.keys.contains { if case .dates = $0 { return true }; return false }
+        case .home: ready = true
+        }
+        if ready, let span = routeTrace {
+            JournalTrace.end(span)
+            routeTrace = nil
         }
     }
     @Published var source: Source?
@@ -287,6 +305,7 @@ final class PersonalCapture: ObservableObject {
         switch state {
         case .began:
             guard canBegin(point) else { return }
+            liftTrace = JournalTrace.begin("HoldThresholdToLift")
             if case .paper(let day) = route, let key = material(at: point), let image = materialImage(key) {
                 tracking = true
                 libraryOrigin = day
@@ -297,6 +316,7 @@ final class PersonalCapture: ObservableObject {
                 held = Held(image: image, offset: .zero, stickerKey: key)
                 trayActive = false
                 onMaterialLift()
+                if let span = liftTrace { JournalTrace.end(span); liftTrace = nil }
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred()
                 return
             }
@@ -346,8 +366,10 @@ final class PersonalCapture: ObservableObject {
         if case .paper(let day) = route { canvas = frames[.paper(day)] }
         else { canvas = nil }
         let ready = canvas.map { canCommitContinuousDrop(at: finger, canvas: $0) } ?? false
-        presentation.update(rect: heldFrame(canvas: canvas, fallbackEdge: 110),
-                            ready: held != nil && (selectingPlacement || ready))
+        let isReady = held != nil && (selectingPlacement || ready)
+        if isReady && !lastReady { JournalTrace.event("ValidDropPreview") }
+        lastReady = isReady
+        presentation.update(rect: heldFrame(canvas: canvas, fallbackEdge: 110), ready: isReady)
     }
 
     // One visual representation lives above all routes. The same landing
@@ -380,6 +402,7 @@ final class PersonalCapture: ObservableObject {
         }
         let relative = result.positionInCutout(label, at: point)
         held = Held(image: UIImage(cgImage: cutout), offset: CGPoint(x: 0.5 - relative.x, y: 0.5 - relative.y))
+        if let span = liftTrace { JournalTrace.end(span); liftTrace = nil }
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         advance(finger)
     }
@@ -508,6 +531,8 @@ final class PersonalCapture: ObservableObject {
     }
 
     private func resetHolding() {
+        if let span = liftTrace { JournalTrace.end(span); liftTrace = nil }
+        lastReady = false
         stopHover()
         stopSourceReturn()
         sourceReturnArmed = false

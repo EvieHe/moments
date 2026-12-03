@@ -52,6 +52,8 @@ final class JournalSubjectLiftService {
     }
 
     private static func perform(_ data: Data) throws -> JournalLiftResult {
+        let span = JournalTrace.begin("VisionSubjectAnalysis")
+        defer { JournalTrace.end(span) }
         let start = ProcessInfo.processInfo.systemUptime
         guard data.count <= 40_000_000, let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [

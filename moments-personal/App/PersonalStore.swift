@@ -462,6 +462,8 @@ final class PersonalStore: ObservableObject {
         defer { stagingPlacement = false }
         let directory = mediaDirectory
         let staged = try await Task.detached(priority: .userInitiated) {
+            let span = JournalTrace.begin("StagePlacementMedia")
+            defer { JournalTrace.end(span) }
             let encoded = NSMutableData()
             guard let encoder = CGImageDestinationCreateWithData(encoded as CFMutableData, UTType.png.identifier as CFString, 1, nil) else {
                 throw PersonalStorageError.invalid
@@ -669,6 +671,8 @@ final class PersonalStore: ObservableObject {
     }
 
     private func persist(_ value: PersonalNotebook) throws {
+        let span = JournalTrace.begin("ManifestPersist")
+        defer { JournalTrace.end(span) }
         guard openingError == nil else { throw PersonalStorageError.unavailable }
         try JSONEncoder().encode(value).write(to: manifest, options: .atomic)
     }

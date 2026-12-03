@@ -2169,6 +2169,8 @@ struct PersonalRoot: View {
 
     private func openPhoto(_ data: Data, day: String) {
         guard finishInline(day) else { return }
+        let span = JournalTrace.begin("PhotoPreviewDecode")
+        defer { JournalTrace.end(span) }
         guard data.count <= 40_000_000, let image = PersonalStore.previewImage(data) else {
             show("Could not open this photo.")
             return
@@ -2226,7 +2228,8 @@ struct PersonalRoot: View {
                 if savingDrop && pendingArt?.id == id { savingFeedback = true }
             }
             Task { @MainActor in
-                defer { savingDrop = false; savingFeedback = false }
+                let span = JournalTrace.begin("DropToDurableCommit")
+                defer { JournalTrace.end(span); savingDrop = false; savingFeedback = false }
                 do {
                     let value = try await store.preparePendingAsync(id: id, bitmap: image.cgImage, original: original,
                                                                      key: key, day: day, point: point)

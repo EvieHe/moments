@@ -46,6 +46,8 @@ final class JournalThumbnailLoader {
         let task = Task<UIImage?, Never> {
             let decoded: CGImage? = await withCheckedContinuation { continuation in
                 queue.async {
+                    let span = JournalTrace.begin("ThumbnailDecode")
+                    defer { JournalTrace.end(span) }
                     let image = autoreleasepool {
                         guard let source = CGImageSourceCreateWithURL(url as CFURL,
                             [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil as CGImage? }

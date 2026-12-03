@@ -316,6 +316,31 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(PersonalStore(root: root).page(day), store.page(day))
     }
 
+    func testTwentyNativeMediaCommitsReportSimulatorLatency() async throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        let original = try png(.brown)
+        var samples: [Double] = []
+        for index in 0..<20 {
+            let format = UIGraphicsImageRendererFormat(); format.scale = 1
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: format).image { ctx in
+                UIColor(hue: CGFloat(index) / 20, saturation: 0.8, brightness: 0.8, alpha: 1).setFill()
+                ctx.cgContext.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
+            }
+            let bitmap = try XCTUnwrap(image.cgImage)
+            let start = ProcessInfo.processInfo.systemUptime
+            let pending = try await store.preparePendingAsync(id: UUID(), bitmap: bitmap, original: original,
+                key: nil, day: day, point: LayerPoint(x: 0.5, y: Double(index) / 2))
+            _ = try store.commitPending(pending)
+            samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        }
+        XCTAssertEqual(PersonalStore(root: root).page(day).layers.count, 20)
+        let p50 = try XCTUnwrap(JournalTrace.percentile(samples, 0.5))
+        let p95 = try XCTUnwrap(JournalTrace.percentile(samples, 0.95))
+        print("PERF synthetic_512px_media_commit n=20 p50_ms=\(p50) p95_ms=\(p95)")
+    }
+
     func testAsyncMediaStagingHasDurablePendingBeforeCommitAndStableRetryID() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
