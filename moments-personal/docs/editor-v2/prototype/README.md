@@ -10,3 +10,14 @@ Normal entry: Time / Journals / Stickers / +. Edit a date, add text/photos/stick
 - C: known-subject long hold → photo edge → paper drop; hover target date → drop; invalid release returns original with no write.
 - D: serialized-state rehydration, remove collection retains placement, document-width checks.
 Known gaps: inline text editor uses a sheet in this prototype, not the intended final in-place UI; no real segmentation, physical pinch/two-finger tests, multi-select sticker tray, full date navigation/search/scroll and large backup performance. Contour demonstration is approximate. Do not mark M1 fully closed. Native changes and evidence are separate in STATUS.md.
+
+## Reproduce the browser checks
+From this directory on a machine with Python 3:
+
+```sh
+python -m pip install playwright pillow
+python -m playwright install chromium
+python moments-v2-browser-checks.py
+python moments-v2-gesture-checks.py
+```
+Optional MOMENTS_CHROMIUM points at a locally installed Chromium executable. MOMENTS_PROTOTYPE overrides index.html. The tests use an explicit storage double, not actual persisted Safari data. Both scripts match the locally executed source byte-for-byte.
