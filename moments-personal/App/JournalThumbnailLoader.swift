@@ -1,0 +1,115 @@
+import SwiftUI
+import UIKit
+import ImageIO
+
+enum JournalPreviewTier: Int, Hashable {
+    case small = 160
+    case medium = 512
+    case detail = 1600
+}
+
+@MainActor
+final class JournalThumbnailLoader {
+    private let cache = NSCache<NSString, UIImage>()
+    private let queue = DispatchQueue(label: "moments.preview.decode", qos: .userInitiated)
+    private struct Request {
+        let id: UUID
+        let task: Task<UIImage?, Never>
+    }
+    private var requests: [String: Request] = [:]
+    private(set) var decodeCount = 0
+    private var generation = 0
+
+    init() {
+        cache.countLimit = 180
+        cache.totalCostLimit = 24 * 1024 * 1024
+    }
+
+    private func cacheKey(_ url: URL, _ tier: JournalPreviewTier) -> String {
+        url.path + ":" + String(tier.rawValue)
+    }
+
+    func cached(_ url: URL, tier: JournalPreviewTier) -> UIImage? {
+        cache.object(forKey: cacheKey(url, tier) as NSString)
+    }
+
+    func image(_ url: URL, tier: JournalPreviewTier) async -> UIImage? {
+        if Task.isCancelled { return nil }
+        if let image = cached(url, tier: tier) { return image }
+        let key = cacheKey(url, tier)
+        if let request = requests[key] {
+            let image = await request.task.value
+            return Task.isCancelled ? nil : image
+        }
+        let version = generation, id = UUID(), queue = self.queue
+        decodeCount += 1
+        let task = Task<UIImage?, Never> {
+            let decoded: CGImage? = await withCheckedContinuation { continuation in
+                queue.async {
+                    let image = autoreleasepool {
+                        guard let source = CGImageSourceCreateWithURL(url as CFURL,
+                            [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil as CGImage? }
+                        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                            kCGImageSourceCreateThumbnailFromImageAlways: true,
+                            kCGImageSourceCreateThumbnailWithTransform: true,
+                            kCGImageSourceThumbnailMaxPixelSize: tier.rawValue,
+                            kCGImageSourceShouldCacheImmediately: true
+                        ] as CFDictionary)
+                    }
+                    continuation.resume(returning: image)
+                }
+            }
+            guard !Task.isCancelled, let decoded else { return nil }
+            return UIImage(cgImage: decoded)
+        }
+        requests[key] = Request(id: id, task: task)
+        let image = await task.value
+        if requests[key]?.id == id { requests[key] = nil }
+        guard version == generation else { return nil }
+        if let image {
+            cache.setObject(image, forKey: key as NSString,
+                            cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 1)
+        }
+        return Task.isCancelled ? nil : image
+    }
+
+    func clear() {
+        generation += 1
+        for request in requests.values { request.task.cancel() }
+        requests.removeAll()
+        cache.removeAllObjects()
+    }
+}
+
+/// List cells load only the resolution they need. View task cancellation
+/// prevents an old result from being installed into a reused cell; shared
+/// decodes can finish warming the bounded cache.
+@MainActor
+struct JournalThumbnail<Content: View>: View {
+    let store: PersonalStore
+    let key: String
+    let tier: JournalPreviewTier
+    @ViewBuilder let content: (UIImage) -> Content
+    @State private var loaded: UIImage?
+    @State private var loadedKey: String?
+    private var requestID: String { key + ":" + String(tier.rawValue) }
+
+    var body: some View {
+        Group {
+            if let image = store.cachedThumbnail(key, tier: tier) ?? (loadedKey == requestID ? loaded : nil) {
+                content(image)
+            } else {
+                Color.clear
+                    .overlay { ProgressView().controlSize(.mini).opacity(0.45) }
+                    .accessibilityHidden(true)
+            }
+        }
+        .task(id: requestID) {
+            let request = requestID
+            let image = await store.thumbnail(key, tier: tier)
+            guard !Task.isCancelled else { return }
+            loaded = image
+            loadedKey = request
+        }
+    }
+}

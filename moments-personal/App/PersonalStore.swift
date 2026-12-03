@@ -535,6 +535,22 @@ final class PersonalStore: ObservableObject {
     let root: URL
     private static let backupLimit = 180_000_000
     private let cache = NSCache<NSString, UIImage>()
+    private let thumbnailLoader = JournalThumbnailLoader()
+
+    private func thumbnailURL(_ key: String) -> URL? {
+        guard key.count == 64, key.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return mediaDirectory.appendingPathComponent(key)
+    }
+
+    func cachedThumbnail(_ key: String, tier: JournalPreviewTier) -> UIImage? {
+        guard let url = thumbnailURL(key) else { return nil }
+        return thumbnailLoader.cached(url, tier: tier)
+    }
+
+    func thumbnail(_ key: String, tier: JournalPreviewTier) async -> UIImage? {
+        guard let url = thumbnailURL(key) else { return nil }
+        return await thumbnailLoader.image(url, tier: tier)
+    }
     private var manifest: URL { root.appendingPathComponent("Notebook.json") }
     private var mediaDirectory: URL { root.appendingPathComponent("Media", isDirectory: true) }
 
@@ -1143,6 +1159,8 @@ final class PersonalStore: ObservableObject {
         notebook = hydrated
         openingError = nil
         cache.removeAllObjects()
+        thumbnailLoader.clear()
+        StickerContourCache.shared.clear()
     }
 
     func restore(_ data: Data) throws {

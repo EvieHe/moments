@@ -130,8 +130,11 @@ struct PersonalCutout: View {
                     RoundedRectangle(cornerRadius: 4).fill(.white)
                         .frame(width: fitted.width + 2 * inset, height: fitted.height + 2 * inset)
                 } else if style != .original {
-                    // Alpha-mask sampling, with multiple rings rather than a
-                    // rectangular outline or four directional shadows.
+                    // Use the padded, cached alpha dilation. Keep the previous
+                    // ring renderer as a fallback if Core Image cannot render.
+                    if let mask = StickerContourCache.shared.mask(image: image, size: proxy.size, fitted: rect, radius: inset) {
+                        tint.mask { Image(uiImage: mask).resizable() }
+                    } else {
                     tint.mask {
                         Canvas { context, _ in
                             let resolved = context.resolve(Image(uiImage: image))
@@ -145,6 +148,7 @@ struct PersonalCutout: View {
                                 }
                             }
                         }
+                    }
                     }
                 }
                 Image(uiImage: image).resizable().scaledToFit().frame(width: fitted.width, height: fitted.height)

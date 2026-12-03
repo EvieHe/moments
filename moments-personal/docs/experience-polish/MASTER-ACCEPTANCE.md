@@ -24,7 +24,7 @@
 | F02 | 5.1b | 点击素材直接落入当前纸面并选中；多选确定性排版、批量原子提交、取消零写入 | 真实入口单选/多选/取消→重启，核对实例数/位置 | U/S | P | B0部分覆盖 |
 | F03 | 5.1c | 长按收藏素材连续拖出托盘，同一手指可落贴或跨日；取消返回原托盘和筛选滚动位置 | 控制器+正常入口；取消、快速重复、无额外模式 | C/U/D | P | E-20261203-05（待CI） |
 | F04 | 5.2a,7a | 贴纸、照片、文字均可拖动/缩放/旋转，控制点可用，锁定后不变形；选中可撤销 | 三种对象逐一验证坐标、锁定、重启与撤销 | S/U/D | P | B0部分覆盖 |
-| F05 | 5.2b | 五种真实 alpha 轮廓、宽度、阴影、独立实例样式，编辑实际纸面实时预览、取消精确还原 | 同素材两个实例对照；预览/应用/取消/重启；透明孔洞和边缘截图 | S/U/V | P | E-20261203-04（待CI） |
+| F05 | 5.2b | 五种真实 alpha 轮廓、宽度、阴影、独立实例样式，编辑实际纸面实时预览、取消精确还原 | 同素材两个实例对照；预览/应用/取消/重启；透明孔洞和边缘截图 | S/U/V | P | E-20261203-07（待CI） |
 | F06 | 5.2c | 图层前移/后移/置顶/置底，复制、删除、撤销、锁定解锁、更多或双击打开原图 | 每种动作在真实入口执行，核对顺序/几何/媒体保留 | S/U | P | — |
 | F07 | 5.3a | 相机与相册直接入口，单图预览可保存/长按取贴，多图导入自动排版；加载、拒绝授权、取消和错误可恢复 | 单/多图和取消路径；无重复保存；系统相册/相机权限另验 | U/S/D | P | — |
 | F08 | 5.3b | 原始/白边/拍立得/圆角，非破坏裁剪，直接裁剪控制点及数值替代；替换保留位置/旋转/缩放；原图可读，删除照片不损害贴纸 | 图片尺寸比例/原始 digest、裁剪取消/应用、替换及重启；同源依赖保留 | S/U/V | P | E-20261203-04（待CI） |
@@ -85,10 +85,10 @@
 | V01 | E4,E5 | 先做基线与候选高保真对照，正常入口可交互原型；确定颜色/字体/间距/图标/线条/阴影/纹理统一规范；重大变化待审，不推翻已认可体验 | 完整页面清单、基线/候选图、评审记录和原型；原生方案与设计匹配 | V | N | — |
 | V02 | E3 | 手帐空白/有内容/阅读/未选中/选中/变换/键盘/长页：内容第一，编辑工具第二，纸材质感克制，无固定矫情文案 | 每种状态、三主题、四宽度对照截图，逐页视觉审查 | U/V | P | — |
 | V03 | E3 | 工具栏文字/相机/照片/贴纸/纸材入口明确，选中上下文工具，固定源图位置；小屏次要工具可横滚；无必经新步骤 | 对照全部 F 项入口与旧版可达性，44pt主控目标 | U/V | P | — |
-| V04 | E2,E3 | 原图/取贴/目标日期/纸面/失败恢复/素材托盘/样式面板视觉统一，原色保留，轮廓与阴影细腻 | 真实咖啡/食物/植物/透明孔洞等素材截图与录屏；无工具覆盖手指 | V/D | P | — |
+| V04 | E2,E3 | 原图/取贴/目标日期/纸面/失败恢复/素材托盘/样式面板视觉统一，原色保留，轮廓与阴影细腻 | 真实咖啡/食物/植物/透明孔洞等素材截图与录屏；无工具覆盖手指 | V/D | P | E-20261203-07（待CI） |
 | V05 | E4 | 日历/时间线：日期主层级，一天最多一个代表物件或草稿/点，不添加多余文案；稳定六行月与空状态 | 有/无记录、草稿、未来日期、6行月、三主题 | U/V | P | — |
 | V06 | E4 | 手帐封面为用户内容生成的真实纸面预览，轻纸边、留白、标题来自记录，阅读无编辑干扰；封面展开和返回位置一致 | 同页封面/读/编/导出并排比较，长内容和空页；M05/M14 | U/V | P | — |
-| V07 | E4 | 收藏四列、短英文日期、真实图片、留白、搜索/Recent/All/多选/详情不喧宾夺主；空库和批量清晰 | 空/1/大量、不同素材比例、详情/批选/删除状态 | U/V | P | — |
+| V07 | E4 | 收藏四列、短英文日期、真实图片、留白、搜索/Recent/All/多选/详情不喧宾夺主；空库和批量清晰 | 空/1/大量、不同素材比例、详情/批选/删除状态 | U/V | P | E-20261203-07（待CI） |
 | V08 | E4,E5 | 设置/搜索/年月跳转/权限/备份/最近删除/错误/隐私锁：克制原生、可读、无不必要装饰；中文字体回退与对比度验证 | 逐页截图、系统状态、三主题对比度；无障碍阅读 | U/V/D | P | — |
 
 ## 5. 性能与质量（Q）
@@ -97,8 +97,8 @@
 |---|---|---|---|---|---|---|
 | Q01 | ENGINEERING capture | 隔离高频手势与业务数据、稳定 overlay、generation-tagged geometry；保留 capture window ownership | 性能 spike、更新次数和 hitches 前后对照；C03/C06回归 | C/P/V | P | E-20261203-06（待CI） |
 | Q02 | ENGINEERING transforms | 比较 UIKit pan/pinch/rotation 与 SwiftUI17+，独立手势会话、以 centroid 累积 affine transform、单次提交 | 记录技术选择、冲突矩阵、真实手势限制与C09/C11 | C/P/D | N | — |
-| Q03 | ENGINEERING alpha | Core Image morphology 或同等预计算轮廓，与旧方案边缘/半透明/孔洞对照，按 digest/style/radius/resolution 缓存，不在拖动帧内滤镜 | 对照图片、内存/耗时/重复渲染、边缘不裁切 | S/P/V | N | — |
-| Q04 | ENGINEERING media | 160/512/1600预览分级、后台ImageIO、请求合并/取消、邻页预取、内存限制、原图不改写 | 冷/热加载、快速滚动、重复请求和内存峰值；原图digest | S/P/U | P | — |
+| Q03 | ENGINEERING alpha | Core Image morphology 或同等预计算轮廓，与旧方案边缘/半透明/孔洞对照，按 digest/style/radius/resolution 缓存，不在拖动帧内滤镜 | 对照图片、内存/耗时/重复渲染、边缘不裁切 | S/P/V | P | E-20261203-07（待CI） |
+| Q04 | ENGINEERING media | 160/512/1600预览分级、后台ImageIO、请求合并/取消、邻页预取、内存限制、原图不改写 | 冷/热加载、快速滚动、重复请求和内存峰值；原图digest | S/P/U | P | E-20261203-07（待CI） |
 | Q05 | ENGINEERING persistence | 串行增量持久化/可靠草稿日志、非主线程媒体写入、可恢复 pending、历史有界；不中断已证实原子性 | 迁移/断电/失败/撤销/重复提交/高频输入；主线程工作测量 | S/P | P | E-20261203-04（待CI） |
 | Q06 | ENGINEERING layout | 精确文字测量与统一 read/edit/export 布局、逻辑坐标稳定；四宽度320/375/390/430、键盘、安全区、长中英文、多对象、三主题、6行月 | 自动化几何+截图；不支持的320用合成宽度，明确区别 | S/U/V | P | E-20261203-03（待CI） |
 | Q07 | ENGINEERING observability | Signpost：photo decode/analysis/hold/route stable/drop preview/commit/first frame/scroll；Instruments Time Profiler/SwiftUI/Hitches | 基线及候选的设备/OS/样本数/冷暖/p50/p95/内存/掉帧数据 | P | N | — |
@@ -162,3 +162,6 @@
 
 ### E-20261203-06 — isolated high-frequency held presentation
 - IDs Q01/C03/C06/M09. Pointer samples no longer @Published on PersonalCapture; one lightweight CaptureHeldPresentation snapshot publishes only actual rect/readiness changes. Held overlay and paper boundary subscribe separately; root still observes route/held/target transitions. Removed repeated false publication on source-return cancellation. Unit test expects 30 moves to produce zero root controller publications and at least 25 presentation changes, same projection. This is an architectural test, not FPS evidence. CI pending; profile SwiftUI body/hitches and real display latency, mask/image decoding optimization and gesture ownership remain open. No row closed.
+
+### E-20261203-07 — bounded thumbnail pipeline and contour cache
+- IDs F05/Q03/Q04/V04/V07. Apple ImageIO thumbnail sizing/transform and Core Image morphologyMaximum APIs verified in official docs (https://developer.apple.com/documentation/imageio/kcgimagesourcethumbnailmaxpixelsize, https://developer.apple.com/documentation/coreimage/cimorphologymaximum). 160px list/calendar and 512px timeline art decoded on a serial background queue; duplicate URL+tier requests coalesce, cache 24MiB/180 entries, task cancellation prevents stale view assignment. Detail tier exists but existing 1600px synchronous paper/source/export path deliberately unchanged in this increment to preserve geometry and export correctness. Original immutable media bytes retained. Padded alpha maximum cached by retained UIImage identity, exact raster geometry/radius, 24MiB/128 entries; previous multi-ring Canvas fallback if filter fails. Color/art remains separate, card/original unchanged. First miss can still render synchronously; no claim of measured frame improvements. Added thumbnail coalescing/resolution/original-byte and pixel-level padded outline/internal hole tests. CI pending. Neighbour prefetch, cache invalidation on all cleanup paths, cold mask timing/visual parity, full detail decode and real-device profiling remain open. No row closed.

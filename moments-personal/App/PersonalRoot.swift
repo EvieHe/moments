@@ -564,12 +564,14 @@ struct PersonalRoot: View {
 
     private func timelineArt(_ day: String) -> some View {
         Group {
-            if let layer = store.representativeLayer(day), let image = store.image(layer.sticker) {
-                PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge, width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
-                    .frame(width: 91, height: 84)
-            } else if let key = store.page(day).photos.first, let image = store.image(key) {
-                Image(uiImage: image).resizable().scaledToFill()
-                    .frame(width: 86, height: 70).clipShape(.rect(cornerRadius: 6))
+            if let layer = store.representativeLayer(day) {
+                JournalThumbnail(store: store, key: layer.sticker, tier: .medium) { image in
+                    PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge, width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
+                }.frame(width: 91, height: 84)
+            } else if let key = store.page(day).photos.first {
+                JournalThumbnail(store: store, key: key, tier: .medium) { image in
+                    Image(uiImage: image).resizable().scaledToFill()
+                }.frame(width: 86, height: 70).clipShape(.rect(cornerRadius: 6))
             } else {
                 Image(systemName: "text.alignleft").font(.system(size: 21)).foregroundStyle(theme.ink)
             }
@@ -677,8 +679,10 @@ struct PersonalRoot: View {
         } label: {
             VStack(spacing: 0) {
                 Text(dayNumber).font(.system(size: sticker == nil ? 14 : 10, design: .serif))
-                if let sticker, let image = store.image(sticker.sticker) {
-                    PersonalCutout(image: image, whiteEdge: sticker.whiteEdge, edge: sticker.displayEdge, width: min(2, sticker.displayEdgeWidth), hasShadow: sticker.displayShadow).frame(width: 28, height: 25)
+                if let sticker {
+                    JournalThumbnail(store: store, key: sticker.sticker, tier: .small) { image in
+                        PersonalCutout(image: image, whiteEdge: sticker.whiteEdge, edge: sticker.displayEdge, width: min(2, sticker.displayEdgeWidth), hasShadow: sticker.displayShadow)
+                    }.frame(width: 28, height: 25)
                 } else if hasContent {
                     if store.notebook.drafts[day] != nil {
                         Circle().strokeBorder(theme.ink, lineWidth: 1).frame(width: 7, height: 7).padding(.top, 4)
@@ -808,7 +812,9 @@ struct PersonalRoot: View {
                                     Color.clear.aspectRatio(1, contentMode: .fit)
                                         .background(theme.tint.opacity(0.52), in: RoundedRectangle(cornerRadius: 12))
                                         .overlay {
-                                            if let image = store.image(item.id) { PersonalCutout(image: image).padding(10) }
+                                            JournalThumbnail(store: store, key: item.id, tier: .small) { image in
+                                                PersonalCutout(image: image).padding(10)
+                                            }
                                         }
                                         .overlay(alignment: .topTrailing) {
                                             if librarySelection.contains(item.id) { Image(systemName: "checkmark.circle.fill").padding(3) }
