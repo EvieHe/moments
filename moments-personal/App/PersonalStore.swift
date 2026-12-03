@@ -28,8 +28,11 @@ enum PaperFinish: String, CaseIterable, Codable {
 }
 
 enum PersonalDay {
+    static let displayLocale = Locale(identifier: "en_US")
+
     static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = displayLocale
         calendar.timeZone = .current
         return calendar
     }
@@ -47,7 +50,7 @@ enum PersonalDay {
     }
 
     static func label(_ key: String) -> String {
-        date(key)?.formatted(.dateTime.month(.abbreviated).day()) ?? key
+        date(key)?.formatted(.dateTime.month(.abbreviated).day().locale(displayLocale)) ?? key
     }
 
     static var today: String { key(.now) }

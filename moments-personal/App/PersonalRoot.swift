@@ -311,7 +311,7 @@ struct PersonalRoot: View {
             ScrollView {
                 VStack(spacing: 12) {
                     HStack {
-                        Text(month.formatted(.dateTime.month(.wide).year()))
+                        Text(month.formatted(.dateTime.month(.wide).year().locale(PersonalDay.displayLocale)))
                             .font(.system(.title3, design: .serif).weight(.semibold))
                         Spacer()
                         Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 38) }
@@ -433,7 +433,7 @@ struct PersonalRoot: View {
                                         .overlay {
                                             if let image = store.image(item.id) { PersonalCutout(image: image).padding(13) }
                                         }
-                                    Text(item.created.formatted(.dateTime.month(.abbreviated).day()))
+                                    Text(item.created.formatted(.dateTime.month(.abbreviated).day().locale(PersonalDay.displayLocale)))
                                         .font(.system(size: 10)).foregroundStyle(.secondary)
                                 }
                             }
@@ -498,7 +498,7 @@ struct PersonalRoot: View {
                 Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
                     .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
                 InkTitle(text: editing && !page.hasContent ? "Write here" :
-                    (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide)) ?? PersonalDay.label(day)),
+                    (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
                     finish: page.finish)
                     .accessibilityAddTraits(.isHeader)
                 if editing {
@@ -778,7 +778,7 @@ struct PersonalRoot: View {
                     PersonalCutout(image: image).frame(maxWidth: .infinity).frame(height: 210)
                         .padding().background(theme.tint.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
                 }
-                Text(sticker.created.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+                Text(sticker.created.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(PersonalDay.displayLocale)))
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Place in a journal") {
                     guard let image = store.image(sticker.id) else { return }
