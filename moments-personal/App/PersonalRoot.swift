@@ -38,6 +38,10 @@ struct PersonalRoot: View {
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
     @State private var paperViewDay: String?
+    @State private var boardReserve: CGRect?
+    @State private var boardViewport: CGSize = .zero
+    @State private var fitRequest = UUID()
+    @StateObject private var boardScroll = PaperBoardScroll()
     @GestureState private var paperMagnification: CGFloat = 1
     @State private var widthProposal: PersonalLayer?
     @State private var widthOriginal: PersonalLayer?
@@ -265,8 +269,8 @@ struct PersonalRoot: View {
             capture.onNotice = { show($0) }
             capture.onDrop = { image, original, key, day, point in
                 let frame = capture.frames[.paper(day)]
-                let logicalY = frame.map { point.y * $0.height / max(1, $0.width) } ?? point.y
-                saveDrop(image, original, key, day, LayerPoint(x: point.x, y: logicalY), selectAfter: capture.lastDropWasContinuous)
+                let logical = frame.map { PaperBoardGeometry.logicalDrop(point, canvas: $0, basisFrame: capture.frames[.paperBasis(day)]) } ?? point
+                saveDrop(image, original, key, day, logical, selectAfter: capture.lastDropWasContinuous)
             }
             capture.onLeave = { selection = nil; editing = false; store.endHistory() }
             capture.materialImage = { store.image($0) }
@@ -296,9 +300,9 @@ struct PersonalRoot: View {
             inlineText = nil
             inlineFocused = false
             if case .paper(let day) = next {
-                if paperViewDay != day { paperZoom = 1; paperViewDay = day }
+                if paperViewDay != day { paperZoom = 1; paperViewDay = day; boardReserve = nil }
                 if capture.held != nil { editing = true; store.beginHistory() }
-            } else if next == .home { paperViewDay = nil; paperZoom = 1 }
+            } else if next == .home { paperViewDay = nil; paperZoom = 1; boardReserve = nil }
             typing = false
             if next == .targets {
                 if case .paper(let day) = previous {
@@ -962,13 +966,36 @@ struct PersonalRoot: View {
             .personalRegion(.top)
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
-                    paperContent(day, page: page, width: max(100, geometry.size.width - 50) * displayedPaperZoom)
+                    let width = max(100, geometry.size.width - 50)
+                    let extent = PaperBoardGeometry.extent(page.items, reserve: paperViewDay == day ? boardReserve : nil)
+                    let board = PaperBoardGeometry(extent: extent, unit: width / 340 * displayedPaperZoom)
+                    paperContent(day, page: page, board: board, baseWidth: width)
+                        .onAppear { boardViewport = geometry.size }
+                        .onChange(of: geometry.size) { _, value in boardViewport = value }
+                        .onChange(of: fitRequest) { _, _ in
+                            scroll.scrollTo("board-top", anchor: .topLeading)
+                        }
+                        .onChange(of: extent) { before, after in
+                            if boardReserve != PaperBoardGeometry.fitted(page.items) {
+                                boardScroll.preserveOrigin(delta: CGPoint(x: (before.minX - after.minX) * board.unit,
+                                                                        y: (before.minY - after.minY) * board.unit))
+                            }
+                        }
                         .onChange(of: capture.selectingPlacement) { _, selecting in
                             if selecting && capture.source == nil { scroll.scrollTo("sticker-canvas", anchor: .top) }
                         }
                 }
             }
             .personalRegion(.viewport)
+            .overlay(alignment: .bottomTrailing) {
+                if capture.held == nil && !typing && inlineText == nil {
+                    HStack(spacing: 0) {
+                        tool("minus.magnifyingglass", "Zoom out canvas") { setBoardZoom(paperZoom / 1.35) }
+                        tool("arrow.up.left.and.arrow.down.right", "Fit all content") { fitBoard(day) }
+                        tool("plus.magnifyingglass", "Zoom in canvas") { setBoardZoom(paperZoom * 1.35) }
+                    }.background(.regularMaterial, in: Capsule()).padding(8)
+                }
+            }
             if editing { paperToolbar(day, page: page).transition(.opacity) }
         }
         .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
@@ -1012,10 +1039,40 @@ struct PersonalRoot: View {
     }
 
     private var displayedPaperZoom: CGFloat {
-        min(2, max(1, paperZoom * paperMagnification))
+        min(4, max(0.00001, paperZoom * paperMagnification))
     }
 
-    private func paperContent(_ day: String, page: PersonalPage, width: CGFloat) -> some View {
+    private func setBoardZoom(_ zoom: CGFloat) {
+        guard capture.held == nil, transformOwner == nil, !typing, inlineText == nil else { return }
+        paperZoom = min(4, max(0.00001, zoom))
+    }
+
+    private func fitBoard(_ day: String) {
+        guard finishInline(day), capture.held == nil, transformOwner == nil else { return }
+        typing = false; selection = nil
+        let extent = PaperBoardGeometry.fitted(store.displayPage(day).items)
+        paperViewDay = day; boardReserve = extent
+        paperZoom = PaperBoardGeometry.fitZoom(extent: extent, viewport: boardViewport,
+                                                baseWidth: max(100, boardViewport.width - 50))
+        fitRequest = UUID()
+    }
+
+    private func growBoard(_ day: String, dx: CGFloat, dy: CGFloat) {
+        guard editing, capture.route == .paper(day), capture.held == nil, transformOwner == nil,
+              inlineText == nil, !typing else { return }
+        let current = PaperBoardGeometry.extent(store.displayPage(day).items, reserve: boardReserve)
+        let chunk = max(340, min(3400, 340 / max(0.1, paperZoom)))
+        let limit: CGFloat = 340_000
+        let minX = max(-limit, current.minX + min(0, dx) * chunk)
+        let minY = max(-limit, current.minY + min(0, dy) * chunk)
+        let maxX = min(limit, current.maxX + max(0, dx) * chunk)
+        let maxY = min(limit, current.maxY + max(0, dy) * chunk)
+        guard maxX > minX, maxY > minY else { return }
+        let next = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        if next != current { boardReserve = next }
+    }
+
+    private func paperContent(_ day: String, page: PersonalPage, board: PaperBoardGeometry, baseWidth: CGFloat) -> some View {
         ScrollView([.vertical, .horizontal]) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
@@ -1028,18 +1085,26 @@ struct PersonalRoot: View {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
                 }
                 if editing || page.hasContent || capture.held != nil {
-                    canvas(day, page: page, width: width).id("sticker-canvas")
+                    canvas(day, page: page, board: board).id("sticker-canvas")
                 }
             }
-            .frame(width: width, alignment: .leading)
+            .frame(width: max(baseWidth, board.size.width), alignment: .leading)
             .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
+            .id("board-top")
+            .background {
+                CaptureScrollProbe { view in
+                    boardScroll.connect(view)
+                    boardScroll.onGrow = { dx, dy in growBoard(day, dx: dx, dy: dy) }
+                }
+            }
         }
         .defaultScrollAnchor(.topLeading)
+        .scrollBounceBehavior(.always)
         .scrollDisabled(transformOwner != nil || widthProposal != nil || paperMagnification != 1 || capture.held != nil)
         .scrollDismissesKeyboard(.interactively)
     }
 
-    private func canvas(_ day: String, page: PersonalPage, width: CGFloat) -> some View {
+    private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> some View {
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
@@ -1055,19 +1120,19 @@ struct PersonalRoot: View {
                         }
                         .onEnded { value in
                             guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing else { return }
-                            paperZoom = min(2, max(1, paperZoom * value.magnification))
+                            paperZoom = min(4, max(0.00001, paperZoom * value.magnification))
                         })
                     .accessibilityLabel("Paper canvas")
                     .accessibilityAction(named: Text("Zoom in")) {
-                        if capture.held == nil { paperZoom = min(2, paperZoom + 0.25) }
+                        setBoardZoom(paperZoom * 1.35)
                     }
-                    .accessibilityAction(named: Text("Reset zoom")) { paperZoom = 1 }
+                    .accessibilityAction(named: Text("Fit all content")) { fitBoard(day) }
                 ForEach(Array(page.items.enumerated()), id: \.element.id) { index, layer in
                     if !(layer.isPrimary && editing && capture.held == nil) {
                         if editing && inlineText?.id == layer.id {
-                            inlineField(layer, day: day, size: size).zIndex(Double(index))
+                            inlineField(layer, day: day, size: size, board: board).zIndex(Double(index))
                         } else {
-                            paperLayer(layer, image: layer.isText ? nil : store.image(layer.sticker), day: day, size: size)
+                            paperLayer(layer, image: layer.isText ? nil : store.image(layer.sticker), day: day, size: size, board: board)
                                 .zIndex(Double(index))
                         }
                     }
@@ -1077,10 +1142,10 @@ struct PersonalRoot: View {
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
                     if selection == primary.id && !typing && page.items.contains(where: \.isPrimary) {
-                        paperLayer(primary, image: nil, day: day, size: size)
+                        paperLayer(primary, image: nil, day: day, size: size, board: board)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     } else {
-                        primaryField(primary, day: day, size: size)
+                        primaryField(primary, day: day, size: size, board: board)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
@@ -1104,8 +1169,8 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .frame(height: page.paperHeight * width / 340)
-        .personalRegion(.paper(day))
+        .frame(width: board.size.width, height: board.size.height)
+        .personalBoard(day, board: board)
     }
 
     private func emptyNote() -> PersonalLayer {
@@ -1114,8 +1179,8 @@ struct PersonalRoot: View {
         return note
     }
 
-    private func primaryField(_ layer: PersonalLayer, day: String, size: CGSize) -> some View {
-        let unit = size.width / 340
+    private func primaryField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
+        let unit = board.unit
         let logical = layer.logicalSize()
         return TextField("What do you want to remember?", text: Binding(
             get: { store.text(day) },
@@ -1128,7 +1193,7 @@ struct PersonalRoot: View {
         .focused($typing)
         .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
         .rotationEffect(.degrees(layer.angle))
-        .position(x: layer.at.x * size.width, y: layer.at.y * size.width)
+        .position(board.local(layer.at))
         .accessibilityIdentifier("journal-text")
         .contextMenu {
             if !(layer.content ?? "").isEmpty {
@@ -1165,8 +1230,8 @@ struct PersonalRoot: View {
         }
     }
 
-    private func inlineField(_ layer: PersonalLayer, day: String, size: CGSize) -> some View {
-        let unit = size.width / 340
+    private func inlineField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
+        let unit = board.unit
         let logical = layer.logicalSize()
         return TextField("Text", text: Binding(
             get: { inlineDraft },
@@ -1184,14 +1249,14 @@ struct PersonalRoot: View {
             .focused($inlineFocused)
             .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
             .rotationEffect(.degrees(layer.angle))
-            .position(x: layer.at.x * size.width, y: layer.at.y * size.width)
+            .position(board.local(layer.at))
             .accessibilityIdentifier("inline-object-text")
             .onAppear { inlineFocused = true }
     }
 
-    @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize) -> some View {
+    @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
         if !editing {
-            let unit = size.width / 340
+            let unit = board.unit
             let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
             let logical = layer.logicalSize(aspect: aspect)
             if layer.isPhoto, let image {
@@ -1203,27 +1268,27 @@ struct PersonalRoot: View {
                 .buttonStyle(.plain)
                 .frame(width: logical.width * unit, height: logical.height * unit)
                 .rotationEffect(.degrees(layer.angle))
-                .position(x: layer.at.x * size.width, y: layer.at.y * size.width)
+                .position(board.local(layer.at))
                 .accessibilityLabel("View original photo")
             } else {
                 PaperObjectArt(layer: layer, image: image, unit: unit)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
-                    .position(x: layer.at.x * size.width, y: layer.at.y * size.width)
+                    .position(board.local(layer.at))
                     .allowsHitTesting(false)
             }
         } else {
-            editableLayer(layer, image: image, day: day, size: size)
+            editableLayer(layer, image: image, day: day, size: size, board: board)
         }
     }
 
-    private func editableLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize) -> some View {
+    private func editableLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
         let chosen = selection == layer.id && editing
-        let unit = size.width / 340
+        let unit = board.unit
         let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
         let logical = layer.logicalSize(aspect: aspect)
         let stamp = CGSize(width: logical.width * unit, height: logical.height * unit)
-        let center = CGPoint(x: layer.at.x * size.width, y: layer.at.y * 340 * unit)
+        let center = board.local(layer.at)
         let translation = chosen ? move : .zero
         let transform = DragGesture(minimumDistance: 5, coordinateSpace: .named("personalCapture"))
             .simultaneously(with: MagnificationGesture())
@@ -1238,8 +1303,9 @@ struct PersonalRoot: View {
                     alignmentPeers = store.displayPage(day).items.filter { $0.id != layer.id }.map { item -> CGRect in
                         let imageAspect = item.isText ? 1 : store.image(item.sticker).map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
                         let bounds = item.rotatedSize(item.logicalSize(aspect: imageAspect))
-                        return CGRect(x: item.at.x * size.width - bounds.width * unit / 2,
-                                      y: item.at.y * size.width - bounds.height * unit / 2,
+                        let location = board.local(item.at)
+                        return CGRect(x: location.x - bounds.width * unit / 2,
+                                      y: location.y - bounds.height * unit / 2,
                                       width: bounds.width * unit, height: bounds.height * unit)
                     }
                 }
@@ -1264,7 +1330,7 @@ struct PersonalRoot: View {
             }
             .onEnded { _ in
                 guard layer.locked != true, transformOwner == layer.id else { return }
-                commitTransform(layer, day: day, size: size, aspect: aspect, center: center)
+                commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board)
             }
         return PaperObjectArt(layer: layer, image: image, unit: unit)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
@@ -1274,7 +1340,7 @@ struct PersonalRoot: View {
                     RoundedRectangle(cornerRadius: 5).strokeBorder(theme.ink.opacity(0.65),
                         style: StrokeStyle(lineWidth: 1, dash: [3, 2])).allowsHitTesting(false)
                     if layer.locked != true {
-                        transformHandles(layer, day: day, size: size, aspect: aspect, center: center)
+                        transformHandles(layer, day: day, size: size, aspect: aspect, center: center, board: board)
                     }
                 }
             }
@@ -1312,21 +1378,16 @@ struct PersonalRoot: View {
         widthProposal = nil; widthOriginal = nil
     }
 
-    private func commitTransform(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint) {
-        let unit = size.width / 340
+    private func commitTransform(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint, board: PaperBoardGeometry) {
         var revised = layer
         revised.scale = min(2.5, max(0.25, layer.displayScale * liveScale))
         revised.angle = (layer.angle + liveRotation.degrees).truncatingRemainder(dividingBy: 360)
-        let logicalBounds = revised.rotatedSize(revised.logicalSize(aspect: aspect))
-        let bounds = CGSize(width: logicalBounds.width * unit, height: logicalBounds.height * unit)
-        let point = LayerPoint.at(CGPoint(x: center.x + move.width, y: center.y + move.height),
-                                  in: CGRect(origin: .zero, size: size), size: bounds)
-        revised.at = LayerPoint(x: point.x, y: point.y * size.height / max(1, 340 * unit))
+        revised.at = board.logical(CGPoint(x: center.x + move.width, y: center.y + move.height))
         resetTransform()
         changeSticker(revised, previous: layer, day: day)
     }
 
-    private func transformHandles(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint) -> some View {
+    private func transformHandles(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint, board: PaperBoardGeometry) -> some View {
         GeometryReader { proxy in
             let root = capture.frames[.paper(day)]?.origin ?? .zero
             let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
@@ -1340,7 +1401,7 @@ struct PersonalRoot: View {
                             let initial = max(1, hypot(value.startLocation.x - anchor.x, value.startLocation.y - anchor.y))
                             let current = hypot(value.location.x - anchor.x, value.location.y - anchor.y)
                             liveScale = min(2.5 / layer.displayScale, max(0.25 / layer.displayScale, current / initial))
-                        }.onEnded { _ in commitTransform(layer, day: day, size: size, aspect: aspect, center: center) })
+                        }.onEnded { _ in commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board) })
                     .accessibilityHidden(true)
             }
             if layer.isText {
@@ -1354,7 +1415,7 @@ struct PersonalRoot: View {
                             guard let original = widthOriginal, original.id == layer.id, transformOwner == nil else { return }
                             let angle = original.angle * .pi / 180
                             let local = value.translation.width * cos(angle) + value.translation.height * sin(angle)
-                            let unit = size.width / 340 * original.displayScale
+                            let unit = board.unit * original.displayScale
                             widthProposal = original.reflowingWidth(original.noteWidth + local / max(0.01, unit))
                         }
                         .onEnded { _ in
@@ -1372,7 +1433,7 @@ struct PersonalRoot: View {
                         let initial = atan2(value.startLocation.y - anchor.y, value.startLocation.x - anchor.x)
                         let current = atan2(value.location.y - anchor.y, value.location.x - anchor.x)
                         liveRotation = .radians(current - initial)
-                    }.onEnded { _ in commitTransform(layer, day: day, size: size, aspect: aspect, center: center) })
+                    }.onEnded { _ in commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board) })
                 .accessibilityHidden(true)
         }
     }
@@ -1720,9 +1781,12 @@ struct PersonalRoot: View {
         if let paper = capture.frames[.paper(day)], let view = capture.frames[.viewport] {
             let visible = paper.intersection(view)
             if !visible.isNull && !visible.isEmpty {
-                near = LayerPoint(x: 0.5, y: (visible.midY-paper.minY)/max(1,paper.width))
+                near = PaperBoardGeometry.logicalDrop(LayerPoint(x: (visible.midX-paper.minX)/paper.width,
+                                                                  y: (visible.midY-paper.minY)/paper.height),
+                                                     canvas: paper, basisFrame: capture.frames[.paperBasis(day)])
             } else { near = .center }
         } else { near = .center }
+        if near.x < 0 || near.x > 1 || near.y < 0 { return near }
         return page.freePosition(for: PersonalLayer(sticker: "", at: .center), near: near)
     }
 
@@ -1938,6 +2002,7 @@ struct PersonalRoot: View {
         capture.reset()
         paperViewDay = day
         paperZoom = 1
+        boardReserve = nil
         capture.route = .paper(day)
         editing = edit || store.notebook.drafts[day] != nil
         selection = nil

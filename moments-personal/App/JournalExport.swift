@@ -53,6 +53,8 @@ private struct JournalExportPaper: View {
     let theme: PaperTheme
     let images: [String: UIImage]
     var body: some View {
+        let extent = PaperBoardGeometry.extent(page.items)
+        let board = PaperBoardGeometry(extent: extent, unit: 340 / max(1, extent.width))
         VStack(alignment: .leading, spacing: 12) {
             Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
                 .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
@@ -63,12 +65,12 @@ private struct JournalExportPaper: View {
                     let image = images[item.sticker]
                     let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
                     let size = item.logicalSize(aspect: aspect)
-                    PaperObjectArt(layer: item, image: image, unit: 1)
-                        .frame(width: size.width, height: size.height, alignment: .top)
+                    PaperObjectArt(layer: item, image: image, unit: board.unit)
+                        .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
                         .rotationEffect(.degrees(item.angle))
-                        .position(x: item.at.x * 340, y: item.at.y * 340)
+                        .position(board.local(item.at))
                 }
-            }.frame(width: 340, height: page.paperHeight)
+            }.frame(width: board.size.width, height: board.size.height)
         }
         .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
         .frame(width: 390, alignment: .leading)
@@ -80,7 +82,9 @@ private struct JournalExportPaper: View {
 enum JournalExport {
     static func make(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pdf: Bool) throws -> URL {
         let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images))
-        renderer.scale = min(2, 12000 / max(1, page.paperHeight + 150))
+        let extent = PaperBoardGeometry.extent(page.items)
+        let height = extent.height * 340 / max(1, extent.width)
+        renderer.scale = min(2, 12000 / max(1, height + 150))
         guard let image = renderer.uiImage else { throw PersonalStorageError.invalid }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

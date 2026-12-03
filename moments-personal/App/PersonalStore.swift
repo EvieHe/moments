@@ -430,7 +430,7 @@ final class PersonalStore: ObservableObject {
             return pendingPlacement
         }
         guard PersonalDay.date(day) != nil, day <= PersonalDay.today, point.x.isFinite, point.y.isFinite,
-              (0...1).contains(point.x), (0...1000).contains(point.y) else { throw PersonalStorageError.invalid }
+              PaperBoardGeometry.limit.contains(point.x), PaperBoardGeometry.limit.contains(point.y) else { throw PersonalStorageError.invalid }
         let media: String
         let source: String?
         if let key {
@@ -997,7 +997,7 @@ final class PersonalStore: ObservableObject {
         copy.id = UUID()
         copy.locked = false
         copy.primaryNote = false
-        copy.at = LayerPoint(x: min(0.8, layer.at.x + 0.04), y: layer.at.y + 0.04)
+        copy.at = LayerPoint(x: PaperBoardGeometry.clamp(layer.at.x + 0.04), y: PaperBoardGeometry.clamp(layer.at.y + 0.04))
         try write {
             var page = Self.openPage(day, in: $0)
             page.items.append(copy)
@@ -1128,7 +1128,7 @@ final class PersonalStore: ObservableObject {
                   page.items.filter(\.isPrimary).count <= 1 else { throw PersonalStorageError.invalid }
             for item in page.items {
                 guard item.at.x.isFinite, item.at.y.isFinite, item.angle.isFinite,
-                      (0...1).contains(item.at.x), (0...1000).contains(item.at.y),
+                      PaperBoardGeometry.limit.contains(item.at.x), PaperBoardGeometry.limit.contains(item.at.y),
                       item.scale.map({ $0.isFinite && (0.25...2.5).contains($0) }) ?? true,
                       item.edgeWidth.map({ $0.isFinite && (1...6).contains($0) }) ?? true,
                       item.crop?.valid ?? true,

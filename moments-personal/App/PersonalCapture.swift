@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum PersonalRegion: Hashable {
-    case photo, paper(String), dates(String), material(String), trayViewport, top, viewport, sourceThumbnail
+    case photo, paper(String), paperBasis(String), dates(String), material(String), trayViewport, top, viewport, sourceThumbnail
 }
 
 struct PersonalFrames: PreferenceKey {
@@ -35,9 +35,29 @@ private struct CaptureRegionReporter: ViewModifier {
     }
 }
 
+private struct BoardRegionReporter: ViewModifier {
+    @Environment(\.captureLayoutEpoch) private var epoch
+    let day: String
+    let board: PaperBoardGeometry
+    func body(content: Content) -> some View {
+        content.background {
+            GeometryReader { geometry in
+                let frame = geometry.frame(in: .named("personalCapture"))
+                let basis = CGRect(x: frame.minX - board.extent.minX * board.unit,
+                                   y: frame.minY - board.extent.minY * board.unit,
+                                   width: 340 * board.unit, height: 340 * board.unit)
+                Color.clear.preference(key: PersonalFrames.self,
+                    value: [epoch: [.paper(day): frame, .paperBasis(day): basis]])
+            }
+        }
+    }
+}
 extension View {
     func personalRegion(_ region: PersonalRegion) -> some View {
         modifier(CaptureRegionReporter(region: region))
+    }
+    func personalBoard(_ day: String, board: PaperBoardGeometry) -> some View {
+        modifier(BoardRegionReporter(day: day, board: board))
     }
 }
 
@@ -100,7 +120,7 @@ final class PersonalCapture: ObservableObject {
             switch (route, region) {
             case (.photo, .photo), (.targets, .dates), (.paper, .top), (.paper, .viewport),
                  (.paper, .sourceThumbnail), (.paper, .trayViewport), (.paper, .material): return true
-            case (.paper(let day), .paper(let reportedDay)): return day == reportedDay
+            case (.paper(let day), .paper(let reportedDay)), (.paper(let day), .paperBasis(let reportedDay)): return day == reportedDay
             default: return false
             }
         }
@@ -307,8 +327,15 @@ final class PersonalCapture: ObservableObject {
         }
     }
 
+    private func stickerEdge(in canvas: CGRect) -> CGFloat {
+        if case .paper(let day) = route, let basis = frames[.paperBasis(day)] {
+            return basis.width * 0.32
+        }
+        return canvas.width * 0.32
+    }
+
     func placement(in canvas: CGRect, at point: CGPoint, held: Held) -> LayerPoint {
-        let size = PersonalCapture.fit(held.image.size, max: canvas.width * 0.32)
+        let size = PersonalCapture.fit(held.image.size, max: stickerEdge(in: canvas))
         return LayerPoint.at(point, in: canvas, size: size,
             offset: CGSize(width: held.offset.x * size.width, height: held.offset.y * size.height))
     }
@@ -326,7 +353,7 @@ final class PersonalCapture: ObservableObject {
     // projection is used by the preview and the persisted command.
     func heldFrame(canvas: CGRect?, fallbackEdge: CGFloat) -> CGRect? {
         guard let held, !selectingPlacement else { return nil }
-        let size = Self.fit(held.image.size, max: canvas.map { $0.width * 0.32 } ?? fallbackEdge)
+        let size = Self.fit(held.image.size, max: canvas.map { stickerEdge(in: $0) } ?? fallbackEdge)
         var center = CGPoint(x: finger.x + held.offset.x * size.width,
                              y: finger.y + held.offset.y * size.height)
         if let canvas, canCommitContinuousDrop(at: finger, canvas: canvas) {
