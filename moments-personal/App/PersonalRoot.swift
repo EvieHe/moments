@@ -422,7 +422,6 @@ struct PersonalRoot: View {
                 .scrollTargetBehavior(.viewAligned)
                 .scrollPosition(id: $currentCover)
                 .scrollIndicators(.hidden)
-                .accessibilityIdentifier("journal-covers")
                 Spacer()
             }
         }
