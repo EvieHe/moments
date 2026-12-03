@@ -24,6 +24,7 @@ struct PersonalRoot: View {
     @FocusState private var typing: Bool
     @State private var tab: Tab = .time
     @State private var timeline = false
+    @State private var currentCover: String?
     @State private var month = PersonalDay.calendar.startOfDay(for: .now)
     @State private var editing = false
     @State private var selection: UUID?
@@ -50,7 +51,9 @@ struct PersonalRoot: View {
     @State private var retry: (() -> Void)?
     private let ivory = Color(red: 0.997, green: 0.991, blue: 0.979)
 
-    var body: some View {
+    var body: some View { confirmations }
+
+    private var captureSurface: some View {
         ZStack(alignment: .topLeading) {
             switch capture.route {
             case .home:
@@ -95,6 +98,10 @@ struct PersonalRoot: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active, capture.held != nil { capture.cancel() }
         }
+    }
+
+    private var photoPresentation: some View {
+        captureSurface
         .confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
             Button("Photo library") { gallery = true }
             Button("Take photo") { takePhoto() }
@@ -113,10 +120,18 @@ struct PersonalRoot: View {
             }
             .ignoresSafeArea()
         }
+    }
+
+    private var auxiliaryPresentation: some View {
+        photoPresentation
         .sheet(isPresented: $settings) { settingsView }
         .sheet(item: $detail) { stickerDetail($0) }
         .sheet(isPresented: $palette) { stickerPalette }
         .sheet(isPresented: $subjectMenu) { subjects }
+    }
+
+    private var backupPresentation: some View {
+        auxiliaryPresentation
         .fileExporter(isPresented: $exporting, document: backupFile, contentType: .json,
                       defaultFilename: "Moments-backup") { result in
             if case .failure = result { show("Could not export the backup.") }
@@ -125,23 +140,38 @@ struct PersonalRoot: View {
             if case .success(let url) = result { confirmRestore = url }
             if case .failure = result { show("Could not open this file.") }
         }
-        .confirmationDialog("Replace the notebook with this backup?",
-            isPresented: Binding(get: { confirmRestore != nil }, set: { if !$0 { confirmRestore = nil } }),
-            titleVisibility: .visible, presenting: confirmRestore) { url in
-                Button("Restore backup", role: .destructive) { restore(url) }
-            }
-        .confirmationDialog("Remove this sticker from the collection?",
-            isPresented: Binding(get: { confirmRemoveSticker != nil }, set: { if !$0 { confirmRemoveSticker = nil } }),
-            titleVisibility: .visible, presenting: confirmRemoveSticker) { sticker in
-                Button("Remove from collection", role: .destructive) {
-                    perform { try store.removeSticker(sticker.id); detail = nil }
+    }
+
+    private var confirmingBackup: Binding<Bool> {
+        Binding(get: { confirmRestore != nil }, set: { if !$0 { confirmRestore = nil } })
+    }
+
+    private var confirmingStickerRemoval: Binding<Bool> {
+        Binding(get: { confirmRemoveSticker != nil }, set: { if !$0 { confirmRemoveSticker = nil } })
+    }
+
+    private var confirmingPhotoRemoval: Binding<Bool> {
+        Binding(get: { confirmPhoto != nil }, set: { if !$0 { confirmPhoto = nil } })
+    }
+
+    private var confirmations: some View {
+        backupPresentation
+            .confirmationDialog("Replace the notebook with this backup?", isPresented: confirmingBackup,
+                titleVisibility: .visible, presenting: confirmRestore) { url in
+                    Button("Restore backup", role: .destructive) { restore(url) }
                 }
-            } message: { _ in Text("Existing journal placements will stay on their pages.") }
-        .confirmationDialog("Remove this photo from the page?",
-            isPresented: Binding(get: { confirmPhoto != nil }, set: { if !$0 { confirmPhoto = nil } }),
-            titleVisibility: .visible, presenting: confirmPhoto) { entry in
-                Button("Remove photo", role: .destructive) { perform { try store.removePhoto(entry.0, day: entry.1) } }
-            }
+            .confirmationDialog("Remove this sticker from the collection?", isPresented: confirmingStickerRemoval,
+                titleVisibility: .visible, presenting: confirmRemoveSticker) { sticker in
+                    Button("Remove from collection", role: .destructive) {
+                        perform { try store.removeSticker(sticker.id); detail = nil }
+                    }
+                } message: { _ in Text("Existing journal placements will stay on their pages.") }
+            .confirmationDialog("Remove this photo from the page?", isPresented: confirmingPhotoRemoval,
+                titleVisibility: .visible, presenting: confirmPhoto) { entry in
+                    Button("Remove photo", role: .destructive) {
+                        perform { try store.removePhoto(entry.0, day: entry.1) }
+                    }
+                }
     }
 
     private var theme: PaperTheme { store.notebook.theme }
@@ -392,6 +422,7 @@ struct PersonalRoot: View {
                     .scrollTargetLayout().padding(.horizontal, 22).padding(.vertical, 17)
                 }
                 .scrollTargetBehavior(.viewAligned)
+                .scrollPosition(id: $currentCover)
                 .scrollIndicators(.hidden)
                 .accessibilityIdentifier("journal-covers")
                 Spacer()
@@ -566,6 +597,7 @@ struct PersonalRoot: View {
             .rotationEffect(.degrees(layer.angle))
             .position(x: layer.at.x * size.width + translation.width, y: layer.at.y * size.height + translation.height)
             .onTapGesture { selection = chosen ? nil : layer.id }
+            .onLongPressGesture(minimumDuration: 0.35) { selection = layer.id }
             .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named("personalCapture"))
                 .onChanged { value in move = value.translation }
                 .onEnded { value in
@@ -956,7 +988,7 @@ struct PersonalRoot: View {
         perform {
             let granted = url.startAccessingSecurityScopedResource()
             defer { if granted { url.stopAccessingSecurityScopedResource() } }
-            try store.restore(Data(contentsOf: url))
+            try store.restore(Data(contentsOf: url, options: .mappedIfSafe))
             confirmRestore = nil
             show("Notebook restored.")
         }
