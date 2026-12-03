@@ -34,6 +34,7 @@ final class PersonalCapture: ObservableObject {
     struct Held {
         let image: UIImage
         let offset: CGPoint
+        var stickerKey: String? = nil
     }
 
     enum Route: Equatable { case home, paper(String), photo, targets }
@@ -50,11 +51,11 @@ final class PersonalCapture: ObservableObject {
         didSet { if route == .targets, held != nil, !selectingPlacement { updateTarget(at: finger) } }
     }
     var onNotice: (String) -> Void = { _ in }
-    var onDrop: (UIImage, Data?, String, LayerPoint) -> Void = { _, _, _, _ in }
+    var onDrop: (UIImage, Data?, String?, String, LayerPoint) -> Void = { _, _, _, _, _ in }
     var onLeave: () -> Void = {}
     var reduceMotion = false
 
-    private let detector = JournalSubjectLiftService()
+    private let analyze: (Data, @escaping (Result<JournalLiftResult, Error>) -> Void) -> Void
     private var analysis: Result<JournalLiftResult, Error>?
     private var waitingPoint: CGPoint?
     private var tracking = false
@@ -62,6 +63,11 @@ final class PersonalCapture: ObservableObject {
     private var entryPoint: CGPoint?
     private var canExit = false
     private var hoverTask: Task<Void, Never>?
+
+    init(analyze: ((Data, @escaping (Result<JournalLiftResult, Error>) -> Void) -> Void)? = nil) {
+        let detector = JournalSubjectLiftService()
+        self.analyze = analyze ?? detector.analyze
+    }
 
     func openPhoto(_ data: Data, thumbnail: UIImage, day: String) {
         resetHolding()
@@ -71,7 +77,7 @@ final class PersonalCapture: ObservableObject {
         analysis = nil
         matching = true
         transition(.photo)
-        detector.analyze(data) { [weak self] result in
+        analyze(data) { [weak self] result in
             guard let self, self.source?.id == source.id else { return }
             self.analysis = result
             self.matching = false
@@ -93,11 +99,11 @@ final class PersonalCapture: ObservableObject {
         if let origin { transition(.paper(origin)) }
     }
 
-    func useSticker(_ image: UIImage, day: String?) {
+    func useSticker(_ image: UIImage, key: String, day: String?) {
         resetHolding()
         source = nil
         origin = day
-        held = Held(image: image, offset: .zero)
+        held = Held(image: image, offset: .zero, stickerKey: key)
         selectingPlacement = true
         transition(day.map(Route.paper) ?? .targets)
     }
@@ -258,7 +264,7 @@ final class PersonalCapture: ObservableObject {
         let result = placement(in: canvas, at: point, held: held)
         let original = source?.data
         resetHolding()
-        onDrop(held.image, original, day, result)
+        onDrop(held.image, original, held.stickerKey, day, result)
     }
 
     private func resetHolding() {

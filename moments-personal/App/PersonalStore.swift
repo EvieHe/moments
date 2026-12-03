@@ -74,6 +74,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var at: LayerPoint
     var angle: Double = 0
     var whiteEdge = true
+    var sourcePhoto: String?
 }
 
 struct PersonalPage: Codable, Equatable {
@@ -250,8 +251,21 @@ final class PersonalStore: ObservableObject {
             guard layer.sticker == key else { throw PersonalStorageError.invalid }
             return Placement(day: day, layer: layer, automaticallyCollected: false)
         }
-        let source = try original.map(stage)
-        let layer = PersonalLayer(id: id, sticker: key, at: at)
+        let source = try original.map(stage) ?? notebook.stickers[key]?.sourcePhoto
+        return try insert(key, source: source, day: day, at: at, id: id)
+    }
+
+    func reuse(_ key: String, day: String, at: LayerPoint, id: UUID = UUID()) throws -> Placement {
+        guard let sticker = notebook.stickers[key], bytes(key) != nil else { throw PersonalStorageError.invalid }
+        if let layer = page(day).layers.first(where: { $0.id == id }) {
+            guard layer.sticker == key else { throw PersonalStorageError.invalid }
+            return Placement(day: day, layer: layer, automaticallyCollected: false)
+        }
+        return try insert(key, source: sticker.sourcePhoto, day: day, at: at, id: id)
+    }
+
+    private func insert(_ key: String, source: String?, day: String, at: LayerPoint, id: UUID) throws -> Placement {
+        let layer = PersonalLayer(id: id, sticker: key, at: at, sourcePhoto: source)
         let newlyCollected = notebook.stickers[key] == nil
         try write {
             if newlyCollected { $0.stickers[key] = PersonalSticker(id: key, sourcePhoto: source, day: day, created: .now) }
@@ -308,6 +322,7 @@ final class PersonalStore: ObservableObject {
         for page in notebook.pages.values {
             result.formUnion(page.photos)
             result.formUnion(page.layers.map(\.sticker))
+            result.formUnion(page.layers.compactMap(\.sourcePhoto))
         }
         return result
     }
@@ -338,7 +353,9 @@ final class PersonalStore: ObservableObject {
             }
         }
         for bytes in backup.media.values { _ = try stage(bytes) }
-        try write { $0 = backup.notebook }
+        try JSONEncoder().encode(backup.notebook).write(to: manifest, options: .atomic)
+        notebook = backup.notebook
+        openingError = nil
         cache.removeAllObjects()
     }
 }

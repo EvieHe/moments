@@ -317,7 +317,6 @@ struct PersonalRoot: View {
                 }
                 .padding(.horizontal, 20).padding(.vertical, 10)
             }
-            .scrollDisabled(target && !capture.selectingPlacement)
             .accessibilityIdentifier(target ? "target-calendar" : "calendar")
         }
         .background(ivory.ignoresSafeArea())
@@ -464,8 +463,9 @@ struct PersonalRoot: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
                         .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
-                    Text(editing && !page.hasContent ? "Write here" : pageTitle(day))
-                        .font(.system(size: 36, weight: .semibold, design: .serif))
+                    InkTitle(text: editing && !page.hasContent ? "Write here" :
+                        (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide)) ?? PersonalDay.label(day)),
+                        finish: page.finish)
                         .accessibilityAddTraits(.isHeader)
                     if editing {
                         TextField("What do you want to remember?", text: Binding(
@@ -613,7 +613,7 @@ struct PersonalRoot: View {
                         Button(finish.rawValue) { perform { try store.paper(finish, day: day) } }
                     }
                 } label: {
-                    Image(systemName: "paperplane").frame(width: 44, height: 44)
+                    Image(systemName: "doc.plaintext").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Paper finish")
                 if let source = capture.source {
@@ -625,9 +625,8 @@ struct PersonalRoot: View {
                     }
                     .accessibilityLabel("Reopen original photo")
                     .disabled(capture.held != nil)
-                } else if let sticker = page.layers.reversed().compactMap({ store.notebook.stickers[$0.sticker] })
-                    .first(where: { $0.sourcePhoto != nil }),
-                          let source = sticker.sourcePhoto, let image = store.image(source) {
+                } else if let source = page.layers.reversed().compactMap(\.sourcePhoto).first,
+                          let image = store.image(source) {
                     Button {
                         if let original = store.bytes(source) { openPhoto(original, day: day) }
                     } label: {
@@ -708,7 +707,7 @@ struct PersonalRoot: View {
         NavigationStack {
             ScrollView {
                 LazyVGrid(columns: [.init(.adaptive(minimum: 100))], spacing: 14) {
-                    ForEach(capture.subjectOptions, id: \.0) { option in
+                    ForEach(Array(capture.subjectOptions.enumerated()), id: \.offset) { _, option in
                         Button {
                             subjectMenu = false
                             capture.selectSubject(option.1)
@@ -754,7 +753,7 @@ struct PersonalRoot: View {
                     guard let image = store.image(sticker.id) else { return }
                     detail = nil
                     editing = true
-                    capture.useSticker(image, day: nil)
+                    capture.useSticker(image, key: sticker.id, day: nil)
                 }
                 .buttonStyle(.borderedProminent)
                 if store.notebook.pages[sticker.day] != nil {
@@ -785,7 +784,7 @@ struct PersonalRoot: View {
             collection { sticker in
                 guard case .paper(let day) = capture.route, let image = store.image(sticker.id) else { return }
                 palette = false
-                capture.useSticker(image, day: day)
+                capture.useSticker(image, key: sticker.id, day: day)
             }
             .navigationTitle("Choose a sticker")
             .toolbar {
@@ -912,12 +911,17 @@ struct PersonalRoot: View {
         capture.openPhoto(data, thumbnail: image, day: day)
     }
 
-    private func saveDrop(_ image: UIImage, _ original: Data?, _ day: String, _ point: LayerPoint) {
-        guard let data = image.pngData() else { show("Could not read the sticker."); return }
+    private func saveDrop(_ image: UIImage, _ original: Data?, _ key: String?, _ day: String, _ point: LayerPoint) {
         let id = UUID()
         func save() {
             do {
-                let receipt = try store.place(data, original: original, day: day, at: point, id: id)
+                let receipt: PersonalStore.Placement
+                if let key {
+                    receipt = try store.reuse(key, day: day, at: point, id: id)
+                } else {
+                    guard let data = image.pngData() else { throw PersonalStorageError.invalid }
+                    receipt = try store.place(data, original: original, day: day, at: point, id: id)
+                }
                 latest = receipt
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 show("Placed on \(PersonalDay.label(day)).", keepUndo: true)

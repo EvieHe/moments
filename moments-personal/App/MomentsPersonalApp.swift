@@ -107,3 +107,35 @@ struct PersonalCutout: View {
             .shadow(color: .black.opacity(0.18), radius: 1, y: 2)
     }
 }
+
+struct InkTitle: View {
+    let text: String
+    let finish: PaperFinish
+
+    private var typeface: Font {
+        if UIFont(name: "Rockwell", size: 36) != nil {
+            return .custom("Rockwell", size: 36, relativeTo: .largeTitle)
+        }
+        return .system(size: 36, weight: .semibold, design: .serif)
+    }
+
+    var body: some View {
+        Text(text).font(typeface)
+            .mask {
+                if finish == .frosted { Rectangle() }
+                else {
+                    Canvas { context, size in
+                        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+                        context.blendMode = .destinationOut
+                        var specks = Path()
+                        for index in 0..<(finish == .rough ? 220 : 105) {
+                            let x = Double((index * 379 + 89) % 997) / 997 * size.width
+                            let y = Double((index * 239 + 37) % 991) / 991 * size.height
+                            specks.addEllipse(in: CGRect(x: x, y: y, width: 0.8, height: 0.7))
+                        }
+                        context.fill(specks, with: .color(.black.opacity(finish == .rough ? 0.55 : 0.35)))
+                    }
+                }
+            }
+    }
+}

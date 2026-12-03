@@ -1,0 +1,85 @@
+import UIKit
+import XCTest
+@testable import MomentsPersonal
+
+@MainActor
+final class PersonalCaptureTests: XCTestCase {
+    private let origin = "2024-10-05"
+    private let previous = "2024-10-03"
+
+    private func setup() throws -> PersonalCapture {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { renderer in
+            UIColor.red.setFill()
+            renderer.cgContext.fill(CGRect(x: 2, y: 2, width: 16, height: 16))
+        }
+        let bitmap = try XCTUnwrap(image.cgImage)
+        let subject = JournalLiftResult(source: bitmap, maskWidth: 2, maskHeight: 2, labels: [1, 1, 1, 0],
+            cutouts: [1: bitmap], bounds: [1: CGRect(x: 0, y: 0, width: 1, height: 1)], elapsed: 0)
+        let capture = PersonalCapture { _, complete in complete(.success(subject)) }
+        capture.frames = [
+            .photo: CGRect(x: 10, y: 90, width: 320, height: 460),
+            .paper(origin): CGRect(x: 20, y: 150, width: 300, height: 340),
+            .paper(previous): CGRect(x: 20, y: 150, width: 300, height: 340),
+            .top: CGRect(x: 0, y: 0, width: 330, height: 62),
+            .dates(previous): CGRect(x: 105, y: 180, width: 42, height: 47)
+        ]
+        capture.openPhoto(Data(), thumbnail: image, day: origin)
+        return capture
+    }
+
+    private func liftToPaper(_ capture: PersonalCapture) {
+        capture.touch(.began, at: CGPoint(x: 85, y: 165))
+        XCTAssertNotNil(capture.held)
+        capture.touch(.changed, at: CGPoint(x: 325, y: 365))
+        XCTAssertEqual(capture.route, .paper(origin))
+    }
+
+    func testSameFingerDropsExactlyOnceAtPaperCoordinates() throws {
+        let capture = try setup()
+        var drops: [(String, LayerPoint)] = []
+        capture.onDrop = { _, _, _, day, point in drops.append((day, point)) }
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 192, y: 310))
+        let preview = try capture.placement(in: XCTUnwrap(capture.frames[.paper(origin)]),
+                                           at: capture.finger, held: XCTUnwrap(capture.held))
+        capture.touch(.ended, at: CGPoint(x: 192, y: 310))
+        capture.touch(.ended, at: CGPoint(x: 192, y: 310))
+        XCTAssertEqual(drops.count, 1)
+        XCTAssertEqual(drops.first?.0, origin)
+        XCTAssertEqual(drops.first?.1, preview)
+    }
+
+    func testSecondFingerSelectsDateAndStationaryReleaseDoesNotWrite() throws {
+        let capture = try setup()
+        var destinations: [String] = []
+        capture.onDrop = { _, _, _, day, _ in destinations.append(day) }
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 112, y: 206))
+        capture.touch(.changed, at: CGPoint(x: 112, y: 42))
+        XCTAssertEqual(capture.route, .targets)
+        capture.selectDate(previous)
+        XCTAssertNotNil(capture.held)
+        capture.touch(.ended, at: CGPoint(x: 112, y: 42))
+        XCTAssertTrue(destinations.isEmpty)
+        XCTAssertEqual(capture.route, .photo)
+
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 112, y: 42))
+        capture.selectDate(previous)
+        capture.touch(.changed, at: CGPoint(x: 195, y: 355))
+        capture.touch(.ended, at: CGPoint(x: 195, y: 355))
+        XCTAssertEqual(destinations, [previous])
+    }
+
+    func testDateHoverSuspendsThenOpensDestination() async throws {
+        let capture = try setup()
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 111, y: 42))
+        capture.touch(.changed, at: CGPoint(x: 112, y: 206))
+        XCTAssertEqual(capture.target, previous)
+        XCTAssertEqual(capture.route, .targets)
+        try await Task.sleep(for: .milliseconds(1150))
+        XCTAssertEqual(capture.route, .paper(previous))
+        XCTAssertNotNil(capture.held)
+    }
+}
