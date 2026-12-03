@@ -189,7 +189,12 @@ struct PersonalPage: Codable, Equatable {
             // Maintain original sticker order/relative placement. Place the
             // legacy note above that region and old photos beneath it.
             text = oldText
-            let offset = items.first.map { ($0.at.y * 340 + $0.logicalSize().height / 2 + 12) / 340 } ?? 0
+            var offset: Double = 0
+            if let note = items.first {
+                let center: Double = note.at.y * 340.0
+                let halfHeight: Double = Double(note.logicalSize().height) / 2.0
+                offset = (center + halfHeight + 12.0) / 340.0
+            }
             items.append(contentsOf: oldLayers.map { value in
                 var layer = value
                 layer.at.y += offset
