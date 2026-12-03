@@ -12,6 +12,29 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor() throws {
+        continueAfterFailure = false
+        let app = app(run: UUID().uuidString, backup: try photoBackup())
+        app.buttons["tab-Journals"].tap()
+        let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5))
+        let id = cover.identifier
+        let source = cover.frame
+        for index in 0..<20 {
+            app.buttons[id].tap()
+            XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A photo memory")
+            XCTAssertTrue(app.buttons["journal-back"].isHittable)
+            app.buttons["journal-back"].tap()
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).count, 1)
+            XCTAssertEqual(app.buttons[id].frame.minX, source.minX, accuracy: 3, "cycle \(index)")
+            XCTAssertEqual(app.buttons[id].frame.minY, source.minY, accuracy: 3, "cycle \(index)")
+        }
+        captureScreenshot(app, name: "Cover-after-20-returns")
+    }
+
+    @MainActor
     func testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try photoBackup())
@@ -105,9 +128,13 @@ final class PersonalNavigationTests: XCTestCase {
     func testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone() {
         let app = app(run: UUID().uuidString)
         XCTAssertTrue(app.buttons["tab-Time"].waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Calendar-empty")
         app.buttons["tab-Stickers"].tap()
         XCTAssertTrue(app.staticTexts["No stickers yet"].exists)
+        captureScreenshot(app, name: "Collection-empty")
         app.buttons["write-today"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Editor-empty")
         app.buttons["journal-done"].tap()
         app.buttons["tab-Journals"].tap()
         XCTAssertTrue(app.staticTexts["No journals yet"].exists)
@@ -127,6 +154,7 @@ final class PersonalNavigationTests: XCTestCase {
         let reopened = app(run: run)
         reopened.buttons["Settings"].tap()
         XCTAssertTrue(reopened.segmentedControls.buttons["Moss"].firstMatch.isSelected)
+        captureScreenshot(reopened, name: "Settings-moss")
         reopened.navigationBars["Settings"].buttons["Done"].tap()
         reopened.buttons["write-today"].tap()
         XCTAssertTrue(reopened.buttons["Add photo"].isHittable)
@@ -180,11 +208,13 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Choose from stickers"].tap()
         let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Material-tray")
         sticker.tap()
         XCTAssertTrue(app.buttons["Rotate sticker"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch.exists)
         app.buttons["Sticker style"].tap()
         XCTAssertTrue(app.buttons["edge-Cream"].waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Sticker-style")
         if !app.buttons["edge-Cream"].isHittable { app.swipeUp() }
         app.buttons["edge-Cream"].tap()
         app.buttons["Cancel"].tap()
@@ -438,11 +468,32 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(reopened.buttons["View original photo"].waitForExistence(timeout: 5))
     }
 
+    @MainActor
     private func captureScreenshot(_ app: XCUIApplication, name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let shot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        // Tests exclusively use isolated synthetic notebooks. Provide a
+        // small review image in logs as well as the full xcresult attachment,
+        // so remote review can inspect pixels without downloading a bundle.
+        let source = shot.image
+        let width: CGFloat = 360
+        let height = width * source.size.height / max(1, source.size.width)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let preview = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
+            source.draw(in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        if let jpeg = preview.jpegData(compressionQuality: 0.72) {
+            let bytes = Array(jpeg.base64EncodedString().utf8)
+            let chunkSize = 1000
+            let count = (bytes.count + chunkSize - 1) / chunkSize
+            for i in 0..<count {
+                let range = (i * chunkSize)..<min(bytes.count, (i+1)*chunkSize)
+                print("MOMENTS_VISUAL|\(name)|\(i)|\(count)|" + String(decoding: bytes[range], as: UTF8.self))
+            }
+        }
     }
 
     @MainActor
