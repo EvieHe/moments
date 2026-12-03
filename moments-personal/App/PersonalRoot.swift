@@ -1,4 +1,5 @@
 import AVFoundation
+import LocalAuthentication
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -24,6 +25,16 @@ struct PersonalRoot: View {
     @FocusState private var typing: Bool
     @State private var tab: Tab = .time
     @State private var timeline = false
+    @State private var timelineAnchor: String?
+    @State private var timelineLoaded = false
+    @AppStorage("momentsPrivacyLock") private var privacyEnabled = false
+    @State private var unlocked = false
+    @State private var authenticationBusy = false
+    @State private var privacyMessage: String?
+    @State private var sharedFile: JournalSharedFile?
+    @State private var storageMessage: String?
+    @State private var cleanupConfirm = false
+    @State private var permanentlyDeleteDay: String?
     @State private var currentCover: String?
     @State private var month = PersonalDay.calendar.startOfDay(for: .now)
     @State private var targetMonth = PersonalDay.calendar.startOfDay(for: .now)
@@ -76,7 +87,50 @@ struct PersonalRoot: View {
     @State private var pendingDrop: (() -> Void)?
     private let ivory = Color(red: 0.997, green: 0.991, blue: 0.979)
 
-    var body: some View { confirmations }
+    var body: some View {
+        Group {
+            if privacyEnabled && !unlocked {
+                VStack(spacing: 20) {
+                    Image(systemName: "lock").font(.system(size: 37, weight: .light))
+                    Text("Moments").font(.system(.largeTitle, design: .serif))
+                    Button("Unlock") { authenticate(enable: nil) }
+                        .buttonStyle(.borderedProminent).disabled(authenticationBusy)
+                    if authenticationBusy { ProgressView() }
+                    if let privacyMessage { Text(privacyMessage).font(.caption).multilineTextAlignment(.center) }
+                }
+                .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(ivory.ignoresSafeArea())
+                .tint(theme.ink)
+            } else { confirmations }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background && privacyEnabled {
+                if capture.held != nil { capture.cancel() }
+                unlocked = false
+            }
+        }
+    }
+
+    private func authenticate(enable: Bool?) {
+        guard !authenticationBusy else { return }
+        authenticationBusy = true; privacyMessage = nil
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            authenticationBusy = false
+            privacyMessage = "Device authentication is unavailable. Set up a device passcode in Settings."
+            return
+        }
+        Task { @MainActor in
+            defer { authenticationBusy = false }
+            do {
+                let success = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Protect your private journal")
+                guard success, scenePhase != .background else { return }
+                unlocked = true
+                if let enable { privacyEnabled = enable }
+            } catch { privacyMessage = "Authentication was not completed. Try again." }
+        }
+    }
 
     private var captureSurface: some View {
         ZStack(alignment: .topLeading) {
@@ -140,6 +194,7 @@ struct PersonalRoot: View {
         .background(ivory.ignoresSafeArea())
         .tint(store.notebook.theme.ink)
         .onAppear {
+            if !timelineLoaded { timeline = store.notebook.timeTimeline ?? false; timelineLoaded = true }
             capture.reduceMotion = reduceMotion
             capture.onNotice = { show($0) }
             capture.onDrop = { image, original, key, day, point in
@@ -176,6 +231,9 @@ struct PersonalRoot: View {
             }
         }
         .onChange(of: typing) { _, focused in if !focused { store.closeDraftGroup() } }
+        .onChange(of: timeline) { _, value in
+            if timelineLoaded { perform { try store.timeView(value) } }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active, capture.held != nil { capture.cancel() }
         }
@@ -216,11 +274,11 @@ struct PersonalRoot: View {
     private var auxiliaryPresentation: some View {
         photoPresentation
         .sheet(isPresented: $settings) { settingsView }
+        .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
         .sheet(isPresented: $searchOpen) { searchView }
         .sheet(isPresented: $monthJump) {
             NavigationStack {
-                DatePicker("Choose a month", selection: $jumpDate, in: ...Date(), displayedComponents: .date)
-                    .datePickerStyle(.graphical).padding()
+                JournalMonthPicker(date: $jumpDate).padding()
                     .navigationTitle("Go to month")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { monthJump = false } }
@@ -389,12 +447,14 @@ struct PersonalRoot: View {
                     else {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(orderedDays.enumerated()), id: \.element) { index, day in
-                                timelineRow(day, reversed: index.isMultiple(of: 2))
+                                timelineRow(day, reversed: index.isMultiple(of: 2)).id(day)
                             }
                         }
+                        .scrollTargetLayout()
                         .padding(.horizontal, 24).padding(.top, 10)
                     }
                 }
+                .scrollPosition(id: $timelineAnchor)
             } else {
                 calendar(target: false)
             }
@@ -494,6 +554,11 @@ struct PersonalRoot: View {
             }
         }
         .background(ivory.ignoresSafeArea())
+        .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { value in
+            guard !target, abs(value.translation.width) > abs(value.translation.height) * 1.4,
+                  abs(value.translation.width) > 65 else { return }
+            shiftMonth(value.translation.width < 0 ? 1 : -1, target: false)
+        })
     }
 
     private func calendarCells(for month: Date) -> [Date?] {
@@ -519,7 +584,11 @@ struct PersonalRoot: View {
                 if let sticker, let image = store.image(sticker.sticker) {
                     PersonalCutout(image: image, whiteEdge: sticker.whiteEdge, edge: sticker.displayEdge, width: min(2, sticker.displayEdgeWidth), hasShadow: sticker.displayShadow).frame(width: 28, height: 25)
                 } else if hasContent {
-                    Circle().fill(theme.ink).frame(width: 4, height: 4).padding(.top, 4)
+                    if store.notebook.drafts[day] != nil {
+                        Circle().strokeBorder(theme.ink, lineWidth: 1).frame(width: 7, height: 7).padding(.top, 4)
+                    } else {
+                        Circle().fill(theme.ink).frame(width: 4, height: 4).padding(.top, 4)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 47)
@@ -535,6 +604,7 @@ struct PersonalRoot: View {
         .opacity(day > PersonalDay.today ? 0.45 : 1)
         .accessibilityLabel("\(PersonalDay.label(day))\(hasContent ? ", journal" : "")")
         .accessibilityIdentifier("day-\(day)")
+        .accessibilityHint(store.notebook.drafts[day] == nil ? "" : "Unfinished draft")
         .modifier(ConditionalRegion(region: target ? .dates(day) : nil))
     }
 
@@ -639,6 +709,12 @@ struct PersonalRoot: View {
                             .accessibilityLabel("Sticker from \(PersonalDay.label(item.day))")
                             .accessibilityAddTraits(librarySelection.contains(item.id) ? .isSelected : [])
                             .modifier(ConditionalRegion(region: palette && !selectingLibrary ? .material(item.id) : nil))
+                            .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                                if !palette && capture.route == .home {
+                                    selectingLibrary = true
+                                    librarySelection.insert(item.id)
+                                }
+                            }, including: palette ? .none : .all)
                         }
                     }.padding(.horizontal, 18).padding(.vertical, 13)
                 }
@@ -737,6 +813,8 @@ struct PersonalRoot: View {
                                 Image(systemName: "pencil").frame(width: 44, height: 44)
                             }.accessibilityLabel("Edit journal")
                             Menu {
+                                Button("Export image") { exportJournal(day, pdf: false) }
+                                Button("Export PDF") { exportJournal(day, pdf: true) }
                                 Button("Delete journal", role: .destructive) { deleteDay = day }
                             } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                             .accessibilityLabel("Journal actions")
@@ -760,6 +838,26 @@ struct PersonalRoot: View {
             if editing { paperToolbar(day, page: page) }
         }
         .background { PersonalPaper(theme: theme, finish: page.finish) }
+        .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in
+            guard !editing, capture.held == nil, abs(value.translation.width) > 75,
+                  abs(value.translation.width) > abs(value.translation.height) * 1.5,
+                  let index = orderedDays.firstIndex(of: day) else { return }
+            let next = index + (value.translation.width < 0 ? 1 : -1)
+            if orderedDays.indices.contains(next) { open(orderedDays[next]) }
+        })
+    }
+
+    private func exportJournal(_ day: String, pdf: Bool) {
+        perform {
+            let page = store.displayPage(day)
+            let keys = Set(page.items.filter { !$0.isText }.map(\.sticker))
+            var images: [String: UIImage] = [:]
+            for key in keys {
+                guard let image = store.image(key) else { throw PersonalStorageError.invalid }
+                images[key] = image
+            }
+            sharedFile = JournalSharedFile(url: try JournalExport.make(day: day, page: page, theme: theme, images: images, pdf: pdf))
+        }
     }
 
     private func paperContent(_ day: String, page: PersonalPage, width: CGFloat) -> some View {
@@ -1265,17 +1363,15 @@ struct PersonalRoot: View {
     }
 
     private func freeStickerPoint(_ day: String) -> LayerPoint {
-        let layers = store.page(day).layers
-        guard !layers.isEmpty else { return .center }
-        let spots = [LayerPoint(x: 0.5, y: 0.5), LayerPoint(x: 0.2, y: 0.2),
-                     LayerPoint(x: 0.8, y: 0.2), LayerPoint(x: 0.2, y: 0.8),
-                     LayerPoint(x: 0.8, y: 0.8), LayerPoint(x: 0.5, y: 0.2),
-                     LayerPoint(x: 0.5, y: 0.8), LayerPoint(x: 0.2, y: 0.5),
-                     LayerPoint(x: 0.8, y: 0.5)]
-        func distance(_ p: LayerPoint) -> Double {
-            layers.map { hypot($0.at.x - p.x, $0.at.y - p.y) }.min() ?? 1
-        }
-        return spots.max { distance($0) < distance($1) } ?? .center
+        let page = store.displayPage(day)
+        let near: LayerPoint
+        if let paper = capture.frames[.paper(day)], let view = capture.frames[.viewport] {
+            let visible = paper.intersection(view)
+            if !visible.isNull && !visible.isEmpty {
+                near = LayerPoint(x: 0.5, y: (visible.midY-paper.minY)/max(1,paper.width))
+            } else { near = .center }
+        } else { near = .center }
+        return page.freePosition(for: PersonalLayer(sticker: "", at: .center), near: near)
     }
 
     private var paperChooserView: some View {
@@ -1350,16 +1446,41 @@ struct PersonalRoot: View {
                         ForEach(PaperFinish.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                 }
+                Section("Privacy") {
+                    Toggle("Lock with device authentication", isOn: Binding(
+                        get: { privacyEnabled }, set: { authenticate(enable: $0) }
+                    )).disabled(authenticationBusy)
+                    if let privacyMessage { Text(privacyMessage).font(.caption).foregroundStyle(.secondary) }
+                }
                 Section("Storage") {
                     Text("Media: \(ByteCountFormatter.string(fromByteCount: (try? store.mediaUsage()) ?? 0, countStyle: .file))")
+                    Button("Clean unused media") { cleanupConfirm = true }
+                        .confirmationDialog("Remove unreferenced media?", isPresented: $cleanupConfirm) {
+                            Button("Clean", role: .destructive) {
+                                do {
+                                    let freed = try store.cleanUnusedMedia()
+                                    storageMessage = "Freed \(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file))."
+                                } catch { storageMessage = error.localizedDescription }
+                            }
+                        } message: { Text("Photos, stickers, saved journals and recently deleted pages remain intact.") }
+                    if let storageMessage { Text(storageMessage).font(.caption).foregroundStyle(.secondary) }
                 }
                 Section("Recently deleted") {
                     let days = (store.notebook.deletedPages ?? [:]).keys.sorted(by: >)
                     if days.isEmpty { Text("No deleted journals").foregroundStyle(.secondary) }
                     ForEach(days, id: \.self) { day in
-                        Button("Restore \(day)") {
-                            perform { try store.restorePage(day) }
-                        }.disabled(store.hasVisibleContent(day))
+                        HStack {
+                            Button("Restore \(day)") {
+                                do { try store.restorePage(day); storageMessage = "Journal restored." }
+                                catch { storageMessage = error.localizedDescription }
+                            }.disabled(store.hasVisibleContent(day))
+                            Spacer()
+                            Button(role: .destructive) { permanentlyDeleteDay = day } label: { Image(systemName: "trash") }
+                                .buttonStyle(.borderless).accessibilityLabel("Permanently delete \(day)")
+                        }
+                        if store.hasVisibleContent(day) {
+                            Text("Another journal already exists on this date.").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Section("Notebook backup") {
@@ -1374,6 +1495,14 @@ struct PersonalRoot: View {
                 }
             }
             .navigationTitle("Settings")
+            .confirmationDialog("Permanently delete this journal?", isPresented: Binding(
+                get: { permanentlyDeleteDay != nil }, set: { if !$0 { permanentlyDeleteDay = nil } }
+            ), presenting: permanentlyDeleteDay) { day in
+                Button("Delete permanently", role: .destructive) {
+                    do { try store.permanentlyDeletePage(day); permanentlyDeleteDay = nil }
+                    catch { storageMessage = error.localizedDescription }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { settings = false } }
             }

@@ -274,6 +274,38 @@ struct PersonalPage: Codable, Equatable {
         return LayerPoint(x: 0.5, y: (top + Double(size.height) / 2) / 340)
     }
 
+    func freePosition(for layer: PersonalLayer, near: LayerPoint = .center) -> LayerPoint {
+        let bounds = layer.rotatedSize(layer.logicalSize())
+        let halfW = min(170, Double(bounds.width) / 2 + 5)
+        let halfH = Double(bounds.height) / 2 + 5
+        let occupied = items.map { item -> CGRect in
+            let size = item.rotatedSize(item.logicalSize())
+            return CGRect(x: item.at.x * 340 - Double(size.width) / 2 - 5,
+                          y: item.at.y * 340 - Double(size.height) / 2 - 5,
+                          width: Double(size.width) + 10, height: Double(size.height) + 10)
+        }
+        func available(_ x: Double, _ y: Double) -> Bool {
+            guard x >= halfW, x <= 340-halfW, y >= halfH else { return false }
+            let frame = CGRect(x: x-halfW, y: y-halfH, width: halfW*2, height: halfH*2)
+            return !occupied.contains { $0.intersects(frame) }
+        }
+        let centerX = min(340-halfW, max(halfW, near.x*340))
+        let centerY = max(halfH, near.y*340)
+        if available(centerX, centerY) { return LayerPoint(x: centerX/340, y: centerY/340) }
+        let lower = max(halfH, centerY-320)
+        let upper = max(lower, min(paperHeight-halfH, centerY+320))
+        let xs = stride(from: halfW, through: max(halfW, 340-halfW), by: 28.0)
+        var points: [CGPoint] = []
+        for row in stride(from: lower, through: upper, by: 28.0) {
+            for col in xs { points.append(CGPoint(x: col, y: row)) }
+        }
+        points.sort { hypot($0.x-centerX, $0.y-centerY) < hypot($1.x-centerX, $1.y-centerY) }
+        if let p = points.first(where: { available($0.x, $0.y) }) {
+            return LayerPoint(x: p.x/340, y: p.y/340)
+        }
+        return nextPosition(size: bounds)
+    }
+
     private static func stableID(_ input: String) -> UUID {
         let bytes = Array(SHA256.hash(data: Data(input.utf8)))
         return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
@@ -298,6 +330,7 @@ struct PersonalNotebook: Codable, Equatable {
     var draftFinishes: [String: PaperFinish]?
     var deletedPages: [String: PersonalPage]?
     var defaultFinish: PaperFinish?
+    var timeTimeline: Bool?
 }
 
 struct PersonalBackup: Codable {
@@ -777,6 +810,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func defaultPaper(_ finish: PaperFinish) throws { try write { $0.defaultFinish = finish } }
+    func timeView(_ timeline: Bool) throws { try write(record: false) { $0.timeTimeline = timeline } }
 
     func deletePage(_ day: String) throws {
         try write {
@@ -869,19 +903,10 @@ final class PersonalStore: ObservableObject {
         var inserted: [PersonalLayer] = []
         try write {
             var page = Self.openPage(day, in: $0)
-            let spots = [LayerPoint(x: 0.5, y: 0.5), LayerPoint(x: 0.2, y: 0.2),
-                         LayerPoint(x: 0.8, y: 0.2), LayerPoint(x: 0.2, y: 0.8), LayerPoint(x: 0.8, y: 0.8),
-                         LayerPoint(x: 0.5, y: 0.2), LayerPoint(x: 0.5, y: 0.8),
-                         LayerPoint(x: 0.2, y: 0.5), LayerPoint(x: 0.8, y: 0.5)]
             for key in keys {
                 guard let item = $0.stickers[key], bytes(key) != nil else { throw PersonalStorageError.invalid }
-                let at = spots.max { a, b in
-                    func distance(_ point: LayerPoint) -> Double {
-                        page.layers.map { hypot($0.at.x - point.x, $0.at.y - point.y) }.min() ?? 1
-                    }
-                    return distance(a) < distance(b)
-                } ?? .center
-                let layer = PersonalLayer(sticker: key, at: at, sourcePhoto: item.sourcePhoto)
+                var layer = PersonalLayer(sticker: key, at: .center, sourcePhoto: item.sourcePhoto)
+                layer.at = page.freePosition(for: layer)
                 page.items.append(layer)
                 inserted.append(layer)
                 $0.stickers[key]?.lastUsed = .now
@@ -896,6 +921,23 @@ final class PersonalStore: ObservableObject {
             .reduce(Int64(0)) { total, url in
                 total + Int64((try url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             }
+    }
+
+    func cleanUnusedMedia() throws -> Int64 {
+        guard !historyActive, pendingPlacement == nil else { throw PersonalStorageError.unavailable }
+        let referenced = Self.referencedKeys(notebook)
+        let files = try FileManager.default.contentsOfDirectory(at: mediaDirectory, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])
+        var removed: Int64 = 0
+        for file in files {
+            let key = file.lastPathComponent
+            guard key.count == 64, key.allSatisfy({ $0.isASCII && $0.isHexDigit }), !referenced.contains(key) else { continue }
+            let values = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            guard values.isRegularFile == true else { continue }
+            try FileManager.default.removeItem(at: file)
+            cache.removeObject(forKey: key as NSString)
+            removed += Int64(values.fileSize ?? 0)
+        }
+        return removed
     }
 
     private static func referencedKeys(_ notebook: PersonalNotebook) -> Set<String> {

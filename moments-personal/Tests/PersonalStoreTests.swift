@@ -338,6 +338,37 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(recovered.page(day).layers.count, 1)
     }
 
+    func testMediaCleanupPreservesDeletedPagesAndSharedSources() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        let deleted = try store.place(png(.red), original: png(.brown), day: day, at: .center).layer
+        let orphan = try store.place(png(.blue), original: nil, day: day, at: .center).layer
+        try store.remove(orphan.id, day: day); try store.removeSticker(orphan.sticker)
+        try store.removeSticker(deleted.sticker)
+        try store.deletePage(day)
+        XCTAssertGreaterThan(try store.cleanUnusedMedia(), 0)
+        XCTAssertNil(store.bytes(orphan.sticker))
+        XCTAssertNotNil(store.bytes(deleted.sticker))
+        XCTAssertNotNil(store.bytes(try XCTUnwrap(deleted.sourcePhoto)))
+        try store.restorePage(day)
+        XCTAssertEqual(store.page(day).layers, [deleted])
+        try store.timeView(true)
+        XCTAssertEqual(PersonalStore(root: root).notebook.timeTimeline, true)
+    }
+
+    func testExportProducesPNGAndPDFWithJournalContent() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        try store.draft("A real journal", day: day); try store.finish(day)
+        let png = try JournalExport.make(day: day, page: store.page(day), theme: .coffee, images: [:], pdf: false)
+        let pdf = try JournalExport.make(day: day, page: store.page(day), theme: .coffee, images: [:], pdf: true)
+        defer { try? FileManager.default.removeItem(at: png.deletingLastPathComponent()); try? FileManager.default.removeItem(at: pdf.deletingLastPathComponent()) }
+        XCTAssertNotNil(UIImage(data: try Data(contentsOf: png)))
+        XCTAssertEqual(String(data: try Data(contentsOf: pdf).prefix(4), encoding: .ascii), "%PDF")
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))
