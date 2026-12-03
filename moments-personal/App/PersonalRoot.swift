@@ -30,6 +30,9 @@ struct PersonalRoot: View {
     @State private var editing = false
     @State private var selection: UUID?
     @State private var move: CGSize = .zero
+    @State private var liveScale: CGFloat = 1
+    @State private var liveRotation: Angle = .zero
+    @State private var stickerStyle = false
     @State private var detail: PersonalSticker?
     @State private var settings = false
     @State private var confirmingSource = false
@@ -103,6 +106,8 @@ struct PersonalRoot: View {
         .onChange(of: capture.route) { previous, next in
             selection = nil
             move = .zero
+            liveScale = 1
+            liveRotation = .zero
             typing = false
             if next == .targets {
                 if case .paper(let day) = previous {
@@ -148,6 +153,16 @@ struct PersonalRoot: View {
         .sheet(item: $detail) { stickerDetail($0) }
         .sheet(isPresented: $palette) { stickerPalette }
         .sheet(isPresented: $subjectMenu) { subjects }
+        .sheet(isPresented: $stickerStyle) {
+            if case .paper(let day) = capture.route,
+               let layer = store.page(day).layers.first(where: { $0.id == selection }),
+               let image = store.image(layer.sticker) {
+                StickerStyleEditor(layer: layer, image: image) { revised in
+                    changeSticker(revised, previous: layer, day: day)
+                    stickerStyle = false
+                } cancel: { stickerStyle = false }
+            }
+        }
     }
 
     private var backupPresentation: some View {
@@ -298,7 +313,7 @@ struct PersonalRoot: View {
     private func timelineArt(_ day: String) -> some View {
         Group {
             if let layer = store.page(day).layers.first, let image = store.image(layer.sticker) {
-                PersonalCutout(image: image, whiteEdge: layer.whiteEdge)
+                PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge, width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
                     .frame(width: 91, height: 84)
             } else if let key = store.page(day).photos.first, let image = store.image(key) {
                 Image(uiImage: image).resizable().scaledToFill()
@@ -384,7 +399,7 @@ struct PersonalRoot: View {
             VStack(spacing: 0) {
                 Text(dayNumber).font(.system(size: sticker == nil ? 14 : 10, design: .serif))
                 if let sticker, let image = store.image(sticker.sticker) {
-                    PersonalCutout(image: image, whiteEdge: sticker.whiteEdge).frame(width: 28, height: 25)
+                    PersonalCutout(image: image, whiteEdge: sticker.whiteEdge, edge: sticker.displayEdge, width: min(2, sticker.displayEdgeWidth), hasShadow: sticker.displayShadow).frame(width: 28, height: 25)
                 } else if hasContent {
                     Circle().fill(theme.ink).frame(width: 4, height: 4).padding(.top, 4)
                 }
@@ -605,51 +620,79 @@ struct PersonalRoot: View {
     }
 
     private func paperLayer(_ layer: PersonalLayer, image: UIImage, day: String, size: CGSize) -> some View {
-        let stamp = PersonalCapture.fit(image.size, max: size.width * 0.32)
         let chosen = selection == layer.id && editing
+        let stamp = PersonalCapture.fit(image.size, max: size.width * 0.32 * layer.displayScale)
         let translation = chosen ? move : .zero
-        return PersonalCutout(image: image, whiteEdge: layer.whiteEdge)
+        let transform = DragGesture(minimumDistance: 5, coordinateSpace: .named("personalCapture"))
+            .simultaneously(with: MagnificationGesture())
+            .simultaneously(with: RotationGesture())
+            .onChanged { value in
+                if selection != layer.id {
+                    selection = layer.id
+                    move = .zero
+                    liveScale = 1
+                    liveRotation = .zero
+                }
+                move = value.first?.first?.translation ?? .zero
+                liveScale = min(2.5 / layer.displayScale, max(0.25 / layer.displayScale, value.first?.second ?? 1))
+                liveRotation = value.second ?? .zero
+            }
+            .onEnded { _ in
+                var revised = layer
+                revised.scale = min(2.5, max(0.25, layer.displayScale * liveScale))
+                revised.angle = (layer.angle + liveRotation.degrees).truncatingRemainder(dividingBy: 360)
+                let bounds = revised.rotatedSize(PersonalCapture.fit(image.size, max: size.width * 0.32 * revised.displayScale))
+                revised.at = LayerPoint.at(CGPoint(x: layer.at.x * size.width + move.width,
+                                                   y: layer.at.y * size.height + move.height),
+                                           in: CGRect(origin: .zero, size: size), size: bounds)
+                move = .zero
+                liveScale = 1
+                liveRotation = .zero
+                changeSticker(revised, previous: layer, day: day)
+            }
+        return PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
+                              width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
             .frame(width: stamp.width, height: stamp.height)
             .contentShape(Rectangle())
             .overlay {
                 if chosen {
                     RoundedRectangle(cornerRadius: 5).strokeBorder(theme.ink.opacity(0.65),
-                        style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                        .allowsHitTesting(false)
+                        style: StrokeStyle(lineWidth: 1, dash: [3, 2])).allowsHitTesting(false)
                 }
             }
-            .rotationEffect(.degrees(layer.angle))
+            .scaleEffect(chosen ? liveScale : 1)
+            .rotationEffect(.degrees(layer.angle + (chosen ? liveRotation.degrees : 0)))
             .position(x: layer.at.x * size.width + translation.width, y: layer.at.y * size.height + translation.height)
             .onTapGesture { selection = chosen ? nil : layer.id }
-            .onLongPressGesture(minimumDuration: 0.35) { selection = layer.id }
-            .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named("personalCapture"))
-                .onChanged { value in move = value.translation }
-                .onEnded { value in
-                    var changed = layer
-                    changed.at = LayerPoint.at(CGPoint(x: layer.at.x * size.width + value.translation.width,
-                                                     y: layer.at.y * size.height + value.translation.height),
-                        in: CGRect(origin: .zero, size: size), size: stamp)
-                    move = .zero
-                    perform { try store.update(changed, day: day) }
-                }, including: chosen ? .all : .subviews)
+            .gesture(transform)
             .allowsHitTesting(editing && capture.held == nil)
             .accessibilityLabel("Placed sticker")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { selection = chosen ? nil : layer.id }
     }
 
+    private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) {
+        guard revised != previous else { return }
+        perform {
+            try store.update(revised, day: day)
+            show("Sticker updated.", undo: { try store.update(previous, day: day) })
+        }
+    }
+
     private func paperToolbar(_ day: String, page: PersonalPage) -> some View {
         HStack(spacing: 4) {
             if let layer = page.layers.first(where: { $0.id == selection }) {
+                tool("slider.horizontal.3", "Sticker style") { stickerStyle = true }
                 tool("rotate.right", "Rotate sticker") {
                     var revised = layer
                     revised.angle = (revised.angle + 15).truncatingRemainder(dividingBy: 360)
                     perform { try store.update(revised, day: day) }
                 }
-                tool("circle.dashed", layer.whiteEdge ? "Remove white edge" : "Add white edge") {
+                tool("circle.dashed", layer.displayEdge == .white ? "Remove white edge" : "Add white edge") {
                     var revised = layer
-                    revised.whiteEdge.toggle()
-                    perform { try store.update(revised, day: day) }
+                    revised.whiteEdge = layer.displayEdge != .white
+                    revised.edge = revised.whiteEdge ? .white : .original
+                    changeSticker(revised, previous: layer, day: day)
                 }
                 tool("trash", "Remove placement") {
                     let index = page.layers.firstIndex(where: { $0.id == layer.id }) ?? 0
@@ -1113,5 +1156,68 @@ private struct HoverProgress: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear { withAnimation(.linear(duration: 1)) { active = true } }
+    }
+}
+
+private struct StickerStyleEditor: View {
+    @State var layer: PersonalLayer
+    let image: UIImage
+    let apply: (PersonalLayer) -> Void
+    let cancel: () -> Void
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    PersonalCutout(image: image, edge: layer.displayEdge, width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
+                        .frame(width: 110, height: 110)
+                        .scaleEffect(min(1.4, layer.displayScale))
+                        .rotationEffect(.degrees(layer.angle))
+                        .frame(maxWidth: .infinity, minHeight: 180)
+                        .background(Color(red: 0.97, green: 0.95, blue: 0.91), in: RoundedRectangle(cornerRadius: 12))
+                    Text("Edge").font(.headline)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 5) {
+                        ForEach(StickerEdge.allCases) { edge in
+                            Button {
+                                layer.edge = edge
+                                layer.whiteEdge = edge == .white
+                            } label: {
+                                VStack(spacing: 4) {
+                                    PersonalCutout(image: image, edge: edge, width: 2, hasShadow: false)
+                                        .frame(width: 36, height: 44)
+                                    Text(edge.rawValue).font(.caption2).lineLimit(2)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 76)
+                                .background(layer.displayEdge == edge ? Color.secondary.opacity(0.17) : Color.secondary.opacity(0.05),
+                                            in: RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(layer.displayEdge == edge ? .isSelected : [])
+                            .accessibilityIdentifier("edge-\(edge.rawValue)")
+                        }
+                    }
+                    Text("Edge width · \(Int(layer.displayEdgeWidth))")
+                    Slider(value: Binding(get: { layer.displayEdgeWidth }, set: { layer.edgeWidth = $0 }), in: 1...6, step: 1)
+                        .disabled(layer.displayEdge == .original)
+                        .accessibilityLabel("Edge width")
+                    Toggle("Shadow", isOn: Binding(get: { layer.displayShadow }, set: { layer.shadow = $0 }))
+                    Text("Size · \(Int(layer.displayScale * 100))%")
+                    Slider(value: Binding(get: { layer.displayScale }, set: { layer.scale = $0 }), in: 0.25...2.5)
+                        .accessibilityLabel("Sticker size")
+                    Text("Rotation · \(Int(layer.angle))°")
+                    Slider(value: Binding(get: { layer.angle.truncatingRemainder(dividingBy: 360) }, set: { layer.angle = $0 }), in: -360...360)
+                        .accessibilityLabel("Sticker rotation")
+                    Button("Reset style") {
+                        layer.edge = .white; layer.whiteEdge = true
+                        layer.edgeWidth = 2; layer.shadow = true
+                    }
+                }.padding(20)
+            }
+            .navigationTitle("Sticker style")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
+                ToolbarItem(placement: .confirmationAction) { Button("Apply") { apply(layer) } }
+            }
+        }
     }
 }

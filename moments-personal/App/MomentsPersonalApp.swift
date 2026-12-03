@@ -106,14 +106,52 @@ struct PersonalPaper: View {
 struct PersonalCutout: View {
     let image: UIImage
     var whiteEdge = true
-
+    var edge: StickerEdge? = nil
+    var width: Double = 2
+    var hasShadow = true
+    private var style: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
+    private var tint: Color {
+        switch style {
+        case .cream: Color(red: 0.95, green: 0.89, blue: 0.78)
+        case .ink: Color(red: 0.36, green: 0.29, blue: 0.23)
+        default: .white
+        }
+    }
     var body: some View {
-        Image(uiImage: image).resizable().scaledToFit()
-            .shadow(color: whiteEdge ? .white : .clear, radius: 0, x: 1, y: 0)
-            .shadow(color: whiteEdge ? .white : .clear, radius: 0, x: -1, y: 0)
-            .shadow(color: whiteEdge ? .white : .clear, radius: 0, x: 0, y: 1)
-            .shadow(color: whiteEdge ? .white : .clear, radius: 0, x: 0, y: -1)
-            .shadow(color: .black.opacity(0.18), radius: 1, y: 2)
+        GeometryReader { proxy in
+            let inset = style == .original ? 0.0 : width
+            let available = CGSize(width: max(1, proxy.size.width - 2 * inset), height: max(1, proxy.size.height - 2 * inset))
+            let ratio = min(available.width / max(1, image.size.width), available.height / max(1, image.size.height))
+            let fitted = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
+            let rect = CGRect(x: (proxy.size.width - fitted.width) / 2, y: (proxy.size.height - fitted.height) / 2,
+                              width: fitted.width, height: fitted.height)
+            ZStack {
+                if style == .card {
+                    RoundedRectangle(cornerRadius: 4).fill(.white)
+                        .frame(width: fitted.width + 2 * inset, height: fitted.height + 2 * inset)
+                } else if style != .original {
+                    // Alpha-mask sampling, with multiple rings rather than a
+                    // rectangular outline or four directional shadows.
+                    tint.mask {
+                        Canvas { context, _ in
+                            let resolved = context.resolve(Image(uiImage: image))
+                            context.draw(resolved, in: rect)
+                            for ring in 1...max(1, Int(ceil(width))) {
+                                let radius = min(width, Double(ring))
+                                let count = max(12, Int(ceil(2 * Double.pi * radius * 2)))
+                                for i in 0..<count {
+                                    let angle = Double(i) / Double(count) * 2 * Double.pi
+                                    context.draw(resolved, in: rect.offsetBy(dx: cos(angle) * radius, dy: sin(angle) * radius))
+                                }
+                            }
+                        }
+                    }
+                }
+                Image(uiImage: image).resizable().scaledToFit().frame(width: fitted.width, height: fitted.height)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .shadow(color: hasShadow ? .black.opacity(0.15) : .clear, radius: 1, y: 2)
     }
 }
 

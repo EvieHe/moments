@@ -71,6 +71,11 @@ struct LayerPoint: Codable, Equatable {
     }
 }
 
+enum StickerEdge: String, CaseIterable, Codable, Identifiable {
+    case original = "Original", white = "White", cream = "Cream", ink = "Ink", card = "Paper card"
+    var id: String { rawValue }
+}
+
 struct PersonalLayer: Identifiable, Codable, Equatable {
     var id = UUID()
     let sticker: String
@@ -78,6 +83,22 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var angle: Double = 0
     var whiteEdge = true
     var sourcePhoto: String?
+    // Optional persisted values keep v1 manifests and backups readable.
+    var scale: Double?
+    var edge: StickerEdge?
+    var edgeWidth: Double?
+    var shadow: Bool?
+
+    var displayScale: Double { min(2.5, max(0.25, scale ?? 1)) }
+    var displayEdge: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
+    var displayEdgeWidth: Double { min(6, max(1, edgeWidth ?? 2)) }
+    var displayShadow: Bool { shadow ?? true }
+
+    func rotatedSize(_ size: CGSize) -> CGSize {
+        let radians = angle * .pi / 180
+        return CGSize(width: abs(cos(radians)) * size.width + abs(sin(radians)) * size.height,
+                      height: abs(sin(radians)) * size.width + abs(cos(radians)) * size.height)
+    }
 }
 
 struct PersonalPage: Codable, Equatable {
@@ -376,6 +397,8 @@ final class PersonalStore: ObservableObject {
               backup.notebook.drafts.keys.allSatisfy({ PersonalDay.date($0) != nil }),
               backup.notebook.pages.values.flatMap(\.layers).allSatisfy({
                   $0.at.x.isFinite && $0.at.y.isFinite && $0.angle.isFinite &&
+                  ($0.scale.map { $0.isFinite && (0.25...2.5).contains($0) } ?? true) &&
+                  ($0.edgeWidth.map { $0.isFinite && (1...6).contains($0) } ?? true) &&
                   (0...1).contains($0.at.x) && (0...1).contains($0.at.y)
               }) else { throw PersonalStorageError.invalid }
         for (key, bytes) in backup.media {

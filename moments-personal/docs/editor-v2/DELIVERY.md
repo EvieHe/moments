@@ -13,3 +13,6 @@ Maintain a per-commit implementation ledger with exact IDs and limitations. Do n
 
 ## Native compatibility increment N1a (CI pending)
 Direct camera/library and text focus entries; editor four-column library tray taps to auto-place and select; original thumbnail remains accessible while selected. A02/A03/A04/C03 are partial CODE ONLY; physical camera/library, multi-select, tray dragging, collision avoidance beyond fixed candidate spots, unified paper and remaining requirements are open. Added editor-tray entry regression test. This does not satisfy M1 or M2 in full.
+
+## Native compatibility increment N1b (CI pending)
+Adds persisted optional sticker scale/edge/width/shadow, simultaneous transform gestures and a style panel with live preview, Apply/Cancel, size/rotation accessibility alternatives. Old whiteEdge decode remains compatible. Tests cover legacy defaults, style backup/restart and style sheet cancellation. B01–B03 partial CODE ONLY: real touch conflicts, selection handles, style bounds, alpha-dilation accuracy/performance and paper preview consistency still need validation. This remains the v1 sticker area, not a unified editor. Existing rotate/white-edge shortcuts retained during transition. No M1–M5 release gate is closed.

@@ -151,6 +151,35 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.text(day), "Keep this edit")
     }
 
+    func testStickerStyleAndTransformSurviveRestartAndBackup() throws {
+        let root = directory(), dest = directory()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: dest) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        var layer = try store.place(png(.red), original: nil, day: day, at: .center).layer
+        layer.scale = 1.7
+        layer.angle = 37
+        layer.edge = .cream
+        layer.edgeWidth = 5
+        layer.shadow = false
+        try store.update(layer, day: day)
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.page(day).layers, [layer])
+        let restored = PersonalStore(root: dest)
+        try restored.restore(reopened.backup())
+        XCTAssertEqual(restored.page(day).layers, [layer])
+    }
+
+    func testLegacyLayerDecodesWithSafeDefaults() throws {
+        let id = UUID()
+        let old = ["id": id.uuidString, "sticker": String(repeating: "a", count: 64),
+                   "at": ["x": 0.5, "y": 0.5], "angle": 15, "whiteEdge": false] as [String: Any]
+        let layer = try JSONDecoder().decode(PersonalLayer.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(layer.id, id)
+        XCTAssertEqual(layer.displayScale, 1)
+        XCTAssertEqual(layer.displayEdge, .original)
+        XCTAssertTrue(layer.displayShadow)
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))
