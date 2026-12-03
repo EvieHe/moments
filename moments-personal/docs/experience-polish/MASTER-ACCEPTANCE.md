@@ -45,10 +45,10 @@
 |---|---|---|---|---|---|---|
 | C01 | E1 | 正常入口动作数：写记录3步（不含输入）；保留单图/首次取贴4步（系统 picker 子步骤另列）；同图再取2步；托盘复用2步；可见记录打开1步 | 记录真实入口和点击次数，不用测试专用捷径；列系统步骤及失败恢复 | U/V | P | — |
 | C02 | E2,M08 | 原图立即可见，后台预识别；长按命中真实主体，轻轮廓亮起、物件从原主体位置自然浮起、一次软触感；未识别有非阻塞反馈 | 真实 fixture Vision、无主体/识别中；对照原图/浮起帧、手感真机 | C/V/D | P | — |
-| C03 | E2,M09 | 单一 held overlay、固定手指所有权/抓取锚点、大小/阴影/坐标连续；跨过边缘原图缩到固定角落，纸面出现；反向拖动不中断 | 连续录屏和坐标断言；逆向、快速跨边界、旧 frame 不可落贴 | C/U/V/D | P | E-20261203-04（待CI） |
+| C03 | E2,M09 | 单一 held overlay、固定手指所有权/抓取锚点、大小/阴影/坐标连续；跨过边缘原图缩到固定角落，纸面出现；反向拖动不中断 | 连续录屏和坐标断言；逆向、快速跨边界、旧 frame 不可落贴 | C/U/V/D | P | E-20261203-06（待CI） |
 | C04 | M09a | 进入有效日期：主题色背景、细边框、进度条，一次轻 selection；同格移动不重复震动；快速跨格限频150ms；离开清零并取消；无效格无反馈 | 控制器事件计数、离开/重入/换格/未来日期；进度画面及实体触感 | C/V/D | P | B0部分覆盖 |
 | C05 | M09a | 停留1s 自动展开与第二指点击均产生一次独立软 impact；手指不松开，贴纸位置连续；打开不是保存，静止松手不能误贴 | 悬停/第二指/月切换/静止松手，检查零写入；真实双指与动效 | C/U/V/D | P | B0部分覆盖 |
-| C06 | E2,M09 | 纸面有效落点提示与实际判定相同，越界/工具栏/旧 viewport 不落；进入新目标后主动移动才能落；预览与最终位置≤2pt | 不同宽度/长页/滚动/键盘，坐标断言；观察边界切换无鬼影 | C/S/V/D | P | E-20261203-05（待CI） |
+| C06 | E2,M09 | 纸面有效落点提示与实际判定相同，越界/工具栏/旧 viewport 不落；进入新目标后主动移动才能落；预览与最终位置≤2pt | 不同宽度/长页/滚动/键盘，坐标断言；观察边界切换无鬼影 | C/S/V/D | P | E-20261203-06（待CI） |
 | C07 | E2,M13 | 松手后自然贴合纸面（微小缩放/阴影收敛），稳定选中，工具栏不盖手指；成功仅在持久化完成后；慢保存显 pending，错误可重试/丢弃 | 同一落点几何、事务、失败注入、动画重入，检查无双写 | C/S/U/V/D | P | E-20261203-05（待CI） |
 | C08 | E2 | 角落原图保留并返回同一来源；连续20次取贴/回原图/跨日放置，分析可复用，不反复打开 picker；退出恢复上下文 | 20次循环、取消、进程重启后按来源恢复；记录重复/丢失次数=0 | C/U/V/D | P | E-20261203-04（待CI） |
 | C09 | E3,M10 | 单指直接移动，双指以指间中心缩放/旋转，稳定对象 ID；一指先松/重新抓取/中断，最终只提交一次；锁定不可变形 | UIKit 与 SwiftUI17+ 技术 spike 对比；坐标/次数断言及真实多指 | C/S/U/D | P | — |
@@ -69,7 +69,7 @@
 | M06 | M06 | 全局+打开今天，纸面自然显现；Done仅收编辑工具，纸面/滚动不跳；Back恢复原Tab | 编辑/空白/键盘/待保存/快速返回，核对数据和位置 | U/V | P | E-20261203-05（待CI） |
 | M07 | M07 | 原图打开/关闭/下拉退出，缩略图与大图同源；阅读预览独立无误编辑；重复返回不丢上下文 | 读写两路径、退出取消、来源缺失 fallback | U/V/D | P | E-20261203-04（待CI） |
 | M08 | M08 | 主体识别与拿起局部动效；原色和轮廓保留；同指抓取 | C02图像/录屏/事件证据 | C/V/D | P | — |
-| M09 | M09,M09a | 跨边缘、目标日历、悬停打开、进入纸面、返回原图均可中断可反向；单一持有对象不闪烁 | C03-C08、M09a事件与实体手感；录屏 | C/U/V/D | P | E-20261203-04（待CI） |
+| M09 | M09,M09a | 跨边缘、目标日历、悬停打开、进入纸面、返回原图均可中断可反向；单一持有对象不闪烁 | C03-C08、M09a事件与实体手感；录屏 | C/U/V/D | P | E-20261203-06（待CI） |
 | M10 | M10 | 拖动/缩放/旋转无插值滞后，松手从当前速度自然收敛（必要时），不会惯性漂移 | C09-C11、预览与持久化坐标、连续录屏 | C/V/D | P | — |
 | M11 | M11 | 选择边界/控制点局部出现，工具栏不变高；对齐反馈克制 | C10/C12，不触发全纸面布局或重复震动 | U/V/D | P | E-20261203-02（待CI） |
 | M12 | M12 | 托盘、样式、纸材面板跟手展开/折叠/关闭；释放速度决定收敛，取消还原；拖素材与拖面板不冲突 | 面板从中到大、下拉关闭、反向取消；20次，托盘滚动恢复 | U/V/D | P | E-20261203-04（待CI） |
@@ -95,7 +95,7 @@
 
 | ID | 原规格 | 功能与预期效果（逐项验收） | 验证标准 | 类型 | 状态 | 证据 |
 |---|---|---|---|---|---|---|
-| Q01 | ENGINEERING capture | 隔离高频手势与业务数据、稳定 overlay、generation-tagged geometry；保留 capture window ownership | 性能 spike、更新次数和 hitches 前后对照；C03/C06回归 | C/P/V | P | E-20261203-05（待CI） |
+| Q01 | ENGINEERING capture | 隔离高频手势与业务数据、稳定 overlay、generation-tagged geometry；保留 capture window ownership | 性能 spike、更新次数和 hitches 前后对照；C03/C06回归 | C/P/V | P | E-20261203-06（待CI） |
 | Q02 | ENGINEERING transforms | 比较 UIKit pan/pinch/rotation 与 SwiftUI17+，独立手势会话、以 centroid 累积 affine transform、单次提交 | 记录技术选择、冲突矩阵、真实手势限制与C09/C11 | C/P/D | N | — |
 | Q03 | ENGINEERING alpha | Core Image morphology 或同等预计算轮廓，与旧方案边缘/半透明/孔洞对照，按 digest/style/radius/resolution 缓存，不在拖动帧内滤镜 | 对照图片、内存/耗时/重复渲染、边缘不裁切 | S/P/V | N | — |
 | Q04 | ENGINEERING media | 160/512/1600预览分级、后台ImageIO、请求合并/取消、邻页预取、内存限制、原图不改写 | 冷/热加载、快速滚动、重复请求和内存峰值；原图digest | S/P/U | P | — |
@@ -159,3 +159,6 @@
 ### E-20261203-05 — scoped navigation motion and fresh layout gate
 - Prior CI [47100362214](https://github.com/EvieHe/moments/actions/runs/47100362214) at 16b7a74: 39/39 unit (2 alignment, 9 capture, 28 store) + 11/11 UI = 50/50. Durable inline edits, reversible held source and actual inline UI passed; 201,578,159-byte archive 16 images ~13.01s. No real-device verification. Rows remain open for complete scope.
 - IDs C06/C07/M02/M03/M05/M06/M13/M14/M16/F14/F03/Q01. Add epoch-tagged geometry in production, discard old route layout and require fresh paper+viewport before drop; controller fixture regression. Centralize restrained route/panel/local animations, honor Reduce Motion. Ordinary route enter/exit and Done use scoped animation; capture stays separate. Read-only edge gesture follows finger and commits only on threshold; adjacent direction transition, no full native shared-element/interactive source reveal yet. Fixed six-row calendar, limited drag preview and direction commit; target calendar remains independent and invalidates layout on month change. Collection/tray separate scroll anchors; remove artificial delay before opening picker. Post-commit local sticker settle, no persistence from animation. Added policy tests and normal repeated navigation UI regression. CI pending; source-anchored zoom, exact restoration, fully interactive month/adjacent transition, velocity continuity, true frame profiling and 20-cycle evidence remain open. No row closed.
+
+### E-20261203-06 — isolated high-frequency held presentation
+- IDs Q01/C03/C06/M09. Pointer samples no longer @Published on PersonalCapture; one lightweight CaptureHeldPresentation snapshot publishes only actual rect/readiness changes. Held overlay and paper boundary subscribe separately; root still observes route/held/target transitions. Removed repeated false publication on source-return cancellation. Unit test expects 30 moves to produce zero root controller publications and at least 25 presentation changes, same projection. This is an architectural test, not FPS evidence. CI pending; profile SwiftUI body/hitches and real display latency, mask/image decoding optimization and gesture ownership remain open. No row closed.

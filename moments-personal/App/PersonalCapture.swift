@@ -41,6 +41,21 @@ extension View {
     }
 }
 
+/// Fine-grained display state: pointer samples do not publish on the
+/// route/controller object observed by the notebook root.
+@MainActor
+final class CaptureHeldPresentation: ObservableObject {
+    struct Snapshot: Equatable {
+        var rect: CGRect? = nil
+        var ready = false
+    }
+    @Published private(set) var snapshot = Snapshot()
+    func update(rect: CGRect?, ready: Bool) {
+        let next = Snapshot(rect: rect, ready: ready)
+        if snapshot != next { snapshot = next }
+    }
+}
+
 @MainActor
 final class PersonalCapture: ObservableObject {
     struct Source: Identifiable {
@@ -65,7 +80,10 @@ final class PersonalCapture: ObservableObject {
     private var lastTargetFeedbackTime: TimeInterval?
 
     @Published var route: Route = .home {
-        didSet { if oldValue != route && requiresFreshFrames { invalidateLayout() } }
+        didSet {
+            if oldValue != route && requiresFreshFrames { invalidateLayout() }
+            refreshPresentation()
+        }
     }
     @Published private(set) var layoutEpoch = 0
     var requiresFreshFrames = false
@@ -88,13 +106,14 @@ final class PersonalCapture: ObservableObject {
         }
     }
     @Published var source: Source?
-    @Published var held: Held?
-    @Published var finger = CGPoint.zero
+    let presentation = CaptureHeldPresentation()
+    @Published var held: Held? { didSet { refreshPresentation() } }
+    private(set) var finger = CGPoint.zero
     @Published var target: String?
     @Published var origin: String?
-    @Published var selectingPlacement = false
+    @Published var selectingPlacement = false { didSet { refreshPresentation() } }
     @Published private(set) var matching = false
-    @Published private(set) var returningToSource = false
+    @Published private(set) var returningToSource = false { didSet { refreshPresentation() } }
     private var sourceReturnTask: Task<Void, Never>?
     private var sourceReturnArmed = false
     private var photoReturnNeedsEntry = false
@@ -102,7 +121,10 @@ final class PersonalCapture: ObservableObject {
     var isTracking: Bool { tracking }
     private(set) var lastDropWasContinuous = false
     var frames: [PersonalRegion: CGRect] = [:] {
-        didSet { if route == .targets, held != nil, !selectingPlacement { updateTarget(at: finger) } }
+        didSet {
+            if route == .targets, held != nil, !selectingPlacement { updateTarget(at: finger) }
+            refreshPresentation()
+        }
     }
     var onNotice: (String) -> Void = { _ in }
     var onDrop: (UIImage, Data?, String?, String, LayerPoint) -> Void = { _, _, _, _, _ in }
@@ -241,6 +263,7 @@ final class PersonalCapture: ObservableObject {
     }
 
     func touch(_ state: UIGestureRecognizer.State, at point: CGPoint) {
+        defer { refreshPresentation() }
         switch state {
         case .began:
             guard canBegin(point) else { return }
@@ -288,6 +311,15 @@ final class PersonalCapture: ObservableObject {
         let size = PersonalCapture.fit(held.image.size, max: canvas.width * 0.32)
         return LayerPoint.at(point, in: canvas, size: size,
             offset: CGSize(width: held.offset.x * size.width, height: held.offset.y * size.height))
+    }
+
+    private func refreshPresentation() {
+        let canvas: CGRect?
+        if case .paper(let day) = route { canvas = frames[.paper(day)] }
+        else { canvas = nil }
+        let ready = canvas.map { canCommitContinuousDrop(at: finger, canvas: $0) } ?? false
+        presentation.update(rect: heldFrame(canvas: canvas, fallbackEdge: 110),
+                            ready: held != nil && (selectingPlacement || ready))
     }
 
     // One visual representation lives above all routes. The same landing
@@ -465,7 +497,7 @@ final class PersonalCapture: ObservableObject {
     private func stopSourceReturn() {
         sourceReturnTask?.cancel()
         sourceReturnTask = nil
-        returningToSource = false
+        if returningToSource { returningToSource = false }
     }
 
     private func stopHover() {

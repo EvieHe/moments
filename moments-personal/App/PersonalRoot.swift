@@ -233,12 +233,8 @@ struct PersonalRoot: View {
                     }
                 }.transition(.move(edge: .bottom)).zIndex(5)
             }
-            if let held = capture.held,
-               let rect = capture.heldFrame(canvas: activeDropCanvas, fallbackEdge: 110) {
-                PersonalCutout(image: held.image)
-                    .frame(width: rect.width, height: rect.height)
-                    .position(x: rect.midX, y: rect.midY)
-                    .transaction { $0.animation = nil }
+            if let held = capture.held, !capture.selectingPlacement {
+                HeldStickerOverlay(image: held.image, presentation: capture.presentation)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .zIndex(10)
@@ -1035,7 +1031,6 @@ struct PersonalRoot: View {
     private func canvas(_ day: String, page: PersonalPage, width: CGFloat) -> some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let frame = geometry.frame(in: .named("personalCapture"))
             ZStack {
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
@@ -1093,10 +1088,7 @@ struct PersonalRoot: View {
             }
             .overlay {
                 if capture.held != nil {
-                    let ready = capture.selectingPlacement || capture.canCommitContinuousDrop(at: capture.finger, canvas: frame)
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(theme.ink.opacity(ready ? 0.42 : 0.12), lineWidth: ready ? 1.5 : 1)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: ready)
+                    HeldPaperBoundary(presentation: capture.presentation, ink: theme.ink, reduced: reduceMotion)
                         .allowsHitTesting(false)
                 }
             }
@@ -1515,11 +1507,6 @@ struct PersonalRoot: View {
 
     private func tool(_ image: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: image).frame(width: 44, height: 44) }.accessibilityLabel(label)
-    }
-
-    private var activeDropCanvas: CGRect? {
-        guard case .paper(let day) = capture.route else { return nil }
-        return capture.frames[.paper(day)]
     }
 
     private var photo: some View {
@@ -2148,6 +2135,33 @@ struct PersonalRoot: View {
         }
     }
 
+}
+
+@MainActor
+private struct HeldStickerOverlay: View {
+    let image: UIImage
+    @ObservedObject var presentation: CaptureHeldPresentation
+    var body: some View {
+        if let rect = presentation.snapshot.rect {
+            PersonalCutout(image: image)
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+                .transaction { $0.animation = nil }
+        }
+    }
+}
+
+@MainActor
+private struct HeldPaperBoundary: View {
+    @ObservedObject var presentation: CaptureHeldPresentation
+    let ink: Color
+    let reduced: Bool
+    var body: some View {
+        let ready = presentation.snapshot.ready
+        RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(ink.opacity(ready ? 0.42 : 0.12), lineWidth: ready ? 1.5 : 1)
+            .animation(JournalMotion.local(reduced: reduced), value: ready)
+    }
 }
 
 private struct ConditionalRegion: ViewModifier {

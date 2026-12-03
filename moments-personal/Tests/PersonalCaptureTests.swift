@@ -1,4 +1,5 @@
 import UIKit
+import Combine
 import XCTest
 @testable import MomentsPersonal
 
@@ -32,6 +33,24 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertNotNil(capture.held)
         capture.touch(.changed, at: CGPoint(x: 325, y: 365))
         XCTAssertEqual(capture.route, .paper(origin))
+    }
+
+    func testPointerSamplesPublishOnlyOnHeldPresentation() throws {
+        let capture = try setup()
+        liftToPaper(capture)
+        var rootUpdates = 0
+        var presentationUpdates = 0
+        let root = capture.objectWillChange.sink { rootUpdates += 1 }
+        let pointer = capture.presentation.objectWillChange.sink { presentationUpdates += 1 }
+        for x in 120..<150 {
+            capture.touch(.changed, at: CGPoint(x: x, y: 300))
+        }
+        XCTAssertEqual(rootUpdates, 0)
+        XCTAssertGreaterThanOrEqual(presentationUpdates, 25)
+        let rect = try XCTUnwrap(capture.presentation.snapshot.rect)
+        XCTAssertTrue(capture.presentation.snapshot.ready)
+        XCTAssertEqual(rect, capture.heldFrame(canvas: capture.frames[.paper(origin)], fallbackEdge: 110))
+        withExtendedLifetime((root, pointer)) {}
     }
 
     func testFreshLayoutRejectsOldRouteAndRequiresViewportBeforeDrop() throws {
