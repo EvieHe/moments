@@ -1,9 +1,0 @@
-# M5 visual V1.2 — device feedback refinement
-
-Base: 2a39d21f1a3f92d36b4853c07c07b1f86b44178c. No changes to stored data, transactions, routes, carousel gesture or timer, or calendar check-in rules. No new illustrations; original watercolor-control and ivory assets reused.
-
-- Typography: heading SongtiSC-Regular, utility/private prose PingFangSC-Regular/Medium, Latin dates Baskerville, availability fallback to system font. Dynamic Type relative styles for installed faces. SF symbols and system sheets retain native appearance. Title routing via Paper.display; explicit body for private prose/editors.
-- Carousel: 7pt cream paper mat within existing outer dimensions, warm outer/inner contour, photograph and gradient clipped to same inset. Date/mood/body remain inside existing caption region. Same cardWidth/cardHeight, drag thresholds, rotation, auto timer and tap guard.
-- Calendar: paper panel, compact month title, watercolor arrows, textured asymmetric oval for selected/today/check-in states, photo badge retained. Cell visual diameter bounded by available grid width, so the previous 46pt ring need not extend into adjacent dates on narrow iPhones. Selected matched geometry and original month swipe/long press actions retained. Checkmark vs solid memory dot vs partner outline distinguishes status. Existing press feedback preserved; no new long-press gesture or progress timer.
-- Manual acceptance: on 320/375/390/430pt widths, test 1/multiple memories, portrait/landscape/photo-only/text-only cards; swipe must not open detail, tap opens detail, auto-advance still works. Calendar: tap, swipe month, long press today, repeated long press must not grant points twice, partner marker, photo date badge, VoiceOver/Reduce Motion. Check long text and Dynamic Type. Confirm fonts on physical iPhone.
-- This commit records implementation, not native screenshot/CI acceptance. Do not treat a web preview as native evidence.

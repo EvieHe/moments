@@ -5,19 +5,4 @@
 DerivedData/
 *.xcuserstate
 xcuserdata/
-
-# XcodeGen
-ios/Moments.xcodeproj/
-
-# Node
-backend/node_modules/
-npm-debug.log*
-
-# Local config / secrets
-.env
-.env.*
-!.env.example
-ios/Config.xcconfig
-
-# CloudBase local state
-.cloudbase/
+/moments-personal/MomentsPersonal.xcodeproj/

@@ -15,8 +15,6 @@ targets:
     platform: iOS
     sources:
       - path: App
-      - path: ../moments-local/Moments/CaptureTouchHost.swift
-      - path: ../moments-local/Moments/JournalSubjectLiftService.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.moments.personal

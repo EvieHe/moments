@@ -1,27 +1,21 @@
-# Moments
+# Moments 个人版
 
-A private, beautiful timeline for everyday life — record photos, words, mood and time, and share selected spaces with people you care about.
+Moments 是一个本地优先的 iPhone 手帐。用时光里的月历或时间轴回看记录，用手帐阅读和编辑，用收藏管理贴纸。加号打开今天。
 
-## MVP
+## 在 Mac 上运行
 
-- iOS app built with SwiftUI
-- Timeline and calendar views
-- Create a moment with text, mood, time and photos
-- Personal and shared spaces
-- Tencent CloudBase backend for China-first availability
+需要 Xcode、XcodeGen 和可用的 iOS 模拟器。项目最低支持 iOS 17。
 
-## Architecture
-
-```text
-iOS / SwiftUI
-    |
-    | HTTPS
-    v
-CloudBase HTTP API / HTTP Functions
-    |-- Auth
-    |-- Database
-    |-- Cloud Storage
-    `-- Shared-space authorization
+```sh
+cd moments-personal
+xcodegen generate
+open MomentsPersonal.xcodeproj
 ```
 
-See `docs/architecture.md` and `docs/mvp.md` for the implementation plan.
+选择 `MomentsPersonal` scheme。真机安装时，在 Xcode 的 Signing & Capabilities 里选择自己的 Apple Developer Team。
+
+- [页面标准与真机步骤](moments-personal/ACCEPTANCE.md)
+- [已跑测试与模拟器安装包](moments-personal/VERIFICATION.md)
+- [接手 prompt](moments-personal/HANDOFF.md)
+
+历史情侣版工程和部署配置位于 [feat/m5-implementation](https://github.com/EvieHe/moments/tree/feat/m5-implementation)。
