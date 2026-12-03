@@ -238,7 +238,15 @@ struct PersonalRoot: View {
         }
         .onChange(of: selectingLibrary) { _, selecting in capture.trayActive = palette && !selecting }
         .onChange(of: capture.route) { previous, next in
-            selection = nil
+            // A synchronous placement can commit before SwiftUI observes
+            // the route transition. Keep selection only if it belongs to
+            // the newly displayed paper; do not erase a just-added object.
+            if case .paper(let day) = next, let id = selection,
+               store.displayPage(day).items.contains(where: { $0.id == id }) {
+                // Preserve the committed destination selection.
+            } else {
+                selection = nil
+            }
             move = .zero
             liveScale = 1
             liveRotation = .zero
