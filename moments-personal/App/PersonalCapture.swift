@@ -1,0 +1,283 @@
+import SwiftUI
+import UIKit
+
+enum PersonalRegion: Hashable {
+    case photo, paper(String), dates(String), top
+}
+
+struct PersonalFrames: PreferenceKey {
+    static let defaultValue: [PersonalRegion: CGRect] = [:]
+    static func reduce(value: inout [PersonalRegion: CGRect], nextValue: () -> [PersonalRegion: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+extension View {
+    func personalRegion(_ region: PersonalRegion) -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: PersonalFrames.self,
+                    value: [region: geometry.frame(in: .named("personalCapture"))])
+            }
+        }
+    }
+}
+
+@MainActor
+final class PersonalCapture: ObservableObject {
+    struct Source: Identifiable {
+        let id = UUID()
+        let data: Data
+        let thumbnail: UIImage
+    }
+
+    struct Held {
+        let image: UIImage
+        let offset: CGPoint
+    }
+
+    enum Route: Equatable { case home, paper(String), photo, targets }
+
+    @Published var route: Route = .home
+    @Published var source: Source?
+    @Published var held: Held?
+    @Published var finger = CGPoint.zero
+    @Published var target: String?
+    @Published var origin: String?
+    @Published var selectingPlacement = false
+    @Published private(set) var matching = false
+    var frames: [PersonalRegion: CGRect] = [:] {
+        didSet { if route == .targets, held != nil, !selectingPlacement { updateTarget(at: finger) } }
+    }
+    var onNotice: (String) -> Void = { _ in }
+    var onDrop: (UIImage, Data?, String, LayerPoint) -> Void = { _, _, _, _ in }
+    var onLeave: () -> Void = {}
+    var reduceMotion = false
+
+    private let detector = JournalSubjectLiftService()
+    private var analysis: Result<JournalLiftResult, Error>?
+    private var waitingPoint: CGPoint?
+    private var tracking = false
+    private var pickup = CGPoint.zero
+    private var entryPoint: CGPoint?
+    private var canExit = false
+    private var hoverTask: Task<Void, Never>?
+
+    func openPhoto(_ data: Data, thumbnail: UIImage, day: String) {
+        resetHolding()
+        let source = Source(data: data, thumbnail: thumbnail)
+        self.source = source
+        origin = day
+        analysis = nil
+        matching = true
+        transition(.photo)
+        detector.analyze(data) { [weak self] result in
+            guard let self, self.source?.id == source.id else { return }
+            self.analysis = result
+            self.matching = false
+            if let point = self.waitingPoint, self.tracking {
+                self.waitingPoint = nil
+                self.lift(at: point)
+            }
+        }
+    }
+
+    func reopenPhoto() {
+        guard source != nil else { return }
+        if case .paper(let day) = route { origin = day }
+        transition(.photo)
+    }
+
+    func closePhoto() {
+        resetHolding()
+        if let origin { transition(.paper(origin)) }
+    }
+
+    func useSticker(_ image: UIImage, day: String?) {
+        resetHolding()
+        source = nil
+        origin = day
+        held = Held(image: image, offset: .zero)
+        selectingPlacement = true
+        transition(day.map(Route.paper) ?? .targets)
+    }
+
+    func chooseSubject() {
+        guard case .photo = route else { return }
+        guard case .success(let result) = analysis,
+              let image = result.cutouts.sorted(by: { $0.key < $1.key }).first?.value else {
+            onNotice(matching ? "The photo is still being analyzed." : "No separate subject was found.")
+            return
+        }
+        selectSubject(image)
+    }
+
+    var subjectOptions: [(Int, CGImage)] {
+        guard case .success(let result) = analysis else { return [] }
+        return result.cutouts.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    }
+
+    func selectSubject(_ image: CGImage) {
+        held = Held(image: UIImage(cgImage: image), offset: .zero)
+        selectingPlacement = true
+        transition(.targets)
+    }
+
+    func selectDate(_ day: String) {
+        guard route == .targets, held != nil, day <= PersonalDay.today else { return }
+        stopHover()
+        entryPoint = finger
+        canExit = false
+        transition(.paper(day))
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    func choosePoint(_ point: CGPoint) {
+        guard selectingPlacement, case .paper(let day) = route, let held,
+              let canvas = frames[.paper(day)], canvas.contains(point) else { return }
+        finish(held, day: day, canvas: canvas, point: point)
+    }
+
+    func canBegin(_ point: CGPoint) -> Bool {
+        route == .photo && !tracking && frames[.photo]?.contains(point) == true
+    }
+
+    func touch(_ state: UIGestureRecognizer.State, at point: CGPoint) {
+        switch state {
+        case .began:
+            guard canBegin(point), let frame = frames[.photo], frame.width > 0, frame.height > 0 else { return }
+            tracking = true
+            pickup = point
+            finger = point
+            let location = CGPoint(x: (point.x - frame.minX) / frame.width, y: (point.y - frame.minY) / frame.height)
+            if matching {
+                waitingPoint = location
+                onNotice("Finding the subject…")
+            } else {
+                lift(at: location)
+            }
+        case .changed:
+            guard tracking else { return }
+            finger = point
+            advance(point)
+        case .ended:
+            guard tracking else { return }
+            if let held, case .paper(let day) = route, let canvas = frames[.paper(day)],
+               canvas.contains(point),
+               entryPoint.map({ hypot($0.x - point.x, $0.y - point.y) > 8 }) ?? true {
+                finish(held, day: day, canvas: canvas, point: point)
+            } else { cancel() }
+        case .cancelled, .failed:
+            if tracking { cancel() }
+        default: break
+        }
+    }
+
+    func placement(in canvas: CGRect, at point: CGPoint, held: Held) -> LayerPoint {
+        let size = PersonalCapture.fit(held.image.size, max: canvas.width * 0.32)
+        return LayerPoint.at(point, in: canvas, size: size,
+            offset: CGSize(width: held.offset.x * size.width, height: held.offset.y * size.height))
+    }
+
+    static func fit(_ size: CGSize, max edge: CGFloat) -> CGSize {
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let scale = edge / max(size.width, size.height)
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+
+    private func lift(at point: CGPoint) {
+        guard case .success(let result) = analysis, let label = result.subject(x: point.x, y: point.y),
+              let cutout = result.cutouts[label] else {
+            onNotice("No separate subject was found here.")
+            return
+        }
+        let relative = result.positionInCutout(label, at: point)
+        held = Held(image: UIImage(cgImage: cutout), offset: CGPoint(x: 0.5 - relative.x, y: 0.5 - relative.y))
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        advance(finger)
+    }
+
+    private func advance(_ point: CGPoint) {
+        guard held != nil else { return }
+        switch route {
+        case .photo:
+            guard let frame = frames[.photo], let day = origin,
+                  hypot(pickup.x - point.x, pickup.y - point.y) > 22,
+                  !frame.insetBy(dx: 16, dy: 16).contains(point) else { return }
+            transition(.paper(day))
+            entryPoint = nil
+            canExit = point.y > (frames[.top]?.maxY ?? 100) + 45
+        case .paper:
+            let top = frames[.top]?.maxY ?? 65
+            if point.y > top + 45 { canExit = true }
+            if canExit && point.y < top - 3 {
+                canExit = false
+                transition(.targets)
+                updateTarget(at: point)
+            }
+        case .targets: updateTarget(at: point)
+        case .home: break
+        }
+    }
+
+    private func updateTarget(at point: CGPoint) {
+        guard route == .targets, !selectingPlacement else { return }
+        let nearest = frames.compactMap { region, frame -> (String, CGFloat)? in
+            guard case .dates(let day) = region, day <= PersonalDay.today, frame.contains(point) else { return nil }
+            return (day, hypot(point.x - frame.midX, point.y - frame.midY))
+        }.min { $0.1 < $1.1 }?.0
+        guard nearest != target else { return }
+        stopHover()
+        guard let nearest else { return }
+        target = nearest
+        hoverTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, self?.target == nearest else { return }
+            self?.selectDate(nearest)
+        }
+    }
+
+    func cancel() {
+        let hadSource = source != nil
+        let previous = origin
+        resetHolding()
+        if hadSource { transition(.photo) }
+        else if let previous { transition(.paper(previous)) }
+        else { transition(.home); onLeave() }
+    }
+
+    func reset() {
+        resetHolding()
+        source = nil
+        analysis = nil
+        origin = nil
+        route = .home
+    }
+
+    private func finish(_ held: Held, day: String, canvas: CGRect, point: CGPoint) {
+        let result = placement(in: canvas, at: point, held: held)
+        let original = source?.data
+        resetHolding()
+        onDrop(held.image, original, day, result)
+    }
+
+    private func resetHolding() {
+        stopHover()
+        tracking = false
+        waitingPoint = nil
+        held = nil
+        selectingPlacement = false
+        canExit = false
+        entryPoint = nil
+    }
+
+    private func stopHover() {
+        hoverTask?.cancel()
+        hoverTask = nil
+        target = nil
+    }
+
+    private func transition(_ route: Route) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { self.route = route }
+    }
+}

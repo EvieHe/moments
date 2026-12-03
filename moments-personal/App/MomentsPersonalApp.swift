@@ -1,0 +1,109 @@
+import AVFoundation
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main
+@MainActor
+struct MomentsPersonalApp: App {
+    @StateObject private var store: PersonalStore
+
+    init() {
+        let files = FileManager.default
+        let base = files.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? files.temporaryDirectory
+        var root = base.appendingPathComponent("MomentsPersonal", isDirectory: true)
+        #if DEBUG
+        if let run = ProcessInfo.processInfo.environment["MOMENTS_UI_RUN"], let id = UUID(uuidString: run) {
+            root = files.temporaryDirectory.appendingPathComponent("MomentsUITest-" + id.uuidString)
+        }
+        #endif
+        _store = StateObject(wrappedValue: PersonalStore(root: root))
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            PersonalRoot(store: store)
+                .preferredColorScheme(.light)
+        }
+    }
+}
+
+struct NotebookFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw PersonalStorageError.invalid }
+        data = bytes
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+struct PersonalCamera: UIViewControllerRepresentable {
+    let completion: (UIImage?) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(completion: completion) }
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let completion: (UIImage?) -> Void
+        init(completion: @escaping (UIImage?) -> Void) { self.completion = completion }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { completion(nil) }
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            completion(info[.originalImage] as? UIImage)
+        }
+    }
+}
+
+struct PersonalPaper: View {
+    let theme: PaperTheme
+    let finish: PaperFinish
+
+    var body: some View {
+        let cream = Color(red: 0.985, green: 0.973, blue: 0.946)
+        ZStack {
+            switch finish {
+            case .fine: cream
+            case .rough: theme.tint
+            case .frosted:
+                LinearGradient(colors: [.white, theme.tint, theme.tint.opacity(0.45)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            if finish != .frosted {
+                Canvas { context, size in
+                    var specks = Path()
+                    let count = finish == .fine ? 1600 : 2800
+                    for index in 0..<count {
+                        let x = Double((index * 7919 + 13) % 2039) / 2039 * size.width
+                        let y = Double((index * 1433 + 97) % 2089) / 2089 * size.height
+                        let width = index.isMultiple(of: 5) ? 1.1 : 0.55
+                        specks.addEllipse(in: CGRect(x: x, y: y, width: width, height: 0.65))
+                    }
+                    context.fill(specks, with: .color(theme.ink.opacity(finish == .fine ? 0.09 : 0.19)))
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct PersonalCutout: View {
+    let image: UIImage
+    var whiteEdge = true
+
+    var body: some View {
+        Image(uiImage: image).resizable().scaledToFit()
+            .shadow(color: whiteEdge ? .white : .clear, radius: 0, x: 1, y: 0)
+            .shadow(color: whiteEdge ? .white : .clear, radius: 0, x: -1, y: 0)
+            .shadow(color: whiteEdge ? .white : .clear, radius: 0, x: 0, y: 1)
+            .shadow(color: whiteEdge ? .white : .clear, radius: 0, x: 0, y: -1)
+            .shadow(color: .black.opacity(0.18), radius: 1, y: 2)
+    }
+}

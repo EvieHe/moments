@@ -1,0 +1,983 @@
+import AVFoundation
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+struct PersonalRoot: View {
+    enum Tab: String, CaseIterable {
+        case time = "Time", journals = "Journals", stickers = "Stickers"
+        var icon: String {
+            switch self {
+            case .time: "calendar"
+            case .journals: "book.closed"
+            case .stickers: "square.grid.2x2"
+            }
+        }
+    }
+
+    @ObservedObject var store: PersonalStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var capture = PersonalCapture()
+    @Namespace private var photoMotion
+    @FocusState private var typing: Bool
+    @State private var tab: Tab = .time
+    @State private var timeline = false
+    @State private var month = PersonalDay.calendar.startOfDay(for: .now)
+    @State private var editing = false
+    @State private var selection: UUID?
+    @State private var move: CGSize = .zero
+    @State private var detail: PersonalSticker?
+    @State private var settings = false
+    @State private var confirmingSource = false
+    @State private var gallery = false
+    @State private var picker: PhotosPickerItem?
+    @State private var pickerDay: String?
+    @State private var camera = false
+    @State private var loadingPhoto = false
+    @State private var palette = false
+    @State private var subjectMenu = false
+    @State private var confirmRestore: URL?
+    @State private var confirmRemoveSticker: PersonalSticker?
+    @State private var confirmPhoto: (String, String)?
+    @State private var backupFile: NotebookFile?
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var notice: String?
+    @State private var toastToken = UUID()
+    @State private var latest: PersonalStore.Placement?
+    @State private var retry: (() -> Void)?
+    private let ivory = Color(red: 0.997, green: 0.991, blue: 0.979)
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            switch capture.route {
+            case .home:
+                home
+            case .paper(let day):
+                paper(day)
+            case .photo:
+                photo
+            case .targets:
+                calendar(target: true)
+            }
+            if let held = capture.held, !capture.selectingPlacement, !hasLivePreview {
+                let size = PersonalCapture.fit(held.image.size, max: 110)
+                PersonalCutout(image: held.image)
+                    .frame(width: size.width, height: size.height)
+                    .position(x: capture.finger.x + held.offset.x * size.width,
+                              y: capture.finger.y + held.offset.y * size.height)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .zIndex(2)
+            }
+        }
+        .coordinateSpace(name: "personalCapture")
+        .background {
+            CaptureTouchHost(canBegin: capture.canBegin, touch: capture.touch)
+        }
+        .onPreferenceChange(PersonalFrames.self) { capture.frames = $0 }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if capture.route == .home { navigation }
+        }
+        .overlay(alignment: .bottom) { toast }
+        .background(ivory.ignoresSafeArea())
+        .tint(store.notebook.theme.ink)
+        .onAppear {
+            capture.reduceMotion = reduceMotion
+            capture.onNotice = { show($0) }
+            capture.onDrop = saveDrop
+            capture.onLeave = { selection = nil; editing = false }
+        }
+        .onChange(of: reduceMotion) { _, value in capture.reduceMotion = value }
+        .onChange(of: capture.route) { _, _ in selection = nil; move = .zero; typing = false }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active, capture.held != nil { capture.cancel() }
+        }
+        .confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
+            Button("Photo library") { gallery = true }
+            Button("Take photo") { takePhoto() }
+        }
+        .photosPicker(isPresented: $gallery, selection: $picker, matching: .images)
+        .onChange(of: picker) { _, item in
+            guard let item, let day = pickerDay else { return }
+            importPhoto(item, day: day)
+        }
+        .fullScreenCover(isPresented: $camera) {
+            PersonalCamera { image in
+                camera = false
+                if let image, let day = pickerDay, let data = image.jpegData(compressionQuality: 0.88) {
+                    openPhoto(data, day: day)
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(isPresented: $settings) { settingsView }
+        .sheet(item: $detail) { stickerDetail($0) }
+        .sheet(isPresented: $palette) { stickerPalette }
+        .sheet(isPresented: $subjectMenu) { subjects }
+        .fileExporter(isPresented: $exporting, document: backupFile, contentType: .json,
+                      defaultFilename: "Moments-backup") { result in
+            if case .failure = result { show("Could not export the backup.") }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            if case .success(let url) = result { confirmRestore = url }
+            if case .failure = result { show("Could not open this file.") }
+        }
+        .confirmationDialog("Replace the notebook with this backup?",
+            isPresented: Binding(get: { confirmRestore != nil }, set: { if !$0 { confirmRestore = nil } }),
+            titleVisibility: .visible, presenting: confirmRestore) { url in
+                Button("Restore backup", role: .destructive) { restore(url) }
+            }
+        .confirmationDialog("Remove this sticker from the collection?",
+            isPresented: Binding(get: { confirmRemoveSticker != nil }, set: { if !$0 { confirmRemoveSticker = nil } }),
+            titleVisibility: .visible, presenting: confirmRemoveSticker) { sticker in
+                Button("Remove from collection", role: .destructive) {
+                    perform { try store.removeSticker(sticker.id); detail = nil }
+                }
+            } message: { _ in Text("Existing journal placements will stay on their pages.") }
+        .confirmationDialog("Remove this photo from the page?",
+            isPresented: Binding(get: { confirmPhoto != nil }, set: { if !$0 { confirmPhoto = nil } }),
+            titleVisibility: .visible, presenting: confirmPhoto) { entry in
+                Button("Remove photo", role: .destructive) { perform { try store.removePhoto(entry.0, day: entry.1) } }
+            }
+    }
+
+    private var theme: PaperTheme { store.notebook.theme }
+
+    private var home: some View {
+        VStack(spacing: 0) {
+            heading(tab.rawValue) {
+                Button { settings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Settings")
+            }
+            if let error = store.openingError {
+                ContentUnavailableView {
+                    Label(error, systemImage: "book.closed")
+                } actions: {
+                    Button("Retry") { store.reload() }
+                }
+            } else {
+                switch tab {
+                case .time: time
+                case .journals: journals
+                case .stickers: collection { detail = $0 }
+                }
+            }
+        }
+    }
+
+    private var navigation: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                ForEach(Tab.allCases, id: \.self) { item in
+                    Button {
+                        tab = item
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: item.icon).font(.system(size: 17))
+                            Text(item.rawValue).font(.caption2)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(tab == item ? theme.tint : Color.clear, in: Capsule())
+                    }
+                    .accessibilityAddTraits(tab == item ? .isSelected : [])
+                    .accessibilityIdentifier("tab-\(item.rawValue)")
+                }
+            }
+            .padding(3)
+            .background(ivory, in: Capsule())
+            .overlay(Capsule().strokeBorder(.black.opacity(0.06)))
+            Button { open(PersonalDay.today, edit: true) } label: {
+                Image(systemName: "plus").font(.system(size: 23, weight: .medium))
+                    .foregroundStyle(.white).frame(width: 49, height: 49)
+                    .background(theme.ink, in: Circle())
+            }
+            .accessibilityLabel("Write today")
+            .accessibilityIdentifier("write-today")
+        }
+        .padding(.horizontal, 16).padding(.vertical, 5)
+        .background(ivory.ignoresSafeArea(edges: .bottom))
+    }
+
+    private func heading<Accessory: View>(_ name: String, @ViewBuilder accessory: () -> Accessory) -> some View {
+        HStack {
+            Text(name).font(.system(size: 34, weight: .semibold, design: .serif))
+            Spacer()
+            accessory()
+        }
+        .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 10)
+    }
+
+    private var time: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Time view", selection: $timeline) {
+                Text("Calendar").tag(false)
+                Text("Timeline").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 22)
+            if timeline {
+                ScrollView {
+                    if orderedDays.isEmpty { empty("No memories yet", icon: "calendar") }
+                    else {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(orderedDays.enumerated()), id: \.element) { index, day in
+                                timelineRow(day, reversed: index.isMultiple(of: 2))
+                            }
+                        }
+                        .padding(.horizontal, 24).padding(.top, 10)
+                    }
+                }
+                .accessibilityIdentifier("timeline")
+            } else {
+                calendar(target: false)
+            }
+        }
+    }
+
+    private var orderedDays: [String] { store.notebook.pages.keys.sorted(by: >) }
+
+    private func timelineRow(_ day: String, reversed: Bool) -> some View {
+        Button { open(day) } label: {
+            HStack(spacing: 12) {
+                if !reversed { timelineArt(day) }
+                if reversed { dateCaption(day, alignment: .trailing) }
+                Rectangle().fill(theme.tint).frame(width: 1)
+                    .overlay { Circle().fill(theme.ink).frame(width: 6, height: 6) }
+                if reversed { timelineArt(day) }
+                if !reversed { dateCaption(day, alignment: .leading) }
+            }
+            .frame(height: 110)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("timeline-\(day)")
+    }
+
+    private func timelineArt(_ day: String) -> some View {
+        Group {
+            if let layer = store.page(day).layers.first, let image = store.image(layer.sticker) {
+                PersonalCutout(image: image, whiteEdge: layer.whiteEdge)
+                    .frame(width: 91, height: 84)
+            } else if let key = store.page(day).photos.first, let image = store.image(key) {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: 86, height: 70).clipShape(.rect(cornerRadius: 6))
+            } else {
+                Image(systemName: "text.alignleft").font(.system(size: 21)).foregroundStyle(theme.ink)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+    }
+
+    private func dateCaption(_ day: String, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 5) {
+            Text(PersonalDay.label(day)).font(.caption).foregroundStyle(theme.ink)
+            Text(pageTitle(day)).font(.system(.callout, design: .serif).weight(.semibold)).lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
+    }
+
+    private func calendar(target: Bool) -> some View {
+        VStack(spacing: 0) {
+            if target {
+                bar("Place in journal", back: { capture.cancel() }) { EmptyView() }
+                Text(capture.selectingPlacement ? "Choose a date, then tap the paper." :
+                     "Hold over a date, or tap it with another finger.")
+                    .font(.caption).foregroundStyle(.secondary).padding(.bottom, 8)
+            }
+            ScrollView {
+                VStack(spacing: 12) {
+                    HStack {
+                        Text(month.formatted(.dateTime.month(.wide).year()))
+                            .font(.system(.title3, design: .serif).weight(.semibold))
+                        Spacer()
+                        Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 38) }
+                            .accessibilityLabel("Previous month")
+                        Button { shiftMonth(1) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 38) }
+                            .accessibilityLabel("Next month")
+                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 5) {
+                        ForEach(Array(PersonalDay.calendar.veryShortStandaloneWeekdaySymbols.enumerated()), id: \.offset) { _, label in
+                            Text(label).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
+                        }
+                        ForEach(Array(calendarCells.enumerated()), id: \.offset) { _, date in
+                            if let date { dayCell(PersonalDay.key(date), target: target) }
+                            else { Color.clear.frame(height: 49) }
+                        }
+                    }
+                    Button("Today") {
+                        month = .now
+                        if target { capture.selectDate(PersonalDay.today) }
+                    }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.horizontal, 20).padding(.vertical, 10)
+            }
+            .scrollDisabled(target && !capture.selectingPlacement)
+            .accessibilityIdentifier(target ? "target-calendar" : "calendar")
+        }
+        .background(ivory.ignoresSafeArea())
+    }
+
+    private var calendarCells: [Date?] {
+        let calendar = PersonalDay.calendar
+        guard let interval = calendar.dateInterval(of: .month, for: month),
+              let range = calendar.range(of: .day, in: .month, for: month) else { return [] }
+        let preceding = calendar.component(.weekday, from: interval.start) - 1
+        return Array(repeating: nil, count: preceding) +
+            range.map { calendar.date(byAdding: .day, value: $0 - 1, to: interval.start) }
+    }
+
+    private func dayCell(_ day: String, target: Bool) -> some View {
+        let page = store.page(day)
+        let sticker = page.layers.first
+        let dayNumber = String(Int(day.suffix(2)) ?? 0)
+        return Button {
+            if target { capture.selectDate(day) }
+            else { open(day, edit: !page.hasContent) }
+        } label: {
+            VStack(spacing: 0) {
+                Text(dayNumber).font(.system(size: sticker == nil ? 14 : 10, design: .serif))
+                if let sticker, let image = store.image(sticker.sticker) {
+                    PersonalCutout(image: image, whiteEdge: sticker.whiteEdge).frame(width: 28, height: 25)
+                } else if page.hasContent {
+                    Circle().fill(theme.ink).frame(width: 4, height: 4).padding(.top, 4)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 47)
+            .background(day == PersonalDay.today || day == capture.target ? theme.tint : theme.tint.opacity(0.29),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .overlay(alignment: .bottom) {
+                if day == capture.target { HoverProgress(tint: theme.ink).id(day) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(day > PersonalDay.today)
+        .opacity(day > PersonalDay.today ? 0.45 : 1)
+        .accessibilityLabel("\(PersonalDay.label(day))\(page.hasContent ? ", journal" : "")")
+        .accessibilityIdentifier("day-\(day)")
+        .modifier(ConditionalRegion(region: target ? .dates(day) : nil))
+    }
+
+    private func shiftMonth(_ by: Int) {
+        if let next = PersonalDay.calendar.date(byAdding: .month, value: by, to: month) { month = next }
+    }
+
+    private var journals: some View {
+        Group {
+            if orderedDays.isEmpty { empty("No journals yet", icon: "book.closed") }
+            else {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 13) {
+                        ForEach(orderedDays, id: \.self) { day in
+                            Button { open(day) } label: {
+                                VStack(alignment: .leading, spacing: 11) {
+                                    Text(PersonalDay.label(day).uppercased()).font(.caption2.weight(.semibold))
+                                    Text(pageTitle(day)).font(.system(size: 29, weight: .semibold, design: .serif))
+                                        .lineLimit(2)
+                                    timelineArt(day).scaleEffect(1.35).frame(maxHeight: .infinity)
+                                    Image(systemName: "chevron.right").frame(maxWidth: .infinity, alignment: .trailing)
+                                }
+                                .padding(23).frame(width: 267, height: 358)
+                                .background(theme.tint, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("cover-\(day)")
+                        }
+                    }
+                    .scrollTargetLayout().padding(.horizontal, 22).padding(.vertical, 17)
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollIndicators(.hidden)
+                .accessibilityIdentifier("journal-covers")
+                Spacer()
+            }
+        }
+    }
+
+    private func collection(_ pick: @escaping (PersonalSticker) -> Void) -> some View {
+        let items = store.notebook.stickers.values.sorted { $0.created > $1.created }
+        return Group {
+            if items.isEmpty { empty("No stickers yet", icon: "square.grid.2x2", create: capture.route == .home) }
+            else {
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 16) {
+                        ForEach(items) { item in
+                            Button { pick(item) } label: {
+                                VStack(spacing: 6) {
+                                    Color.clear.aspectRatio(1, contentMode: .fit)
+                                        .background(theme.tint.opacity(0.52), in: RoundedRectangle(cornerRadius: 12))
+                                        .overlay {
+                                            if let image = store.image(item.id) { PersonalCutout(image: image).padding(13) }
+                                        }
+                                    Text(item.created.formatted(.dateTime.month(.abbreviated).day()))
+                                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Sticker from \(PersonalDay.label(item.day))")
+                        }
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 13)
+                }
+            }
+        }
+        .accessibilityIdentifier("sticker-collection")
+    }
+
+    private func empty(_ title: String, icon: String, create: Bool = true) -> some View {
+        VStack(spacing: 15) {
+            Image(systemName: icon).font(.system(size: 26, weight: .light)).foregroundStyle(theme.ink)
+                .accessibilityHidden(true)
+            Text(title).font(.system(.headline, design: .serif))
+            if create { Button("Write today") { open(PersonalDay.today, edit: true) }.buttonStyle(.bordered) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+    }
+
+    private func paper(_ day: String) -> some View {
+        let page = store.page(day)
+        return VStack(spacing: 0) {
+            bar(PersonalDay.label(day), back: {
+                if capture.held != nil { capture.cancel() }
+                else { leavePaper(day) }
+            }) {
+                if capture.held == nil {
+                    if editing {
+                        Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
+                            .frame(minHeight: 44).accessibilityIdentifier("journal-done")
+                    } else {
+                        Button { editing = true } label: {
+                            Image(systemName: "pencil").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Edit journal")
+                    }
+                }
+            }
+            .personalRegion(.top)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
+                        .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
+                    Text(editing && !page.hasContent ? "Write here" : pageTitle(day))
+                        .font(.system(size: 36, weight: .semibold, design: .serif))
+                        .accessibilityAddTraits(.isHeader)
+                    if editing {
+                        TextField("What do you want to remember?", text: Binding(
+                            get: { store.text(day) },
+                            set: { value in do { try store.draft(value, day: day) }
+                                catch { show("Could not save your draft.", retry: { perform { try store.draft(value, day: day) } }) } }
+                        ), axis: .vertical)
+                        .focused($typing)
+                        .lineLimit(2...12).textFieldStyle(.plain)
+                        .accessibilityIdentifier("journal-text")
+                    } else if !page.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(page.text).font(.body).textSelection(.enabled)
+                    }
+                    if capture.selectingPlacement {
+                        Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
+                    }
+                    if editing || !page.layers.isEmpty || capture.held != nil {
+                        canvas(day, page: page)
+                    }
+                    ForEach(page.photos, id: \.self) { key in
+                        if let image = store.image(key) {
+                            Button {
+                                if let data = store.bytes(key) { openPhoto(data, day: day) }
+                            } label: {
+                                Image(uiImage: image).resizable().scaledToFit()
+                                    .clipShape(.rect(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Open original photo")
+                            .contextMenu {
+                                if editing {
+                                    Button("Remove photo", role: .destructive) { confirmPhoto = (key, day) }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            if editing { paperToolbar(day, page: page) }
+        }
+        .background { PersonalPaper(theme: theme, finish: page.finish) }
+        .accessibilityIdentifier("full-journal-\(day)")
+    }
+
+    private func canvas(_ day: String, page: PersonalPage) -> some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let frame = geometry.frame(in: .named("personalCapture"))
+            ZStack {
+                Color.clear.contentShape(Rectangle())
+                    .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
+                        if capture.selectingPlacement { capture.choosePoint(point) }
+                        else { selection = nil }
+                    }
+                ForEach(page.layers) { layer in
+                    if let image = store.image(layer.sticker) {
+                        paperLayer(layer, image: image, day: day, size: size)
+                    }
+                }
+                if let held = capture.held, !capture.selectingPlacement, frame.contains(capture.finger) {
+                    let point = capture.placement(in: frame, at: capture.finger, held: held)
+                    let stamp = PersonalCapture.fit(held.image.size, max: size.width * 0.32)
+                    PersonalCutout(image: held.image)
+                        .frame(width: stamp.width, height: stamp.height)
+                        .position(x: point.x * size.width, y: point.y * size.height)
+                        .opacity(0.72).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .overlay {
+                if capture.held != nil {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(theme.ink.opacity(frame.contains(capture.finger) ? 0.35 : 0.10))
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .frame(height: 340)
+        .personalRegion(.paper(day))
+        .accessibilityIdentifier("paper-canvas")
+    }
+
+    private func paperLayer(_ layer: PersonalLayer, image: UIImage, day: String, size: CGSize) -> some View {
+        let stamp = PersonalCapture.fit(image.size, max: size.width * 0.32)
+        let chosen = selection == layer.id && editing
+        let translation = chosen ? move : .zero
+        return PersonalCutout(image: image, whiteEdge: layer.whiteEdge)
+            .frame(width: stamp.width, height: stamp.height)
+            .contentShape(Rectangle())
+            .overlay {
+                if chosen {
+                    RoundedRectangle(cornerRadius: 5).strokeBorder(theme.ink.opacity(0.65),
+                        style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                        .allowsHitTesting(false)
+                }
+            }
+            .rotationEffect(.degrees(layer.angle))
+            .position(x: layer.at.x * size.width + translation.width, y: layer.at.y * size.height + translation.height)
+            .onTapGesture { selection = chosen ? nil : layer.id }
+            .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named("personalCapture"))
+                .onChanged { value in move = value.translation }
+                .onEnded { value in
+                    var changed = layer
+                    changed.at = LayerPoint.at(CGPoint(x: layer.at.x * size.width + value.translation.width,
+                                                     y: layer.at.y * size.height + value.translation.height),
+                        in: CGRect(origin: .zero, size: size), size: stamp)
+                    move = .zero
+                    perform { try store.update(changed, day: day) }
+                }, including: chosen ? .all : .subviews)
+            .allowsHitTesting(editing && capture.held == nil)
+            .accessibilityLabel("Placed sticker")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { selection = chosen ? nil : layer.id }
+    }
+
+    private func paperToolbar(_ day: String, page: PersonalPage) -> some View {
+        HStack(spacing: 14) {
+            if let layer = page.layers.first(where: { $0.id == selection }) {
+                tool("rotate.right", "Rotate sticker") {
+                    var revised = layer
+                    revised.angle = (revised.angle + 15).truncatingRemainder(dividingBy: 360)
+                    perform { try store.update(revised, day: day) }
+                }
+                tool("circle.dashed", layer.whiteEdge ? "Remove white edge" : "Add white edge") {
+                    var revised = layer
+                    revised.whiteEdge.toggle()
+                    perform { try store.update(revised, day: day) }
+                }
+                tool("trash", "Remove placement") {
+                    perform { try store.remove(layer.id, day: day); selection = nil }
+                }
+                tool("checkmark", "Deselect") { selection = nil }
+            } else if capture.selectingPlacement {
+                Button("Cancel placement") { capture.cancel() }.font(.callout)
+            } else {
+                tool("photo", "Add photo") {
+                    typing = false
+                    pickerDay = day
+                    confirmingSource = true
+                }
+                tool("square.grid.2x2", "Choose from stickers") { palette = true }
+                Menu {
+                    ForEach(PaperFinish.allCases, id: \.self) { finish in
+                        Button(finish.rawValue) { perform { try store.paper(finish, day: day) } }
+                    }
+                } label: {
+                    Image(systemName: "paperplane").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Paper finish")
+                if let source = capture.source {
+                    Button { capture.reopenPhoto() } label: {
+                        Image(uiImage: source.thumbnail).resizable().scaledToFill()
+                            .frame(width: 33, height: 37).clipShape(.rect(cornerRadius: 3))
+                            .padding(3).background(.white, in: RoundedRectangle(cornerRadius: 4))
+                            .matchedGeometryEffect(id: source.id, in: photoMotion)
+                    }
+                    .accessibilityLabel("Reopen original photo")
+                    .disabled(capture.held != nil)
+                } else if let sticker = page.layers.reversed().compactMap({ store.notebook.stickers[$0.sticker] })
+                    .first(where: { $0.sourcePhoto != nil }),
+                          let source = sticker.sourcePhoto, let image = store.image(source) {
+                    Button {
+                        if let original = store.bytes(source) { openPhoto(original, day: day) }
+                    } label: {
+                        Image(uiImage: image).resizable().scaledToFill()
+                            .frame(width: 33, height: 37).clipShape(.rect(cornerRadius: 3))
+                    }
+                    .accessibilityLabel("Reopen original photo")
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 3)
+        .background(.regularMaterial, in: Capsule())
+        .padding(.bottom, 7)
+    }
+
+    private func tool(_ image: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: image).frame(width: 44, height: 44) }.accessibilityLabel(label)
+    }
+
+    private var hasLivePreview: Bool {
+        guard case .paper(let day) = capture.route, let frame = capture.frames[.paper(day)] else { return false }
+        return frame.contains(capture.finger)
+    }
+
+    private var photo: some View {
+        VStack(spacing: 8) {
+            bar("Original photo", back: { capture.closePhoto() }) {
+                Button("Keep photo") {
+                    guard let source = capture.source, let day = capture.origin else { return }
+                    perform {
+                        try store.keepPhoto(source.data, day: day)
+                        capture.closePhoto()
+                        show("Original photo saved.")
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .frame(minHeight: 44)
+                .disabled(capture.held != nil)
+            }
+            if let source = capture.source {
+                GeometryReader { proxy in
+                    let scale = min(proxy.size.width / source.thumbnail.size.width,
+                                    proxy.size.height / source.thumbnail.size.height)
+                    let width = source.thumbnail.size.width * scale
+                    let height = source.thumbnail.size.height * scale
+                    Image(uiImage: source.thumbnail).resizable().scaledToFit()
+                        .frame(width: width, height: height)
+                        .clipShape(.rect(cornerRadius: 7))
+                        .personalRegion(.photo)
+                        .matchedGeometryEffect(id: source.id, in: photoMotion)
+                        .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                        .accessibilityLabel("Original photograph")
+                        .accessibilityAction(named: Text("Choose a subject")) {
+                            if capture.subjectOptions.isEmpty { capture.chooseSubject() }
+                            else { subjectMenu = true }
+                        }
+                }
+            }
+            Button("Choose subject") {
+                if capture.subjectOptions.isEmpty { capture.chooseSubject() }
+                else { subjectMenu = true }
+            }
+            .font(.caption)
+            .frame(minHeight: 44)
+            .disabled(capture.held != nil)
+            Text(capture.matching ? "Finding subjects…" : "Hold a subject and drag to the photo edge.")
+                .font(.caption2).foregroundStyle(.white.opacity(0.76)).padding(.bottom, 8)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 12)
+        .background(Color(red: 0.16, green: 0.14, blue: 0.12).ignoresSafeArea())
+        .foregroundStyle(.white)
+        .tint(.white)
+        .allowsHitTesting(capture.held == nil)
+    }
+
+    private var subjects: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [.init(.adaptive(minimum: 100))], spacing: 14) {
+                    ForEach(capture.subjectOptions, id: \.0) { option in
+                        Button {
+                            subjectMenu = false
+                            capture.selectSubject(option.1)
+                        } label: {
+                            PersonalCutout(image: UIImage(cgImage: option.1))
+                                .frame(width: 90, height: 100).padding(9)
+                                .background(theme.tint.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .accessibilityLabel("Subject \(option.0)")
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Choose a subject")
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func bar<Accessory: View>(_ text: String, back: @escaping () -> Void,
+                                     @ViewBuilder accessory: () -> Accessory) -> some View {
+        HStack(spacing: 10) {
+            tool("chevron.left", "Back", action: back)
+            Spacer(minLength: 0)
+            Text(text).font(.callout.weight(.semibold))
+            Spacer(minLength: 0)
+            accessory()
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .padding(.horizontal, 10)
+        .frame(minHeight: 49)
+    }
+
+    private func stickerDetail(_ sticker: PersonalSticker) -> some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                if let image = store.image(sticker.id) {
+                    PersonalCutout(image: image).frame(maxWidth: .infinity).frame(height: 210)
+                        .padding().background(theme.tint.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
+                }
+                Text(sticker.created.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Place in a journal") {
+                    guard let image = store.image(sticker.id) else { return }
+                    detail = nil
+                    editing = true
+                    capture.useSticker(image, day: nil)
+                }
+                .buttonStyle(.borderedProminent)
+                if store.notebook.pages[sticker.day] != nil {
+                    Button("View source journal") { detail = nil; open(sticker.day) }
+                }
+                if let key = sticker.sourcePhoto {
+                    Button("Open original photo") {
+                        if let data = store.bytes(key) { detail = nil; openPhoto(data, day: sticker.day) }
+                    }
+                }
+                Button("Remove from collection", role: .destructive) {
+                    detail = nil
+                    confirmRemoveSticker = sticker
+                }
+                Spacer()
+            }
+            .padding(23)
+            .navigationTitle("Sticker")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { detail = nil } }
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    private var stickerPalette: some View {
+        NavigationStack {
+            collection { sticker in
+                guard case .paper(let day) = capture.route, let image = store.image(sticker.id) else { return }
+                palette = false
+                capture.useSticker(image, day: day)
+            }
+            .navigationTitle("Choose a sticker")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { palette = false } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var settingsView: some View {
+        NavigationStack {
+            Form {
+                Section("Appearance") {
+                    Picker("Theme", selection: Binding(
+                        get: { store.notebook.theme },
+                        set: { theme in perform { try store.theme(theme) } }
+                    )) {
+                        ForEach(PaperTheme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                }
+                Section("Notebook backup") {
+                    Button("Export backup") {
+                        perform {
+                            backupFile = NotebookFile(data: try store.backup())
+                            settings = false
+                            exporting = true
+                        }
+                    }
+                    Button("Import backup") { settings = false; importing = true }
+                }
+            }
+            .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { settings = false } }
+            }
+        }
+    }
+
+    @ViewBuilder private var toast: some View {
+        if let notice, capture.held == nil {
+            HStack(spacing: 12) {
+                Text(notice).font(.caption)
+                if let retry {
+                    Button("Retry") { self.retry = nil; retry() }.font(.caption.weight(.semibold))
+                } else if let latest {
+                    Button("Undo") {
+                        perform { try store.undo(latest); self.latest = nil; show("Placement undone.") }
+                    }
+                    .font(.caption.weight(.semibold))
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.bottom, capture.route == .home ? 70 : 64)
+        }
+    }
+
+    private func pageTitle(_ day: String) -> String {
+        let line = store.page(day).text.split(separator: "\n").first.map(String.init) ?? ""
+        return line.isEmpty ? (day == PersonalDay.today ? "Today" : PersonalDay.label(day)) : String(line.prefix(55))
+    }
+
+    private func open(_ day: String, edit: Bool = false) {
+        capture.reset()
+        capture.route = .paper(day)
+        month = PersonalDay.date(day) ?? .now
+        editing = edit || store.notebook.drafts[day] != nil
+        selection = nil
+    }
+
+    private func leavePaper(_ day: String) {
+        perform {
+            try store.finish(day)
+            capture.reset()
+            editing = false
+        }
+    }
+
+    private func finishPaper(_ day: String) {
+        perform {
+            try store.finish(day)
+            editing = false
+            selection = nil
+            typing = false
+            if store.page(day).hasContent { show("Journal saved.") }
+            else { capture.reset() }
+        }
+    }
+
+    private func takePhoto() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            show("Camera unavailable. Choose a photo from your library.")
+            gallery = true
+            return
+        }
+        Task { @MainActor in
+            let allowed = await AVCaptureDevice.requestAccess(for: .video)
+            if allowed { camera = true }
+            else { show("Camera access is off. Choose a photo instead."); gallery = true }
+        }
+    }
+
+    private func importPhoto(_ item: PhotosPickerItem, day: String) {
+        guard !loadingPhoto else { return }
+        loadingPhoto = true
+        Task { @MainActor in
+            defer { loadingPhoto = false; picker = nil }
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self) else { throw PersonalStorageError.invalid }
+                guard capture.route == .paper(day) else { return }
+                openPhoto(data, day: day)
+            } catch { show("Could not open this photo.") }
+        }
+    }
+
+    private func openPhoto(_ data: Data, day: String) {
+        guard data.count <= 40_000_000, let image = UIImage(data: data) else {
+            show("Could not open this photo.")
+            return
+        }
+        editing = true
+        month = PersonalDay.date(day) ?? .now
+        typing = false
+        capture.openPhoto(data, thumbnail: image, day: day)
+    }
+
+    private func saveDrop(_ image: UIImage, _ original: Data?, _ day: String, _ point: LayerPoint) {
+        guard let data = image.pngData() else { show("Could not read the sticker."); return }
+        let id = UUID()
+        func save() {
+            do {
+                let receipt = try store.place(data, original: original, day: day, at: point, id: id)
+                latest = receipt
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                show("Placed on \(PersonalDay.label(day)).", keepUndo: true)
+            } catch {
+                show("Could not save this placement.", retry: save)
+            }
+        }
+        save()
+    }
+
+    private func show(_ message: String, keepUndo: Bool = false, retry: (() -> Void)? = nil) {
+        let token = UUID()
+        toastToken = token
+        notice = message
+        self.retry = retry
+        if !keepUndo { latest = nil }
+        guard retry == nil else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4.5))
+            guard toastToken == token else { return }
+            notice = nil
+            latest = nil
+        }
+    }
+
+    private func perform(_ action: () throws -> Void) {
+        do { try action() }
+        catch { show(error.localizedDescription) }
+    }
+
+    private func restore(_ url: URL) {
+        perform {
+            let granted = url.startAccessingSecurityScopedResource()
+            defer { if granted { url.stopAccessingSecurityScopedResource() } }
+            try store.restore(Data(contentsOf: url))
+            confirmRestore = nil
+            show("Notebook restored.")
+        }
+    }
+}
+
+private struct ConditionalRegion: ViewModifier {
+    let region: PersonalRegion?
+    func body(content: Content) -> some View {
+        if let region { content.personalRegion(region) }
+        else { content }
+    }
+}
+
+private struct HoverProgress: View {
+    let tint: Color
+    @State private var active = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule().fill(tint).frame(width: active ? geometry.size.width : 1, height: 2)
+        }
+        .frame(height: 2).padding(.horizontal, 5)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { withAnimation(.linear(duration: 1)) { active = true } }
+    }
+}

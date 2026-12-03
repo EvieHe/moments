@@ -1,0 +1,54 @@
+name: Moments Personal iOS
+on:
+  push:
+    branches: ['feat/moments-personal']
+    paths:
+      - 'moments-personal/**'
+      - '.github/workflows/moments-personal.yml'
+  workflow_dispatch:
+concurrency:
+  group: moments-personal-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 27
+    defaults:
+      run:
+        working-directory: moments-personal
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build and test on iPhone simulator
+        run: |
+          set -euo pipefail
+          RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
+          DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone (16|17)$"))][-1].identifier')"
+          if [[ -z "$DEVICE" || "$DEVICE" == null ]]; then
+            DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | startswith("iPhone"))][-1].identifier')"
+          fi
+          UDID="$(xcrun simctl create MomentsPersonal-CI "$DEVICE" "$RUNTIME")"
+          trap 'xcrun simctl shutdown "$UDID" || true; xcrun simctl delete "$UDID" || true' EXIT
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal             -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build"             -resultBundlePath "$RUNNER_TEMP/MomentsPersonal.xcresult" CODE_SIGNING_ALLOWED=NO test
+      - name: Attach simulator results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-xcresult
+          path: ${{ runner.temp }}/MomentsPersonal.xcresult
+          if-no-files-found: ignore
+      - name: Package simulator app
+        run: |
+          APP="$RUNNER_TEMP/MomentsPersonal-build/Build/Products/Debug-iphonesimulator/MomentsPersonal.app"
+          test -d "$APP"
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/MomentsPersonal-simulator.zip"
+      - name: Attach simulator build
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-simulator
+          path: ${{ runner.temp }}/MomentsPersonal-simulator.zip

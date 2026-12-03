@@ -1,0 +1,126 @@
+import XCTest
+import UIKit
+@testable import MomentsPersonal
+
+@MainActor
+final class PersonalStoreTests: XCTestCase {
+    private func directory() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+
+    private func png(_ color: UIColor) throws -> Data {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { renderer in
+            color.setFill()
+            renderer.cgContext.fill(CGRect(x: 3, y: 3, width: 18, height: 18))
+        }
+        return try XCTUnwrap(image.pngData())
+    }
+
+    func testDraftSameDayPhotosAndTwoPrecisePlacementsSurviveRestart() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let today = PersonalDay.today
+        let store = PersonalStore(root: root)
+        let source = try png(.brown)
+        try store.draft("First line\nSecond line", day: today)
+        XCTAssertTrue(store.notebook.pages.isEmpty)
+        XCTAssertEqual(PersonalStore(root: root).text(today), "First line\nSecond line")
+        try store.keepPhoto(source, day: today)
+        try store.keepPhoto(source, day: today)
+        let first = try store.place(png(.red), original: source, day: today, at: LayerPoint(x: 0.25, y: 0.4))
+        let second = try store.place(png(.blue), original: source, day: today, at: LayerPoint(x: 0.65, y: 0.7))
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.notebook.pages.count, 1)
+        XCTAssertEqual(reopened.page(today).photos.count, 1)
+        XCTAssertEqual(reopened.page(today).text, "First line\nSecond line")
+        XCTAssertEqual(reopened.page(today).layers, [first.layer, second.layer])
+        XCTAssertEqual(reopened.notebook.stickers.count, 2)
+    }
+
+    func testCrossDateReuseUndoAndRemoveCollection() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let today = PersonalDay.today
+        let past = "2024-10-01"
+        let data = try png(.red)
+        let first = try store.place(data, original: nil, day: today, at: .center)
+        let second = try store.place(data, original: nil, day: past, at: .center)
+        XCTAssertNotEqual(first.layer.id, second.layer.id)
+        XCTAssertEqual(first.layer.sticker, second.layer.sticker)
+        XCTAssertEqual(store.notebook.stickers.count, 1)
+        try store.undo(second)
+        XCTAssertNil(store.notebook.pages[past])
+        XCTAssertNotNil(store.notebook.stickers[first.layer.sticker])
+        try store.removeSticker(first.layer.sticker)
+        XCTAssertTrue(store.notebook.stickers.isEmpty)
+        XCTAssertNotNil(store.image(first.layer.sticker))
+        XCTAssertEqual(store.page(today).layers, [first.layer])
+        try store.remove(first.layer.id, day: today)
+        XCTAssertTrue(store.notebook.pages.isEmpty)
+    }
+
+    func testFirstDropUndoClearsEmptyPageAndDoesNotTouchOtherDates() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let today = PersonalDay.today
+        let past = "2024-10-01"
+        try store.draft("Keep this draft", day: past)
+        let placement = try store.place(png(.red), original: nil, day: today, at: .center)
+        try store.undo(placement)
+        try store.undo(placement)
+        XCTAssertNil(store.notebook.pages[today])
+        XCTAssertTrue(store.notebook.stickers.isEmpty)
+        XCTAssertEqual(store.text(past), "Keep this draft")
+    }
+
+    func testBackupRoundTripPreservesRotationPositionSourcePaperAndTheme() throws {
+        let first = directory(), second = directory()
+        defer { try? FileManager.default.removeItem(at: first); try? FileManager.default.removeItem(at: second) }
+        let source = PersonalStore(root: first), destination = PersonalStore(root: second)
+        let day = PersonalDay.today
+        try source.theme(.moss)
+        try source.paper(.rough, day: day)
+        XCTAssertTrue(source.notebook.pages.isEmpty)
+        try source.draft("A paper with room", day: day)
+        let original = try png(.brown)
+        try source.keepPhoto(original, day: day)
+        var layer = try source.place(png(.green), original: original, day: day, at: .center).layer
+        layer.at = LayerPoint(x: 0.7, y: 0.2)
+        layer.angle = 45
+        layer.whiteEdge = false
+        try source.update(layer, day: day)
+        try destination.restore(source.backup())
+        XCTAssertEqual(destination.notebook, source.notebook)
+        XCTAssertEqual(destination.page(day).finish, .rough)
+        XCTAssertNotNil(destination.image(layer.sticker))
+        XCTAssertThrowsError(try destination.restore(Data("{}".utf8)))
+        XCTAssertEqual(PersonalStore(root: second).page(day).layers, [layer])
+    }
+
+    func testFailedWriteCanBeRetriedAndOperationIDDoesNotDuplicate() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let invalidManifest = root.appendingPathComponent("Notebook.json", isDirectory: true)
+        try FileManager.default.createDirectory(at: invalidManifest, withIntermediateDirectories: false)
+        let id = UUID(), day = PersonalDay.today, data = try png(.blue)
+        XCTAssertThrowsError(try store.place(data, original: nil, day: day, at: .center, id: id))
+        XCTAssertTrue(store.notebook.pages.isEmpty)
+        XCTAssertTrue(store.notebook.stickers.isEmpty)
+        try FileManager.default.removeItem(at: invalidManifest)
+        _ = try store.place(data, original: nil, day: day, at: .center, id: id)
+        _ = try store.place(data, original: nil, day: day, at: .center, id: id)
+        XCTAssertEqual(store.page(day).layers.map(\.id), [id])
+        XCTAssertEqual(store.notebook.stickers.count, 1)
+    }
+
+    func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
+        let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
+        let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))
+        XCTAssertEqual(result.x, 0.8, accuracy: 0.001)
+        XCTAssertEqual(result.y, 25.0 / 340, accuracy: 0.001)
+        XCTAssertEqual(PersonalCapture.fit(CGSize(width: 200, height: 80), max: 100), CGSize(width: 100, height: 40))
+    }
+}
