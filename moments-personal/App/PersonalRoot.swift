@@ -37,6 +37,7 @@ struct PersonalRoot: View {
     @State private var stylePreview: PersonalLayer?
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
+    @State private var paperViewDay: String?
     @GestureState private var paperMagnification: CGFloat = 1
     @State private var widthProposal: PersonalLayer?
     @State private var widthOriginal: PersonalLayer?
@@ -178,22 +179,25 @@ struct PersonalRoot: View {
         }
     }
 
+    private var mountedPaperDay: String? {
+        switch capture.route {
+        case .paper(let day): return day
+        case .photo: return capture.origin
+        default: return nil
+        }
+    }
+
     private var captureSurface: some View {
         ZStack(alignment: .topLeading) {
-            switch capture.route {
-            case .home:
-                home.transition(.opacity)
-            case .paper(let day):
-                paper(day)
-                    .id(day)
-                    .transition(capture.held != nil || reduceMotion ? .opacity :
-                        .asymmetric(insertion: .offset(x: CGFloat(routeMotionDirection) * 24).combined(with: .opacity),
-                                    removal: .opacity))
-            case .photo:
-                photo.transition(.opacity)
-            case .targets:
-                calendar(target: true).transition(.opacity)
+            if capture.route == .home { home.transition(.opacity) }
+            if let day = mountedPaperDay {
+                paper(day).id(day)
+                    .opacity(capture.route == .photo ? 0 : 1)
+                    .allowsHitTesting(capture.route != .photo)
+                    .accessibilityHidden(capture.route == .photo)
             }
+            if capture.route == .photo { photo.transition(.opacity) }
+            if capture.route == .targets { calendar(target: true).transition(.opacity) }
             if palette {
                 GeometryReader { geo in
                     let baseHeight = geo.size.height * (paletteExpanded ? 0.93 : 0.58)
@@ -291,7 +295,10 @@ struct PersonalRoot: View {
             stylePreview = nil
             inlineText = nil
             inlineFocused = false
-            paperZoom = 1
+            if case .paper(let day) = next {
+                if paperViewDay != day { paperZoom = 1; paperViewDay = day }
+                if capture.held != nil { editing = true; store.beginHistory() }
+            } else if next == .home { paperViewDay = nil; paperZoom = 1 }
             typing = false
             if next == .targets {
                 if case .paper(let day) = previous {
@@ -675,7 +682,7 @@ struct PersonalRoot: View {
         let hovering = target && day == capture.target
         return Button {
             if target { capture.selectDate(day) }
-            else { open(day, edit: !hasContent) }
+            else { open(day) }
         } label: {
             VStack(spacing: 0) {
                 Text(dayNumber).font(.system(size: sticker == nil ? 14 : 10, design: .serif))
@@ -825,6 +832,7 @@ struct PersonalRoot: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Sticker from \(PersonalDay.label(item.day))")
+                            .accessibilityIdentifier("material-\(item.id)")
                             .accessibilityAddTraits(librarySelection.contains(item.id) ? .isSelected : [])
                             .modifier(ConditionalRegion(region: palette && !selectingLibrary ? .material(item.id) : nil))
                             .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
@@ -955,11 +963,8 @@ struct PersonalRoot: View {
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
                     paperContent(day, page: page, width: max(100, geometry.size.width - 50) * displayedPaperZoom)
-                        .onAppear {
-                            if capture.held != nil { scroll.scrollTo("sticker-canvas", anchor: .top) }
-                        }
                         .onChange(of: capture.selectingPlacement) { _, selecting in
-                            if selecting { scroll.scrollTo("sticker-canvas", anchor: .top) }
+                            if selecting && capture.source == nil { scroll.scrollTo("sticker-canvas", anchor: .top) }
                         }
                 }
             }
@@ -989,7 +994,7 @@ struct PersonalRoot: View {
                       let index = orderedDays.firstIndex(of: day) else { return }
                 routeMotionDirection = value.translation.width < 0 ? 1 : -1
                 let next = index + routeMotionDirection
-                if orderedDays.indices.contains(next) { open(orderedDays[next]) }
+                if orderedDays.indices.contains(next) { open(orderedDays[next], edit: false) }
             })
     }
 
@@ -1382,6 +1387,8 @@ struct PersonalRoot: View {
 
     private func paperToolbar(_ day: String, page: PersonalPage) -> some View {
         HStack(spacing: 4) {
+            ScrollView(.horizontal) {
+            HStack(spacing: 4) {
             if inlineText != nil {
                 Button("Done editing text") { _ = finishInline(day) }
                     .font(.callout.weight(.semibold)).frame(minHeight: 44)
@@ -1471,20 +1478,23 @@ struct PersonalRoot: View {
                     pickerDay = day
                     gallery = true
                 }
-                tool("square.grid.2x2", "Choose from stickers") { withAnimation(panelMotion) { palette = true } }
+                tool("square.grid.2x2", "Choose from stickers") { typing = false; palette = true }
                 tool("doc.plaintext", "Paper finish") {
                     paperPreview = store.displayPage(day).finish
                     paperChooser = true
                 }
             }
+            }.fixedSize(horizontal: true, vertical: false)
+            }.scrollIndicators(.hidden).frame(height: 44)
             if !capture.selectingPlacement && inlineText == nil {
                 if let source = capture.source {
                     Button { capture.reopenPhoto() } label: {
                         Image(uiImage: source.thumbnail).resizable().scaledToFill()
                             .frame(width: 33, height: 37).clipShape(.rect(cornerRadius: 3))
                             .padding(3).background(.white, in: RoundedRectangle(cornerRadius: 4))
-                            .matchedGeometryEffect(id: source.id, in: photoMotion)
+                            .matchedGeometryEffect(id: source.id, in: photoMotion, isSource: capture.route != .photo)
                     }
+                    .frame(width: 44, height: 44)
                     .accessibilityLabel("Reopen original photo")
                     .overlay {
                         if capture.returningToSource {
@@ -1494,7 +1504,7 @@ struct PersonalRoot: View {
                     }
                     .personalRegion(.sourceThumbnail)
                     .disabled(capture.held != nil)
-                } else if let source = page.layers.reversed().compactMap(\.sourcePhoto).first,
+                } else if let source = page.items.reversed().compactMap({ $0.isPhoto ? $0.sticker : $0.sourcePhoto }).first,
                           let image = store.image(source) {
                     Button {
                         if let original = store.bytes(source) { openPhoto(original, day: day) }
@@ -1541,7 +1551,7 @@ struct PersonalRoot: View {
                         .frame(width: width, height: height)
                         .clipShape(.rect(cornerRadius: 7))
                         .personalRegion(.photo)
-                        .matchedGeometryEffect(id: source.id, in: photoMotion)
+                        .matchedGeometryEffect(id: source.id, in: photoMotion, isSource: capture.route == .photo)
                         .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                         .accessibilityLabel("Original photograph")
                         .accessibilityAction(named: Text("Choose a subject")) {
@@ -1923,14 +1933,14 @@ struct PersonalRoot: View {
         return line.isEmpty ? (day == PersonalDay.today ? "Today" : PersonalDay.label(day)) : String(line.prefix(55))
     }
 
-    private func open(_ day: String, edit: Bool = false) {
+    private func open(_ day: String, edit: Bool = true) {
         store.endHistory()
-        withAnimation(JournalMotion.route(reduced: reduceMotion)) {
-            capture.reset()
-            capture.route = .paper(day)
-            editing = edit || store.notebook.drafts[day] != nil
-            selection = nil
-        }
+        capture.reset()
+        paperViewDay = day
+        paperZoom = 1
+        capture.route = .paper(day)
+        editing = edit || store.notebook.drafts[day] != nil
+        selection = nil
         if editing { store.beginHistory() }
     }
 

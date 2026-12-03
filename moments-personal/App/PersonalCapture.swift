@@ -507,6 +507,8 @@ final class PersonalCapture: ObservableObject {
     }
 
     private func transition(_ route: Route) {
-        withAnimation(JournalMotion.route(reduced: reduceMotion)) { self.route = route }
+        // During the held gesture, destination geometry must be settled
+        // immediately. Preserve the source/destination hierarchy in the root.
+        withAnimation(tracking ? nil : JournalMotion.route(reduced: reduceMotion)) { self.route = route }
     }
 }

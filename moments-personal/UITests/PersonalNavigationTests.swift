@@ -58,21 +58,24 @@ final class PersonalNavigationTests: XCTestCase {
             "day-", ", journal")).firstMatch
         XCTAssertTrue(calendarEntry.waitForExistence(timeout: 5))
         calendarEntry.tap()
-        XCTAssertTrue(reopened.staticTexts["A quiet afternoon"].firstMatch.exists)
+        XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A quiet afternoon")
         reopened.buttons["Back"].tap()
 
         reopened.buttons["tab-Journals"].tap()
         let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
         cover.tap()
-        XCTAssertTrue(reopened.staticTexts["A quiet afternoon"].firstMatch.exists)
+        XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A quiet afternoon")
         reopened.buttons["Back"].tap()
         reopened.buttons["tab-Time"].tap()
         reopened.buttons["Timeline"].tap()
         let timeline = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "timeline-")).firstMatch
         XCTAssertTrue(timeline.waitForExistence(timeout: 5))
         timeline.tap()
-        XCTAssertTrue(reopened.staticTexts["A quiet afternoon"].firstMatch.exists)
+        XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A quiet afternoon")
     }
 
     @MainActor
@@ -162,7 +165,7 @@ final class PersonalNavigationTests: XCTestCase {
 
         app.buttons["tab-Journals"].tap()
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
-        app.buttons["Edit journal"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertTrue(placed.exists)
         placed.tap()
         app.buttons["Remove placement"].tap()
@@ -175,7 +178,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 5))
         app.buttons["write-today"].tap()
         app.buttons["Choose from stickers"].tap()
-        let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from ")).firstMatch
+        let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         sticker.tap()
         XCTAssertTrue(app.buttons["Rotate sticker"].waitForExistence(timeout: 5))
@@ -223,6 +226,8 @@ final class PersonalNavigationTests: XCTestCase {
         reopened.buttons["tab-Journals"].tap()
         let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
+        XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
+        reopened.buttons["journal-done"].tap()
         XCTAssertTrue(reopened.staticTexts["First line of the day"].waitForExistence(timeout: 5))
         XCTAssertTrue(reopened.staticTexts["Second note"].exists)
     }
@@ -267,6 +272,8 @@ final class PersonalNavigationTests: XCTestCase {
         let restored = self.app(run: run)
         restored.buttons["tab-Journals"].tap()
         restored.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
+        XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout: 5))
+        restored.buttons["journal-done"].tap()
         XCTAssertTrue(restored.staticTexts[final].waitForExistence(timeout: 5))
     }
 
@@ -340,6 +347,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.terminate()
         let reopened = self.app(run: run)
         reopened.buttons["write-today"].tap()
+        XCTAssertTrue(reopened.buttons["Paper finish"].waitForExistence(timeout: 5))
         reopened.buttons["Paper finish"].tap()
         XCTAssertTrue(reopened.buttons["paper-Rough paper"].waitForExistence(timeout: 5))
         XCTAssertTrue(reopened.buttons["paper-Rough paper"].isSelected)
@@ -353,6 +361,8 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["tab-Journals"].tap()
         let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        app.buttons["journal-done"].tap()
         let view = app.buttons["View original photo"].firstMatch
         XCTAssertTrue(view.waitForExistence(timeout: 5)); view.tap()
         XCTAssertTrue(app.navigationBars["Original photo"].waitForExistence(timeout: 5))
@@ -382,6 +392,8 @@ final class PersonalNavigationTests: XCTestCase {
         let reopened = self.app(run: run)
         reopened.buttons["tab-Journals"].tap()
         reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
+        XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
+        reopened.buttons["journal-done"].tap()
         XCTAssertTrue(reopened.buttons["View original photo"].waitForExistence(timeout: 5))
     }
 
