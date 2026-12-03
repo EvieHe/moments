@@ -110,9 +110,10 @@ struct PersonalBackup: Codable {
 }
 
 enum PersonalStorageError: LocalizedError {
-    case invalid, unavailable
+    case invalid, unavailable, backupTooLarge
     var errorDescription: String? {
         switch self {
+        case .backupTooLarge: "This notebook exceeds the 180 MB backup limit."
         case .invalid: "This file could not be read."
         case .unavailable: "The notebook could not be saved. Try again."
         }
@@ -130,6 +131,7 @@ final class PersonalStore: ObservableObject {
     @Published private(set) var notebook = PersonalNotebook()
     @Published private(set) var openingError: String?
     let root: URL
+    private static let backupLimit = 180_000_000
     private let cache = NSCache<NSString, UIImage>()
     private var manifest: URL { root.appendingPathComponent("Notebook.json") }
     private var mediaDirectory: URL { root.appendingPathComponent("Media", isDirectory: true) }
@@ -333,11 +335,13 @@ final class PersonalStore: ObservableObject {
             guard let data = bytes(key) else { throw PersonalStorageError.invalid }
             return (key, data)
         })
-        return try JSONEncoder().encode(PersonalBackup(notebook: notebook, media: media))
+        let backup = try JSONEncoder().encode(PersonalBackup(notebook: notebook, media: media))
+        guard backup.count <= Self.backupLimit else { throw PersonalStorageError.backupTooLarge }
+        return backup
     }
 
     func restore(_ data: Data) throws {
-        guard data.count <= 180_000_000 else { throw PersonalStorageError.invalid }
+        guard data.count <= Self.backupLimit else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
         let required = Self.referencedKeys(backup.notebook)
         guard backup.version == 1, required == Set(backup.media.keys),

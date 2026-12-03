@@ -9,7 +9,7 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testWriteTodayAndOpenSameEntryFromJournalAndTimelineAfterRestart() {
+    func testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart() {
         let run = UUID().uuidString
         let first = app(run: run)
         XCTAssertTrue(first.buttons["write-today"].waitForExistence(timeout: 5))
@@ -23,6 +23,13 @@ final class PersonalNavigationTests: XCTestCase {
         first.terminate()
 
         let reopened = app(run: run)
+        let calendarEntry = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label ENDSWITH %@",
+            "day-", ", journal")).firstMatch
+        XCTAssertTrue(calendarEntry.waitForExistence(timeout: 5))
+        calendarEntry.tap()
+        XCTAssertTrue(reopened.staticTexts["A quiet afternoon"].firstMatch.exists)
+        reopened.buttons["Back"].tap()
+
         reopened.buttons["tab-Journals"].tap()
         let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5))

@@ -7,6 +7,7 @@ import UIKit.UIGestureRecognizerSubclass
 struct CaptureTouchHost: UIViewRepresentable {
     let canBegin: (CGPoint) -> Bool
     let touch: (UIGestureRecognizer.State, CGPoint) -> Void
+    var permitsConcurrentTouches = false
 
     func makeUIView(context: Context) -> Anchor {
         let anchor = Anchor()
@@ -17,6 +18,7 @@ struct CaptureTouchHost: UIViewRepresentable {
     func updateUIView(_ view: Anchor, context: Context) {
         view.canBegin = canBegin
         view.onTouch = touch
+        view.permitsConcurrentTouches = permitsConcurrentTouches
     }
 
     static func dismantleUIView(_ view: Anchor, coordinator: ()) {
@@ -26,6 +28,9 @@ struct CaptureTouchHost: UIViewRepresentable {
     final class Anchor: UIView, UIGestureRecognizerDelegate {
         var canBegin: ((CGPoint) -> Bool)?
         var onTouch: ((UIGestureRecognizer.State, CGPoint) -> Void)?
+        var permitsConcurrentTouches = false {
+            didSet { recognizer.permitsConcurrentTouches = permitsConcurrentTouches }
+        }
         private lazy var recognizer: PrimaryHold = {
             let gesture = PrimaryHold(target: self, action: #selector(handle(_:)))
             gesture.delegate = self
@@ -60,6 +65,16 @@ struct CaptureTouchHost: UIViewRepresentable {
         private(set) var point = CGPoint.zero
         private var start = CGPoint.zero
         private var timer: Timer?
+        var permitsConcurrentTouches = false
+
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
+            !permitsConcurrentTouches && super.canPrevent(preventedGestureRecognizer)
+        }
+
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+            if permitsConcurrentTouches && (state == .began || state == .changed) { return false }
+            return super.canBePrevented(by: preventingGestureRecognizer)
+        }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             guard primary == nil, let touch = touches.first else { return }

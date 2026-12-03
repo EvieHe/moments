@@ -82,4 +82,43 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(capture.route, .paper(previous))
         XCTAssertNotNil(capture.held)
     }
+    func testEmptyPhotoSpaceAndSystemCancellationDoNotDrop() throws {
+        let capture = try setup()
+        var dropCount = 0
+        var notices: [String] = []
+        capture.onDrop = { _, _, _, _, _ in dropCount += 1 }
+        capture.onNotice = { notices.append($0) }
+        capture.touch(.began, at: CGPoint(x: 285, y: 450))
+        XCTAssertNil(capture.held)
+        XCTAssertEqual(notices.count, 1)
+        capture.touch(.ended, at: CGPoint(x: 285, y: 450))
+        XCTAssertEqual(capture.route, .photo)
+
+        let original = capture.source?.id
+        liftToPaper(capture)
+        capture.touch(.cancelled, at: CGPoint(x: 200, y: 300))
+        XCTAssertNil(capture.held)
+        XCTAssertEqual(capture.route, .photo)
+        XCTAssertEqual(capture.source?.id, original)
+        XCTAssertEqual(dropCount, 0)
+    }
+
+    func testTapPlacementRejectsOutsideCanvasAndSavesOnChosenDate() throws {
+        let capture = try setup()
+        var destinations: [String] = []
+        capture.onDrop = { _, _, _, day, _ in destinations.append(day) }
+
+        capture.chooseSubject()
+        XCTAssertEqual(capture.route, .targets)
+        XCTAssertTrue(capture.selectingPlacement)
+        capture.selectDate(previous)
+        XCTAssertEqual(capture.route, .paper(previous))
+        capture.choosePoint(CGPoint(x: 8, y: 145))
+        XCTAssertTrue(destinations.isEmpty)
+        capture.choosePoint(CGPoint(x: 150, y: 300))
+        XCTAssertEqual(destinations, [previous])
+        XCTAssertNil(capture.held)
+        XCTAssertFalse(capture.selectingPlacement)
+    }
+
 }

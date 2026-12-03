@@ -78,7 +78,7 @@ struct PersonalRoot: View {
         }
         .coordinateSpace(name: "personalCapture")
         .background {
-            CaptureTouchHost(canBegin: capture.canBegin, touch: capture.touch)
+            CaptureTouchHost(canBegin: capture.canBegin, touch: capture.touch, permitsConcurrentTouches: true)
         }
         .onPreferenceChange(PersonalFrames.self) { capture.frames = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -260,7 +260,6 @@ struct PersonalRoot: View {
                         .padding(.horizontal, 24).padding(.top, 10)
                     }
                 }
-                .accessibilityIdentifier("timeline")
             } else {
                 calendar(target: false)
             }
@@ -347,7 +346,6 @@ struct PersonalRoot: View {
                 }
                 .padding(.horizontal, 20).padding(.vertical, 10)
             }
-            .accessibilityIdentifier(target ? "target-calendar" : "calendar")
         }
         .background(ivory.ignoresSafeArea())
     }
@@ -457,7 +455,6 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .accessibilityIdentifier("sticker-collection")
     }
 
     private func empty(_ title: String, icon: String, create: Bool = true) -> some View {
@@ -490,57 +487,68 @@ struct PersonalRoot: View {
                 }
             }
             .personalRegion(.top)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
-                        .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
-                    InkTitle(text: editing && !page.hasContent ? "Write here" :
-                        (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide)) ?? PersonalDay.label(day)),
-                        finish: page.finish)
-                        .accessibilityAddTraits(.isHeader)
-                    if editing {
-                        TextField("What do you want to remember?", text: Binding(
-                            get: { store.text(day) },
-                            set: { value in do { try store.draft(value, day: day) }
-                                catch { show("Could not save your draft.", retry: { perform { try store.draft(value, day: day) } }) } }
-                        ), axis: .vertical)
-                        .focused($typing)
-                        .lineLimit(2...12).textFieldStyle(.plain)
-                        .accessibilityIdentifier("journal-text")
-                    } else if !page.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(page.text).font(.body).textSelection(.enabled)
+            ScrollViewReader { scroll in
+                paperContent(day, page: page)
+                    .onAppear {
+                        if capture.held != nil { scroll.scrollTo("sticker-canvas", anchor: .center) }
                     }
-                    if capture.selectingPlacement {
-                        Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
+                    .onChange(of: capture.selectingPlacement) { _, selecting in
+                        if selecting { scroll.scrollTo("sticker-canvas", anchor: .center) }
                     }
-                    if editing || !page.layers.isEmpty || capture.held != nil {
-                        canvas(day, page: page)
-                    }
-                    ForEach(page.photos, id: \.self) { key in
-                        if let image = store.image(key) {
-                            Button {
-                                if let data = store.bytes(key) { openPhoto(data, day: day) }
-                            } label: {
-                                Image(uiImage: image).resizable().scaledToFit()
-                                    .clipShape(.rect(cornerRadius: 6))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Open original photo")
-                            .contextMenu {
-                                if editing {
-                                    Button("Remove photo", role: .destructive) { confirmPhoto = (key, day) }
-                                }
+            }
+            if editing { paperToolbar(day, page: page) }
+        }
+        .background { PersonalPaper(theme: theme, finish: page.finish) }
+    }
+
+    private func paperContent(_ day: String, page: PersonalPage) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
+                    .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
+                InkTitle(text: editing && !page.hasContent ? "Write here" :
+                    (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide)) ?? PersonalDay.label(day)),
+                    finish: page.finish)
+                    .accessibilityAddTraits(.isHeader)
+                if editing {
+                    TextField("What do you want to remember?", text: Binding(
+                        get: { store.text(day) },
+                        set: { value in do { try store.draft(value, day: day) }
+                            catch { show("Could not save your draft.", retry: { perform { try store.draft(value, day: day) } }) } }
+                    ), axis: .vertical)
+                    .focused($typing)
+                    .lineLimit(2...5).textFieldStyle(.plain)
+                    .accessibilityIdentifier("journal-text")
+                } else if !page.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(page.text).font(.body).textSelection(.enabled)
+                }
+                if capture.selectingPlacement {
+                    Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
+                }
+                if editing || !page.layers.isEmpty || capture.held != nil {
+                    canvas(day, page: page).id("sticker-canvas")
+                }
+                ForEach(page.photos, id: \.self) { key in
+                    if let image = store.image(key) {
+                        Button {
+                            if let data = store.bytes(key) { openPhoto(data, day: day) }
+                        } label: {
+                            Image(uiImage: image).resizable().scaledToFit()
+                                .clipShape(.rect(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Open original photo")
+                        .contextMenu {
+                            if editing {
+                                Button("Remove photo", role: .destructive) { confirmPhoto = (key, day) }
                             }
                         }
                     }
                 }
-                .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
             }
-            .scrollDismissesKeyboard(.interactively)
-            if editing { paperToolbar(day, page: page) }
+            .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
         }
-        .background { PersonalPaper(theme: theme, finish: page.finish) }
-        .accessibilityIdentifier("full-journal-\(day)")
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func canvas(_ day: String, page: PersonalPage) -> some View {
@@ -577,7 +585,6 @@ struct PersonalRoot: View {
         }
         .frame(height: 340)
         .personalRegion(.paper(day))
-        .accessibilityIdentifier("paper-canvas")
     }
 
     private func paperLayer(_ layer: PersonalLayer, image: UIImage, day: String, size: CGSize) -> some View {
