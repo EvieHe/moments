@@ -317,6 +317,7 @@ final class PersonalCapture: ObservableObject {
             advance(point)
         case .ended:
             guard tracking else { return }
+            finger = point
             if let held, case .paper(let day) = route, let canvas = frames[.paper(day)],
                canCommitContinuousDrop(at: point, canvas: canvas) {
                 finish(held, day: day, canvas: canvas, point: point)
@@ -398,7 +399,7 @@ final class PersonalCapture: ObservableObject {
             guard hypot(pickup.x - point.x, pickup.y - point.y) > 22,
                   !frame.insetBy(dx: 16, dy: 16).contains(point) else { return }
             transition(.paper(day))
-            entryPoint = nil
+            entryPoint = point
             canExit = point.y > (frames[.top]?.maxY ?? 100) + 45
         case .paper(let day):
             if requiresFreshFrames && frames[.paper(day)] == nil { return }

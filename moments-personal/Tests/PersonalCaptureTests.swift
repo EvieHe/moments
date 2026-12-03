@@ -53,6 +53,17 @@ final class PersonalCaptureTests: XCTestCase {
         withExtendedLifetime((root, pointer)) {}
     }
 
+    func testPhotoBoundaryReleaseWithoutFurtherMoveDoesNotSave() throws {
+        let capture = try setup()
+        var count = 0
+        capture.onDrop = { _, _, _, _, _ in count += 1 }
+        // Make the exit point already be inside the destination paper.
+        capture.frames[.paper(origin)] = CGRect(x: 10, y: 150, width: 340, height: 450)
+        liftToPaper(capture)
+        capture.touch(.ended, at: CGPoint(x: 325, y: 365))
+        XCTAssertEqual(count, 0)
+    }
+
     func testHeldPreviewUsesBoardBasisNotExpandedWorkspaceWidth() throws {
         let capture = try setup()
         liftToPaper(capture)

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 concurrency:
   group: moments-personal-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   simulator:
     runs-on: macos-latest
@@ -34,7 +34,20 @@ jobs:
           trap 'xcrun simctl shutdown "$UDID" || true; xcrun simctl delete "$UDID" || true' EXIT
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
-          xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal             -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build"             -resultBundlePath "$RUNNER_TEMP/MomentsPersonal.xcresult" CODE_SIGNING_ALLOWED=NO test
+          xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal             -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build"             -resultBundlePath "$RUNNER_TEMP/MomentsPersonal.xcresult" CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-test.log"
+      - name: Test summary
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/MomentsPersonal-test.log" ]]; then
+            grep -E 'error:|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|Test Case.*failed' "$RUNNER_TEMP/MomentsPersonal-test.log" | tail -80 >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+      - name: Attach simulator log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-test-log
+          path: ${{ runner.temp }}/MomentsPersonal-test.log
+          if-no-files-found: ignore
       - name: Attach simulator results
         if: always()
         uses: actions/upload-artifact@v4

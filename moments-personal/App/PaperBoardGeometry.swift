@@ -18,6 +18,16 @@ struct PaperBoardGeometry: Equatable {
         LayerPoint(x: Self.clamp((point.x / max(0.000001, unit) + extent.minX) / Self.basis),
                    y: Self.clamp((point.y / max(0.000001, unit) + extent.minY) / Self.basis))
     }
+    func scrollDelta(to next: PaperBoardGeometry, keeping anchor: LayerPoint) -> CGPoint {
+        let before = local(anchor), after = next.local(anchor)
+        return CGPoint(x: after.x - before.x, y: after.y - before.y)
+    }
+    static func anchoredTranslation(center: CGPoint, anchor: CGPoint, scale: CGFloat,
+                                    radians: Double, drag: CGSize) -> CGSize {
+        let x = (center.x - anchor.x) * scale, y = (center.y - anchor.y) * scale
+        return CGSize(width: anchor.x + x * cos(radians) - y * sin(radians) - center.x + drag.width,
+                      height: anchor.y + x * sin(radians) + y * cos(radians) - center.y + drag.height)
+    }
     static func clamp(_ n: Double) -> Double { min(limit.upperBound, max(limit.lowerBound, n)) }
     static func occupied(_ items: [PersonalLayer]) -> CGRect {
         items.reduce(CGRect.null) { rect, item in
@@ -55,10 +65,16 @@ final class PaperBoardScroll: NSObject, ObservableObject {
     private weak var scroll: UIScrollView?
     var onGrow: ((CGFloat, CGFloat) -> Void)?
     private var lastGrowth: TimeInterval = 0
+    private var pendingDelta = CGPoint.zero
+    private var flushScheduled = false
+    private var scrollGeneration = 0
     func connect(_ view: UIScrollView) {
         guard scroll !== view else { return }
         scroll?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
         scroll = view
+        scrollGeneration += 1
+        pendingDelta = .zero
+        flushScheduled = false
         view.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
     }
     @objc private func pan(_ recognizer: UIPanGestureRecognizer) {
@@ -77,13 +93,31 @@ final class PaperBoardScroll: NSObject, ObservableObject {
         lastGrowth = now
         onGrow?(dx, dy)
     }
+    func cancelRebase() {
+        pendingDelta = .zero
+        scrollGeneration += 1
+        flushScheduled = false
+    }
+
     func preserveOrigin(delta: CGPoint) {
-        guard let scroll, delta != .zero else { return }
-        let offset = scroll.contentOffset
-        DispatchQueue.main.async { [weak scroll] in
-            guard let scroll else { return }
+        guard scroll != nil, delta != .zero, delta.x.isFinite, delta.y.isFinite else { return }
+        pendingDelta.x += delta.x; pendingDelta.y += delta.y
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        let generation = scrollGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.scrollGeneration == generation, let scroll = self.scroll else { return }
+            self.flushScheduled = false
+            let delta = self.pendingDelta
+            self.pendingDelta = .zero
             scroll.layoutIfNeeded()
-            scroll.setContentOffset(CGPoint(x: offset.x + delta.x, y: offset.y + delta.y), animated: false)
+            let inset = scroll.adjustedContentInset
+            let minX = -inset.left, minY = -inset.top
+            let maxX = max(minX, scroll.contentSize.width - scroll.bounds.width + inset.right)
+            let maxY = max(minY, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
+            let offset = scroll.contentOffset
+            scroll.setContentOffset(CGPoint(x: min(maxX, max(minX, offset.x + delta.x)),
+                                            y: min(maxY, max(minY, offset.y + delta.y))), animated: false)
         }
     }
 }

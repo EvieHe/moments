@@ -10,6 +10,10 @@
 5. 每阶段结束逐项核对，不能因为任务大而跳过；无新增需求或重大取舍时自主推进，只有实际设备/用户审美取舍交给用户。最终必须有 A07 审计。若一轮工作未完成，报告本次新增/通过/失败/剩余 ID；不承诺后台运行。
 6. 统一证据记录格式见文末。保持该台账随代码原子提交；验收证据提交允许 [skip ci]，但代码改动必须走 CI。
 
+## P0 优先级与交付纪律（2026-12-04）
+
+用户要求不再以小提交作为交付节点。首先关闭 C02–C09/C11/F11/F13 的正常路径、同源返回、手势和无限画板，并修复全部回归；先软件验证，再把真实设备专属项集中交给用户。然后依次完成 F/V/M 的纸面视觉、封面展开和全局动效，以及 Q 的性能实测、A 的端到端验证。保留全部 73 项；没有必要的用户决策或实际环境阻塞时，不逐小任务要求确认。CI 必须针对累计 SHA 留有可读取的日志与证据，不连续推送使正在执行的验证被取消。
+
 ## 当前基线证据
 - [CI 47089604607](https://github.com/EvieHe/moments/actions/runs/47089604607)，SHA `7f0145e8744fa0181a54a8281dd6d0aa0717639d`，实际成功：30/30 unit（7 controller + 23 store），9/9 UI，合计39/39。之前文字、收藏复用、照片裁剪取消测试均已通过。不能推导未覆盖场景通过。
 - 365天/1000摆放共享素材归档 fixture 已通过（不是1000张独立图）；独立大归档201,578,159 bytes/16张真实编码图通过，约12.37秒组合操作（CI模拟器，不是UI延迟或真机指标）。
@@ -177,3 +181,7 @@
 
 ### E-20261203-11 — P0 regression evidence additions
 - C06/C08/C11/F13/F18: store test signed pending placement → restart → undo/redo → backup/restore retains source bytes and prior items; controller test on expanded board checks held size based on 340-point basis and final logical center maps back to preview. UI test actual existing photo journal opens editable, zooms out, fits, returns to original twice and retains zoom; captures simulator attachment. Synthetic photo fixture; no claim of native Vision/real finger motion or viewport pixel parity. New cumulative CI pending.
+
+### E-20261204-01 — P0 anchor/rebase, transform and capture safety
+- Latest bf4560e CI 47140443925 reported failure; job 144374144520 cancelled, log endpoint BlobNotFound, no readable build/test proof. Do not infer compile failure. Configure no cancellation of active job on next push and upload raw xcodebuild log/summary even on failure. Native CI still required.
+- C06/C09/C11/C13/F13/Q02/Q06: same logical anchor drives scroll rebase for pinch, zoom and extension; coalesce offset correction and clamp to current viewport; fit cancels queued rebases. MagnifyGesture start anchor compensates center during scale+rotation, retain last component on finger release and reset cancelled session, still requires native pinch/re-grab evidence (rotation-only remains center based). Bounded nearest-first free placement in signed canvas; no search proportional to board size. Capture release records final finger and requires movement after crossing photo boundary; source image gets scoped motion while destination frame remains stable. Tests for geometry, anchored rotation, signed placement and stationary release. No claim of real-device or full CI success. P0 first; visual, Q07/Q08 and A gates remain open.

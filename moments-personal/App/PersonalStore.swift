@@ -330,7 +330,7 @@ struct PersonalPage: Codable, Equatable {
 
     func freePosition(for layer: PersonalLayer, near: LayerPoint = .center) -> LayerPoint {
         let bounds = layer.rotatedSize(layer.logicalSize())
-        let halfW = min(170, Double(bounds.width) / 2 + 5)
+        let halfW = Double(bounds.width) / 2 + 5
         let halfH = Double(bounds.height) / 2 + 5
         let occupied = items.map { item -> CGRect in
             let size = item.rotatedSize(item.logicalSize())
@@ -338,26 +338,43 @@ struct PersonalPage: Codable, Equatable {
                           y: item.at.y * 340 - Double(size.height) / 2 - 5,
                           width: Double(size.width) + 10, height: Double(size.height) + 10)
         }
+        let extent = PaperBoardGeometry.extent(items)
+        let extended = near.x < 0 || near.x > 1 || near.y < 0 ||
+                       extent.minX < 0 || extent.maxX > 340 || extent.minY < 0
+        let minX = extended ? max(-340_000 + halfW, min(extent.minX, near.x * 340 - 340)) : halfW
+        let maxX = extended ? min(340_000 - halfW, max(extent.maxX, near.x * 340 + 340)) : max(halfW, 340 - halfW)
+        let minY = extended ? max(-340_000 + halfH, min(extent.minY, near.y * 340 - 340)) : halfH
+        let maxY = min(340_000 - halfH, max(extent.maxY, near.y * 340 + 340))
         func available(_ x: Double, _ y: Double) -> Bool {
-            guard x >= halfW, x <= 340-halfW, y >= halfH else { return false }
+            guard x >= minX, x <= maxX, y >= minY, y <= maxY else { return false }
             let frame = CGRect(x: x-halfW, y: y-halfH, width: halfW*2, height: halfH*2)
             return !occupied.contains { $0.intersects(frame) }
         }
-        let centerX = min(340-halfW, max(halfW, near.x*340))
-        let centerY = max(halfH, near.y*340)
+        let centerX = min(maxX, max(minX, near.x*340))
+        let centerY = min(maxY, max(minY, near.y*340))
         if available(centerX, centerY) { return LayerPoint(x: centerX/340, y: centerY/340) }
-        let lower = max(halfH, centerY-320)
-        let upper = max(lower, min(paperHeight-halfH, centerY+320))
-        let xs = stride(from: halfW, through: max(halfW, 340-halfW), by: 28.0)
-        var points: [CGPoint] = []
-        for row in stride(from: lower, through: upper, by: 28.0) {
-            for col in xs { points.append(CGPoint(x: col, y: row)) }
+        // Bounded nearest-first search independent of total board size.
+        // A distant object must not produce an enormous candidate grid.
+        for ring in 1...12 {
+            let offset = Double(ring) * 28
+            var candidates: [CGPoint] = []
+            for i in -ring...ring {
+                let step = Double(i) * 28
+                candidates.append(CGPoint(x: centerX + step, y: centerY - offset))
+                candidates.append(CGPoint(x: centerX + step, y: centerY + offset))
+                if abs(i) < ring {
+                    candidates.append(CGPoint(x: centerX - offset, y: centerY + step))
+                    candidates.append(CGPoint(x: centerX + offset, y: centerY + step))
+                }
+            }
+            candidates.sort { hypot($0.x-centerX, $0.y-centerY) < hypot($1.x-centerX, $1.y-centerY) }
+            if let p = candidates.first(where: { available($0.x, $0.y) }) {
+                return LayerPoint(x: p.x/340, y: p.y/340)
+            }
         }
-        points.sort { hypot($0.x-centerX, $0.y-centerY) < hypot($1.x-centerX, $1.y-centerY) }
-        if let p = points.first(where: { available($0.x, $0.y) }) {
-            return LayerPoint(x: p.x/340, y: p.y/340)
-        }
-        return nextPosition(size: bounds)
+        let bottom = occupied.map(\.maxY).max() ?? 0
+        return LayerPoint(x: PaperBoardGeometry.clamp(centerX/340),
+                          y: PaperBoardGeometry.clamp((bottom + halfH + 18)/340))
     }
 
     private static func stableID(_ input: String) -> UUID {

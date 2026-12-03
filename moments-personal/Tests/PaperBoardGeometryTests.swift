@@ -3,6 +3,39 @@ import UIKit
 @testable import MomentsPersonal
 
 final class PaperBoardGeometryTests: XCTestCase {
+    func testScrollRebaseKeepsLogicalPointDuringZoomAndExpansion() {
+        let old = PaperBoardGeometry(extent: .init(x: 0, y: 0, width: 340, height: 680), unit: 1)
+        let next = PaperBoardGeometry(extent: .init(x: -340, y: -170, width: 1020, height: 850), unit: 1.7)
+        let point = LayerPoint(x: 0.3, y: 0.8)
+        let delta = old.scrollDelta(to: next, keeping: point)
+        XCTAssertEqual(next.local(point).x - delta.x, old.local(point).x, accuracy: 0.000001)
+        XCTAssertEqual(next.local(point).y - delta.y, old.local(point).y, accuracy: 0.000001)
+    }
+
+    func testPinchRotateCompensatesAroundGrabbedAnchor() {
+        let center = CGPoint(x: 100, y: 100), anchor = CGPoint(x: 130, y: 100)
+        let scaled = PaperBoardGeometry.anchoredTranslation(center: center, anchor: anchor, scale: 2,
+                                                             radians: 0, drag: .zero)
+        XCTAssertEqual(scaled.width, -30, accuracy: 0.000001)
+        XCTAssertEqual(scaled.height, 0, accuracy: 0.000001)
+        let rotated = PaperBoardGeometry.anchoredTranslation(center: center, anchor: anchor, scale: 1,
+                                                              radians: .pi / 2, drag: CGSize(width: 10, height: 20))
+        XCTAssertEqual(rotated.width, 40, accuracy: 0.000001)
+        XCTAssertEqual(rotated.height, -10, accuracy: 0.000001)
+    }
+
+    func testSignedFreePositionAvoidsExistingObject() {
+        let layer = PersonalLayer(sticker: "", at: LayerPoint(x: -2, y: -1))
+        var page = PersonalPage()
+        page.items = [layer]
+        let next = page.freePosition(for: layer, near: layer.at)
+        let bounds = layer.logicalSize()
+        let a = CGRect(x: layer.at.x * 340 - bounds.width / 2, y: layer.at.y * 340 - bounds.height / 2, width: bounds.width, height: bounds.height)
+        let b = CGRect(x: next.x * 340 - bounds.width / 2, y: next.y * 340 - bounds.height / 2, width: bounds.width, height: bounds.height)
+        XCTAssertFalse(a.intersects(b))
+        XCTAssertLessThan(next.x, 0)
+    }
+
     func testExpansionAndZoomNeverChangeStoredPoint() {
         let original = LayerPoint(x: 0.25, y: 0.6)
         let a = PaperBoardGeometry(extent: .init(x: 0, y: 0, width: 340, height: 340), unit: 1)
