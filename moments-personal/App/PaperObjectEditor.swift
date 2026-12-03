@@ -3,8 +3,7 @@ import UIKit
 
 extension PersonalLayer {
     func noteFont(size: CGFloat) -> Font {
-        let design: Font.Design = (typeface ?? .system) == .serif ? .serif : (typeface ?? .system) == .mono ? .monospaced : .default
-        return .system(size: size, weight: bold == true ? .semibold : .regular, design: design)
+        Font(JournalTextMetrics.font(size: size, typeface: typeface ?? .system, bold: bold == true))
     }
 
     var noteColor: Color {

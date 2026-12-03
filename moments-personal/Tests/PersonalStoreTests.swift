@@ -500,6 +500,27 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.page(day).items.first?.content, "New text")
     }
 
+    func testTextMeasurementUsesGlyphsAndPreservesRotatedTopAnchor() throws {
+        let narrow = JournalTextMetrics.height(text: String(repeating: "i", count: 80), width: 140,
+                                                size: 18, typeface: .system, bold: false)
+        let wide = JournalTextMetrics.height(text: String(repeating: "W", count: 80), width: 140,
+                                              size: 18, typeface: .system, bold: false)
+        XCTAssertGreaterThan(wide, narrow)
+        let one = JournalTextMetrics.height(text: "你好，世界", width: 140, size: 18, typeface: .system, bold: false)
+        let lines = JournalTextMetrics.height(text: "你好，世界\n第二行\n", width: 140, size: 18, typeface: .system, bold: false)
+        XCTAssertGreaterThan(lines, one)
+        var layer = PersonalLayer(sticker: "", at: .center, kind: .text)
+        layer.content = "Hello"; layer.angle = 37; layer.textWidth = 140
+        func top(_ item: PersonalLayer) -> CGPoint {
+            let h = item.logicalSize().height / 2
+            let a = item.angle * .pi / 180
+            return CGPoint(x: item.at.x * 340 + h * sin(a), y: item.at.y * 340 - h * cos(a))
+        }
+        let revised = layer.reflowingText(String(repeating: "中文 English ", count: 25))
+        XCTAssertEqual(top(layer).x, top(revised).x, accuracy: 0.001)
+        XCTAssertEqual(top(layer).y, top(revised).y, accuracy: 0.001)
+    }
+
     func testTextReflowKeepsTopAndWidthHandleKeepsLeadingCorner() throws {
         var layer = PersonalLayer(sticker: "", at: .center, kind: .text)
         layer.content = "First"

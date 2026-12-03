@@ -179,12 +179,9 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
             return CGSize(width: (width + 2 * pad.side) * displayScale,
                           height: (height + pad.side + pad.bottom) * displayScale)
         case .text:
-            let width = noteWidth
-            let capacity = max(1, Int(width / (noteSize * 0.84)))
-            let lines = (content ?? "").split(separator: "\n", omittingEmptySubsequences: false)
-                .reduce(0) { total, line in total + max(1, Int(ceil(Double(line.count) / Double(capacity)))) }
-            return CGSize(width: width * displayScale,
-                          height: max(40, Double(lines) * noteSize * 1.48 + 12) * displayScale)
+            let height = JournalTextMetrics.height(text: content ?? "", width: noteWidth, size: noteSize,
+                                                  typeface: typeface ?? .system, bold: bold == true)
+            return CGSize(width: noteWidth * displayScale, height: height * displayScale)
         }
     }
 
@@ -193,7 +190,10 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     func reflowingText(_ value: String) -> PersonalLayer {
         var next = self
         next.content = value
-        next.at.y += Double(next.logicalSize().height - logicalSize().height) / 680
+        let dy = Double(next.logicalSize().height - logicalSize().height) / 680
+        let radians = angle * .pi / 180
+        next.at.x = PaperBoardGeometry.clamp(at.x - dy * sin(radians))
+        next.at.y = PaperBoardGeometry.clamp(at.y + dy * cos(radians))
         return next
     }
 
@@ -204,8 +204,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         let dx = Double(after.width - before.width) / 2
         let dy = Double(after.height - before.height) / 2
         let radians = angle * .pi / 180
-        next.at.x += (dx * cos(radians) - dy * sin(radians)) / 340
-        next.at.y += (dx * sin(radians) + dy * cos(radians)) / 340
+        next.at.x = PaperBoardGeometry.clamp(at.x + (dx * cos(radians) - dy * sin(radians)) / 340)
+        next.at.y = PaperBoardGeometry.clamp(at.y + (dx * sin(radians) + dy * cos(radians)) / 340)
         return next
     }
 
@@ -271,9 +271,7 @@ struct PersonalPage: Codable, Equatable {
             if let i = items.firstIndex(where: \.isPrimary) {
                 if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { items.remove(at: i) }
                 else {
-                    let oldHeight = items[i].logicalSize().height
-                    items[i].content = newValue
-                    items[i].at.y += Double(items[i].logicalSize().height - oldHeight) / 680
+                    items[i] = items[i].reflowingText(newValue)
                 }
             } else if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 var item = PersonalLayer(id: Self.stableID("primary"), sticker: "", at: .center)
