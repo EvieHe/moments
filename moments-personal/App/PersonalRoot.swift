@@ -50,6 +50,7 @@ struct PersonalRoot: View {
     @State private var liveRotation: Angle = .zero
     @State private var activeAlignment = PaperAlignment.Result()
     @State private var transformOwner: UUID?
+    @State private var alignmentPeers: [CGRect] = []
     @State private var paperPreview: PaperFinish?
     @State private var stickerStyle = false
     @State private var objectStyle = false
@@ -1060,6 +1061,13 @@ struct PersonalRoot: View {
                     resetTransform()
                     transformOwner = layer.id
                     selection = layer.id
+                    alignmentPeers = store.displayPage(day).items.filter { $0.id != layer.id }.map { item -> CGRect in
+                        let imageAspect = item.isText ? 1 : store.image(item.sticker).map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+                        let bounds = item.rotatedSize(item.logicalSize(aspect: imageAspect))
+                        return CGRect(x: item.at.x * size.width - bounds.width * unit / 2,
+                                      y: item.at.y * size.width - bounds.height * unit / 2,
+                                      width: bounds.width * unit, height: bounds.height * unit)
+                    }
                 }
                 let raw = value.first?.first?.translation ?? .zero
                 liveScale = min(2.5 / layer.displayScale, max(0.25 / layer.displayScale, value.first?.second ?? 1))
@@ -1067,17 +1075,11 @@ struct PersonalRoot: View {
                 // Alignment is only for translation. Do not snap a pinch
                 // or rotation to a moving edge while it is being changed.
                 if abs(liveScale - 1) < 0.001 && abs(liveRotation.degrees) < 0.1 {
-                    let rect = CGRect(x: center.x + raw.width - stamp.width / 2,
-                                      y: center.y + raw.height - stamp.height / 2,
-                                      width: stamp.width, height: stamp.height)
-                    let peers = store.displayPage(day).items.filter { $0.id != layer.id }.map { item -> CGRect in
-                        let imageAspect = item.isText ? 1 : store.image(item.sticker).map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
-                        let bounds = item.rotatedSize(item.logicalSize(aspect: imageAspect))
-                        return CGRect(x: item.at.x * size.width - bounds.width * unit / 2,
-                                      y: item.at.y * size.width - bounds.height * unit / 2,
+                    let bounds = layer.rotatedSize(logical)
+                    let rect = CGRect(x: center.x + raw.width - bounds.width * unit / 2,
+                                      y: center.y + raw.height - bounds.height * unit / 2,
                                       width: bounds.width * unit, height: bounds.height * unit)
-                    }
-                    let result = PaperAlignment.resolve(rect: rect, paper: CGRect(origin: .zero, size: size), peers: peers, previous: activeAlignment)
+                    let result = PaperAlignment.resolve(rect: rect, paper: CGRect(origin: .zero, size: size), peers: alignmentPeers, previous: activeAlignment)
                     if result.entersGuide(from: activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
                     activeAlignment = result
                     move = CGSize(width: raw.width + result.dx, height: raw.height + result.dy)
@@ -1129,7 +1131,7 @@ struct PersonalRoot: View {
 
     private func resetTransform() {
         move = .zero; liveScale = 1; liveRotation = .zero
-        activeAlignment = .init(); transformOwner = nil
+        activeAlignment = .init(); transformOwner = nil; alignmentPeers = []
     }
 
     private func commitTransform(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint) {

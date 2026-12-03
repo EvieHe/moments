@@ -27,9 +27,9 @@
 | F05 | 5.2b | 五种真实 alpha 轮廓、宽度、阴影、独立实例样式，编辑实际纸面实时预览、取消精确还原 | 同素材两个实例对照；预览/应用/取消/重启；透明孔洞和边缘截图 | S/U/V | P | B0部分覆盖 |
 | F06 | 5.2c | 图层前移/后移/置顶/置底，复制、删除、撤销、锁定解锁、更多或双击打开原图 | 每种动作在真实入口执行，核对顺序/几何/媒体保留 | S/U | P | — |
 | F07 | 5.3a | 相机与相册直接入口，单图预览可保存/长按取贴，多图导入自动排版；加载、拒绝授权、取消和错误可恢复 | 单/多图和取消路径；无重复保存；系统相册/相机权限另验 | U/S/D | P | — |
-| F08 | 5.3b | 原始/白边/拍立得/圆角，非破坏裁剪，直接裁剪控制点及数值替代；替换保留位置/旋转/缩放；原图可读，删除照片不损害贴纸 | 图片尺寸比例/原始 digest、裁剪取消/应用、替换及重启；同源依赖保留 | S/U/V | P | B0部分覆盖 |
+| F08 | 5.3b | 原始/白边/拍立得/圆角，非破坏裁剪，直接裁剪控制点及数值替代；替换保留位置/旋转/缩放；原图可读，删除照片不损害贴纸 | 图片尺寸比例/原始 digest、裁剪取消/应用、替换及重启；同源依赖保留 | S/U/V | P | E-20261203-02（待CI） |
 | F09 | 5.4a | 首条文字点纸面即写，独立文字块双击原地编辑；字体、字号、颜色、粗细、对齐、宽度；侧边控制点调整宽度并换行；清空不留空对象 | 中英长文本、换行、键盘、四种宽度、样式和撤销；阅读/导出一致 | S/U/V | P | B0部分覆盖 |
-| F10 | 5.5 | 视觉纸材选择、实际纸面实时预览，取消/撤销可还原；默认纸材与全局主题独立 | 三纸材×三主题，切换/取消/重启，新旧页相互独立 | S/U/V | P | E-20261203-01（待CI） |
+| F10 | 5.5 | 视觉纸材选择、实际纸面实时预览，取消/撤销可还原；默认纸材与全局主题独立 | 三纸材×三主题，切换/取消/重启，新旧页相互独立 | S/U/V | P | E-20261203-02（待CI） |
 | F11 | 6a,6b | 真实 Vision 取贴、450ms 左右长按、跨边缘同指连续落贴；跨日悬停/第二指/月份选择，原图可反复返回，区分来源/入口/目标日期 | C02-C08逐项；真实图片、跨日重复、原图保留 | C/S/U/D | P | — |
 | F12 | 6c | 无主体/离开/取消/后台/无效落点不写；稳定 pending ID、重试/丢弃、进程死亡恢复；不可写 sidecar 时明确仅会话恢复 | 注入写入失败、恢复重试两次、取消及重启，无重复记录 | S/C/U/D | P | — |
 | F13 | 7a,7b | 点/双击/长按菜单/拖动/双指变换/控制点、空白滚动与纸面缩放、阅读相邻页、键盘和无障碍替代；冲突有唯一所有者 | 核心交互 C09-C12；无误触、退出可逆、语音辅助 | C/U/D | P | — |
@@ -52,10 +52,10 @@
 | C07 | E2,M13 | 松手后自然贴合纸面（微小缩放/阴影收敛），稳定选中，工具栏不盖手指；成功仅在持久化完成后；慢保存显 pending，错误可重试/丢弃 | 同一落点几何、事务、失败注入、动画重入，检查无双写 | C/S/U/V/D | P | — |
 | C08 | E2 | 角落原图保留并返回同一来源；连续20次取贴/回原图/跨日放置，分析可复用，不反复打开 picker；退出恢复上下文 | 20次循环、取消、进程重启后按来源恢复；记录重复/丢失次数=0 | C/U/V/D | P | — |
 | C09 | E3,M10 | 单指直接移动，双指以指间中心缩放/旋转，稳定对象 ID；一指先松/重新抓取/中断，最终只提交一次；锁定不可变形 | UIKit 与 SwiftUI17+ 技术 spike 对比；坐标/次数断言及真实多指 | C/S/U/D | P | — |
-| C10 | E3,M11 | 靠近纸面中心/边缘/其他物件时轻量对齐线，初始吸附5pt、脱离9pt；只在进入吸附时反馈一次；可自由脱离 | 吸附阈值/迟滞/多候选/快速离开，无强制网格或反复振动 | C/V/D | P | E-20261203-01（待CI） |
+| C10 | E3,M11 | 靠近纸面中心/边缘/其他物件时轻量对齐线，初始吸附5pt、脱离9pt；只在进入吸附时反馈一次；可自由脱离 | 吸附阈值/迟滞/多候选/快速离开，无强制网格或反复振动 | C/V/D | P | E-20261203-02（待CI） |
 | C11 | E3,7a | 空白单指滚动、空白双指纸面缩放，物件优先，取贴优先，边缘返回不冲突；锁定仍可选中 | 手势所有权矩阵，模拟器状态/真实双指；滚动与坐标一致 | C/U/D | N | — |
 | C12 | E3 | 选中/取消工具栏占位固定；8–10pt视觉控制点与合理44pt触摸区不重叠；小对象可用；文字宽度与缩放区别 | 最小对象、320pt、旋转、小手柄、键盘；所有已约定动作仍可达 | U/V/D | P | — |
-| C13 | E3 | 单图/多图/多贴纸自动找空白；按照片比例一列/两列，保留既有物件，必要时延长纸面并滚到新对象；不强制模板 | 1/2/12张不同纵横比、已有长文本/对象和长纸；确定性/无无意重叠 | S/U/V | P | — |
+| C13 | E3 | 单图/多图/多贴纸自动找空白；按照片比例一列/两列，保留既有物件，必要时延长纸面并滚到新对象；不强制模板 | 1/2/12张不同纵横比、已有长文本/对象和长纸；确定性/无无意重叠 | S/U/V | P | E-20261203-02（待CI） |
 
 ## 3. 全局动效（M）
 
@@ -71,7 +71,7 @@
 | M08 | M08 | 主体识别与拿起局部动效；原色和轮廓保留；同指抓取 | C02图像/录屏/事件证据 | C/V/D | P | — |
 | M09 | M09,M09a | 跨边缘、目标日历、悬停打开、进入纸面、返回原图均可中断可反向；单一持有对象不闪烁 | C03-C08、M09a事件与实体手感；录屏 | C/U/V/D | P | E-20261203-01（待CI） |
 | M10 | M10 | 拖动/缩放/旋转无插值滞后，松手从当前速度自然收敛（必要时），不会惯性漂移 | C09-C11、预览与持久化坐标、连续录屏 | C/V/D | P | — |
-| M11 | M11 | 选择边界/控制点局部出现，工具栏不变高；对齐反馈克制 | C10/C12，不触发全纸面布局或重复震动 | U/V/D | P | E-20261203-01（待CI） |
+| M11 | M11 | 选择边界/控制点局部出现，工具栏不变高；对齐反馈克制 | C10/C12，不触发全纸面布局或重复震动 | U/V/D | P | E-20261203-02（待CI） |
 | M12 | M12 | 托盘、样式、纸材面板跟手展开/折叠/关闭；释放速度决定收敛，取消还原；拖素材与拖面板不冲突 | 面板从中到大、下拉关闭、反向取消；20次，托盘滚动恢复 | U/V/D | P | — |
 | M13 | M13 | 落贴/新增/复制/删除/撤销/重做局部动效，位置准确；不重排无关内容，不提前成功 | C07/F06/F18，操作后立即反向；事务次数与视觉 | S/U/V/D | P | — |
 | M14 | M14 | 阅读相邻日期跟手横向翻阅，未完成拖动可取消，无阅读/编辑/照片缩放冲突 | 首末日期、反向取消、长页纵滚 | U/V/D | P | — |
@@ -145,3 +145,6 @@
 ### E-20261203-01 — single overlay / alignment / paper preview
 - IDs F10/C03/C06/C10/M09/M11/Q01. Design: replace conditional pair of held images with one stable root overlay, project actual landing from same controller math, no implicit animation on overlay. Do not change durable command. Introduce screen-point edge/center matching (5pt acquisition/9pt release, one haptic on new guide); initially only translation, not pinch/rotation. Stable object owner until normal gesture end; reset on route/background. Actual paper preview uses transient state; Apply writes once, Cancel/dismiss clears; no data change during preview. Keep current toolbar and sheet style.
 - Implementation plus new geometry and alignment tests; CI pending. Source reverse, fresh-layout generation, actual velocity/centroid/gesture cancellation, high-frequency isolation, visual screenshots, haptics and paper chooser UI tests remain open. No row closed. Alignment candidate computation still on main; profile and avoid decoding peer images in drag path next.
+
+### E-20261203-02 — crop handles, photo rows, cached guides and paper UI regression
+- IDs F08/F10/C10/C13/M11. Direct crop normalized against unmodified original: four corners and translation, clamp minimum and opposite edge, keep sliders. Style draft only persists on Apply. Multi-photo portrait/square pairs use deterministic equal-top two-column layout; landscape/single remains centered; existing objects untouched; atomic batch and dedup preserved. Alignment candidates frozen at gesture start and use rotated bounds (not per-frame image read); corrected peer test fixture to avoid nearer center candidate. Added crop geometry, multi-photo row/undo/restart, theme/paper/undo store tests and normal-entry paper choice preview/cancel/apply/undo/restart UI test. CI pending. Photo style actual-paper live preview, all aspect mixes/12 photos and direct touch/visual inspection not closed.

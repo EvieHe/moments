@@ -19,7 +19,7 @@ final class PaperAlignmentTests: XCTestCase {
     func testPeerEdgesAndFreePlacement() {
         let paper = CGRect(x: 0, y: 0, width: 320, height: 600)
         let peer = CGRect(x: 80, y: 100, width: 50, height: 60)
-        let rect = CGRect(x: 83, y: 164, width: 42, height: 44)
+        let rect = CGRect(x: 83, y: 164, width: 50, height: 44)
         let result = PaperAlignment.resolve(rect: rect, paper: paper, peers: [peer])
         XCTAssertEqual(result.x?.guide, 80)
         XCTAssertEqual(result.dx, -3)

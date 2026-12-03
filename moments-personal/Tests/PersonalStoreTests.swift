@@ -402,6 +402,85 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(dest.page(day).layers, [sticker])
     }
 
+    func testDirectCropGeometryClampsAndKeepsOppositeCorner() throws {
+        let crop = PhotoCrop(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
+        let resized = crop.resizing(.topLeft, dx: 0.15, dy: -0.4)
+        XCTAssertTrue(resized.valid)
+        XCTAssertEqual(resized.x + resized.width, 0.8, accuracy: 0.00001)
+        XCTAssertEqual(resized.y + resized.height, 0.8, accuracy: 0.00001)
+        XCTAssertEqual(resized.y, 0)
+        let tiny = crop.resizing(.bottomRight, dx: -2, dy: -2)
+        XCTAssertTrue(tiny.valid)
+        XCTAssertEqual(tiny.width, 0.1, accuracy: 0.00001)
+        XCTAssertEqual(tiny.height, 0.1, accuracy: 0.00001)
+        let shifted = crop.translated(dx: 1, dy: -1)
+        XCTAssertTrue(shifted.valid)
+        XCTAssertEqual(shifted.x, 0.4, accuracy: 0.00001)
+        XCTAssertEqual(shifted.y, 0)
+        XCTAssertEqual(shifted.width, crop.width)
+    }
+
+    func testMultiPhotoRowsKeepPriorContentAndRestoreExactly() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        try store.draft("Existing note", day: day)
+        try store.finish(day)
+        let existing = store.page(day).items
+        func image(_ color: UIColor, _ size: CGSize) throws -> Data {
+            let bitmap = UIGraphicsImageRenderer(size: size).image { context in
+                color.setFill(); context.cgContext.fill(CGRect(origin: .zero, size: size))
+            }
+            return try XCTUnwrap(bitmap.pngData())
+        }
+        let photos = try [image(.red, CGSize(width: 90, height: 120)),
+                          image(.blue, CGSize(width: 80, height: 110)),
+                          image(.green, CGSize(width: 160, height: 90))]
+        store.beginHistory()
+        let added = try store.keepPhotos(photos, day: day)
+        XCTAssertEqual(added.count, 3)
+        XCTAssertEqual(Array(store.page(day).items.prefix(existing.count)), existing)
+        XCTAssertLessThan(added[0].at.x, 0.5)
+        XCTAssertGreaterThan(added[1].at.x, 0.5)
+        XCTAssertEqual(added[2].at.x, 0.5)
+        func bounds(_ item: PersonalLayer) -> CGRect {
+            let size = item.logicalSize()
+            return CGRect(x: item.at.x * 340 - size.width / 2, y: item.at.y * 340 - size.height / 2,
+                          width: size.width, height: size.height)
+        }
+        for i in added.indices {
+            for j in added.indices where j > i { XCTAssertFalse(bounds(added[i]).intersects(bounds(added[j]))) }
+            for prior in existing { XCTAssertFalse(bounds(added[i]).intersects(bounds(prior))) }
+            XCTAssertEqual(store.bytes(added[i].sticker), photos[i])
+        }
+        XCTAssertEqual(PersonalStore(root: root).page(day).items, existing + added)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day).items, existing)
+        try store.redoEdit()
+        XCTAssertEqual(store.page(day).items, existing + added)
+    }
+
+    func testPaperChoiceIsIndependentFromThemeAndUndoable() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today, past = "2024-10-05"
+        try store.draft("Existing", day: past); try store.finish(past)
+        try store.defaultPaper(.rough)
+        try store.draft("Today", day: day); try store.finish(day)
+        XCTAssertEqual(store.page(day).finish, .rough)
+        XCTAssertEqual(store.page(past).finish, .fine)
+        try store.theme(.moss)
+        store.beginHistory()
+        try store.paper(.frosted, day: day)
+        XCTAssertEqual(store.page(day).finish, .frosted)
+        XCTAssertEqual(store.notebook.theme, .moss)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day).finish, .rough)
+        try store.redoEdit()
+        XCTAssertEqual(PersonalStore(root: root).page(day).finish, .frosted)
+        XCTAssertEqual(store.page(past).finish, .fine)
+    }
+
     func testLegacyPhotoGeometryKeepsOriginalAspectAndBytes() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

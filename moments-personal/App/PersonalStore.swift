@@ -88,6 +88,27 @@ struct PhotoCrop: Codable, Equatable {
     var y: Double = 0
     var width: Double = 1
     var height: Double = 1
+    enum Corner: CaseIterable { case topLeft, topRight, bottomLeft, bottomRight }
+
+    func resizing(_ corner: Corner, dx: Double, dy: Double) -> PhotoCrop {
+        guard valid, dx.isFinite, dy.isFinite else { return self }
+        let left = corner == .topLeft || corner == .bottomLeft
+        let top = corner == .topLeft || corner == .topRight
+        let x1 = left ? max(0, min(x + width - 0.1, x + dx)) : x
+        let x2 = left ? x + width : min(1, max(x + 0.1, x + width + dx))
+        let y1 = top ? max(0, min(y + height - 0.1, y + dy)) : y
+        let y2 = top ? y + height : min(1, max(y + 0.1, y + height + dy))
+        // Round minimum-size boundary to avoid binary rounding below 0.1.
+        return PhotoCrop(x: x1, y: y1, width: max(0.1, x2 - x1), height: max(0.1, y2 - y1))
+    }
+
+    func translated(dx: Double, dy: Double) -> PhotoCrop {
+        guard valid, dx.isFinite, dy.isFinite else { return self }
+        return PhotoCrop(x: min(max(0, x + dx), max(0, 1 - width)),
+                         y: min(max(0, y + dy), max(0, 1 - height)),
+                         width: width, height: height)
+    }
+
     var valid: Bool {
         [x, y, width, height].allSatisfy(\.isFinite) &&
         x >= 0 && y >= 0 && width >= 0.1 && height >= 0.1 &&
@@ -688,13 +709,39 @@ final class PersonalStore: ObservableObject {
         var added: [PersonalLayer] = []
         try write {
             var page = Self.openPage(day, in: $0)
-            for (key, aspect) in staged where !page.photos.contains(key) {
+            var seen = Set(page.photos)
+            var incoming: [PersonalLayer] = []
+            for (key, aspect) in staged where seen.insert(key).inserted {
                 var object = PersonalLayer(sticker: key, at: .center)
                 object.kind = .photo
                 object.photoAspect = aspect
-                object.at = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
-                page.items.append(object)
-                added.append(object)
+                incoming.append(object)
+            }
+            var index = 0
+            while index < incoming.count {
+                var first = incoming[index]
+                if index + 1 < incoming.count,
+                   (first.photoAspect ?? 1) <= 1.05,
+                   (incoming[index + 1].photoAspect ?? 1) <= 1.05 {
+                    var second = incoming[index + 1]
+                    // Two-column portrait/square row, equal top edge,
+                    // 16pt center gutter and at least 16pt outer margins.
+                    first.scale = min(1, 146 / Double(first.logicalSize().width))
+                    second.scale = min(1, 146 / Double(second.logicalSize().width))
+                    let one = first.logicalSize(), two = second.logicalSize()
+                    let start = page.nextPosition(size: one, topIfEmpty: true)
+                    let top = start.y * 340 - Double(one.height) / 2
+                    first.at = LayerPoint(x: 89.0 / 340, y: start.y)
+                    second.at = LayerPoint(x: 251.0 / 340, y: (top + Double(two.height) / 2) / 340)
+                    page.items.append(contentsOf: [first, second])
+                    added.append(contentsOf: [first, second])
+                    index += 2
+                } else {
+                    first.at = page.nextPosition(size: first.logicalSize(), topIfEmpty: true)
+                    page.items.append(first)
+                    added.append(first)
+                    index += 1
+                }
             }
             try Self.save(page, day: day, in: &$0)
         }

@@ -230,6 +230,51 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPaperPreviewCancelApplyUndoAndRestart() throws {
+        continueAfterFailure = false
+        let run = UUID().uuidString
+        let app = app(run: run)
+        app.buttons["write-today"].tap()
+        let field = app.descendants(matching: .any)["journal-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("Paper test")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        let tool = app.buttons["Paper finish"]
+        tool.tap()
+        let rough = app.buttons["paper-Rough paper"]
+        let fine = app.buttons["paper-Fine paper"]
+        XCTAssertTrue(rough.waitForExistence(timeout: 5))
+        XCTAssertTrue(fine.isSelected)
+        rough.tap()
+        XCTAssertTrue(rough.isSelected)
+        captureScreenshot(app, name: "Paper-live-preview")
+        app.buttons["Cancel"].tap()
+        tool.tap()
+        XCTAssertTrue(fine.waitForExistence(timeout: 5))
+        XCTAssertTrue(fine.isSelected)
+        rough.tap()
+        app.buttons["Apply"].tap()
+        tool.tap()
+        XCTAssertTrue(rough.waitForExistence(timeout: 5))
+        XCTAssertTrue(rough.isSelected)
+        app.buttons["Cancel"].tap()
+        app.buttons["Undo edit"].tap()
+        tool.tap()
+        XCTAssertTrue(fine.waitForExistence(timeout: 5))
+        XCTAssertTrue(fine.isSelected)
+        app.buttons["Cancel"].tap()
+        app.buttons["Redo edit"].tap()
+        app.buttons["journal-done"].tap()
+        app.terminate()
+        let reopened = self.app(run: run)
+        reopened.buttons["write-today"].tap()
+        reopened.buttons["Paper finish"].tap()
+        XCTAssertTrue(reopened.buttons["paper-Rough paper"].waitForExistence(timeout: 5))
+        XCTAssertTrue(reopened.buttons["paper-Rough paper"].isSelected)
+    }
+
+    @MainActor
     func testPhotoReaderPreviewAndStyleCancelPreserveOriginal() throws {
         continueAfterFailure = false
         let run = UUID().uuidString

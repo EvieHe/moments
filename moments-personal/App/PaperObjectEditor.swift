@@ -115,6 +115,8 @@ struct PaperObjectEditor: View {
                                       paddingScale: previewScale * layer.displayScale)
                             .frame(width: logical.width * previewScale, height: logical.height * previewScale)
                             .frame(maxWidth: .infinity)
+                        PhotoCropHandles(image: image, crop: Binding(get: { layer.normalizedCrop }, set: { layer.crop = $0 }))
+                            .frame(height: 200)
                         Picker("Frame", selection: Binding(get: { layer.photoFrame ?? .original }, set: { layer.photoFrame = $0 })) {
                             ForEach(PhotoFrameStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.accessibilityIdentifier("photo-frame")
@@ -182,5 +184,64 @@ struct JournalReadingPhotoView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+}
+
+/// Edit normalized crop against the original photograph, not a stretched
+/// cropped preview. The existing sliders remain accessible alternatives.
+private struct PhotoCropHandles: View {
+    let image: UIImage
+    @Binding var crop: PhotoCrop
+    @State private var gestureStart: PhotoCrop?
+    @Namespace private var cropSpace
+
+    var body: some View {
+        GeometryReader { geometry in
+            let ratio = image.size.width / max(1, image.size.height)
+            let width = min(geometry.size.width, geometry.size.height * ratio)
+            let height = width / max(0.01, ratio)
+            let rect = CGRect(x: crop.x * width, y: crop.y * height,
+                              width: crop.width * width, height: crop.height * height)
+            ZStack(alignment: .topLeading) {
+                Image(uiImage: image).resizable().frame(width: width, height: height)
+                Path { path in
+                    path.addRect(CGRect(x: 0, y: 0, width: width, height: height))
+                    path.addRect(rect)
+                }.fill(.black.opacity(0.35), style: FillStyle(eoFill: true))
+                    .allowsHitTesting(false)
+                Rectangle().strokeBorder(.white, lineWidth: 1.5)
+                    .frame(width: rect.width, height: rect.height)
+                    .contentShape(Rectangle())
+                    .position(x: rect.midX, y: rect.midY)
+                    .gesture(DragGesture(coordinateSpace: .named(cropSpace))
+                        .onChanged { value in
+                            if gestureStart == nil { gestureStart = crop }
+                            guard let start = gestureStart else { return }
+                            crop = start.translated(dx: value.translation.width / max(1, width),
+                                                    dy: value.translation.height / max(1, height))
+                        }.onEnded { _ in gestureStart = nil })
+                ForEach(PhotoCrop.Corner.allCases.indices, id: \.self) { index in
+                    let corner = PhotoCrop.Corner.allCases[index]
+                    let left = corner == .topLeft || corner == .bottomLeft
+                    let top = corner == .topLeft || corner == .topRight
+                    Circle().fill(.white).overlay(Circle().strokeBorder(.black.opacity(0.3)))
+                        .frame(width: 10, height: 10)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                        .position(x: left ? rect.minX : rect.maxX, y: top ? rect.minY : rect.maxY)
+                        .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(cropSpace))
+                            .onChanged { value in
+                                if gestureStart == nil { gestureStart = crop }
+                                guard let start = gestureStart else { return }
+                                crop = start.resizing(corner, dx: value.translation.width / max(1, width),
+                                                      dy: value.translation.height / max(1, height))
+                            }.onEnded { _ in gestureStart = nil })
+                }
+            }
+            .frame(width: width, height: height)
+            .coordinateSpace(name: cropSpace)
+            .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+        }
+        .accessibilityHidden(true)
     }
 }
