@@ -369,6 +369,39 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(String(data: try Data(contentsOf: pdf).prefix(4), encoding: .ascii), "%PDF")
     }
 
+    func testArchiveRoundTripValidatesMediaAndRejectsCorruptionWithoutReplacingNotebook() throws {
+        let sourceRoot = directory(), destRoot = directory()
+        let file = directory().appendingPathExtension("momentsarchive")
+        defer {
+            try? FileManager.default.removeItem(at: sourceRoot); try? FileManager.default.removeItem(at: destRoot)
+            try? FileManager.default.removeItem(at: file)
+        }
+        let source = PersonalStore(root: sourceRoot), day = PersonalDay.today
+        try source.draft("Original", day: day)
+        let sticker = try source.place(png(.red), original: png(.brown), day: day, at: .center).layer
+        _ = try source.keepPhotos([png(.green), png(.blue)], day: day)
+        try source.deletePage(day)
+        let (snapshot, media) = try source.archiveSnapshot()
+        try PersonalArchive.export(snapshot, mediaDirectory: media, to: file)
+        let dest = PersonalStore(root: destRoot)
+        try dest.draft("Keep until verified", day: day)
+        let destMedia = destRoot.appendingPathComponent("Media")
+        guard case .archive(let restored) = try PersonalArchive.read(file, stagingIn: destMedia) else {
+            return XCTFail("Expected a framed archive")
+        }
+        try dest.commitArchive(restored)
+        XCTAssertEqual(dest.notebook, snapshot)
+        XCTAssertNotNil(dest.bytes(sticker.sticker))
+        let before = dest.notebook
+        var corrupted = try Data(contentsOf: file)
+        corrupted[corrupted.count-1] ^= 0xFF
+        try corrupted.write(to: file)
+        XCTAssertThrowsError(try PersonalArchive.read(file, stagingIn: destMedia))
+        XCTAssertEqual(dest.notebook, before)
+        try dest.restorePage(day)
+        XCTAssertEqual(dest.page(day).layers, [sticker])
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))

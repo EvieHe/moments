@@ -593,7 +593,7 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    private static func digest(_ data: Data) -> String {
+    nonisolated static func digest(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -940,7 +940,7 @@ final class PersonalStore: ObservableObject {
         return removed
     }
 
-    private static func referencedKeys(_ notebook: PersonalNotebook) -> Set<String> {
+    nonisolated static func referencedKeys(_ notebook: PersonalNotebook) -> Set<String> {
         var result = Set(notebook.stickers.keys)
         result.formUnion(notebook.stickers.values.compactMap(\.sourcePhoto))
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
@@ -961,34 +961,64 @@ final class PersonalStore: ObservableObject {
         return backup
     }
 
+    nonisolated static func validateNotebook(_ value: PersonalNotebook) throws {
+        let pages = Array(value.pages.values) + Array((value.deletedPages ?? [:]).values)
+        guard value.pages.keys.allSatisfy({ PersonalDay.date($0) != nil }),
+              value.drafts.keys.allSatisfy({ PersonalDay.date($0) != nil }),
+              (value.deletedPages ?? [:]).keys.allSatisfy({ PersonalDay.date($0) != nil }),
+              value.stickers.allSatisfy({ $0.key == $0.value.id }),
+              referencedKeys(value).allSatisfy({ $0.count == 64 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } })
+        else { throw PersonalStorageError.invalid }
+        for page in pages {
+            guard Set(page.items.map(\.id)).count == page.items.count,
+                  page.items.filter(\.isPrimary).count <= 1 else { throw PersonalStorageError.invalid }
+            for item in page.items {
+                guard item.at.x.isFinite, item.at.y.isFinite, item.angle.isFinite,
+                      (0...1).contains(item.at.x), (0...1000).contains(item.at.y),
+                      item.scale.map({ $0.isFinite && (0.25...2.5).contains($0) }) ?? true,
+                      item.edgeWidth.map({ $0.isFinite && (1...6).contains($0) }) ?? true,
+                      item.crop?.valid ?? true,
+                      item.photoAspect.map({ $0.isFinite && $0 > 0 }) ?? true,
+                      item.textWidth.map({ $0.isFinite && (70...320).contains($0) }) ?? true,
+                      item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true
+                else { throw PersonalStorageError.invalid }
+            }
+        }
+    }
+
+    func archiveSnapshot() throws -> (PersonalNotebook, URL) {
+        guard openingError == nil, pendingPlacement == nil else { throw PersonalStorageError.unavailable }
+        return (notebook, mediaDirectory)
+    }
+
+    func commitArchive(_ value: PersonalNotebook) throws {
+        guard pendingPlacement == nil else { throw PersonalStorageError.unavailable }
+        try Self.validateNotebook(value)
+        for key in Self.referencedKeys(value) {
+            guard FileManager.default.fileExists(atPath: mediaDirectory.appendingPathComponent(key).path) else {
+                throw PersonalStorageError.invalid
+            }
+        }
+        try JSONEncoder().encode(value).write(to: manifest, options: .atomic)
+        endHistory()
+        notebook = value
+        openingError = nil
+        cache.removeAllObjects()
+    }
+
     func restore(_ data: Data) throws {
-        guard data.count <= Self.backupLimit else { throw PersonalStorageError.invalid }
+        guard data.count <= Self.backupLimit, pendingPlacement == nil else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
-        let required = Self.referencedKeys(backup.notebook)
-        guard (1...2).contains(backup.version), required == Set(backup.media.keys),
-              backup.notebook.pages.keys.allSatisfy({ PersonalDay.date($0) != nil }),
-              backup.notebook.drafts.keys.allSatisfy({ PersonalDay.date($0) != nil }),
-              (backup.notebook.deletedPages ?? [:]).keys.allSatisfy({ PersonalDay.date($0) != nil }),
-              (Array(backup.notebook.pages.values) + Array((backup.notebook.deletedPages ?? [:]).values)).flatMap(\.items).allSatisfy({
-                  $0.at.x.isFinite && $0.at.y.isFinite && $0.angle.isFinite &&
-                  ($0.scale.map { $0.isFinite && (0.25...2.5).contains($0) } ?? true) &&
-                  ($0.edgeWidth.map { $0.isFinite && (1...6).contains($0) } ?? true) &&
-                  ($0.crop?.valid ?? true) &&
-                  ($0.photoAspect.map { $0.isFinite && $0 > 0 } ?? true) &&
-                  ($0.textWidth.map { $0.isFinite && (70...320).contains($0) } ?? true) &&
-                  ($0.fontSize.map { $0.isFinite && (11...36).contains($0) } ?? true) &&
-                  (0...1).contains($0.at.x) && (0...1000).contains($0.at.y)
-              }) else { throw PersonalStorageError.invalid }
+        guard (1...2).contains(backup.version),
+              Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
+        try Self.validateNotebook(backup.notebook)
         for (key, bytes) in backup.media {
             guard Self.digest(bytes) == key, bytes.count <= 40_000_000, UIImage(data: bytes) != nil else {
                 throw PersonalStorageError.invalid
             }
         }
         for bytes in backup.media.values { _ = try stage(bytes) }
-        try JSONEncoder().encode(backup.notebook).write(to: manifest, options: .atomic)
-        endHistory()
-        notebook = backup.notebook
-        openingError = nil
-        cache.removeAllObjects()
+        try commitArchive(backup.notebook)
     }
+
 }

@@ -32,6 +32,10 @@ struct PersonalRoot: View {
     @State private var authenticationBusy = false
     @State private var privacyMessage: String?
     @State private var sharedFile: JournalSharedFile?
+    @State private var archiveTask: Task<Void, Never>?
+    @State private var archiveBusy = false
+    @State private var archiveProgress = 0.0
+    @State private var archiveLabel = ""
     @State private var storageMessage: String?
     @State private var cleanupConfirm = false
     @State private var permanentlyDeleteDay: String?
@@ -102,6 +106,25 @@ struct PersonalRoot: View {
                 .background(ivory.ignoresSafeArea())
                 .tint(theme.ink)
             } else { confirmations }
+        }
+        .disabled(archiveBusy)
+        .overlay {
+            if archiveBusy && (!privacyEnabled || unlocked) {
+                ZStack {
+                    Color.black.opacity(0.17).ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        Text(archiveLabel).font(.headline)
+                        ProgressView(value: archiveProgress)
+                        Button("Cancel") { archiveTask?.cancel() }
+                    }.padding(24).frame(maxWidth: 280)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                }
+            }
+        }
+        .overlay {
+            if privacyEnabled && scenePhase != .active {
+                ivory.ignoresSafeArea()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background && privacyEnabled {
@@ -327,7 +350,7 @@ struct PersonalRoot: View {
                       defaultFilename: "Moments-backup") { result in
             if case .failure = result { show("Could not export the backup.") }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .data]) { result in
             if case .success(let url) = result { confirmRestore = url }
             if case .failure = result { show("Could not open this file.") }
         }
@@ -1484,13 +1507,16 @@ struct PersonalRoot: View {
                     }
                 }
                 Section("Notebook backup") {
-                    Button("Export backup") {
+                    Button("Export backup") { exportArchive() }
+                    Button("Export legacy JSON") {
                         perform {
                             backupFile = NotebookFile(data: try store.backup())
                             settings = false
                             exporting = true
                         }
                     }
+                    Text("The archive keeps original media and does not have the legacy JSON size limit.")
+                        .font(.caption).foregroundStyle(.secondary)
                     Button("Import backup") { settings = false; importing = true }
                 }
             }
@@ -1704,15 +1730,66 @@ struct PersonalRoot: View {
         catch { show(error.localizedDescription) }
     }
 
+    private func exportArchive() {
+        guard !archiveBusy else { return }
+        do {
+            let (snapshot, mediaDirectory) = try store.archiveSnapshot()
+            settings = false
+            archiveLabel = "Exporting notebook…"; archiveProgress = 0; archiveBusy = true
+            archiveTask = Task { @MainActor in
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
+                let url = directory.appendingPathComponent("Moments-backup.momentsarchive")
+                defer { archiveBusy = false; archiveTask = nil }
+                do {
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let worker = Task.detached(priority: .utility) {
+                        try PersonalArchive.export(snapshot, mediaDirectory: mediaDirectory, to: url) { value in
+                            Task { @MainActor in if archiveBusy { archiveProgress = value } }
+                        }
+                    }
+                    try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
+                    try Task.checkCancellation()
+                    sharedFile = JournalSharedFile(url: url)
+                } catch {
+                    try? FileManager.default.removeItem(at: directory)
+                    if !(error is CancellationError) { show("Could not export backup.") }
+                }
+            }
+        } catch { storageMessage = error.localizedDescription }
+    }
+
     private func restore(_ url: URL) {
-        perform {
+        guard !archiveBusy else { return }
+        confirmRestore = nil
+        archiveLabel = "Validating backup…"; archiveProgress = 0; archiveBusy = true
+        let mediaDirectory = store.root.appendingPathComponent("Media", isDirectory: true)
+        archiveTask = Task { @MainActor in
             let granted = url.startAccessingSecurityScopedResource()
-            defer { if granted { url.stopAccessingSecurityScopedResource() } }
-            try store.restore(Data(contentsOf: url, options: .mappedIfSafe))
-            confirmRestore = nil
-            show("Notebook restored.")
+            defer {
+                if granted { url.stopAccessingSecurityScopedResource() }
+                archiveBusy = false; archiveTask = nil
+            }
+            do {
+                let worker = Task.detached(priority: .utility) {
+                    try PersonalArchive.read(url, stagingIn: mediaDirectory) { value in
+                        Task { @MainActor in if archiveBusy { archiveProgress = value } }
+                    }
+                }
+                let imported = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
+                try Task.checkCancellation()
+                switch imported {
+                case .archive(let notebook): try store.commitArchive(notebook)
+                case .legacy(let data): try store.restore(data)
+                }
+                capture.reset(); editing = false
+                timeline = store.notebook.timeTimeline ?? false
+                show("Notebook restored.")
+            } catch {
+                if !(error is CancellationError) { show("Could not restore backup. Existing journals were kept.") }
+            }
         }
     }
+
 }
 
 private struct ConditionalRegion: ViewModifier {
