@@ -6,7 +6,12 @@ Moments 是一个本地优先的 iPhone 手帐。用时光里的月历或时间�
 
 需要 Xcode、XcodeGen 和可用的 iOS 模拟器。项目最低支持 iOS 17。
 
+已有本地仓库时，先在仓库根目录更新个人版分支，再生成工程。
+
 ```sh
+git fetch origin
+git switch feat/moments-personal
+git pull --ff-only
 cd moments-personal
 xcodegen generate
 open MomentsPersonal.xcodeproj

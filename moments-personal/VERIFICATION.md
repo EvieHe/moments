@@ -1,10 +1,10 @@
 # Moments 个人版验收记录
 
-本记录对应原生代码提交 `e21566f`。iOS 模拟器构建通过，XCTest 共通过 15 项，其中存储 6 项、手势控制器 5 项、UI 4 项。
+本记录对应整理后的项目提交 `892a9c6`。iOS 模拟器构建通过，XCTest 共通过 15 项，其中存储 6 项、手势控制器 5 项、UI 4 项。
 
-- [构建和日志](https://github.com/EvieHe/moments/actions/runs/47049592195)
-- [模拟器 App](https://github.com/EvieHe/moments/actions/runs/47049592195/artifacts/15691418228)
-- [XCTest 结果包](https://github.com/EvieHe/moments/actions/runs/47049592195/artifacts/15691503109)
+- [构建和日志](https://github.com/EvieHe/moments/actions/runs/47051317164)
+- [模拟器 App](https://github.com/EvieHe/moments/actions/runs/47051317164/artifacts/15691679665)
+- [XCTest 结果包](https://github.com/EvieHe/moments/actions/runs/47051317164/artifacts/15692019044)
 - [验收标准与真机步骤](ACCEPTANCE.md)
 
 | 验收编号 | 已验证的行为 | 仍需在设备上观察 |
