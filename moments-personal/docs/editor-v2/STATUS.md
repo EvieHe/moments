@@ -60,3 +60,6 @@ Continuous drops select the result, original-photo return follows the last succe
 
 ## N8a — preserve selection across route commit
 CI 47079750274: 28 unit tests passed, 7/8 UI tests passed, both prior writing regressions passed. 365-day/1000-placement shared-media fixture reported ~0.076s for its combined in-process operations, not device UI latency. The remaining UI failure occurred after collection detail → Place in today, when waiting for Sticker style. Route observer unconditionally cleared the newly selected item. Preserve only selection belonging to destination paper; added separate assertions for visible paper, placement and selected toolbar. New CI pending. No claim of full acceptance.
+
+## N8b — reader boundary and large-archive acceptance (CI pending)
+Reader photo opens a dedicated read-only preview, not the mutable capture flow; keeping a new photo selects it for editing. Added normal-entry seeded-photo UI test (reader, style cancellation, relaunch) with retained screenshots and a large archive test that generates independent valid 2048x2048 noise PNGs and requires >180 MB actual file size, per-asset digest verification and complete notebook restoration. This is a simulator stress fixture, not a real-device timing target. New CI required.

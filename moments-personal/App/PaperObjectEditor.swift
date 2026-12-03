@@ -156,3 +156,29 @@ struct PaperObjectEditor: View {
         }
     }
 }
+
+struct JournalReadingPhoto: Identifiable {
+    let id: String
+    let image: UIImage
+}
+
+struct JournalReadingPhotoView: View {
+    let photo: JournalReadingPhoto
+    @Environment(\.dismiss) private var dismiss
+    @GestureState private var magnify: CGFloat = 1
+    var body: some View {
+        NavigationStack {
+            GeometryReader { proxy in
+                Image(uiImage: photo.image).resizable().scaledToFit()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .scaleEffect(min(3, max(1, magnify)))
+                    .gesture(MagnificationGesture().updating($magnify) { value, state, _ in state = value })
+                    .accessibilityLabel("Original photograph")
+            }
+            .background(Color.black)
+            .navigationTitle("Original photo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}

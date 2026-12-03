@@ -32,6 +32,7 @@ struct PersonalRoot: View {
     @State private var authenticationBusy = false
     @State private var privacyMessage: String?
     @State private var sharedFile: JournalSharedFile?
+    @State private var readingPhoto: JournalReadingPhoto?
     @State private var archiveTask: Task<Void, Never>?
     @State private var archiveBusy = false
     @State private var archiveProgress = 0.0
@@ -306,6 +307,7 @@ struct PersonalRoot: View {
         photoPresentation
         .sheet(isPresented: $settings) { settingsView }
         .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
+        .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
         .sheet(isPresented: $searchOpen) { searchView }
         .sheet(isPresented: $monthJump) {
             NavigationStack {
@@ -997,7 +999,7 @@ struct PersonalRoot: View {
             let logical = layer.logicalSize(aspect: aspect)
             if layer.isPhoto, let image {
                 Button {
-                    if let data = store.bytes(layer.sticker) { openPhoto(data, day: day) }
+                    readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)
                 } label: {
                     PaperObjectArt(layer: layer, image: image, unit: unit)
                 }
@@ -1262,8 +1264,9 @@ struct PersonalRoot: View {
                 Button("Keep photo") {
                     guard let source = capture.source, let day = capture.origin else { return }
                     perform {
-                        try store.keepPhoto(source.data, day: day)
+                        let added = try store.keepPhotos([source.data], day: day)
                         capture.closePhoto()
+                        if let item = added.last { selection = item.id }
                         show("Original photo saved.")
                     }
                 }

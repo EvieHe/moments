@@ -230,6 +230,68 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPhotoReaderPreviewAndStyleCancelPreserveOriginal() throws {
+        continueAfterFailure = false
+        let run = UUID().uuidString
+        let app = app(run: run, backup: try photoBackup())
+        app.buttons["tab-Journals"].tap()
+        let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
+        let view = app.buttons["View original photo"].firstMatch
+        XCTAssertTrue(view.waitForExistence(timeout: 5)); view.tap()
+        XCTAssertTrue(app.navigationBars["Original photo"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Keep photo"].exists)
+        app.navigationBars["Original photo"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Edit journal"].waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Reader-photo")
+        app.buttons["Edit journal"].tap()
+        let placed = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed photo")).firstMatch
+        XCTAssertTrue(placed.waitForExistence(timeout: 5)); placed.tap()
+        XCTAssertTrue(app.buttons["Photo style"].waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Editor-photo-selected")
+        app.buttons["Photo style"].tap()
+        let crop = app.sliders["Crop width"]
+        XCTAssertTrue(crop.waitForExistence(timeout: 5))
+        crop.adjust(toNormalizedSliderPosition: 0.5)
+        captureScreenshot(app, name: "Photo-style")
+        app.buttons["Cancel"].tap()
+        app.buttons["Photo style"].tap()
+        XCTAssertTrue(crop.waitForExistence(timeout: 5))
+        XCTAssertTrue((crop.value as? String)?.contains("100") == true, "Cancel must restore full crop width")
+        app.buttons["Cancel"].tap()
+        app.buttons["journal-done"].tap()
+        app.terminate()
+        let reopened = self.app(run: run)
+        reopened.buttons["tab-Journals"].tap()
+        reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
+        XCTAssertTrue(reopened.buttons["View original photo"].waitForExistence(timeout: 5))
+    }
+
+    private func captureScreenshot(_ app: XCUIApplication, name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    private func photoBackup() throws -> Data {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 60)).image { context in
+            UIColor.brown.setFill()
+            context.cgContext.fill(CGRect(x: 0, y: 0, width: 120, height: 60))
+            UIColor.white.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 20, y: 10, width: 40, height: 40))
+        }
+        let data = try XCTUnwrap(image.pngData())
+        let key = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let notebook: [String: Any] = [
+            "pages": ["2024-10-05": ["text": "A photo memory", "photos": [key], "layers": [], "finish": "Fine paper"]],
+            "drafts": [:], "theme": "Coffee", "stickers": [:]
+        ]
+        return try JSONSerialization.data(withJSONObject: ["version": 1, "notebook": notebook, "media": [key: data.base64EncodedString()]])
+    }
+
+    @MainActor
     private func stickerBackup() throws -> Data {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 28, height: 22)).image { context in
             UIColor.brown.setFill()

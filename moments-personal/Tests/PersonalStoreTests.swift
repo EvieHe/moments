@@ -462,6 +462,63 @@ final class PersonalStoreTests: XCTestCase {
         print("365-day/1000-placement shared-media fixture: \(Date().timeIntervalSince(started))s")
     }
 
+    func testStreamedArchiveExceedsLegacy180MBLimit() throws {
+        // Independently encoded 2048x2048 noise PNGs are real valid images,
+        // not padding bytes appended to a tiny fixture.
+        let root = directory(), dest = directory(), archive = directory()
+        defer { for url in [root, dest, archive] { try? FileManager.default.removeItem(at: url) } }
+        let store = PersonalStore(root: root)
+        let started = Date()
+        var total: Int = 0
+        var keys: [String] = []
+        let side = 2048
+        for index in 0..<20 {
+            if total > 190_000_000 { break }
+            try autoreleasepool {
+                var pixels = Data(count: side * side * 4)
+                var state = UInt32(index + 1) &* 0x9E3779B9
+                pixels.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+                    let words = raw.bindMemory(to: UInt32.self)
+                    for i in words.indices {
+                        state ^= state << 13
+                        state ^= state >> 17
+                        state ^= state << 5
+                        words[i] = state
+                    }
+                }
+                let provider = try XCTUnwrap(CGDataProvider(data: pixels as CFData))
+                let bitmap = try XCTUnwrap(CGImage(width: side, height: side, bitsPerComponent: 8,
+                    bitsPerPixel: 32, bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+                let data = try XCTUnwrap(UIImage(cgImage: bitmap).pngData())
+                let date = try XCTUnwrap(PersonalDay.calendar.date(byAdding: .day, value: -index, to: Date()))
+                try store.keepPhoto(data, day: PersonalDay.key(date))
+                keys.append(PersonalStore.digest(data))
+                total += data.count
+            }
+        }
+        XCTAssertGreaterThan(total, 180_000_000)
+        XCTAssertEqual(Set(keys).count, keys.count)
+        let (snapshot, media) = try store.archiveSnapshot()
+        try PersonalArchive.export(snapshot, mediaDirectory: media, to: archive)
+        let size = try XCTUnwrap(archive.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        XCTAssertGreaterThan(size, 180_000_000)
+        let restored = PersonalStore(root: dest)
+        guard case .archive(let decoded) = try PersonalArchive.read(archive, stagingIn: dest.appendingPathComponent("Media")) else {
+            return XCTFail("Expected archive")
+        }
+        try restored.commitArchive(decoded)
+        XCTAssertEqual(restored.notebook, snapshot)
+        for key in keys {
+            try autoreleasepool {
+                let data = try XCTUnwrap(restored.bytes(key))
+                XCTAssertEqual(PersonalStore.digest(data), key)
+            }
+        }
+        print("Large archive bytes=\(size), images=\(keys.count), elapsed=\(Date().timeIntervalSince(started))s")
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))
