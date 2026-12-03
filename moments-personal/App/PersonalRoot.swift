@@ -946,7 +946,10 @@ struct PersonalRoot: View {
         if let proposal = widthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
+        let activePaper = capture.route == .paper(day)
         return VStack(spacing: 0) {
+            Group {
+            if activePaper {
             bar(capture.held != nil && !capture.selectingPlacement
                 ? "↑ Other dates" : PersonalDay.label(day), back: {
                 if capture.held != nil { capture.cancel() }
@@ -981,6 +984,13 @@ struct PersonalRoot: View {
                     }
                 }
             }
+            } else {
+                // Preserve the scroll viewport without retaining hidden
+                // tappable navigation elements in the accessibility tree.
+                Color.clear.frame(height: 49).accessibilityHidden(true)
+            }
+            }
+            .transaction { if !activePaper { $0.animation = nil } }
             .personalRegion(.top)
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
@@ -1016,8 +1026,10 @@ struct PersonalRoot: View {
                 }
             }
             .personalRegion(.viewport)
+            .accessibilityHidden(!activePaper)
+            .allowsHitTesting(activePaper)
             .overlay(alignment: .bottomTrailing) {
-                if capture.held == nil && !typing && inlineText == nil {
+                if activePaper && capture.held == nil && !typing && inlineText == nil {
                     HStack(spacing: 0) {
                         tool("minus.magnifyingglass", "Zoom out canvas") { setBoardZoom(paperZoom / 1.35) }
                         tool("arrow.up.left.and.arrow.down.right", "Fit all content") { fitBoard(day) }
@@ -1026,7 +1038,29 @@ struct PersonalRoot: View {
                     }.background(.regularMaterial, in: Capsule()).padding(8)
                 }
             }
-            if editing { paperToolbar(day, page: page).transition(.opacity) }
+            if editing {
+                Group {
+                    if activePaper {
+                        paperToolbar(day, page: page)
+                    } else {
+                        // Keep the paper's viewport height and the source
+                        // anchor, but not any invisible buttons or menus.
+                        HStack {
+                            Spacer()
+                            if let source = capture.source {
+                                Image(uiImage: source.thumbnail).resizable().scaledToFill()
+                                    .frame(width: 33, height: 37).clipShape(.rect(cornerRadius: 3))
+                                    .padding(3).background(.white, in: RoundedRectangle(cornerRadius: 4))
+                                    .matchedGeometryEffect(id: source.id, in: photoMotion, isSource: false)
+                                    .frame(width: 44, height: 44)
+                            }
+                        }
+                        .padding(.horizontal, 6).padding(.vertical, 3).padding(.bottom, 7)
+                        .frame(height: 57)
+                        .accessibilityHidden(true).allowsHitTesting(false)
+                    }
+                }.transaction { if !activePaper { $0.animation = nil } }
+            }
         }
         .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
         .offset(x: reduceMotion ? 0 : edgeBackProgress)
@@ -1667,7 +1701,7 @@ struct PersonalRoot: View {
 
     private var photo: some View {
         VStack(spacing: 8) {
-            bar("Original photo", back: { capture.closePhoto() }) {
+            bar("Original photo", backLabel: "Back to journal", backID: "photo-back", back: { capture.closePhoto() }) {
                 Button("Keep photo") {
                     guard let source = capture.source, let day = capture.origin else { return }
                     perform {
@@ -1742,10 +1776,11 @@ struct PersonalRoot: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func bar<Accessory: View>(_ text: String, back: @escaping () -> Void,
+    private func bar<Accessory: View>(_ text: String, backLabel: String = "Back",
+                                     backID: String = "journal-back", back: @escaping () -> Void,
                                      @ViewBuilder accessory: () -> Accessory) -> some View {
         HStack(spacing: 10) {
-            tool("chevron.left", "Back", action: back)
+            tool("chevron.left", backLabel, action: back).accessibilityIdentifier(backID)
             Spacer(minLength: 0)
             Text(text).font(.callout.weight(.semibold))
             Spacer(minLength: 0)
