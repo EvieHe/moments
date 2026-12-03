@@ -402,6 +402,66 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(dest.page(day).layers, [sticker])
     }
 
+    func testLegacyPhotoGeometryKeepsOriginalAspectAndBytes() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 60)).image { context in
+            UIColor.brown.setFill(); context.cgContext.fill(CGRect(x: 0, y: 0, width: 120, height: 60))
+        }
+        let data = try XCTUnwrap(image.pngData()), key = PersonalStore.digest(data)
+        let day = PersonalDay.today
+        let old: [String: Any] = ["version": 1, "notebook": [
+            "pages": [day: ["text": "", "photos": [key], "layers": [], "finish": "Fine paper"]],
+            "drafts": [:], "theme": "Coffee", "stickers": [:]
+        ], "media": [key: data.base64EncodedString()]]
+        let store = PersonalStore(root: root)
+        try store.restore(JSONSerialization.data(withJSONObject: old))
+        let photo = try XCTUnwrap(store.page(day).items.first)
+        XCTAssertEqual(photo.photoAspect ?? 0, 2, accuracy: 0.01)
+        XCTAssertEqual(photo.logicalSize().width / photo.logicalSize().height, 2, accuracy: 0.01)
+        XCTAssertEqual(store.bytes(key), data)
+        XCTAssertEqual(PersonalStore(root: root).page(day), store.page(day))
+        var framed = photo
+        framed.photoFrame = .polaroid
+        let size = framed.logicalSize(), padding = framed.photoPadding
+        XCTAssertEqual((size.width - 2*padding.side)/(size.height-padding.side-padding.bottom), 2, accuracy: 0.01)
+    }
+
+    func testNotebook365DaysAnd1000PlacementsRoundTrip() throws {
+        let root = directory(), dest = directory(), archive = directory()
+        defer { for url in [root, dest, archive] { try? FileManager.default.removeItem(at: url) } }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        let asset = try store.place(png(.green), original: png(.brown), day: day, at: .center).layer
+        var notebook = store.notebook
+        notebook.pages = [:]
+        let calendar = PersonalDay.calendar
+        for index in 0..<365 {
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: -index, to: Date()))
+            let key = PersonalDay.key(date)
+            var page = PersonalPage()
+            page.text = "Memory \(index)"
+            for n in 0..<(index < 270 ? 3 : 2) {
+                var item = asset; item.id = UUID(); item.at = LayerPoint(x: 0.5, y: Double(n+1)/2)
+                page.items.append(item)
+            }
+            notebook.pages[key] = page
+        }
+        XCTAssertEqual(notebook.pages.count, 365)
+        XCTAssertEqual(notebook.pages.values.reduce(0) { $0 + $1.layers.count }, 1000)
+        let (_, media) = try store.archiveSnapshot()
+        let started = Date()
+        try store.commitArchive(notebook)
+        XCTAssertEqual(store.searchDays("Memory 364").count, 1)
+        try PersonalArchive.export(notebook, mediaDirectory: media, to: archive)
+        let restored = PersonalStore(root: dest)
+        guard case .archive(let decoded) = try PersonalArchive.read(archive, stagingIn: dest.appendingPathComponent("Media")) else {
+            return XCTFail("Expected archive")
+        }
+        try restored.commitArchive(decoded)
+        XCTAssertEqual(restored.notebook, notebook)
+        print("365-day/1000-placement shared-media fixture: \(Date().timeIntervalSince(started))s")
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))

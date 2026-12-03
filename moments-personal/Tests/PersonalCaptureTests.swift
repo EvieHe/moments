@@ -69,6 +69,13 @@ final class PersonalCaptureTests: XCTestCase {
         capture.touch(.changed, at: CGPoint(x: 195, y: 355))
         capture.touch(.ended, at: CGPoint(x: 195, y: 355))
         XCTAssertEqual(destinations, [previous])
+        XCTAssertTrue(capture.lastDropWasContinuous)
+        XCTAssertEqual(capture.origin, previous)
+        let original = capture.source?.id
+        capture.reopenPhoto()
+        XCTAssertEqual(capture.source?.id, original)
+        capture.closePhoto()
+        XCTAssertEqual(capture.route, .paper(previous))
     }
 
     func testDateHoverSuspendsThenOpensDestination() async throws {

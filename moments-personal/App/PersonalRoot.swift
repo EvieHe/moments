@@ -223,7 +223,7 @@ struct PersonalRoot: View {
             capture.onDrop = { image, original, key, day, point in
                 let frame = capture.frames[.paper(day)]
                 let logicalY = frame.map { point.y * $0.height / max(1, $0.width) } ?? point.y
-                saveDrop(image, original, key, day, LayerPoint(x: point.x, y: logicalY))
+                saveDrop(image, original, key, day, LayerPoint(x: point.x, y: logicalY), selectAfter: capture.lastDropWasContinuous)
             }
             capture.onLeave = { selection = nil; editing = false; store.endHistory() }
             capture.materialImage = { store.image($0) }
@@ -258,7 +258,7 @@ struct PersonalRoot: View {
             if timelineLoaded { perform { try store.timeView(value) } }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active, capture.held != nil { capture.cancel() }
+            if phase != .active && (capture.held != nil || capture.isTracking) { capture.cancel() }
         }
     }
 
@@ -1122,7 +1122,7 @@ struct PersonalRoot: View {
         guard revised != previous else { return }
         perform {
             try store.update(revised, day: day)
-            show("Sticker updated.", undo: { try store.update(previous, day: day) })
+            show("Updated.", undo: { try store.update(previous, day: day) })
         }
     }
 
@@ -1155,7 +1155,7 @@ struct PersonalRoot: View {
                     perform {
                         try store.remove(layer.id, day: day)
                         selection = nil
-                        show("Sticker removed.", undo: {
+                        show("Removed.", undo: {
                             try store.restoreRemovedLayer(layer, day: day, index: index)
                         })
                     }
@@ -1473,7 +1473,7 @@ struct PersonalRoot: View {
         NavigationStack {
             DatePicker("Destination", selection: $transferDate, in: ...Date(), displayedComponents: .date)
                 .datePickerStyle(.graphical).padding()
-                .navigationTitle(transferMoving ? "Move sticker" : "Copy sticker")
+                .navigationTitle(transferMoving ? "Move item" : "Copy item")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { transferOpen = false } }
                     ToolbarItem(placement: .confirmationAction) {
@@ -1702,7 +1702,7 @@ struct PersonalRoot: View {
     }
 
     private func openPhoto(_ data: Data, day: String) {
-        guard data.count <= 40_000_000, let image = UIImage(data: data) else {
+        guard data.count <= 40_000_000, let image = PersonalStore.previewImage(data) else {
             show("Could not open this photo.")
             return
         }

@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
+import ImageIO
 
 enum PaperTheme: String, CaseIterable, Codable {
     case coffee = "Coffee", moss = "Moss", rose = "Rose"
@@ -130,7 +131,15 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var normalizedCrop: PhotoCrop { crop ?? PhotoCrop() }
     var logicalAspect: Double {
         let crop = normalizedCrop
-        return min(4, max(0.25, (photoAspect ?? 1) * crop.width / max(0.1, crop.height)))
+        return min(100, max(0.01, (photoAspect ?? 1) * crop.width / max(0.1, crop.height)))
+    }
+
+    var photoPadding: (side: CGFloat, bottom: CGFloat) {
+        switch photoFrame ?? .original {
+        case .white: (5, 5)
+        case .polaroid: (5, 22)
+        default: (0, 0)
+        }
     }
 
     // Coordinates use a fixed 340-point basis; extending the paper does not
@@ -142,8 +151,11 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
             let ratio = max(0.01, aspect)
             return ratio >= 1 ? CGSize(width: edge, height: edge / ratio) : CGSize(width: edge * ratio, height: edge)
         case .photo:
-            let width = 190 * displayScale
-            return CGSize(width: width, height: width / logicalAspect + ((photoFrame ?? .original) == .polaroid ? 24 : 0))
+            let pad = photoPadding
+            let width = min(190, 300 * logicalAspect)
+            let height = width / logicalAspect
+            return CGSize(width: (width + 2 * pad.side) * displayScale,
+                          height: (height + pad.side + pad.bottom) * displayScale)
         case .text:
             let width = noteWidth
             let capacity = max(1, Int(width / (noteSize * 0.84)))
@@ -487,6 +499,7 @@ final class PersonalStore: ObservableObject {
     init(root: URL) {
         self.root = root
         cache.countLimit = 36
+        cache.totalCostLimit = 48 * 1024 * 1024
         reload()
     }
 
@@ -494,7 +507,8 @@ final class PersonalStore: ObservableObject {
         do {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
-                notebook = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
+                let decoded = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
+                notebook = hydrateLegacyPhotoGeometry(decoded)
             }
             openingError = nil
             loadPending()
@@ -612,11 +626,54 @@ final class PersonalStore: ObservableObject {
         return try? Data(contentsOf: mediaDirectory.appendingPathComponent(key))
     }
 
+    static func previewImage(_ data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1600,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: thumbnail)
+    }
+
     func image(_ key: String) -> UIImage? {
         if let image = cache.object(forKey: key as NSString) { return image }
-        guard let data = bytes(key), let image = UIImage(data: data) else { return nil }
-        cache.setObject(image, forKey: key as NSString)
+        guard let data = bytes(key), let image = Self.previewImage(data) else { return nil }
+        let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 1
+        cache.setObject(image, forKey: key as NSString, cost: cost)
         return image
+    }
+
+    // V1 photos were stored as bare media references. Recover their real
+    // proportions from metadata; never rewrite the original file.
+    private func hydrateLegacyPhotoGeometry(_ value: PersonalNotebook) -> PersonalNotebook {
+        func pageGeometry(_ page: PersonalPage) -> PersonalPage {
+            var result = page
+            var shift: Double = 0
+            for index in result.items.indices {
+                var item = result.items[index]
+                guard item.isPhoto, item.photoAspect == nil else { continue }
+                guard let source = CGImageSourceCreateWithURL(mediaDirectory.appendingPathComponent(item.sticker) as CFURL, nil),
+                      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                      let w = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+                      let h = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+                      w > 0, h > 0 else { continue }
+                let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+                let oldHeight = Double(item.logicalSize().height)
+                item.photoAspect = (5...8).contains(orientation) ? h / w : w / h
+                let newHeight = Double(item.logicalSize().height)
+                item.at.y += (shift + (newHeight - oldHeight) / 2) / 340
+                shift += newHeight - oldHeight
+                result.items[index] = item
+            }
+            return result
+        }
+        var next = value
+        next.pages = value.pages.mapValues(pageGeometry)
+        next.deletedPages = value.deletedPages?.mapValues(pageGeometry)
+        return next
     }
 
     func keepPhoto(_ data: Data, day: String) throws {
@@ -999,9 +1056,10 @@ final class PersonalStore: ObservableObject {
                 throw PersonalStorageError.invalid
             }
         }
-        try JSONEncoder().encode(value).write(to: manifest, options: .atomic)
+        let hydrated = hydrateLegacyPhotoGeometry(value)
+        try JSONEncoder().encode(hydrated).write(to: manifest, options: .atomic)
         endHistory()
-        notebook = value
+        notebook = hydrated
         openingError = nil
         cache.removeAllObjects()
     }

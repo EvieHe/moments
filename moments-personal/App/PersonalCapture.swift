@@ -47,6 +47,8 @@ final class PersonalCapture: ObservableObject {
     @Published var origin: String?
     @Published var selectingPlacement = false
     @Published private(set) var matching = false
+    var isTracking: Bool { tracking }
+    private(set) var lastDropWasContinuous = false
     var frames: [PersonalRegion: CGRect] = [:] {
         didSet { if route == .targets, held != nil, !selectingPlacement { updateTarget(at: finger) } }
     }
@@ -301,13 +303,16 @@ final class PersonalCapture: ObservableObject {
         resetHolding()
         source = nil
         analysis = nil
+        matching = false
         origin = nil
         route = .home
     }
 
     private func finish(_ held: Held, day: String, canvas: CGRect, point: CGPoint) {
         let result = placement(in: canvas, at: point, held: held)
-        let original = source?.data
+        let original = held.stickerKey == nil ? source?.data : nil
+        lastDropWasContinuous = tracking
+        if original != nil { origin = day }
         resetHolding()
         onDrop(held.image, original, held.stickerKey, day, result)
     }

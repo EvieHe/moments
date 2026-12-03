@@ -200,6 +200,34 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testCollectionSearchRenameAndReuseToday() throws {
+        continueAfterFailure = false
+        let app = app(run: UUID().uuidString, backup: try stickerBackup())
+        app.buttons["tab-Stickers"].tap()
+        let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from ")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        sticker.tap()
+        app.buttons["Rename"].tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("Coffee")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Coffee"].waitForExistence(timeout: 5))
+        app.navigationBars["Sticker"].buttons["Done"].tap()
+        let search = app.textFields["library-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap(); search.typeText("Coffee")
+        XCTAssertTrue(sticker.exists)
+        sticker.tap()
+        app.buttons["Place in today"].tap()
+        XCTAssertTrue(app.buttons["Sticker style"].waitForExistence(timeout: 5))
+        app.buttons["Undo edit"].tap()
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch.exists)
+        app.buttons["Redo edit"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch.exists)
+    }
+
+    @MainActor
     private func stickerBackup() throws -> Data {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 28, height: 22)).image { context in
             UIColor.brown.setFill()

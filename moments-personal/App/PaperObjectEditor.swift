@@ -39,7 +39,7 @@ struct PaperObjectArt: View {
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .photo:
             if let image {
-                PaperPhotoArt(image: image, crop: layer.normalizedCrop, style: layer.photoFrame ?? .original)
+                PaperPhotoArt(image: image, crop: layer.normalizedCrop, style: layer.photoFrame ?? .original, paddingScale: unit * layer.displayScale)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .text:
             Text(layer.content ?? "")
@@ -56,10 +56,11 @@ struct PaperPhotoArt: View {
     let image: UIImage
     let crop: PhotoCrop
     let style: PhotoFrameStyle
+    var paddingScale: CGFloat = 1
     var body: some View {
         GeometryReader { geometry in
-            let inset: CGFloat = style == .white || style == .polaroid ? 5 : 0
-            let foot: CGFloat = style == .polaroid ? 22 : inset
+            let inset: CGFloat = (style == .white || style == .polaroid ? 5 : 0) * paddingScale
+            let foot: CGFloat = style == .polaroid ? 22 * paddingScale : inset
             let width = max(1, geometry.size.width - inset * 2)
             let height = max(1, geometry.size.height - inset - foot)
             let fullWidth = width / max(0.1, crop.width)
@@ -108,20 +109,23 @@ struct PaperObjectEditor: View {
                         Text("Text width · \(Int(layer.noteWidth))")
                         Slider(value: Binding(get: { layer.noteWidth }, set: { layer.textWidth = $0 }), in: 70...320)
                     } else if let image {
-                        PaperPhotoArt(image: image, crop: layer.normalizedCrop, style: layer.photoFrame ?? .original)
-                            .frame(width: 160, height: 160 / layer.logicalAspect + ((layer.photoFrame ?? .original) == .polaroid ? 22 : 0))
+                        let logical = layer.logicalSize()
+                        let previewScale = min(160 / logical.width, 220 / logical.height)
+                        PaperPhotoArt(image: image, crop: layer.normalizedCrop, style: layer.photoFrame ?? .original,
+                                      paddingScale: previewScale * layer.displayScale)
+                            .frame(width: logical.width * previewScale, height: logical.height * previewScale)
                             .frame(maxWidth: .infinity)
                         Picker("Frame", selection: Binding(get: { layer.photoFrame ?? .original }, set: { layer.photoFrame = $0 })) {
                             ForEach(PhotoFrameStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }
+                        }.accessibilityIdentifier("photo-frame")
                         Text("Crop width")
                         Slider(value: Binding(get: { layer.normalizedCrop.width }, set: { value in
                             var c = layer.normalizedCrop; c.width = value; c.x = min(c.x, 1-value); layer.crop = c
-                        }), in: 0.1...1)
+                        }), in: 0.1...1).accessibilityLabel("Crop width")
                         Text("Crop height")
                         Slider(value: Binding(get: { layer.normalizedCrop.height }, set: { value in
                             var c = layer.normalizedCrop; c.height = value; c.y = min(c.y, 1-value); layer.crop = c
-                        }), in: 0.1...1)
+                        }), in: 0.1...1).accessibilityLabel("Crop height")
                         Text("Horizontal crop position")
                         Slider(value: Binding(get: { layer.normalizedCrop.x }, set: { value in
                             var c = layer.normalizedCrop; c.x = value; layer.crop = c
