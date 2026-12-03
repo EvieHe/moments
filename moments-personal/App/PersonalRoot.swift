@@ -122,6 +122,16 @@ struct PersonalRoot: View {
     @State private var undoAction: (() throws -> Void)?
     @State private var retry: (() -> Void)?
     @State private var pendingDrop: (() -> Void)?
+    @State private var savingDrop = false
+    @State private var savingFeedback = false
+    @State private var pendingArt: PendingArt?
+
+    private struct PendingArt {
+        let id: UUID
+        let day: String
+        let point: LayerPoint
+        let image: UIImage
+    }
     private let ivory = Color(red: 0.997, green: 0.991, blue: 0.979)
 
     var body: some View {
@@ -255,7 +265,9 @@ struct PersonalRoot: View {
         }
         .coordinateSpace(name: "personalCapture")
         .background {
-            CaptureTouchHost(canBegin: capture.canBegin, touch: capture.touch)
+            CaptureTouchHost(canBegin: { point in
+                !savingDrop && pendingDrop == nil && capture.canBegin(point)
+            }, touch: capture.touch)
         }
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
@@ -263,7 +275,7 @@ struct PersonalRoot: View {
             if capture.route == .home { navigation }
         }
         .overlay(alignment: .bottom) { toast }
-        .disabled(pendingDrop != nil)
+        .disabled(pendingDrop != nil || savingDrop)
         .overlay(alignment: .bottom) { pendingPlacementNotice }
         .background(ivory.ignoresSafeArea())
         .tint(store.notebook.theme.ink)
@@ -1185,6 +1197,16 @@ struct PersonalRoot: View {
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
+                if let art = pendingArt, art.day == day {
+                    let fit = PersonalCapture.fit(art.image.size, max: 108.8 * board.unit)
+                    PersonalCutout(image: art.image)
+                        .frame(width: fit.width, height: fit.height)
+                        .position(board.local(art.point))
+                        .opacity(0.82)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .zIndex(9_999)
+                }
                 if let x = activeAlignment.x?.guide {
                     Rectangle().fill(theme.ink.opacity(0.35))
                         .frame(width: 1, height: size.height)
@@ -2029,7 +2051,16 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private var pendingPlacementNotice: some View {
-        if let pendingDrop {
+        if savingDrop && savingFeedback {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Saving sticker…").font(.callout)
+            }
+            .padding(12)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.bottom, 64)
+            .accessibilityIdentifier("saving-placement")
+        } else if let pendingDrop, !savingDrop {
             VStack(spacing: 9) {
                 Text("Sticker not saved").font(.callout.weight(.semibold))
                 Text("Retry to keep your placement, or discard this attempt.")
@@ -2039,6 +2070,7 @@ struct PersonalRoot: View {
                         do {
                             try store.discardPending()
                             self.pendingDrop = nil
+                            pendingArt = nil
                             show("Placement discarded.")
                         } catch { show("Could not discard. Try again.") }
                     }
@@ -2160,6 +2192,7 @@ struct PersonalRoot: View {
 
     private func completeDrop(_ receipt: PersonalStore.Placement, select: Bool) {
         pendingDrop = nil
+        pendingArt = nil
         if select { selection = receipt.layer.id }
         if !reduceMotion {
             let id = receipt.layer.id
@@ -2179,20 +2212,33 @@ struct PersonalRoot: View {
     }
 
     private func saveDrop(_ image: UIImage, _ original: Data?, _ key: String?, _ day: String, _ point: LayerPoint, selectAfter: Bool = false) {
+        guard !savingDrop, pendingDrop == nil else { return }
         store.beginHistory()
         let id = UUID()
+        pendingArt = PendingArt(id: id, day: day, point: point, image: image)
         func save() {
-            do {
-                let value = try store.preparePending(id: id, data: key == nil ? image.pngData() : nil,
-                                                     original: original, key: key, day: day, point: point)
-                let receipt = try store.commitPending(value)
-                completeDrop(receipt, select: selectAfter)
-            } catch {
-                notice = nil
-                retry = nil
-                undoAction = nil
-                pendingDrop = save
-                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            guard !savingDrop else { return }
+            savingDrop = true
+            savingFeedback = false
+            pendingDrop = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                if savingDrop && pendingArt?.id == id { savingFeedback = true }
+            }
+            Task { @MainActor in
+                defer { savingDrop = false; savingFeedback = false }
+                do {
+                    let value = try await store.preparePendingAsync(id: id, bitmap: image.cgImage, original: original,
+                                                                     key: key, day: day, point: point)
+                    let receipt = try store.commitPending(value)
+                    completeDrop(receipt, select: selectAfter)
+                } catch {
+                    notice = nil
+                    retry = nil
+                    undoAction = nil
+                    pendingDrop = save
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                }
             }
         }
         save()

@@ -316,6 +316,30 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(PersonalStore(root: root).page(day), store.page(day))
     }
 
+    func testAsyncMediaStagingHasDurablePendingBeforeCommitAndStableRetryID() async throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        let original = try png(.brown)
+        let bitmap = try XCTUnwrap(UIImage(data: try png(.red))?.cgImage)
+        let id = UUID(), point = LayerPoint(x: -0.7, y: 1.8)
+        let pending = try await store.preparePendingAsync(id: id, bitmap: bitmap, original: original,
+                                                          key: nil, day: day, point: point)
+        XCTAssertTrue(store.page(day).items.isEmpty)
+        XCTAssertEqual(store.pendingPlacement, pending)
+        let again = try await store.preparePendingAsync(id: id, bitmap: nil, original: nil,
+                                                        key: nil, day: day, point: point)
+        XCTAssertEqual(again, pending)
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.pendingPlacement, pending)
+        let receipt = try reopened.commitPending(pending)
+        XCTAssertEqual(receipt.layer.id, id)
+        XCTAssertEqual(receipt.layer.at, point)
+        XCTAssertEqual(reopened.bytes(try XCTUnwrap(receipt.layer.sourcePhoto)), original)
+        XCTAssertEqual(reopened.page(day).layers.count, 1)
+        XCTAssertNil(PersonalStore(root: root).pendingPlacement)
+    }
+
     func testExpandedSignedBoardPlacementSurvivesPendingUndoAndArchive() throws {
         let root = directory(), restoredRoot = directory()
         defer {

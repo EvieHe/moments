@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import ImageIO
+import UniformTypeIdentifiers
 
 enum PaperTheme: String, CaseIterable, Codable {
     case coffee = "Coffee", moss = "Moss", rose = "Rose"
@@ -441,12 +442,63 @@ final class PersonalStore: ObservableObject {
     @Published private(set) var pendingPlacement: PendingPlacement?
     private var pendingURL: URL { root.appendingPathComponent("PendingPlacement.json") }
 
+    private var stagingPlacement = false
+
+    /// Heavy encoding, hashing and immutable media writes are off-main.
+    /// The manifest and pending sidecar still have a single main-actor
+    /// authority. No acknowledgement until the durable transaction commits.
+    func preparePendingAsync(id: UUID, bitmap: CGImage?, original: Data?, key: String?,
+                             day: String, point: LayerPoint) async throws -> PendingPlacement {
+        if let pendingPlacement {
+            guard pendingPlacement.id == id else { throw PersonalStorageError.invalid }
+            return pendingPlacement
+        }
+        guard !stagingPlacement, openingError == nil, PersonalDay.date(day) != nil, day <= PersonalDay.today,
+              point.x.isFinite, point.y.isFinite, PaperBoardGeometry.limit.contains(point.x),
+              PaperBoardGeometry.limit.contains(point.y) else { throw PersonalStorageError.invalid }
+        if key != nil { return try preparePending(id: id, data: nil, original: nil, key: key, day: day, point: point) }
+        guard let bitmap else { throw PersonalStorageError.invalid }
+        stagingPlacement = true
+        defer { stagingPlacement = false }
+        let directory = mediaDirectory
+        let staged = try await Task.detached(priority: .userInitiated) {
+            let encoded = NSMutableData()
+            guard let encoder = CGImageDestinationCreateWithData(encoded as CFMutableData, UTType.png.identifier as CFString, 1, nil) else {
+                throw PersonalStorageError.invalid
+            }
+            CGImageDestinationAddImage(encoder, bitmap, nil)
+            guard CGImageDestinationFinalize(encoder) else { throw PersonalStorageError.invalid }
+            let media = try Self.stageImmutable(encoded as Data, in: directory)
+            let source = try original.map { try Self.stageImmutable($0, in: directory) }
+            return (media, source)
+        }.value
+        guard pendingPlacement == nil else { throw PersonalStorageError.unavailable }
+        return try recordPending(PendingPlacement(id: id, day: day, point: point, media: staged.0,
+                                                  original: staged.1, reuse: false))
+    }
+
+    nonisolated private static func stageImmutable(_ data: Data, in directory: URL) throws -> String {
+        guard !data.isEmpty, data.count <= 40_000_000,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else { throw PersonalStorageError.invalid }
+        let key = digest(data)
+        let url = directory.appendingPathComponent(key)
+        if !FileManager.default.fileExists(atPath: url.path) { try data.write(to: url, options: .atomic) }
+        return key
+    }
+
+    private func recordPending(_ value: PendingPlacement) throws -> PendingPlacement {
+        try JSONEncoder().encode(value).write(to: pendingURL, options: .atomic)
+        pendingPlacement = value
+        return value
+    }
+
     func preparePending(id: UUID, data: Data?, original: Data?, key: String?, day: String, point: LayerPoint) throws -> PendingPlacement {
         if let pendingPlacement {
             guard pendingPlacement.id == id else { throw PersonalStorageError.invalid }
             return pendingPlacement
         }
-        guard PersonalDay.date(day) != nil, day <= PersonalDay.today, point.x.isFinite, point.y.isFinite,
+        guard !stagingPlacement, PersonalDay.date(day) != nil, day <= PersonalDay.today, point.x.isFinite, point.y.isFinite,
               PaperBoardGeometry.limit.contains(point.x), PaperBoardGeometry.limit.contains(point.y) else { throw PersonalStorageError.invalid }
         let media: String
         let source: String?
@@ -458,10 +510,8 @@ final class PersonalStore: ObservableObject {
             media = try stage(data)
             source = try original.map(stage)
         }
-        let value = PendingPlacement(id: id, day: day, point: point, media: media, original: source, reuse: key != nil)
-        try JSONEncoder().encode(value).write(to: pendingURL, options: .atomic)
-        pendingPlacement = value
-        return value
+        return try recordPending(PendingPlacement(id: id, day: day, point: point, media: media,
+                                                   original: source, reuse: key != nil))
     }
 
     func commitPending(_ value: PendingPlacement) throws -> Placement {
@@ -1095,7 +1145,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func cleanUnusedMedia() throws -> Int64 {
-        guard !historyActive, pendingPlacement == nil else { throw PersonalStorageError.unavailable }
+        guard !historyActive, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.unavailable }
         let referenced = Self.referencedKeys(notebook)
         let files = try FileManager.default.contentsOfDirectory(at: mediaDirectory, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])
         var removed: Int64 = 0
@@ -1158,12 +1208,12 @@ final class PersonalStore: ObservableObject {
     }
 
     func archiveSnapshot() throws -> (PersonalNotebook, URL) {
-        guard openingError == nil, pendingPlacement == nil else { throw PersonalStorageError.unavailable }
+        guard openingError == nil, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.unavailable }
         return (notebook, mediaDirectory)
     }
 
     func commitArchive(_ value: PersonalNotebook) throws {
-        guard pendingPlacement == nil else { throw PersonalStorageError.unavailable }
+        guard pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.unavailable }
         try Self.validateNotebook(value)
         for key in Self.referencedKeys(value) {
             guard FileManager.default.fileExists(atPath: mediaDirectory.appendingPathComponent(key).path) else {
@@ -1181,7 +1231,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func restore(_ data: Data) throws {
-        guard data.count <= Self.backupLimit, pendingPlacement == nil else { throw PersonalStorageError.invalid }
+        guard data.count <= Self.backupLimit, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
         guard (1...2).contains(backup.version),
               Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
