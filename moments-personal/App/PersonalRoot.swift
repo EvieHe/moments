@@ -608,6 +608,7 @@ struct PersonalRoot: View {
         let sticker = store.representativeLayer(day)
         let hasContent = store.hasVisibleContent(day)
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
+        let hovering = target && day == capture.target
         return Button {
             if target { capture.selectDate(day) }
             else { open(day, edit: !hasContent) }
@@ -625,11 +626,21 @@ struct PersonalRoot: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 47)
-            .background(day == PersonalDay.today || day == capture.target ? theme.tint : theme.tint.opacity(0.29),
+            .background(day == PersonalDay.today || hovering ? theme.tint : theme.tint.opacity(0.29),
                         in: RoundedRectangle(cornerRadius: 10))
-            .overlay(alignment: .bottom) {
-                if day == capture.target { HoverProgress(tint: theme.ink).id(day) }
+            .overlay {
+                if hovering {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(theme.ink.opacity(0.7), lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
             }
+            .overlay(alignment: .bottom) {
+                if hovering {
+                    HoverProgress(tint: theme.ink, duration: PersonalCapture.hoverDuration, reduceMotion: reduceMotion).id(day)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -942,19 +953,21 @@ struct PersonalRoot: View {
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
-                if let held = capture.held, !capture.selectingPlacement, capture.validDrop(at: capture.finger, canvas: frame) {
+                if let held = capture.held, !capture.selectingPlacement, capture.canCommitContinuousDrop(at: capture.finger, canvas: frame) {
                     let point = capture.placement(in: frame, at: capture.finger, held: held)
                     let stamp = PersonalCapture.fit(held.image.size, max: size.width * 0.32)
                     PersonalCutout(image: held.image)
                         .frame(width: stamp.width, height: stamp.height)
                         .position(x: point.x * size.width, y: point.y * size.height)
-                        .opacity(0.72).allowsHitTesting(false).accessibilityHidden(true).zIndex(10_000)
+                        .opacity(0.94).allowsHitTesting(false).accessibilityHidden(true).zIndex(10_000)
                 }
             }
             .overlay {
                 if capture.held != nil {
+                    let ready = capture.selectingPlacement || capture.canCommitContinuousDrop(at: capture.finger, canvas: frame)
                     RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(theme.ink.opacity(frame.contains(capture.finger) ? 0.35 : 0.10))
+                        .strokeBorder(theme.ink.opacity(ready ? 0.42 : 0.12), lineWidth: ready ? 1.5 : 1)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: ready)
                         .allowsHitTesting(false)
                 }
             }
@@ -1255,7 +1268,7 @@ struct PersonalRoot: View {
 
     private var hasLivePreview: Bool {
         guard case .paper(let day) = capture.route, let frame = capture.frames[.paper(day)] else { return false }
-        return capture.validDrop(at: capture.finger, canvas: frame)
+        return capture.canCommitContinuousDrop(at: capture.finger, canvas: frame)
     }
 
     private var photo: some View {
@@ -1856,16 +1869,23 @@ private struct ConditionalRegion: ViewModifier {
 
 private struct HoverProgress: View {
     let tint: Color
+    let duration: Double
+    let reduceMotion: Bool
     @State private var active = false
 
     var body: some View {
         GeometryReader { geometry in
-            Capsule().fill(tint).frame(width: active ? geometry.size.width : 1, height: 2)
+            ZStack(alignment: .leading) {
+                Capsule().fill(tint.opacity(0.16))
+                Capsule().fill(tint).frame(width: active ? geometry.size.width : 1)
+            }
         }
-        .frame(height: 2).padding(.horizontal, 5)
+        .frame(height: 2).padding(.horizontal, 5).padding(.bottom, 2)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear { withAnimation(.linear(duration: 1)) { active = true } }
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .linear(duration: duration)) { active = !reduceMotion }
+        }
     }
 }
 

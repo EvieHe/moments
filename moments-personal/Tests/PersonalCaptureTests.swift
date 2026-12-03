@@ -90,6 +90,33 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertNotNil(capture.held)
     }
 
+    func testHoverFeedbackOnlyOnEntryAndOpenAndNeverOnCancel() async throws {
+        let capture = try setup()
+        var events: [PersonalCapture.TargetFeedback] = []
+        capture.onTargetFeedback = { events.append($0) }
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 111, y: 42))
+        capture.touch(.changed, at: CGPoint(x: 112, y: 206))
+        for _ in 0..<20 { capture.touch(.changed, at: CGPoint(x: 113, y: 207)) }
+        XCTAssertEqual(events, [.entered(previous)])
+        capture.touch(.changed, at: CGPoint(x: 290, y: 220))
+        XCTAssertNil(capture.target)
+        try await Task.sleep(for: .milliseconds(1150))
+        XCTAssertEqual(capture.route, .targets)
+        XCTAssertEqual(events, [.entered(previous)])
+        capture.touch(.changed, at: CGPoint(x: 112, y: 206))
+        try await Task.sleep(for: .milliseconds(1150))
+        XCTAssertEqual(events, [.entered(previous), .entered(previous), .opened(previous)])
+        XCTAssertEqual(capture.route, .paper(previous))
+        let frame = try XCTUnwrap(capture.frames[.paper(previous)])
+        XCTAssertFalse(capture.canCommitContinuousDrop(at: capture.finger, canvas: frame))
+        capture.touch(.changed, at: CGPoint(x: 195, y: 355))
+        XCTAssertTrue(capture.canCommitContinuousDrop(at: capture.finger, canvas: frame))
+        capture.cancel()
+        XCTAssertNil(capture.held)
+        XCTAssertEqual(events.count, 3)
+    }
+
     func testEmptyPhotoSpaceAndSystemCancellationDoNotDrop() throws {
         let capture = try setup()
         var dropCount = 0

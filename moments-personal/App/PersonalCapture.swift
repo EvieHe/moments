@@ -39,6 +39,13 @@ final class PersonalCapture: ObservableObject {
 
     enum Route: Equatable { case home, paper(String), photo, targets }
 
+    enum TargetFeedback: Equatable { case entered(String), opened(String) }
+    static let hoverDuration: Double = 1
+    private let targetSelection = UISelectionFeedbackGenerator()
+    private let targetOpening = UIImpactFeedbackGenerator(style: .soft)
+    var onTargetFeedback: ((TargetFeedback) -> Void)?
+    private var lastTargetFeedbackTime: TimeInterval?
+
     @Published var route: Route = .home
     @Published var source: Source?
     @Published var held: Held?
@@ -142,11 +149,16 @@ final class PersonalCapture: ObservableObject {
         entryPoint = finger
         canExit = false
         transition(.paper(day))
-        UISelectionFeedbackGenerator().selectionChanged()
+        emitTargetFeedback(.opened(day))
     }
 
     func validDrop(at point: CGPoint, canvas: CGRect) -> Bool {
         canvas.contains(point) && (frames[.viewport]?.contains(point) ?? true)
+    }
+
+    func canCommitContinuousDrop(at point: CGPoint, canvas: CGRect) -> Bool {
+        tracking && held != nil && validDrop(at: point, canvas: canvas) &&
+        (entryPoint.map { hypot($0.x - point.x, $0.y - point.y) > 8 } ?? true)
     }
 
     func choosePoint(_ point: CGPoint) {
@@ -212,8 +224,7 @@ final class PersonalCapture: ObservableObject {
         case .ended:
             guard tracking else { return }
             if let held, case .paper(let day) = route, let canvas = frames[.paper(day)],
-               validDrop(at: point, canvas: canvas),
-               entryPoint.map({ hypot($0.x - point.x, $0.y - point.y) > 8 }) ?? true {
+               canCommitContinuousDrop(at: point, canvas: canvas) {
                 finish(held, day: day, canvas: canvas, point: point)
             } else { cancel() }
         case .cancelled, .failed:
@@ -279,11 +290,29 @@ final class PersonalCapture: ObservableObject {
         stopHover()
         guard let nearest else { return }
         target = nearest
+        emitTargetFeedback(.entered(nearest))
+        targetOpening.prepare()
         hoverTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, self?.target == nearest else { return }
-            self?.selectDate(nearest)
+            try? await Task.sleep(for: .seconds(Self.hoverDuration))
+            guard !Task.isCancelled, let self, self.route == .targets,
+                  self.tracking, self.target == nearest,
+                  self.frames[.dates(nearest)]?.contains(self.finger) == true else { return }
+            self.selectDate(nearest)
         }
+    }
+
+    private func emitTargetFeedback(_ event: TargetFeedback) {
+        switch event {
+        case .entered:
+            let now = ProcessInfo.processInfo.systemUptime
+            if let last = lastTargetFeedbackTime, now - last < 0.15 { return }
+            lastTargetFeedbackTime = now
+            targetSelection.selectionChanged()
+            targetSelection.prepare()
+        case .opened:
+            targetOpening.impactOccurred()
+        }
+        onTargetFeedback?(event)
     }
 
     func cancel() {
@@ -320,6 +349,7 @@ final class PersonalCapture: ObservableObject {
     private func resetHolding() {
         stopHover()
         tracking = false
+        lastTargetFeedbackTime = nil
         libraryOrigin = nil
         waitingPoint = nil
         held = nil
@@ -335,6 +365,6 @@ final class PersonalCapture: ObservableObject {
     }
 
     private func transition(_ route: Route) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { self.route = route }
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.27, bounce: 0.05)) { self.route = route }
     }
 }

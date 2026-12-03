@@ -66,3 +66,6 @@ Reader photo opens a dedicated read-only preview, not the mutable capture flow; 
 
 ## N8c — latest evidence and crop accessibility
 CI 47082645680 (132ff3c): 29/29 unit passed, 8/9 UI passed, 37/38 overall. Collection reuse regression now passed. Real archive fixture: 201,578,159 bytes, 16 independently encoded images, ~11.95s combined workload on CI simulator; not real-device latency. Remaining failure is crop-cancel slider value assertion. The prior assertion assumed the system exposes raw crop width as a 100% string, although its range is 0.1...1. Explicitly expose the actual crop width as a meaningful accessibility percentage and assert initial full crop, changed proposal, then restored full crop. This is not a waived failure; rerun required. Motion requirements recorded separately in ../experience-polish/MOTION.md; no global motion overhaul implemented by this commit.
+
+## M09a initial motion feedback (CI pending)
+Target entry/open haptic events, progress/outline, shared preview/commit predicate, reduced-motion variant and restrained capture spring; added dwell regression. Prior 47082645680: 29/29 unit and 8/9 UI, collection route passed; 201,578,159-byte archive across 16 valid images passed. The crop UI failure is addressed separately by 9d7817a; latest CI needed. No physical haptic or full motion acceptance claim.
