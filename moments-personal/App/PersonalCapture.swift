@@ -239,6 +239,22 @@ final class PersonalCapture: ObservableObject {
             offset: CGSize(width: held.offset.x * size.width, height: held.offset.y * size.height))
     }
 
+    // One visual representation lives above all routes. The same landing
+    // projection is used by the preview and the persisted command.
+    func heldFrame(canvas: CGRect?, fallbackEdge: CGFloat) -> CGRect? {
+        guard let held, !selectingPlacement else { return nil }
+        let size = Self.fit(held.image.size, max: canvas.map { $0.width * 0.32 } ?? fallbackEdge)
+        var center = CGPoint(x: finger.x + held.offset.x * size.width,
+                             y: finger.y + held.offset.y * size.height)
+        if let canvas, canCommitContinuousDrop(at: finger, canvas: canvas) {
+            let point = placement(in: canvas, at: finger, held: held)
+            center = CGPoint(x: canvas.minX + point.x * canvas.width,
+                             y: canvas.minY + point.y * canvas.height)
+        }
+        return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+
     static func fit(_ size: CGSize, max edge: CGFloat) -> CGSize {
         guard size.width > 0, size.height > 0 else { return .zero }
         let scale = edge / max(size.width, size.height)

@@ -34,6 +34,24 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(capture.route, .paper(origin))
     }
 
+    func testSingleOverlayProjectionMatchesFinalLandingAtSeveralWidths() throws {
+        let capture = try setup()
+        liftToPaper(capture)
+        for width in [CGFloat(270), 300, 325, 380] {
+            let canvas = CGRect(x: 20, y: 150, width: width, height: 580)
+            capture.frames[.paper(origin)] = canvas
+            capture.touch(.changed, at: CGPoint(x: canvas.maxX - 4, y: canvas.minY + 4))
+            let held = try XCTUnwrap(capture.held)
+            let preview = try XCTUnwrap(capture.heldFrame(canvas: canvas, fallbackEdge: 110))
+            let landing = capture.placement(in: canvas, at: capture.finger, held: held)
+            XCTAssertEqual(preview.midX, canvas.minX + landing.x * canvas.width, accuracy: 0.001)
+            XCTAssertEqual(preview.midY, canvas.minY + landing.y * canvas.height, accuracy: 0.001)
+            XCTAssertEqual(max(preview.width, preview.height), width * 0.32, accuracy: 0.001)
+        }
+        capture.cancel()
+        XCTAssertNil(capture.heldFrame(canvas: nil, fallbackEdge: 110))
+    }
+
     func testSameFingerDropsExactlyOnceAtPaperCoordinates() throws {
         let capture = try setup()
         var drops: [(String, LayerPoint)] = []

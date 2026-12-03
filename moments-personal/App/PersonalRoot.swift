@@ -48,6 +48,9 @@ struct PersonalRoot: View {
     @State private var move: CGSize = .zero
     @State private var liveScale: CGFloat = 1
     @State private var liveRotation: Angle = .zero
+    @State private var activeAlignment = PaperAlignment.Result()
+    @State private var transformOwner: UUID?
+    @State private var paperPreview: PaperFinish?
     @State private var stickerStyle = false
     @State private var objectStyle = false
     @State private var creatingText = false
@@ -193,12 +196,12 @@ struct PersonalRoot: View {
                     }
                 }.transition(.move(edge: .bottom)).zIndex(5)
             }
-            if let held = capture.held, !capture.selectingPlacement, !hasLivePreview {
-                let size = PersonalCapture.fit(held.image.size, max: 110)
+            if let held = capture.held,
+               let rect = capture.heldFrame(canvas: activeDropCanvas, fallbackEdge: 110) {
                 PersonalCutout(image: held.image)
-                    .frame(width: size.width, height: size.height)
-                    .position(x: capture.finger.x + held.offset.x * size.width,
-                              y: capture.finger.y + held.offset.y * size.height)
+                    .frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                    .transaction { $0.animation = nil }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .zIndex(10)
@@ -248,9 +251,8 @@ struct PersonalRoot: View {
             } else {
                 selection = nil
             }
-            move = .zero
-            liveScale = 1
-            liveRotation = .zero
+            resetTransform()
+            paperPreview = nil
             typing = false
             if next == .targets {
                 if case .paper(let day) = previous {
@@ -267,7 +269,10 @@ struct PersonalRoot: View {
             if timelineLoaded { perform { try store.timeView(value) } }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active && (capture.held != nil || capture.isTracking) { capture.cancel() }
+            if phase != .active {
+                if capture.held != nil || capture.isTracking { capture.cancel() }
+                resetTransform()
+            }
         }
     }
 
@@ -319,7 +324,7 @@ struct PersonalRoot: View {
                     }
             }.presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $paperChooser) { paperChooserView }
+        .sheet(isPresented: $paperChooser, onDismiss: { paperPreview = nil }) { paperChooserView }
         .sheet(isPresented: $transferOpen) { transferView }
         .sheet(item: $detail) { stickerDetail($0) }
          .sheet(isPresented: $subjectMenu) { subjects }
@@ -881,7 +886,7 @@ struct PersonalRoot: View {
             .personalRegion(.viewport)
             if editing { paperToolbar(day, page: page) }
         }
-        .background { PersonalPaper(theme: theme, finish: page.finish) }
+        .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
         .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in
             guard !editing, capture.held == nil, abs(value.translation.width) > 75,
                   abs(value.translation.width) > abs(value.translation.height) * 1.5,
@@ -911,7 +916,7 @@ struct PersonalRoot: View {
                     .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
                 InkTitle(text: editing && !page.hasContent ? "Write here" :
                     (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
-                    finish: page.finish)
+                    finish: paperPreview ?? page.finish)
                     .accessibilityAddTraits(.isHeader)
                 if capture.selectingPlacement {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
@@ -953,13 +958,17 @@ struct PersonalRoot: View {
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
-                if let held = capture.held, !capture.selectingPlacement, capture.canCommitContinuousDrop(at: capture.finger, canvas: frame) {
-                    let point = capture.placement(in: frame, at: capture.finger, held: held)
-                    let stamp = PersonalCapture.fit(held.image.size, max: size.width * 0.32)
-                    PersonalCutout(image: held.image)
-                        .frame(width: stamp.width, height: stamp.height)
-                        .position(x: point.x * size.width, y: point.y * size.height)
-                        .opacity(0.94).allowsHitTesting(false).accessibilityHidden(true).zIndex(10_000)
+                if let x = activeAlignment.x?.guide {
+                    Rectangle().fill(theme.ink.opacity(0.35))
+                        .frame(width: 1, height: size.height)
+                        .position(x: x, y: size.height / 2)
+                        .allowsHitTesting(false).accessibilityHidden(true).zIndex(10_000)
+                }
+                if let y = activeAlignment.y?.guide {
+                    Rectangle().fill(theme.ink.opacity(0.35))
+                        .frame(width: size.width, height: 1)
+                        .position(x: size.width / 2, y: y)
+                        .allowsHitTesting(false).accessibilityHidden(true).zIndex(10_000)
                 }
             }
             .overlay {
@@ -1046,18 +1055,39 @@ struct PersonalRoot: View {
             .simultaneously(with: RotationGesture())
             .onChanged { value in
                 guard layer.locked != true else { return }
-                if selection != layer.id {
+                guard transformOwner == nil || transformOwner == layer.id else { return }
+                if transformOwner == nil {
+                    resetTransform()
+                    transformOwner = layer.id
                     selection = layer.id
-                    move = .zero
-                    liveScale = 1
-                    liveRotation = .zero
                 }
-                move = value.first?.first?.translation ?? .zero
+                let raw = value.first?.first?.translation ?? .zero
                 liveScale = min(2.5 / layer.displayScale, max(0.25 / layer.displayScale, value.first?.second ?? 1))
                 liveRotation = value.second ?? .zero
+                // Alignment is only for translation. Do not snap a pinch
+                // or rotation to a moving edge while it is being changed.
+                if abs(liveScale - 1) < 0.001 && abs(liveRotation.degrees) < 0.1 {
+                    let rect = CGRect(x: center.x + raw.width - stamp.width / 2,
+                                      y: center.y + raw.height - stamp.height / 2,
+                                      width: stamp.width, height: stamp.height)
+                    let peers = store.displayPage(day).items.filter { $0.id != layer.id }.map { item -> CGRect in
+                        let imageAspect = item.isText ? 1 : store.image(item.sticker).map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+                        let bounds = item.rotatedSize(item.logicalSize(aspect: imageAspect))
+                        return CGRect(x: item.at.x * size.width - bounds.width * unit / 2,
+                                      y: item.at.y * size.width - bounds.height * unit / 2,
+                                      width: bounds.width * unit, height: bounds.height * unit)
+                    }
+                    let result = PaperAlignment.resolve(rect: rect, paper: CGRect(origin: .zero, size: size), peers: peers, previous: activeAlignment)
+                    if result.entersGuide(from: activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
+                    activeAlignment = result
+                    move = CGSize(width: raw.width + result.dx, height: raw.height + result.dy)
+                } else {
+                    activeAlignment = .init()
+                    move = raw
+                }
             }
             .onEnded { _ in
-                guard layer.locked != true else { return }
+                guard layer.locked != true, transformOwner == layer.id else { return }
                 commitTransform(layer, day: day, size: size, aspect: aspect, center: center)
             }
         return PaperObjectArt(layer: layer, image: image, unit: unit)
@@ -1097,6 +1127,11 @@ struct PersonalRoot: View {
             .accessibilityAction { if editing { selection = chosen ? nil : layer.id } }
     }
 
+    private func resetTransform() {
+        move = .zero; liveScale = 1; liveRotation = .zero
+        activeAlignment = .init(); transformOwner = nil
+    }
+
     private func commitTransform(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint) {
         let unit = size.width / 340
         var revised = layer
@@ -1107,7 +1142,7 @@ struct PersonalRoot: View {
         let point = LayerPoint.at(CGPoint(x: center.x + move.width, y: center.y + move.height),
                                   in: CGRect(origin: .zero, size: size), size: bounds)
         revised.at = LayerPoint(x: point.x, y: point.y * size.height / max(1, 340 * unit))
-        move = .zero; liveScale = 1; liveRotation = .zero
+        resetTransform()
         changeSticker(revised, previous: layer, day: day)
     }
 
@@ -1233,7 +1268,10 @@ struct PersonalRoot: View {
                     gallery = true
                 }
                 tool("square.grid.2x2", "Choose from stickers") { palette = true }
-                tool("doc.plaintext", "Paper finish") { paperChooser = true }
+                tool("doc.plaintext", "Paper finish") {
+                    paperPreview = store.displayPage(day).finish
+                    paperChooser = true
+                }
             }
             if !capture.selectingPlacement {
                 if let source = capture.source {
@@ -1266,9 +1304,9 @@ struct PersonalRoot: View {
         Button(action: action) { Image(systemName: image).frame(width: 44, height: 44) }.accessibilityLabel(label)
     }
 
-    private var hasLivePreview: Bool {
-        guard case .paper(let day) = capture.route, let frame = capture.frames[.paper(day)] else { return false }
-        return capture.canCommitContinuousDrop(at: capture.finger, canvas: frame)
+    private var activeDropCanvas: CGRect? {
+        guard case .paper(let day) = capture.route else { return nil }
+        return capture.frames[.paper(day)]
     }
 
     private var photo: some View {
@@ -1470,25 +1508,38 @@ struct PersonalRoot: View {
                 VStack(spacing: 16) {
                     ForEach(PaperFinish.allCases, id: \.self) { finish in
                         Button {
-                            let previous = store.page(day).finish
-                            perform {
-                                try store.paper(finish, day: day)
-                                paperChooser = false
-                                show("Paper changed.", undo: { try store.paper(previous, day: day) })
-                            }
+                            paperPreview = finish
                         } label: {
                             HStack {
                                 PersonalPaper(theme: theme, finish: finish)
-                                    .frame(width: 82, height: 68).clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .frame(width: 82, height: 56).clipShape(RoundedRectangle(cornerRadius: 6))
                                 Text(finish.rawValue)
                                 Spacer()
-                                if store.page(day).finish == finish { Image(systemName: "checkmark") }
+                                if (paperPreview ?? store.displayPage(day).finish) == finish { Image(systemName: "checkmark") }
                             }
                         }.buttonStyle(.plain)
+                            .accessibilityIdentifier("paper-\(finish.rawValue)")
+                            .accessibilityAddTraits((paperPreview ?? store.displayPage(day).finish) == finish ? .isSelected : [])
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                 }.padding().navigationTitle("Paper")
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { paperChooser = false } } }
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { paperPreview = nil; paperChooser = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Apply") {
+                                guard let finish = paperPreview else { return }
+                                let previous = store.displayPage(day).finish
+                                perform {
+                                    if finish != previous { try store.paper(finish, day: day) }
+                                    paperPreview = nil
+                                    paperChooser = false
+                                }
+                            }
+                        }
+                    }
             }
         }.presentationDetents([.medium, .large])
     }
