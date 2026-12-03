@@ -171,6 +171,7 @@ final class PersonalCapture: ObservableObject {
     var materialImage: (String) -> UIImage? = { _ in nil }
     var onMaterialLift: () -> Void = {}
     var onMaterialCancel: () -> Void = {}
+    var onHeldPointer: (CGPoint?) -> Void = { _ in }
     var trayActive = false
     private var libraryOrigin: String?
     var reduceMotion = false
@@ -338,6 +339,7 @@ final class PersonalCapture: ObservableObject {
             advance(point)
         case .ended:
             guard tracking else { return }
+            onHeldPointer(nil)
             finger = point
             if let held, case .paper(let day) = route, let canvas = frames[.paper(day)],
                canCommitContinuousDrop(at: point, canvas: canvas) {
@@ -371,6 +373,10 @@ final class PersonalCapture: ObservableObject {
         if isReady && !lastReady { JournalTrace.event("ValidDropPreview") }
         lastReady = isReady
         presentation.update(rect: heldFrame(canvas: canvas, fallbackEdge: 110), ready: isReady)
+        if case .paper = route, tracking, held != nil, !selectingPlacement, !returningToSource,
+           canvas != nil, entryPoint.map({ hypot($0.x - finger.x, $0.y - finger.y) > 8 }) ?? true {
+            onHeldPointer(finger)
+        } else { onHeldPointer(nil) }
     }
 
     // One visual representation lives above all routes. The same landing

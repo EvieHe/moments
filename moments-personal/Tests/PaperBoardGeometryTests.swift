@@ -14,6 +14,19 @@ final class PaperBoardGeometryTests: XCTestCase {
         XCTAssertEqual(JournalStaticCanvas.visibleItems([near, far], board: board, height: 3400).map(\.id), [near.id, far.id])
     }
 
+    func testHeldEdgeAutoPanHasDeadZoneAndRespectsNavigationTargets() {
+        let viewport = CGRect(x: 0, y: 80, width: 340, height: 480)
+        XCTAssertEqual(PaperBoardGeometry.edgeVelocity(point: CGPoint(x: 170, y: 300), viewport: viewport, excluded: []), .zero)
+        let right = PaperBoardGeometry.edgeVelocity(point: CGPoint(x: 337, y: 300), viewport: viewport, excluded: [])
+        XCTAssertGreaterThan(right.x, 300); XCTAssertEqual(right.y, 0)
+        let corner = CGPoint(x: 3, y: 556)
+        let velocity = PaperBoardGeometry.edgeVelocity(point: corner, viewport: viewport, excluded: [])
+        XCTAssertLessThan(velocity.x, 0); XCTAssertGreaterThan(velocity.y, 0)
+        XCTAssertEqual(PaperBoardGeometry.edgeVelocity(point: corner, viewport: viewport,
+                                                       excluded: [CGRect(x: 0, y: 530, width: 44, height: 44)]), .zero)
+        XCTAssertEqual(PaperBoardGeometry.edgeVelocity(point: CGPoint(x: 170, y: 50), viewport: viewport, excluded: []), .zero)
+    }
+
     func testScrollRebaseKeepsLogicalPointDuringZoomAndExpansion() {
         let old = PaperBoardGeometry(extent: .init(x: 0, y: 0, width: 340, height: 680), unit: 1)
         let next = PaperBoardGeometry(extent: .init(x: -340, y: -170, width: 1020, height: 850), unit: 1.7)

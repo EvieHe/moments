@@ -315,6 +315,13 @@ struct PersonalRoot: View {
             capture.materialImage = { store.image($0) }
             capture.onMaterialLift = { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { palette = false } }
             capture.onMaterialCancel = { palette = true }
+            capture.onHeldPointer = { point in
+                guard let point, let viewport = capture.frames[.viewport], capture.held != nil else {
+                    boardScroll.stopHeldPan(); return
+                }
+                let exclusions = [capture.frames[.top], capture.frames[.sourceThumbnail]].compactMap { $0 }
+                boardScroll.updateHeldPointer(PaperBoardGeometry.edgeVelocity(point: point, viewport: viewport, excluded: exclusions))
+            }
             recoverPendingDrop()
         }
         .onChange(of: reduceMotion) { _, value in
@@ -368,6 +375,7 @@ struct PersonalRoot: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
+                boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
                 if case .paper(let day) = capture.route { _ = finishInline(day) }
                 resetTransform()
@@ -1155,8 +1163,8 @@ struct PersonalRoot: View {
         fitRequest = UUID()
     }
 
-    private func growBoard(_ day: String, dx: CGFloat, dy: CGFloat) {
-        guard editing, capture.route == .paper(day), capture.held == nil, transformOwner == nil,
+    private func growBoard(_ day: String, dx: CGFloat, dy: CGFloat, holding: Bool = false) {
+        guard editing, capture.route == .paper(day), (holding ? capture.isTracking && capture.held != nil : capture.held == nil), transformOwner == nil,
               inlineText == nil, !typing else { return }
         let current = PaperBoardGeometry.extent(store.displayPage(day).items, reserve: boardReserve)
         let chunk = max(340, min(3400, 340 / max(0.1, paperZoom)))
@@ -1189,6 +1197,7 @@ struct PersonalRoot: View {
                 CaptureScrollProbe { view in
                     boardScroll.connect(view)
                     boardScroll.onGrow = { dx, dy in growBoard(day, dx: dx, dy: dy) }
+                    boardScroll.onHeldGrow = { dx, dy in growBoard(day, dx: dx, dy: dy, holding: true) }
                 }
             }
         }

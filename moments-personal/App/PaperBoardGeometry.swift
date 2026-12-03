@@ -28,6 +28,21 @@ struct PaperBoardGeometry: Equatable {
         return CGSize(width: anchor.x + x * cos(radians) - y * sin(radians) - center.x + drag.width,
                       height: anchor.y + x * sin(radians) + y * cos(radians) - center.y + drag.height)
     }
+    /// Points/second, with quadratic acceleration toward the visible edge.
+    /// Explicit navigation/thumbnail targets always win over auto-panning.
+    static func edgeVelocity(point: CGPoint, viewport: CGRect, excluded: [CGRect]) -> CGPoint {
+        guard viewport.contains(point), !excluded.contains(where: { $0.contains(point) }) else { return .zero }
+        let margin = min(42, min(viewport.width, viewport.height) / 4)
+        guard margin > 0 else { return .zero }
+        func component(_ value: CGFloat, low: CGFloat, high: CGFloat) -> CGFloat {
+            let negative = max(0, 1 - (value-low)/margin)
+            let positive = max(0, 1 - (high-value)/margin)
+            return (positive*positive-negative*negative)*420
+        }
+        return CGPoint(x: component(point.x, low: viewport.minX, high: viewport.maxX),
+                       y: component(point.y, low: viewport.minY, high: viewport.maxY))
+    }
+
     static func clamp(_ n: Double) -> Double { min(limit.upperBound, max(limit.lowerBound, n)) }
     static func occupied(_ items: [PersonalLayer]) -> CGRect {
         items.reduce(CGRect.null) { rect, item in
@@ -68,9 +83,51 @@ final class PaperBoardScroll: NSObject, ObservableObject {
     private var pendingDelta = CGPoint.zero
     private var flushScheduled = false
     private var scrollGeneration = 0
+    private var heldVelocity = CGPoint.zero
+    private var heldPanTask: Task<Void, Never>?
+    var onHeldGrow: ((CGFloat, CGFloat) -> Void)?
+
+    func updateHeldPointer(_ velocity: CGPoint) {
+        heldVelocity = velocity
+        if velocity == .zero { stopHeldPan(); return }
+        guard scroll != nil, heldPanTask == nil else { return }
+        heldPanTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled, let self else { return }
+                self.tickHeldPan()
+            }
+        }
+    }
+
+    func stopHeldPan() {
+        heldVelocity = .zero
+        heldPanTask?.cancel()
+        heldPanTask = nil
+    }
+
+    private func tickHeldPan() {
+        guard let scroll, heldVelocity != .zero else { stopHeldPan(); return }
+        let inset = scroll.adjustedContentInset, old = scroll.contentOffset
+        let minX = -inset.left, minY = -inset.top
+        let maxX = max(minX, scroll.contentSize.width - scroll.bounds.width + inset.right)
+        let maxY = max(minY, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
+        let desired = CGPoint(x: old.x + heldVelocity.x / 60, y: old.y + heldVelocity.y / 60)
+        let next = CGPoint(x: min(maxX, max(minX, desired.x)), y: min(maxY, max(minY, desired.y)))
+        if next != old { scroll.setContentOffset(next, animated: false) }
+        let dx: CGFloat = desired.x > maxX + 0.5 ? 1 : desired.x < minX - 0.5 ? -1 : 0
+        let dy: CGFloat = desired.y > maxY + 0.5 ? 1 : desired.y < minY - 0.5 ? -1 : 0
+        let now = ProcessInfo.processInfo.systemUptime
+        if (dx != 0 || dy != 0) && now - lastGrowth > 0.35 {
+            lastGrowth = now
+            onHeldGrow?(dx, dy)
+        }
+    }
+
     func connect(_ view: UIScrollView) {
         guard scroll !== view else { return }
         scroll?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
+        stopHeldPan()
         scroll = view
         scrollGeneration += 1
         pendingDelta = .zero
