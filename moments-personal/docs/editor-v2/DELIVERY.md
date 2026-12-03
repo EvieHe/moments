@@ -10,3 +10,6 @@ Baseline R1 e8905e2: GitHub Actions run 47055296894 concluded success. Existing 
 | M5 | Backup, privacy, performance, accessibility, polish | D04–D07 plus full regression | Not complete |
 
 Maintain a per-commit implementation ledger with exact IDs and limitations. Do not skip M1 review because a feature exists in code. Compatible native fixes can be landed independently while the prototype matures; do not replace proven capture with mock. Before each commit re-read current head, verify changed files, run available tests, and preserve prior functionality. User has approved design, so reversible implementation does not require individual approvals; material product deviations do.
+
+## Native compatibility increment N1a (CI pending)
+Direct camera/library and text focus entries; editor four-column library tray taps to auto-place and select; original thumbnail remains accessible while selected. A02/A03/A04/C03 are partial CODE ONLY; physical camera/library, multi-select, tray dragging, collision avoidance beyond fixed candidate spots, unified paper and remaining requirements are open. Added editor-tray entry regression test. This does not satisfy M1 or M2 in full.

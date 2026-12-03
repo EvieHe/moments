@@ -20,3 +20,6 @@
 ## Reliability increment R1 (new source; CI pending at commit time)
 
 The 15-test successful run above remains the baseline, not a result for this increment. Added two storage tests (historical draft discovery, deletion undo) and one ordinary-entry UI test (restart and resume unfinished writing). R01–R04 are implemented; rerun the simulator suite and confirm the actual failure notice and month restoration before claiming acceptance. Real Vision, physical gestures, long-notebook performance and system photo/file flows remain device verification gaps.
+
+## Editor V2 N1a
+See docs/editor-v2/DELIVERY.md. Direct entries and collection tap-to-place regression test submitted; CI pending. R1 run 47055296894 succeeded. Real photo capture, gesture and layout remain unverified.

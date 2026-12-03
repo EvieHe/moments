@@ -94,7 +94,9 @@ struct PersonalRoot: View {
         .onAppear {
             capture.reduceMotion = reduceMotion
             capture.onNotice = { show($0) }
-            capture.onDrop = saveDrop
+            capture.onDrop = { image, original, key, day, point in
+                saveDrop(image, original, key, day, point)
+            }
             capture.onLeave = { selection = nil; editing = false }
         }
         .onChange(of: reduceMotion) { _, value in capture.reduceMotion = value }
@@ -637,7 +639,7 @@ struct PersonalRoot: View {
     }
 
     private func paperToolbar(_ day: String, page: PersonalPage) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 4) {
             if let layer = page.layers.first(where: { $0.id == selection }) {
                 tool("rotate.right", "Rotate sticker") {
                     var revised = layer
@@ -664,10 +666,16 @@ struct PersonalRoot: View {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
                 Button("Place in center") { capture.placeInCenter() }.font(.callout.weight(.semibold))
             } else {
+                tool("text.cursor", "Write text") { typing = true }
+                tool("camera", "Take photo") {
+                    typing = false
+                    pickerDay = day
+                    takePhoto()
+                }
                 tool("photo", "Add photo") {
                     typing = false
                     pickerDay = day
-                    confirmingSource = true
+                    gallery = true
                 }
                 tool("square.grid.2x2", "Choose from stickers") { palette = true }
                 Menu {
@@ -678,6 +686,8 @@ struct PersonalRoot: View {
                     Image(systemName: "doc.plaintext").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Paper finish")
+            }
+            if !capture.selectingPlacement {
                 if let source = capture.source {
                     Button { capture.reopenPhoto() } label: {
                         Image(uiImage: source.thumbnail).resizable().scaledToFill()
@@ -699,7 +709,7 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 3)
+        .padding(.horizontal, 6).padding(.vertical, 3)
         .background(.regularMaterial, in: Capsule())
         .padding(.bottom, 7)
     }
@@ -853,7 +863,7 @@ struct PersonalRoot: View {
             collection { sticker in
                 guard case .paper(let day) = capture.route, let image = store.image(sticker.id) else { return }
                 palette = false
-                capture.useSticker(image, key: sticker.id, day: day)
+                saveDrop(image, nil, sticker.id, day, freeStickerPoint(day), selectAfter: true)
             }
             .navigationTitle("Choose a sticker")
             .toolbar {
@@ -861,6 +871,20 @@ struct PersonalRoot: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func freeStickerPoint(_ day: String) -> LayerPoint {
+        let layers = store.page(day).layers
+        guard !layers.isEmpty else { return .center }
+        let spots = [LayerPoint(x: 0.5, y: 0.5), LayerPoint(x: 0.2, y: 0.2),
+                     LayerPoint(x: 0.8, y: 0.2), LayerPoint(x: 0.2, y: 0.8),
+                     LayerPoint(x: 0.8, y: 0.8), LayerPoint(x: 0.5, y: 0.2),
+                     LayerPoint(x: 0.5, y: 0.8), LayerPoint(x: 0.2, y: 0.5),
+                     LayerPoint(x: 0.8, y: 0.5)]
+        func distance(_ p: LayerPoint) -> Double {
+            layers.map { hypot($0.at.x - p.x, $0.at.y - p.y) }.min() ?? 1
+        }
+        return spots.max { distance($0) < distance($1) } ?? .center
     }
 
     private var settingsView: some View {
@@ -1007,7 +1031,7 @@ struct PersonalRoot: View {
         capture.openPhoto(data, thumbnail: image, day: day)
     }
 
-    private func saveDrop(_ image: UIImage, _ original: Data?, _ key: String?, _ day: String, _ point: LayerPoint) {
+    private func saveDrop(_ image: UIImage, _ original: Data?, _ key: String?, _ day: String, _ point: LayerPoint, selectAfter: Bool = false) {
         let id = UUID()
         func save() {
             do {
@@ -1019,8 +1043,12 @@ struct PersonalRoot: View {
                     receipt = try store.place(data, original: original, day: day, at: point, id: id)
                 }
                 pendingDrop = nil
+                if selectAfter { selection = receipt.layer.id }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                show("Placed on \(PersonalDay.label(day)).", undo: { try store.undo(receipt) })
+                show("Placed on \(PersonalDay.label(day)).", undo: {
+                    try store.undo(receipt)
+                    if selection == receipt.layer.id { selection = nil }
+                })
             } catch {
                 // Keep the same operation ID, media and exact destination until
                 // the user explicitly retries or discards this attempt.

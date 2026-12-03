@@ -98,11 +98,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(reopened.segmentedControls.buttons["Moss"].firstMatch.isSelected)
         reopened.navigationBars["Settings"].buttons["Done"].tap()
         reopened.buttons["write-today"].tap()
-        reopened.buttons["Add photo"].tap()
-        XCTAssertTrue(reopened.buttons["Photo library"].waitForExistence(timeout: 5))
-        XCTAssertTrue(reopened.buttons["Take photo"].exists)
-        reopened.buttons["Keep writing"].tap()
-        XCTAssertFalse(reopened.buttons["Photo library"].exists)
+        XCTAssertTrue(reopened.buttons["Add photo"].isHittable)
+        XCTAssertTrue(reopened.buttons["Take photo"].isHittable)
+        XCTAssertTrue(reopened.buttons["Choose from stickers"].isHittable)
         XCTAssertTrue(reopened.buttons["journal-done"].isHittable)
     }
 
@@ -141,6 +139,21 @@ final class PersonalNavigationTests: XCTestCase {
         placed.tap()
         app.buttons["Remove placement"].tap()
         XCTAssertFalse(placed.exists)
+    }
+
+    @MainActor
+    func testEditorCollectionTapPlacesAndSelectsWithoutDateSelection() throws {
+        let app = app(run: UUID().uuidString, backup: try stickerBackup())
+        XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 5))
+        app.buttons["write-today"].tap()
+        app.buttons["Choose from stickers"].tap()
+        let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from ")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        sticker.tap()
+        XCTAssertTrue(app.buttons["Rotate sticker"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch.exists)
+        app.buttons["Deselect"].tap()
+        XCTAssertTrue(app.buttons["Choose from stickers"].isHittable)
     }
 
     @MainActor
