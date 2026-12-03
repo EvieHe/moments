@@ -82,6 +82,7 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(capture.route, .paper(previous))
         XCTAssertNotNil(capture.held)
     }
+
     func testEmptyPhotoSpaceAndSystemCancellationDoNotDrop() throws {
         let capture = try setup()
         var dropCount = 0
@@ -106,7 +107,11 @@ final class PersonalCaptureTests: XCTestCase {
     func testTapPlacementRejectsOutsideCanvasAndSavesOnChosenDate() throws {
         let capture = try setup()
         var destinations: [String] = []
-        capture.onDrop = { _, _, _, day, _ in destinations.append(day) }
+        var landing: LayerPoint?
+        capture.onDrop = { _, _, _, day, point in
+            destinations.append(day)
+            landing = point
+        }
 
         capture.chooseSubject()
         XCTAssertEqual(capture.route, .targets)
@@ -115,10 +120,10 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(capture.route, .paper(previous))
         capture.choosePoint(CGPoint(x: 8, y: 145))
         XCTAssertTrue(destinations.isEmpty)
-        capture.choosePoint(CGPoint(x: 150, y: 300))
+        capture.placeInCenter()
         XCTAssertEqual(destinations, [previous])
+        XCTAssertEqual(landing, .center)
         XCTAssertNil(capture.held)
         XCTAssertFalse(capture.selectingPlacement)
     }
-
 }

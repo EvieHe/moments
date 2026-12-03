@@ -144,6 +144,11 @@ final class PersonalCapture: ObservableObject {
         finish(held, day: day, canvas: canvas, point: point)
     }
 
+    func placeInCenter() {
+        guard case .paper(let day) = route, let frame = frames[.paper(day)] else { return }
+        choosePoint(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
     func canBegin(_ point: CGPoint) -> Bool {
         route == .photo && !tracking && frames[.photo]?.contains(point) == true
     }

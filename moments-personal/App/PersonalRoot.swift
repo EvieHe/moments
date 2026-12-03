@@ -78,7 +78,7 @@ struct PersonalRoot: View {
         }
         .coordinateSpace(name: "personalCapture")
         .background {
-            CaptureTouchHost(canBegin: capture.canBegin, touch: capture.touch, permitsConcurrentTouches: true)
+            CaptureTouchHost(canBegin: capture.canBegin, touch: capture.touch)
         }
         .onPreferenceChange(PersonalFrames.self) { capture.frames = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -470,7 +470,8 @@ struct PersonalRoot: View {
     private func paper(_ day: String) -> some View {
         let page = store.page(day)
         return VStack(spacing: 0) {
-            bar(PersonalDay.label(day), back: {
+            bar(capture.held != nil && !capture.selectingPlacement
+                ? "↑ Other dates" : PersonalDay.label(day), back: {
                 if capture.held != nil { capture.cancel() }
                 else { leavePaper(day) }
             }) {
@@ -639,6 +640,7 @@ struct PersonalRoot: View {
                 tool("checkmark", "Deselect") { selection = nil }
             } else if capture.selectingPlacement {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
+                Button("Place in center") { capture.placeInCenter() }.font(.callout.weight(.semibold))
             } else {
                 tool("photo", "Add photo") {
                     typing = false
