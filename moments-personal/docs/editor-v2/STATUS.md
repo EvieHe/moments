@@ -33,3 +33,6 @@ Native source baseline e6a692a, [CI run 47059567263](https://github.com/EvieHe/m
 | D07 | NOT VERIFIED | scale and timing measurements open |
 
 Interpretation: partial CI PASS is explicitly limited to the described sub-behavior; it does not close that row or stage. No release gate M1–M5 is fully accepted. Continue from the shared renderer, migration, full command history and media pipeline; do not replace proven native capture with browser sample simulation.
+
+## N2 — collection and journal management increment (CI pending)
+Code adds collection search/filter/batch, rename/usage/place today, direct tray capture, sticker duplicate/arrange/lock/transfer/representative, text/date search, month jump, paper preview/default, recently deleted page recovery and media size. Three storage regression tests added. These are partial section 5.1/5.2/5.5/8.1–8.4 implementations, not complete acceptance. Native tray drag, physical gestures, unified photo/text objects, full command history, durable drop recovery, reader export, privacy, scalable backup, cleanup and accessibility remain open. UI tests for new routes not yet added. No claim of latest build until CI concludes.

@@ -88,6 +88,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var edge: StickerEdge?
     var edgeWidth: Double?
     var shadow: Bool?
+    var locked: Bool?
 
     var displayScale: Double { min(2.5, max(0.25, scale ?? 1)) }
     var displayEdge: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
@@ -106,6 +107,7 @@ struct PersonalPage: Codable, Equatable {
     var photos: [String] = []
     var layers: [PersonalLayer] = []
     var finish: PaperFinish = .fine
+    var representative: UUID?
 
     var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !photos.isEmpty || !layers.isEmpty
@@ -117,6 +119,8 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
     let sourcePhoto: String?
     let day: String
     let created: Date
+    var name: String?
+    var lastUsed: Date?
 }
 
 struct PersonalNotebook: Codable, Equatable {
@@ -125,6 +129,8 @@ struct PersonalNotebook: Codable, Equatable {
     var stickers: [String: PersonalSticker] = [:]
     var theme: PaperTheme = .coffee
     var draftFinishes: [String: PaperFinish]?
+    var deletedPages: [String: PersonalPage]?
+    var defaultFinish: PaperFinish?
 }
 
 struct PersonalBackup: Codable {
@@ -179,7 +185,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func page(_ day: String) -> PersonalPage {
-        var page = notebook.pages[day] ?? PersonalPage()
+        var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
     }
@@ -218,7 +224,7 @@ final class PersonalStore: ObservableObject {
     }
 
     private static func openPage(_ day: String, in notebook: PersonalNotebook) -> PersonalPage {
-        var page = notebook.pages[day] ?? PersonalPage()
+        var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
         if let draft = notebook.drafts[day] { page.text = draft }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
@@ -307,6 +313,7 @@ final class PersonalStore: ObservableObject {
         let newlyCollected = notebook.stickers[key] == nil
         try write {
             if newlyCollected { $0.stickers[key] = PersonalSticker(id: key, sourcePhoto: source, day: day, created: .now) }
+            $0.stickers[key]?.lastUsed = .now
             var page = Self.openPage(day, in: $0)
             page.layers.append(layer)
             try Self.save(page, day: day, in: &$0)
@@ -364,12 +371,160 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func removeSticker(_ key: String) throws { try write { $0.stickers[key] = nil } }
+    func removeSticker(_ key: String) throws { try removeStickers([key]) }
+
+    func removeStickers(_ keys: Set<String>) throws {
+        try write { next in for key in keys { next.stickers[key] = nil } }
+    }
+
+    func renameSticker(_ key: String, name: String) throws {
+        try write {
+            guard $0.stickers[key] != nil else { throw PersonalStorageError.invalid }
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            $0.stickers[key]?.name = trimmed.isEmpty ? nil : String(trimmed.prefix(100))
+        }
+    }
+
+    func usageDays(_ key: String) -> [String] {
+        notebook.pages.keys.filter { day in page(day).layers.contains { $0.sticker == key } }.sorted(by: >)
+    }
+
+    func searchDays(_ query: String) -> [String] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return visibleDays }
+        return visibleDays.filter { day in
+            day.localizedCaseInsensitiveContains(q) ||
+            PersonalDay.label(day).localizedCaseInsensitiveContains(q) ||
+            text(day).localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    func representative(_ day: String, id: UUID) throws {
+        try write {
+            var page = Self.openPage(day, in: $0)
+            guard page.layers.contains(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
+            page.representative = id
+            try Self.save(page, day: day, in: &$0)
+        }
+    }
+
+    func representativeLayer(_ day: String) -> PersonalLayer? {
+        let page = page(day)
+        return page.layers.first { $0.id == page.representative } ?? page.layers.first
+    }
+
+    func defaultPaper(_ finish: PaperFinish) throws { try write { $0.defaultFinish = finish } }
+
+    func deletePage(_ day: String) throws {
+        try write {
+            let page = Self.openPage(day, in: $0)
+            guard page.hasContent, $0.deletedPages?[day] == nil else { throw PersonalStorageError.invalid }
+            var deleted = $0.deletedPages ?? [:]
+            deleted[day] = page
+            $0.deletedPages = deleted
+            $0.pages[day] = nil
+            $0.drafts[day] = nil
+            $0.draftFinishes?[day] = nil
+        }
+    }
+
+    func restorePage(_ day: String) throws {
+        try write {
+            guard let page = $0.deletedPages?[day],
+                  !Self.openPage(day, in: $0).hasContent else { throw PersonalStorageError.invalid }
+            try Self.save(page, day: day, in: &$0)
+            $0.deletedPages?[day] = nil
+        }
+    }
+
+    func permanentlyDeletePage(_ day: String) throws {
+        try write { $0.deletedPages?[day] = nil }
+    }
+
+    func duplicateLayer(_ layer: PersonalLayer, day: String) throws -> PersonalLayer {
+        var copy = layer
+        copy.id = UUID()
+        copy.locked = false
+        copy.at = LayerPoint(x: min(0.8, layer.at.x + 0.04), y: min(0.8, layer.at.y + 0.04))
+        try write {
+            var page = Self.openPage(day, in: $0)
+            page.layers.append(copy)
+            try Self.save(page, day: day, in: &$0)
+        }
+        return copy
+    }
+
+    func arrangeLayer(_ id: UUID, day: String, offset: Int) throws {
+        try write {
+            var page = Self.openPage(day, in: $0)
+            guard let index = page.layers.firstIndex(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
+            let target = max(0, min(page.layers.count - 1, index + offset))
+            let layer = page.layers.remove(at: index)
+            page.layers.insert(layer, at: target)
+            try Self.save(page, day: day, in: &$0)
+        }
+    }
+
+    func replaceLayers(_ layers: [PersonalLayer], day: String) throws {
+        try write {
+            var page = Self.openPage(day, in: $0)
+            page.layers = layers
+            try Self.save(page, day: day, in: &$0)
+        }
+    }
+
+    func transferLayer(_ id: UUID, from: String, to: String, moving: Bool) throws {
+        guard from != to else { throw PersonalStorageError.invalid }
+        try write {
+            var source = Self.openPage(from, in: $0)
+            var target = Self.openPage(to, in: $0)
+            guard var layer = source.layers.first(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
+            if moving { source.layers.removeAll { $0.id == id } }
+            else { layer.id = UUID() }
+            target.layers.append(layer)
+            try Self.save(source, day: from, in: &$0)
+            try Self.save(target, day: to, in: &$0)
+        }
+    }
+
+    func reuseBatch(_ keys: [String], day: String) throws -> [PersonalLayer] {
+        guard !keys.isEmpty else { return [] }
+        var inserted: [PersonalLayer] = []
+        try write {
+            var page = Self.openPage(day, in: $0)
+            let spots = [LayerPoint(x: 0.5, y: 0.5), LayerPoint(x: 0.2, y: 0.2),
+                         LayerPoint(x: 0.8, y: 0.2), LayerPoint(x: 0.2, y: 0.8), LayerPoint(x: 0.8, y: 0.8),
+                         LayerPoint(x: 0.5, y: 0.2), LayerPoint(x: 0.5, y: 0.8),
+                         LayerPoint(x: 0.2, y: 0.5), LayerPoint(x: 0.8, y: 0.5)]
+            for key in keys {
+                guard let item = $0.stickers[key], bytes(key) != nil else { throw PersonalStorageError.invalid }
+                let at = spots.max { a, b in
+                    func distance(_ point: LayerPoint) -> Double {
+                        page.layers.map { hypot($0.at.x - point.x, $0.at.y - point.y) }.min() ?? 1
+                    }
+                    return distance(a) < distance(b)
+                } ?? .center
+                let layer = PersonalLayer(sticker: key, at: at, sourcePhoto: item.sourcePhoto)
+                page.layers.append(layer)
+                inserted.append(layer)
+                $0.stickers[key]?.lastUsed = .now
+            }
+            try Self.save(page, day: day, in: &$0)
+        }
+        return inserted
+    }
+
+    func mediaUsage() throws -> Int64 {
+        try FileManager.default.contentsOfDirectory(at: mediaDirectory, includingPropertiesForKeys: [.fileSizeKey])
+            .reduce(Int64(0)) { total, url in
+                total + Int64((try url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+    }
 
     private static func referencedKeys(_ notebook: PersonalNotebook) -> Set<String> {
         var result = Set(notebook.stickers.keys)
         result.formUnion(notebook.stickers.values.compactMap(\.sourcePhoto))
-        for page in notebook.pages.values {
+        for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
             result.formUnion(page.photos)
             result.formUnion(page.layers.map(\.sticker))
             result.formUnion(page.layers.compactMap(\.sourcePhoto))
@@ -395,7 +550,8 @@ final class PersonalStore: ObservableObject {
         guard backup.version == 1, required == Set(backup.media.keys),
               backup.notebook.pages.keys.allSatisfy({ PersonalDay.date($0) != nil }),
               backup.notebook.drafts.keys.allSatisfy({ PersonalDay.date($0) != nil }),
-              backup.notebook.pages.values.flatMap(\.layers).allSatisfy({
+              (backup.notebook.deletedPages ?? [:]).keys.allSatisfy({ PersonalDay.date($0) != nil }),
+              (Array(backup.notebook.pages.values) + Array((backup.notebook.deletedPages ?? [:]).values)).flatMap(\.layers).allSatisfy({
                   $0.at.x.isFinite && $0.at.y.isFinite && $0.angle.isFinite &&
                   ($0.scale.map { $0.isFinite && (0.25...2.5).contains($0) } ?? true) &&
                   ($0.edgeWidth.map { $0.isFinite && (1...6).contains($0) } ?? true) &&

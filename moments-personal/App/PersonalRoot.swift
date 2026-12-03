@@ -33,6 +33,22 @@ struct PersonalRoot: View {
     @State private var liveScale: CGFloat = 1
     @State private var liveRotation: Angle = .zero
     @State private var stickerStyle = false
+    @State private var searchOpen = false
+    @State private var searchText = ""
+    @State private var monthJump = false
+    @State private var jumpDate = Date()
+    @State private var libraryQuery = ""
+    @State private var recentOnly = false
+    @State private var selectingLibrary = false
+    @State private var librarySelection: Set<String> = []
+    @State private var renameValue = ""
+    @State private var renameOpen = false
+    @State private var batchRemove = false
+    @State private var paperChooser = false
+    @State private var deleteDay: String?
+    @State private var transferDate = Date()
+    @State private var transferOpen = false
+    @State private var transferMoving = false
     @State private var detail: PersonalSticker?
     @State private var settings = false
     @State private var confirmingSource = false
@@ -150,6 +166,20 @@ struct PersonalRoot: View {
     private var auxiliaryPresentation: some View {
         photoPresentation
         .sheet(isPresented: $settings) { settingsView }
+        .sheet(isPresented: $searchOpen) { searchView }
+        .sheet(isPresented: $monthJump) {
+            NavigationStack {
+                DatePicker("Choose a month", selection: $jumpDate, in: ...Date(), displayedComponents: .date)
+                    .datePickerStyle(.graphical).padding()
+                    .navigationTitle("Go to month")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { monthJump = false } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Go") { month = jumpDate; monthJump = false } }
+                    }
+            }.presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $paperChooser) { paperChooserView }
+        .sheet(isPresented: $transferOpen) { transferView }
         .sheet(item: $detail) { stickerDetail($0) }
         .sheet(isPresented: $palette) { stickerPalette }
         .sheet(isPresented: $subjectMenu) { subjects }
@@ -187,6 +217,13 @@ struct PersonalRoot: View {
 
     private var confirmations: some View {
         backupPresentation
+            .confirmationDialog("Move journal to recently deleted?", isPresented: Binding(
+                get: { deleteDay != nil }, set: { if !$0 { deleteDay = nil } }
+            ), presenting: deleteDay) { day in
+                Button("Delete journal", role: .destructive) {
+                    perform { try store.deletePage(day); capture.reset(); deleteDay = nil; show("Journal moved to recently deleted.") }
+                }
+            }
             .confirmationDialog("Replace the notebook with this backup?", isPresented: confirmingBackup,
                 titleVisibility: .visible, presenting: confirmRestore) { url in
                     Button("Restore backup", role: .destructive) { restore(url) }
@@ -204,8 +241,13 @@ struct PersonalRoot: View {
     private var home: some View {
         VStack(spacing: 0) {
             heading(tab.rawValue) {
-                Button { settings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Settings")
+                HStack(spacing: 0) {
+                    if tab != .stickers {
+                        tool("magnifyingglass", "Search journals") { searchText = ""; searchOpen = true }
+                    }
+                    Button { settings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Settings")
+                }
             }
             if let error = store.openingError {
                 ContentUnavailableView {
@@ -312,7 +354,7 @@ struct PersonalRoot: View {
 
     private func timelineArt(_ day: String) -> some View {
         Group {
-            if let layer = store.page(day).layers.first, let image = store.image(layer.sticker) {
+            if let layer = store.representativeLayer(day), let image = store.image(layer.sticker) {
                 PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge, width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
                     .frame(width: 91, height: 84)
             } else if let key = store.page(day).photos.first, let image = store.image(key) {
@@ -346,8 +388,16 @@ struct PersonalRoot: View {
             ScrollView {
                 VStack(spacing: 12) {
                     HStack {
-                        Text(displayedMonth.formatted(.dateTime.month(.wide).year().locale(PersonalDay.displayLocale)))
-                            .font(.system(.title3, design: .serif).weight(.semibold))
+                        Button {
+                            jumpDate = min(displayedMonth, Date())
+                            monthJump = true
+                        } label: {
+                            Text(displayedMonth.formatted(.dateTime.month(.wide).year().locale(PersonalDay.displayLocale)))
+                                .font(.system(.title3, design: .serif).weight(.semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(target)
+                        .accessibilityLabel("Go to month")
                         Spacer()
                         Button { shiftMonth(-1, target: target) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 38) }
                             .accessibilityLabel("Previous month")
@@ -389,7 +439,7 @@ struct PersonalRoot: View {
 
     private func dayCell(_ day: String, target: Bool) -> some View {
         let page = store.page(day)
-        let sticker = page.layers.first
+        let sticker = store.representativeLayer(day)
         let hasContent = store.hasVisibleContent(day)
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
         return Button {
@@ -460,19 +510,58 @@ struct PersonalRoot: View {
     }
 
     private func collection(_ pick: @escaping (PersonalSticker) -> Void) -> some View {
-        let items = store.notebook.stickers.values.sorted { $0.created > $1.created }
-        return Group {
-            if items.isEmpty { empty("No stickers yet", icon: "square.grid.2x2", create: capture.route == .home) }
-            else {
+        let query = libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let items = store.notebook.stickers.values.filter { item in
+            (!recentOnly || item.lastUsed != nil) &&
+            (query.isEmpty || (item.name ?? "").localizedCaseInsensitiveContains(query) ||
+             item.day.localizedCaseInsensitiveContains(query) ||
+             PersonalDay.label(item.day).localizedCaseInsensitiveContains(query))
+        }.sorted { recentOnly ? ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) : $0.created > $1.created }
+        return VStack(spacing: 8) {
+            HStack {
+                Picker("Library filter", selection: $recentOnly) {
+                    Text("All").tag(false)
+                    Text("Recent").tag(true)
+                }.pickerStyle(.segmented)
+                Button(selectingLibrary ? "Cancel" : "Select") {
+                    selectingLibrary.toggle()
+                    librarySelection.removeAll()
+                }.font(.callout)
+            }.padding(.horizontal, 18)
+            TextField("Search name or date", text: $libraryQuery)
+                .textFieldStyle(.roundedBorder).padding(.horizontal, 18)
+                .accessibilityIdentifier("library-search")
+            if items.isEmpty {
+                if store.notebook.stickers.isEmpty {
+                    if capture.route == .home { empty("No stickers yet", icon: "square.grid.2x2") }
+                    else {
+                        VStack(spacing: 14) {
+                            Text("No stickers yet").font(.headline)
+                            Button("Take photo") { beginTrayCapture(camera: true) }
+                            Button("Photo library") { beginTrayCapture(camera: false) }
+                        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else {
+                    ContentUnavailableView("No matching stickers", systemImage: "magnifyingglass")
+                }
+            } else {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 16) {
                         ForEach(items) { item in
-                            Button { pick(item) } label: {
+                            Button {
+                                if selectingLibrary {
+                                    if librarySelection.contains(item.id) { librarySelection.remove(item.id) }
+                                    else { librarySelection.insert(item.id) }
+                                } else { pick(item) }
+                            } label: {
                                 VStack(spacing: 6) {
                                     Color.clear.aspectRatio(1, contentMode: .fit)
                                         .background(theme.tint.opacity(0.52), in: RoundedRectangle(cornerRadius: 12))
                                         .overlay {
-                                            if let image = store.image(item.id) { PersonalCutout(image: image).padding(13) }
+                                            if let image = store.image(item.id) { PersonalCutout(image: image).padding(10) }
+                                        }
+                                        .overlay(alignment: .topTrailing) {
+                                            if librarySelection.contains(item.id) { Image(systemName: "checkmark.circle.fill").padding(3) }
                                         }
                                     Text(item.created.formatted(.dateTime.month(.abbreviated).day().locale(PersonalDay.displayLocale)))
                                         .font(.system(size: 10)).foregroundStyle(.secondary)
@@ -480,11 +569,64 @@ struct PersonalRoot: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Sticker from \(PersonalDay.label(item.day))")
+                            .accessibilityAddTraits(librarySelection.contains(item.id) ? .isSelected : [])
                         }
-                    }
-                    .padding(.horizontal, 18).padding(.vertical, 13)
+                    }.padding(.horizontal, 18).padding(.vertical, 13)
                 }
             }
+            if selectingLibrary {
+                if capture.route == .home {
+                    Button("Remove selected (\(librarySelection.count))", role: .destructive) { batchRemove = true }
+                        .disabled(librarySelection.isEmpty)
+                        .confirmationDialog("Remove selected stickers?", isPresented: $batchRemove) {
+                            Button("Remove", role: .destructive) {
+                                perform { try store.removeStickers(librarySelection); librarySelection.removeAll(); selectingLibrary = false }
+                            }
+                        } message: { Text("Existing placements stay in your journals.") }
+                } else {
+                    Button("Add selected (\(librarySelection.count))") {
+                        guard case .paper(let day) = capture.route else { return }
+                        perform {
+                            let previous = store.page(day).layers
+                            let inserted = try store.reuseBatch(items.map(\.id).filter { librarySelection.contains($0) }, day: day)
+                            librarySelection.removeAll(); selectingLibrary = false; palette = false
+                            selection = inserted.last?.id
+                            show("Stickers added.", undo: { try store.replaceLayers(previous, day: day) })
+                        }
+                    }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty)
+                }
+            }
+        }
+        .onDisappear { selectingLibrary = false; librarySelection.removeAll() }
+    }
+
+    private func beginTrayCapture(camera: Bool) {
+        guard case .paper(let day) = capture.route else { return }
+        pickerDay = day
+        palette = false
+        confirmingSource = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            if camera { takePhoto() } else { gallery = true }
+        }
+    }
+
+    private var searchView: some View {
+        NavigationStack {
+            List(store.searchDays(searchText), id: \.self) { day in
+                Button {
+                    searchOpen = false
+                    open(day)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(pageTitle(day)).lineLimit(2)
+                        Text(day).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .searchable(text: $searchText, prompt: "Text or date")
+            .navigationTitle("Find a journal")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { searchOpen = false } } }
         }
     }
 
@@ -512,9 +654,15 @@ struct PersonalRoot: View {
                         Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
                             .frame(minHeight: 44).accessibilityIdentifier("journal-done")
                     } else {
-                        Button { editing = true } label: {
-                            Image(systemName: "pencil").frame(width: 44, height: 44)
-                        }.accessibilityLabel("Edit journal")
+                        HStack(spacing: 0) {
+                            Button { editing = true } label: {
+                                Image(systemName: "pencil").frame(width: 44, height: 44)
+                            }.accessibilityLabel("Edit journal")
+                            Menu {
+                                Button("Delete journal", role: .destructive) { deleteDay = day }
+                            } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Journal actions")
+                        }
                     }
                 }
             }
@@ -664,7 +812,7 @@ struct PersonalRoot: View {
             .rotationEffect(.degrees(layer.angle + (chosen ? liveRotation.degrees : 0)))
             .position(x: layer.at.x * size.width + translation.width, y: layer.at.y * size.height + translation.height)
             .onTapGesture { selection = chosen ? nil : layer.id }
-            .gesture(transform)
+            .gesture(transform, including: layer.locked == true ? .subviews : .all)
             .allowsHitTesting(editing && capture.held == nil)
             .accessibilityLabel("Placed sticker")
             .accessibilityAddTraits(.isButton)
@@ -704,6 +852,36 @@ struct PersonalRoot: View {
                         })
                     }
                 }
+                Menu {
+                    Button("Duplicate") {
+                        perform {
+                            let copy = try store.duplicateLayer(layer, day: day)
+                            selection = copy.id
+                            show("Duplicated.", undo: { try store.remove(copy.id, day: day) })
+                        }
+                    }
+                    ForEach([("Bring forward", 1), ("Send backward", -1), ("Bring to front", page.layers.count), ("Send to back", -page.layers.count)], id: \.0) { action in
+                        Button(action.0) {
+                            perform {
+                                try store.arrangeLayer(layer.id, day: day, offset: action.1)
+                                show("Order updated.", undo: { try store.replaceLayers(page.layers, day: day) })
+                            }
+                        }
+                    }
+                    Button(layer.locked == true ? "Unlock" : "Lock") {
+                        var revised = layer; revised.locked = !(layer.locked ?? false)
+                        changeSticker(revised, previous: layer, day: day)
+                    }
+                    Button("Use in calendar") { perform { try store.representative(day, id: layer.id) } }
+                    if let source = layer.sourcePhoto {
+                        Button("Open original photo") {
+                            if let data = store.bytes(source) { openPhoto(data, day: day) }
+                        }
+                    }
+                    Button("Copy to another day") { transferMoving = false; transferDate = .now; transferOpen = true }
+                    Button("Move to another day") { transferMoving = true; transferDate = .now; transferOpen = true }
+                } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+                .accessibilityLabel("More sticker actions")
                 tool("checkmark", "Deselect") { selection = nil }
             } else if capture.selectingPlacement {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
@@ -721,14 +899,7 @@ struct PersonalRoot: View {
                     gallery = true
                 }
                 tool("square.grid.2x2", "Choose from stickers") { palette = true }
-                Menu {
-                    ForEach(PaperFinish.allCases, id: \.self) { finish in
-                        Button(finish.rawValue) { perform { try store.paper(finish, day: day) } }
-                    }
-                } label: {
-                    Image(systemName: "doc.plaintext").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Paper finish")
+                tool("doc.plaintext", "Paper finish") { paperChooser = true }
             }
             if !capture.selectingPlacement {
                 if let source = capture.source {
@@ -857,6 +1028,7 @@ struct PersonalRoot: View {
 
     private func stickerDetail(_ sticker: PersonalSticker) -> some View {
         NavigationStack {
+            ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let image = store.image(sticker.id) {
                     PersonalCutout(image: image).frame(maxWidth: .infinity).frame(height: 210)
@@ -864,6 +1036,22 @@ struct PersonalRoot: View {
                 }
                 Text(sticker.created.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(PersonalDay.displayLocale)))
                     .font(.caption).foregroundStyle(.secondary)
+                Text(store.notebook.stickers[sticker.id]?.name ?? "").font(.headline)
+                Button("Rename") {
+                    renameValue = store.notebook.stickers[sticker.id]?.name ?? ""
+                    renameOpen = true
+                }
+                .alert("Sticker name", isPresented: $renameOpen) {
+                    TextField("Name", text: $renameValue)
+                    Button("Cancel", role: .cancel) {}
+                    Button("Save") { perform { try store.renameSticker(sticker.id, name: renameValue) } }
+                }
+                Button("Place in today") {
+                    guard let image = store.image(sticker.id) else { return }
+                    detail = nil
+                    open(PersonalDay.today, edit: true)
+                    saveDrop(image, nil, sticker.id, PersonalDay.today, freeStickerPoint(PersonalDay.today), selectAfter: true)
+                }
                 Button("Place in a journal") {
                     guard let image = store.image(sticker.id) else { return }
                     detail = nil
@@ -879,12 +1067,20 @@ struct PersonalRoot: View {
                         if let data = store.bytes(key) { detail = nil; openPhoto(data, day: sticker.day) }
                     }
                 }
+                if !store.usageDays(sticker.id).isEmpty {
+                    DisclosureGroup("Used in \(store.usageDays(sticker.id).count) journals") {
+                        ForEach(store.usageDays(sticker.id), id: \.self) { day in
+                            Button(day) { detail = nil; open(day) }
+                        }
+                    }
+                }
                 Button("Remove from collection", role: .destructive) {
                     confirmRemoveSticker = true
                 }
                 Spacer()
             }
             .padding(23)
+            }
             .navigationTitle("Sticker")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { detail = nil } }
@@ -911,6 +1107,12 @@ struct PersonalRoot: View {
             .navigationTitle("Choose a sticker")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { palette = false } }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Take photo") { beginTrayCapture(camera: true) }
+                        Button("Photo library") { beginTrayCapture(camera: false) }
+                    } label: { Image(systemName: "plus") }.accessibilityLabel("Create sticker")
+                }
             }
         }
         .presentationDetents([.medium, .large])
@@ -930,6 +1132,58 @@ struct PersonalRoot: View {
         return spots.max { distance($0) < distance($1) } ?? .center
     }
 
+    private var paperChooserView: some View {
+        NavigationStack {
+            if case .paper(let day) = capture.route {
+                VStack(spacing: 16) {
+                    ForEach(PaperFinish.allCases, id: \.self) { finish in
+                        Button {
+                            let previous = store.page(day).finish
+                            perform {
+                                try store.paper(finish, day: day)
+                                paperChooser = false
+                                show("Paper changed.", undo: { try store.paper(previous, day: day) })
+                            }
+                        } label: {
+                            HStack {
+                                PersonalPaper(theme: theme, finish: finish)
+                                    .frame(width: 82, height: 68).clipShape(RoundedRectangle(cornerRadius: 6))
+                                Text(finish.rawValue)
+                                Spacer()
+                                if store.page(day).finish == finish { Image(systemName: "checkmark") }
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                    Spacer()
+                }.padding().navigationTitle("Paper")
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { paperChooser = false } } }
+            }
+        }.presentationDetents([.medium, .large])
+    }
+
+    private var transferView: some View {
+        NavigationStack {
+            DatePicker("Destination", selection: $transferDate, in: ...Date(), displayedComponents: .date)
+                .datePickerStyle(.graphical).padding()
+                .navigationTitle(transferMoving ? "Move sticker" : "Copy sticker")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { transferOpen = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Apply") {
+                            guard case .paper(let day) = capture.route, let id = selection else { return }
+                            let target = PersonalDay.key(transferDate)
+                            perform {
+                                try store.transferLayer(id, from: day, to: target, moving: transferMoving)
+                                transferOpen = false
+                                if transferMoving { selection = nil }
+                                show("Updated \(target).")
+                            }
+                        }.disabled({ if case .paper(let day) = capture.route { return day == PersonalDay.key(transferDate) }; return true }())
+                    }
+                }
+        }.presentationDetents([.medium, .large])
+    }
+
     private var settingsView: some View {
         NavigationStack {
             Form {
@@ -941,6 +1195,26 @@ struct PersonalRoot: View {
                         ForEach(PaperTheme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                }
+                Section("Default paper") {
+                    Picker("Paper", selection: Binding(
+                        get: { store.notebook.defaultFinish ?? .fine },
+                        set: { value in perform { try store.defaultPaper(value) } }
+                    )) {
+                        ForEach(PaperFinish.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                }
+                Section("Storage") {
+                    Text("Media: \(ByteCountFormatter.string(fromByteCount: (try? store.mediaUsage()) ?? 0, countStyle: .file))")
+                }
+                Section("Recently deleted") {
+                    let days = (store.notebook.deletedPages ?? [:]).keys.sorted(by: >)
+                    if days.isEmpty { Text("No deleted journals").foregroundStyle(.secondary) }
+                    ForEach(days, id: \.self) { day in
+                        Button("Restore \(day)") {
+                            perform { try store.restorePage(day) }
+                        }.disabled(store.hasVisibleContent(day))
+                    }
                 }
                 Section("Notebook backup") {
                     Button("Export backup") {

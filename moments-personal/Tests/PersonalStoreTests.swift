@@ -180,6 +180,69 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(layer.displayShadow)
     }
 
+    func testLibraryManagementSearchAndBatchArePersistent() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today, old = "2024-10-05"
+        let first = try store.place(png(.red), original: nil, day: day, at: .center).layer
+        let second = try store.place(png(.blue), original: nil, day: day, at: .center).layer
+        try store.renameSticker(first.sticker, name: "Coffee")
+        let batch = try store.reuseBatch([first.sticker, second.sticker], day: old)
+        XCTAssertEqual(batch.count, 2)
+        XCTAssertNotEqual(batch[0].at, batch[1].at)
+        XCTAssertThrowsError(try store.reuseBatch([first.sticker, "missing"], day: old))
+        XCTAssertEqual(store.page(old).layers.count, 2)
+        try store.draft("coffee afternoon", day: old)
+        XCTAssertEqual(store.searchDays("afternoon"), [old])
+        XCTAssertEqual(store.usageDays(first.sticker), [day, old])
+        try store.removeStickers([first.sticker, second.sticker])
+        let reopened = PersonalStore(root: root)
+        XCTAssertTrue(reopened.notebook.stickers.isEmpty)
+        XCTAssertEqual(reopened.page(old).layers, batch)
+        XCTAssertNotNil(reopened.image(first.sticker))
+    }
+
+    func testDeletedPageAndRepresentativeAndDefaultPaperSurviveBackup() throws {
+        let root = directory(), dest = directory()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: dest) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        try store.defaultPaper(.rough)
+        let a = try store.place(png(.red), original: nil, day: day, at: .center).layer
+        let b = try store.place(png(.blue), original: nil, day: day, at: .center).layer
+        try store.representative(day, id: b.id)
+        XCTAssertEqual(store.representativeLayer(day), b)
+        XCTAssertEqual(store.page(day).finish, .rough)
+        try store.deletePage(day)
+        XCTAssertFalse(store.hasVisibleContent(day))
+        XCTAssertEqual(store.notebook.deletedPages?[day]?.layers, [a,b])
+        let restored = PersonalStore(root: dest)
+        try restored.restore(store.backup())
+        try restored.restorePage(day)
+        XCTAssertEqual(restored.representativeLayer(day), b)
+        XCTAssertEqual(restored.page(day).finish, .rough)
+        XCTAssertNotNil(restored.image(a.sticker))
+    }
+
+    func testDuplicateArrangeTransferAndLockPersist() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today, old = "2024-10-04"
+        var a = try store.place(png(.red), original: nil, day: day, at: .center).layer
+        a.locked = true; try store.update(a, day: day)
+        let b = try store.duplicateLayer(a, day: day)
+        XCTAssertNotEqual(a.id, b.id)
+        XCTAssertEqual(b.locked, false)
+        try store.arrangeLayer(b.id, day: day, offset: -1)
+        XCTAssertEqual(store.page(day).layers, [b,a])
+        try store.transferLayer(b.id, from: day, to: old, moving: false)
+        XCTAssertEqual(store.page(day).layers.count, 2)
+        XCTAssertNotEqual(store.page(old).layers.first?.id, b.id)
+        try store.transferLayer(a.id, from: day, to: old, moving: true)
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.page(day).layers, [b])
+        XCTAssertEqual(reopened.page(old).layers.last, a)
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))
