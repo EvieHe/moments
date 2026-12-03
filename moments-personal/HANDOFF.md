@@ -38,3 +38,6 @@
 工程使用 SwiftUI、UIKit 窗口级手势、设备端 Vision 和本地存储。跨页取贴看 `App/PersonalCapture.swift` 和 `App/Capture/`，保存与恢复看 `App/PersonalStore.swift`。保存落贴时按一次操作更新日记录与收藏。
 
 交接时独立工程已构建，15 项模拟器测试通过。实体 iPhone 上的真实照片抠图、双指跨页、跟手感和系统相机与相册仍待验。按当前证据更新这个状态，后续维护以用户目标和实测反馈推进。
+
+## Current six-phase delivery gate
+Read [MASTER-ACCEPTANCE.md](docs/experience-polish/MASTER-ACCEPTANCE.md) before modifying the personal branch. Continue from unresolved IDs; update implementation and verification evidence each turn. This canonical ledger supplements the detailed specs and supersedes stale progress descriptions. Do not declare completion until its gates are met.

@@ -26,3 +26,5 @@ open MomentsPersonal.xcodeproj
 历史情侣版工程和部署配置位于 [feat/m5-implementation](https://github.com/EvieHe/moments/tree/feat/m5-implementation)。
 
 - [Approved Editor V2 design and delivery matrix](moments-personal/docs/editor-v2/README.md)
+
+- **[下一轮完整交付与验收主台账（1–6）](moments-personal/docs/experience-polish/MASTER-ACCEPTANCE.md)**：开发、验证和交接统一入口。
