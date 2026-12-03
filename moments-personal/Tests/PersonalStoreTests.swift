@@ -316,6 +316,28 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(PersonalStore(root: root).page(day), store.page(day))
     }
 
+    func testPendingPlacementSurvivesProcessRestartAndCommitsOnce() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = PersonalStore(root: root), day = PersonalDay.today
+        let id = UUID(), data = try png(.red), original = try png(.brown)
+        let pending = try first.preparePending(id: id, data: data, original: original, key: nil, day: day, point: .center)
+        XCTAssertTrue(first.page(day).layers.isEmpty)
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.pendingPlacement, pending)
+        let receipt = try reopened.commitPending(pending)
+        XCTAssertEqual(receipt.layer.id, id)
+        XCTAssertNotNil(receipt.layer.sourcePhoto)
+        let after = PersonalStore(root: root)
+        XCTAssertNil(after.pendingPlacement)
+        XCTAssertEqual(after.page(day).layers.count, 1)
+        // Simulate death after the manifest commit but before sidecar removal.
+        try JSONEncoder().encode(pending).write(to: root.appendingPathComponent("PendingPlacement.json"))
+        let recovered = PersonalStore(root: root)
+        XCTAssertNil(recovered.pendingPlacement)
+        XCTAssertEqual(recovered.page(day).layers.count, 1)
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))

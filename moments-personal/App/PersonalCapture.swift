@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum PersonalRegion: Hashable {
-    case photo, paper(String), dates(String), top, viewport
+    case photo, paper(String), dates(String), material(String), trayViewport, top, viewport
 }
 
 struct PersonalFrames: PreferenceKey {
@@ -53,6 +53,11 @@ final class PersonalCapture: ObservableObject {
     var onNotice: (String) -> Void = { _ in }
     var onDrop: (UIImage, Data?, String?, String, LayerPoint) -> Void = { _, _, _, _, _ in }
     var onLeave: () -> Void = {}
+    var materialImage: (String) -> UIImage? = { _ in nil }
+    var onMaterialLift: () -> Void = {}
+    var onMaterialCancel: () -> Void = {}
+    var trayActive = false
+    private var libraryOrigin: String?
     var reduceMotion = false
 
     private let analyze: (Data, @escaping (Result<JournalLiftResult, Error>) -> Void) -> Void
@@ -155,14 +160,39 @@ final class PersonalCapture: ObservableObject {
         choosePoint(CGPoint(x: visible.midX, y: visible.midY))
     }
 
+    private func material(at point: CGPoint) -> String? {
+        guard trayActive, frames[.trayViewport]?.contains(point) == true else { return nil }
+        return frames.compactMap { region, rect -> String? in
+            if case .material(let key) = region, rect.contains(point) { return key }
+            return nil
+        }.sorted().first
+    }
+
     func canBegin(_ point: CGPoint) -> Bool {
-        route == .photo && !tracking && frames[.photo]?.contains(point) == true
+        guard !tracking, held == nil else { return false }
+        if route == .photo { return frames[.photo]?.contains(point) == true }
+        if case .paper = route { return material(at: point) != nil }
+        return false
     }
 
     func touch(_ state: UIGestureRecognizer.State, at point: CGPoint) {
         switch state {
         case .began:
-            guard canBegin(point), let frame = frames[.photo], frame.width > 0, frame.height > 0 else { return }
+            guard canBegin(point) else { return }
+            if case .paper(let day) = route, let key = material(at: point), let image = materialImage(key) {
+                tracking = true
+                libraryOrigin = day
+                pickup = point
+                finger = point
+                entryPoint = point
+                canExit = point.y > (frames[.top]?.maxY ?? 100) + 45
+                held = Held(image: image, offset: .zero, stickerKey: key)
+                trayActive = false
+                onMaterialLift()
+                UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                return
+            }
+            guard let frame = frames[.photo], frame.width > 0, frame.height > 0 else { return }
             tracking = true
             pickup = point
             finger = point
@@ -257,8 +287,12 @@ final class PersonalCapture: ObservableObject {
     func cancel() {
         let hadSource = source != nil
         let previous = origin
+        let libraryDay = libraryOrigin
         resetHolding()
-        if hadSource { transition(.photo) }
+        if let libraryDay {
+            transition(.paper(libraryDay))
+            onMaterialCancel()
+        } else if hadSource { transition(.photo) }
         else if let previous { transition(.paper(previous)) }
         else { transition(.home); onLeave() }
     }
@@ -281,6 +315,7 @@ final class PersonalCapture: ObservableObject {
     private func resetHolding() {
         stopHover()
         tracking = false
+        libraryOrigin = nil
         waitingPoint = nil
         held = nil
         selectingPlacement = false

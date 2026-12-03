@@ -325,6 +325,72 @@ final class PersonalStore: ObservableObject {
         let automaticallyCollected: Bool
     }
 
+    struct PendingPlacement: Codable, Equatable {
+        let id: UUID
+        let day: String
+        let point: LayerPoint
+        let media: String
+        let original: String?
+        let reuse: Bool
+    }
+
+    @Published private(set) var pendingPlacement: PendingPlacement?
+    private var pendingURL: URL { root.appendingPathComponent("PendingPlacement.json") }
+
+    func preparePending(id: UUID, data: Data?, original: Data?, key: String?, day: String, point: LayerPoint) throws -> PendingPlacement {
+        if let pendingPlacement {
+            guard pendingPlacement.id == id else { throw PersonalStorageError.invalid }
+            return pendingPlacement
+        }
+        guard PersonalDay.date(day) != nil, day <= PersonalDay.today, point.x.isFinite, point.y.isFinite,
+              (0...1).contains(point.x), (0...1000).contains(point.y) else { throw PersonalStorageError.invalid }
+        let media: String
+        let source: String?
+        if let key {
+            guard let sticker = notebook.stickers[key], bytes(key) != nil else { throw PersonalStorageError.invalid }
+            media = key; source = sticker.sourcePhoto
+        } else {
+            guard let data else { throw PersonalStorageError.invalid }
+            media = try stage(data)
+            source = try original.map(stage)
+        }
+        let value = PendingPlacement(id: id, day: day, point: point, media: media, original: source, reuse: key != nil)
+        try JSONEncoder().encode(value).write(to: pendingURL, options: .atomic)
+        pendingPlacement = value
+        return value
+    }
+
+    func commitPending(_ value: PendingPlacement) throws -> Placement {
+        guard pendingPlacement == value, bytes(value.media) != nil else { throw PersonalStorageError.invalid }
+        let result: Placement
+        if let existing = page(value.day).layers.first(where: { $0.id == value.id }) {
+            guard existing.sticker == value.media else { throw PersonalStorageError.invalid }
+            result = Placement(day: value.day, layer: existing, automaticallyCollected: false)
+        } else {
+            if value.reuse && notebook.stickers[value.media] == nil { throw PersonalStorageError.invalid }
+            result = try insert(value.media, source: value.original, day: value.day, at: value.point, id: value.id)
+        }
+        // A completed manifest is authoritative even if removal of the
+        // sidecar is interrupted. Reload recognizes the committed ID.
+        try? FileManager.default.removeItem(at: pendingURL)
+        pendingPlacement = nil
+        return result
+    }
+
+    func discardPending() throws {
+        if FileManager.default.fileExists(atPath: pendingURL.path) { try FileManager.default.removeItem(at: pendingURL) }
+        pendingPlacement = nil
+    }
+
+    private func loadPending() {
+        guard let data = try? Data(contentsOf: pendingURL),
+              let value = try? JSONDecoder().decode(PendingPlacement.self, from: data) else { return }
+        if page(value.day).layers.contains(where: { $0.id == value.id && $0.sticker == value.media }) {
+            try? FileManager.default.removeItem(at: pendingURL)
+            pendingPlacement = nil
+        } else { pendingPlacement = value }
+    }
+
     @Published private(set) var notebook = PersonalNotebook()
     @Published private(set) var openingError: String?
     @Published private(set) var canUndoEdit = false
@@ -398,6 +464,7 @@ final class PersonalStore: ObservableObject {
                 notebook = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
             }
             openingError = nil
+            loadPending()
         } catch {
             openingError = "The notebook could not be opened."
         }

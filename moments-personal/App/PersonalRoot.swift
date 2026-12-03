@@ -61,6 +61,7 @@ struct PersonalRoot: View {
     @State private var camera = false
     @State private var loadingPhoto = false
     @State private var palette = false
+    @State private var paletteExpanded = false
     @State private var subjectMenu = false
     @State private var confirmRestore: URL?
     @State private var confirmRemoveSticker = false
@@ -89,6 +90,31 @@ struct PersonalRoot: View {
             case .targets:
                 calendar(target: true)
             }
+            if palette {
+                GeometryReader { geo in
+                    ZStack(alignment: .bottom) {
+                        Color.black.opacity(0.13).ignoresSafeArea()
+                            .onTapGesture { palette = false }
+                        VStack(spacing: 0) {
+                            Capsule().fill(Color.secondary.opacity(0.45)).frame(width: 34, height: 4)
+                                .frame(height: 26).frame(maxWidth: .infinity)
+                                .contentShape(Rectangle())
+                                .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { paletteExpanded.toggle() } }
+                                .gesture(DragGesture(minimumDistance: 10).onEnded { value in
+                                    if value.translation.height < -20 { paletteExpanded = true }
+                                    else if value.translation.height > 35 {
+                                        if paletteExpanded { paletteExpanded = false } else { palette = false }
+                                    }
+                                })
+                                .accessibilityLabel("Expand or collapse stickers")
+                            stickerPalette
+                        }
+                        .frame(height: geo.size.height * (paletteExpanded ? 0.93 : 0.58))
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21))
+                        .clipShape(RoundedRectangle(cornerRadius: 21))
+                    }
+                }.transition(.move(edge: .bottom)).zIndex(5)
+            }
             if let held = capture.held, !capture.selectingPlacement, !hasLivePreview {
                 let size = PersonalCapture.fit(held.image.size, max: 110)
                 PersonalCutout(image: held.image)
@@ -97,7 +123,7 @@ struct PersonalRoot: View {
                               y: capture.finger.y + held.offset.y * size.height)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                    .zIndex(2)
+                    .zIndex(10)
             }
         }
         .coordinateSpace(name: "personalCapture")
@@ -122,8 +148,17 @@ struct PersonalRoot: View {
                 saveDrop(image, original, key, day, LayerPoint(x: point.x, y: logicalY))
             }
             capture.onLeave = { selection = nil; editing = false; store.endHistory() }
+            capture.materialImage = { store.image($0) }
+            capture.onMaterialLift = { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { palette = false } }
+            capture.onMaterialCancel = { palette = true }
+            recoverPendingDrop()
         }
         .onChange(of: reduceMotion) { _, value in capture.reduceMotion = value }
+        .onChange(of: palette) { _, shown in
+            capture.trayActive = shown && !selectingLibrary
+            if !shown { paletteExpanded = false }
+        }
+        .onChange(of: selectingLibrary) { _, selecting in capture.trayActive = palette && !selecting }
         .onChange(of: capture.route) { previous, next in
             selection = nil
             move = .zero
@@ -196,8 +231,7 @@ struct PersonalRoot: View {
         .sheet(isPresented: $paperChooser) { paperChooserView }
         .sheet(isPresented: $transferOpen) { transferView }
         .sheet(item: $detail) { stickerDetail($0) }
-        .sheet(isPresented: $palette) { stickerPalette }
-        .sheet(isPresented: $subjectMenu) { subjects }
+         .sheet(isPresented: $subjectMenu) { subjects }
         .sheet(isPresented: $objectStyle) {
             if case .paper(let day) = capture.route {
                 if creatingText {
@@ -604,9 +638,11 @@ struct PersonalRoot: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Sticker from \(PersonalDay.label(item.day))")
                             .accessibilityAddTraits(librarySelection.contains(item.id) ? .isSelected : [])
+                            .modifier(ConditionalRegion(region: palette && !selectingLibrary ? .material(item.id) : nil))
                         }
                     }.padding(.horizontal, 18).padding(.vertical, 13)
                 }
+                .modifier(ConditionalRegion(region: palette ? .trayViewport : nil))
             }
             if selectingLibrary {
                 if capture.route == .home {
@@ -1226,7 +1262,6 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
     }
 
     private func freeStickerPoint(_ day: String) -> LayerPoint {
@@ -1378,8 +1413,11 @@ struct PersonalRoot: View {
                     .font(.caption).multilineTextAlignment(.center)
                 HStack(spacing: 20) {
                     Button("Discard", role: .destructive) {
-                        self.pendingDrop = nil
-                        show("Placement discarded.")
+                        do {
+                            try store.discardPending()
+                            self.pendingDrop = nil
+                            show("Placement discarded.")
+                        } catch { show("Could not discard. Try again.") }
                     }
                     Button("Retry", action: pendingDrop)
                         .buttonStyle(.borderedProminent)
@@ -1476,28 +1514,37 @@ struct PersonalRoot: View {
         capture.openPhoto(data, thumbnail: image, day: day)
     }
 
+    private func recoverPendingDrop() {
+        guard pendingDrop == nil, let pending = store.pendingPlacement else { return }
+        open(pending.day, edit: true)
+        pendingDrop = {
+            do {
+                let receipt = try store.commitPending(pending)
+                completeDrop(receipt, select: true)
+            } catch { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+        }
+    }
+
+    private func completeDrop(_ receipt: PersonalStore.Placement, select: Bool) {
+        pendingDrop = nil
+        if select { selection = receipt.layer.id }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        show("Placed on \(PersonalDay.label(receipt.day)).", undo: {
+            try store.undo(receipt)
+            if selection == receipt.layer.id { selection = nil }
+        })
+    }
+
     private func saveDrop(_ image: UIImage, _ original: Data?, _ key: String?, _ day: String, _ point: LayerPoint, selectAfter: Bool = false) {
         store.beginHistory()
         let id = UUID()
         func save() {
             do {
-                let receipt: PersonalStore.Placement
-                if let key {
-                    receipt = try store.reuse(key, day: day, at: point, id: id)
-                } else {
-                    guard let data = image.pngData() else { throw PersonalStorageError.invalid }
-                    receipt = try store.place(data, original: original, day: day, at: point, id: id)
-                }
-                pendingDrop = nil
-                if selectAfter { selection = receipt.layer.id }
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                show("Placed on \(PersonalDay.label(day)).", undo: {
-                    try store.undo(receipt)
-                    if selection == receipt.layer.id { selection = nil }
-                })
+                let value = try store.preparePending(id: id, data: key == nil ? image.pngData() : nil,
+                                                     original: original, key: key, day: day, point: point)
+                let receipt = try store.commitPending(value)
+                completeDrop(receipt, select: selectAfter)
             } catch {
-                // Keep the same operation ID, media and exact destination until
-                // the user explicitly retries or discards this attempt.
                 notice = nil
                 retry = nil
                 undoAction = nil

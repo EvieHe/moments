@@ -104,6 +104,37 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(dropCount, 0)
     }
 
+    func testLibraryHoldContinuesIntoPaperAndRejectsOffscreenDrop() throws {
+        let capture = try setup()
+        let image = try XCTUnwrap(capture.source?.thumbnail)
+        capture.reset()
+        capture.route = .paper(origin)
+        capture.frames[.material("asset")] = CGRect(x: 20, y: 400, width: 80, height: 60)
+        capture.frames[.trayViewport] = CGRect(x: 0, y: 380, width: 330, height: 180)
+        capture.frames[.viewport] = CGRect(x: 0, y: 100, width: 330, height: 270)
+        capture.trayActive = true
+        capture.materialImage = { $0 == "asset" ? image : nil }
+        var lifts = 0, cancels = 0, drops = 0
+        capture.onMaterialLift = { lifts += 1 }
+        capture.onMaterialCancel = { cancels += 1 }
+        capture.onDrop = { _, _, key, day, _ in
+            XCTAssertEqual(key, "asset"); XCTAssertEqual(day, self.origin); drops += 1
+        }
+        capture.touch(.began, at: CGPoint(x: 50, y: 425))
+        XCTAssertEqual(lifts, 1)
+        XCTAssertNotNil(capture.held)
+        capture.touch(.changed, at: CGPoint(x: 180, y: 280))
+        capture.touch(.ended, at: CGPoint(x: 180, y: 280))
+        XCTAssertEqual(drops, 1)
+        capture.trayActive = true
+        capture.touch(.began, at: CGPoint(x: 50, y: 425))
+        capture.touch(.changed, at: CGPoint(x: 180, y: 420))
+        capture.touch(.ended, at: CGPoint(x: 180, y: 420))
+        XCTAssertEqual(drops, 1)
+        XCTAssertEqual(cancels, 1)
+        XCTAssertEqual(capture.route, .paper(origin))
+    }
+
     func testTapPlacementRejectsOutsideCanvasAndSavesOnChosenDate() throws {
         let capture = try setup()
         var destinations: [String] = []
