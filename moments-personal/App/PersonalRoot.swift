@@ -68,6 +68,20 @@ struct PersonalRoot: View {
     @State private var cleanupConfirm = false
     @State private var permanentlyDeleteDay: String?
     @State private var currentCover: String?
+    @State private var coverOrigin: CoverOrigin?
+    @State private var coverFlight: CoverFlight?
+    @State private var coverProgress: CGFloat = 0
+    private struct CoverOrigin {
+        let day: String
+        let rect: CGRect
+        let viewport: CGRect
+    }
+    private struct CoverFlight {
+        let id = UUID()
+        let origin: CoverOrigin
+        let page: PersonalPage
+        let theme: PaperTheme
+    }
     @State private var month = PersonalDay.calendar.startOfDay(for: .now)
     @State private var targetMonth = PersonalDay.calendar.startOfDay(for: .now)
     @State private var editing = false
@@ -256,6 +270,14 @@ struct PersonalRoot: View {
                     }
                 }.transition(.move(edge: .bottom)).zIndex(5)
             }
+            if let flight = coverFlight, !reduceMotion, capture.held == nil {
+                GeometryReader { geometry in
+                    JournalCoverFlight(day: flight.origin.day, page: flight.page, theme: flight.theme, store: store,
+                                       source: flight.origin.rect,
+                                       destination: CGRect(origin: .zero, size: geometry.size), progress: coverProgress)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true).zIndex(6)
+            }
             if let held = capture.held, !capture.selectingPlacement {
                 HeldStickerOverlay(image: held.image, presentation: capture.presentation)
                     .allowsHitTesting(false)
@@ -295,13 +317,20 @@ struct PersonalRoot: View {
             capture.onMaterialCancel = { palette = true }
             recoverPendingDrop()
         }
-        .onChange(of: reduceMotion) { _, value in capture.reduceMotion = value }
+        .onChange(of: reduceMotion) { _, value in
+            capture.reduceMotion = value
+            if value { coverFlight = nil; coverOrigin = nil }
+        }
         .onChange(of: palette) { _, shown in
             capture.trayActive = shown && !selectingLibrary
             if !shown && capture.held == nil { paletteExpanded = false }
         }
         .onChange(of: selectingLibrary) { _, selecting in capture.trayActive = palette && !selecting }
         .onChange(of: capture.route) { previous, next in
+            if next == .photo || next == .targets {
+                coverFlight = nil
+            }
+            if case .paper(let day) = next, coverOrigin?.day != day { coverOrigin = nil }
             // A synchronous placement can commit before SwiftUI observes
             // the route transition. Keep selection only if it belongs to
             // the newly displayed paper; do not erase a just-added object.
@@ -767,7 +796,7 @@ struct PersonalRoot: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 13) {
                         ForEach(orderedDays, id: \.self) { day in
-                            Button { open(day) } label: {
+                            Button { openCover(day) } label: {
                                 JournalCoverPreview(day: day, page: store.displayPage(day), theme: theme, store: store)
                                     .frame(width: 267, height: 358)
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -779,6 +808,7 @@ struct PersonalRoot: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel(PersonalDay.label(day) + ", " + pageTitle(day))
                             .accessibilityIdentifier("cover-\(day)")
+                            .personalRegion(.cover(day))
                         }
                     }
                     .scrollTargetLayout().padding(.horizontal, 22).padding(.vertical, 17)
@@ -786,6 +816,7 @@ struct PersonalRoot: View {
                 .scrollTargetBehavior(.viewAligned)
                 .scrollPosition(id: $currentCover)
                 .scrollIndicators(.hidden)
+                .personalRegion(.coverViewport)
                 Spacer()
             }
         }
@@ -2121,7 +2152,40 @@ struct PersonalRoot: View {
         return line.isEmpty ? (day == PersonalDay.today ? "Today" : PersonalDay.label(day)) : String(line.prefix(55))
     }
 
+    private func openCover(_ day: String) {
+        let source = capture.frames[.cover(day)]
+        let viewport = capture.frames[.coverViewport]
+        let origin: CoverOrigin?
+        if !reduceMotion, let source, let viewport, JournalMotion.usableCover(source, viewport: viewport) {
+            origin = CoverOrigin(day: day, rect: source, viewport: viewport)
+        } else { origin = nil }
+        open(day)
+        if let origin {
+            coverOrigin = origin
+            currentCover = day
+            startCoverFlight(origin, opening: true)
+        }
+    }
+
+    private func startCoverFlight(_ origin: CoverOrigin, opening: Bool) {
+        guard !reduceMotion, capture.held == nil else { coverFlight = nil; return }
+        let flight = CoverFlight(origin: origin, page: store.displayPage(origin.day), theme: theme)
+        coverProgress = opening ? 0 : 1
+        coverFlight = flight
+        Task { @MainActor in
+            await Task.yield()
+            guard coverFlight?.id == flight.id else { return }
+            withAnimation(.easeInOut(duration: 0.28), completionCriteria: .logicallyComplete) {
+                coverProgress = opening ? 1 : 0
+            } completion: {
+                if coverFlight?.id == flight.id { coverFlight = nil }
+            }
+        }
+    }
+
     private func open(_ day: String, edit: Bool = true) {
+        coverOrigin = nil
+        coverFlight = nil
         store.endHistory()
         capture.reset()
         paperViewDay = day
@@ -2138,9 +2202,19 @@ struct PersonalRoot: View {
         perform {
             try store.finish(day)
             store.endHistory()
-            withAnimation(JournalMotion.route(reduced: reduceMotion)) {
+            let origin = coverOrigin
+            coverOrigin = nil
+            if let origin, origin.day == day, tab == .journals, !reduceMotion, store.hasVisibleContent(day) {
+                currentCover = day
                 capture.reset()
                 editing = false
+                startCoverFlight(origin, opening: false)
+            } else {
+                coverFlight = nil
+                withAnimation(JournalMotion.route(reduced: reduceMotion)) {
+                    capture.reset()
+                    editing = false
+                }
             }
         }
     }

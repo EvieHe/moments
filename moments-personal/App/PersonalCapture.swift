@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum PersonalRegion: Hashable {
-    case photo, paper(String), paperBasis(String), dates(String), material(String), trayViewport, top, viewport, sourceThumbnail
+    case photo, paper(String), paperBasis(String), dates(String), material(String), trayViewport, top, viewport, sourceThumbnail, cover(String), coverViewport
 }
 
 struct PersonalFrames: PreferenceKey {
@@ -125,7 +125,8 @@ final class PersonalCapture: ObservableObject {
         frames = fresh.filter { region, rect in
             guard !rect.isNull, !rect.isEmpty, rect.width.isFinite, rect.height.isFinite else { return false }
             switch (route, region) {
-            case (.photo, .photo), (.targets, .dates), (.paper, .top), (.paper, .viewport),
+            case (.home, .cover), (.home, .coverViewport),
+                 (.photo, .photo), (.targets, .dates), (.paper, .top), (.paper, .viewport),
                  (.paper, .sourceThumbnail), (.paper, .trayViewport), (.paper, .material): return true
             case (.paper(let day), .paper(let reportedDay)), (.paper(let day), .paperBasis(let reportedDay)): return day == reportedDay
             default: return false

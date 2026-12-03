@@ -3,6 +3,18 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    func testCoverFlightGeometryHasExactEndpointsAndRejectsClippedSource() {
+        let source = CGRect(x: 20, y: 100, width: 267, height: 358)
+        let target = CGRect(x: 0, y: 0, width: 390, height: 760)
+        XCTAssertTrue(JournalMotion.usableCover(source, viewport: target))
+        XCTAssertFalse(JournalMotion.usableCover(source.offsetBy(dx: 230, dy: 0), viewport: target))
+        XCTAssertEqual(JournalMotion.coverFrame(source: source, destination: target, progress: 0), source)
+        XCTAssertEqual(JournalMotion.coverFrame(source: source, destination: target, progress: 1), target)
+        let middle = JournalMotion.coverFrame(source: source, destination: target, progress: 0.5)
+        XCTAssertEqual(middle.midX, (source.midX + target.midX) / 2, accuracy: 0.001)
+        XCTAssertEqual(middle.height, (source.height + target.height) / 2, accuracy: 0.001)
+    }
+
     func testEdgeBackRejectsVerticalAndNonEdgeDragsAndCancelsShortSwipe() {
         XCTAssertEqual(JournalMotion.edgeProgress(startX: 90, translation: CGSize(width: 160, height: 0), width: 340), 0)
         XCTAssertEqual(JournalMotion.edgeProgress(startX: 8, translation: CGSize(width: 60, height: 90), width: 340), 0)

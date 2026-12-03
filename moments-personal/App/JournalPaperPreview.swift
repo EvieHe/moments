@@ -97,3 +97,32 @@ struct JournalCoverPreview: View {
         .accessibilityHidden(true)
     }
 }
+
+
+/// A single inert moving sheet for ordinary cover navigation. The actual
+/// destination canvas is already at its final geometry: capture and editing
+/// never inherit this animation's coordinate transform.
+@MainActor
+struct JournalCoverFlight: View, Animatable {
+    let day: String
+    let page: PersonalPage
+    let theme: PaperTheme
+    let store: PersonalStore
+    let source: CGRect
+    let destination: CGRect
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+    var body: some View {
+        let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: progress)
+        JournalCoverPreview(day: day, page: page, theme: theme, store: store)
+            .frame(width: rect.width, height: rect.height)
+            .clipShape(RoundedRectangle(cornerRadius: 6 * (1 - min(1, max(0, progress)))))
+            .position(x: rect.midX, y: rect.midY)
+            .opacity(min(1, max(0, (1-progress)*4)))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}

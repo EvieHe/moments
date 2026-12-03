@@ -1,6 +1,19 @@
 import SwiftUI
 
 enum JournalMotion {
+    static func coverFrame(source: CGRect, destination: CGRect, progress: CGFloat) -> CGRect {
+        let p = min(1, max(0, progress))
+        func lerp(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b-a)*p }
+        return CGRect(x: lerp(source.minX, destination.minX), y: lerp(source.minY, destination.minY),
+                      width: lerp(source.width, destination.width), height: lerp(source.height, destination.height))
+    }
+
+    static func usableCover(_ source: CGRect, viewport: CGRect) -> Bool {
+        guard source.width > 0, source.height > 0, source.width.isFinite, source.height.isFinite,
+              source.minX.isFinite, source.minY.isFinite, !viewport.isEmpty else { return false }
+        let visible = source.intersection(viewport)
+        return !visible.isNull && visible.width * visible.height >= source.width * source.height * 0.9
+    }
     static func route(reduced: Bool) -> Animation? {
         reduced ? nil : .spring(duration: 0.27, bounce: 0.05)
     }
