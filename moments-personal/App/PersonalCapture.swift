@@ -6,20 +6,38 @@ enum PersonalRegion: Hashable {
 }
 
 struct PersonalFrames: PreferenceKey {
-    static let defaultValue: [PersonalRegion: CGRect] = [:]
-    static func reduce(value: inout [PersonalRegion: CGRect], nextValue: () -> [PersonalRegion: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    static let defaultValue: [Int: [PersonalRegion: CGRect]] = [:]
+    static func reduce(value: inout [Int: [PersonalRegion: CGRect]], nextValue: () -> [Int: [PersonalRegion: CGRect]]) {
+        value.merge(nextValue()) { old, new in old.merging(new) { _, latest in latest } }
+    }
+}
+
+private struct CaptureLayoutEpochKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+extension EnvironmentValues {
+    var captureLayoutEpoch: Int {
+        get { self[CaptureLayoutEpochKey.self] }
+        set { self[CaptureLayoutEpochKey.self] = newValue }
+    }
+}
+
+private struct CaptureRegionReporter: ViewModifier {
+    @Environment(\.captureLayoutEpoch) private var epoch
+    let region: PersonalRegion
+    func body(content: Content) -> some View {
+        content.background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: PersonalFrames.self,
+                    value: [epoch: [region: geometry.frame(in: .named("personalCapture"))]])
+            }
+        }
     }
 }
 
 extension View {
     func personalRegion(_ region: PersonalRegion) -> some View {
-        background {
-            GeometryReader { geometry in
-                Color.clear.preference(key: PersonalFrames.self,
-                    value: [region: geometry.frame(in: .named("personalCapture"))])
-            }
-        }
+        modifier(CaptureRegionReporter(region: region))
     }
 }
 
@@ -46,7 +64,29 @@ final class PersonalCapture: ObservableObject {
     var onTargetFeedback: ((TargetFeedback) -> Void)?
     private var lastTargetFeedbackTime: TimeInterval?
 
-    @Published var route: Route = .home
+    @Published var route: Route = .home {
+        didSet { if oldValue != route && requiresFreshFrames { invalidateLayout() } }
+    }
+    @Published private(set) var layoutEpoch = 0
+    var requiresFreshFrames = false
+
+    func invalidateLayout() {
+        layoutEpoch += 1
+        frames = [:]
+    }
+
+    func acceptFrames(_ reported: [Int: [PersonalRegion: CGRect]]) {
+        guard let fresh = reported[layoutEpoch] else { return }
+        frames = fresh.filter { region, rect in
+            guard !rect.isNull, !rect.isEmpty, rect.width.isFinite, rect.height.isFinite else { return false }
+            switch (route, region) {
+            case (.photo, .photo), (.targets, .dates), (.paper, .top), (.paper, .viewport),
+                 (.paper, .sourceThumbnail), (.paper, .trayViewport), (.paper, .material): return true
+            case (.paper(let day), .paper(let reportedDay)): return day == reportedDay
+            default: return false
+            }
+        }
+    }
     @Published var source: Source?
     @Published var held: Held?
     @Published var finger = CGPoint.zero
@@ -158,7 +198,13 @@ final class PersonalCapture: ObservableObject {
     }
 
     func validDrop(at point: CGPoint, canvas: CGRect) -> Bool {
-        canvas.contains(point) && (frames[.viewport]?.contains(point) ?? true)
+        guard canvas.contains(point) else { return false }
+        if requiresFreshFrames {
+            guard case .paper(let day) = route, frames[.paper(day)] == canvas,
+                  let viewport = frames[.viewport] else { return false }
+            return viewport.contains(point)
+        }
+        return frames[.viewport]?.contains(point) ?? true
     }
 
     func canCommitContinuousDrop(at point: CGPoint, canvas: CGRect) -> Bool {
@@ -296,6 +342,7 @@ final class PersonalCapture: ObservableObject {
             entryPoint = nil
             canExit = point.y > (frames[.top]?.maxY ?? 100) + 45
         case .paper(let day):
+            if requiresFreshFrames && frames[.paper(day)] == nil { return }
             if source != nil, held?.stickerKey == nil {
                 let inside = frames[.sourceThumbnail]?.contains(point) == true
                 if !inside {
@@ -428,6 +475,6 @@ final class PersonalCapture: ObservableObject {
     }
 
     private func transition(_ route: Route) {
-        withAnimation(reduceMotion ? nil : .spring(duration: 0.27, bounce: 0.05)) { self.route = route }
+        withAnimation(JournalMotion.route(reduced: reduceMotion)) { self.route = route }
     }
 }

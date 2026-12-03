@@ -21,6 +21,13 @@ struct PersonalRoot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var capture = PersonalCapture()
+    @GestureState private var edgeBackProgress: CGFloat = 0
+    @GestureState private var monthDrag: CGFloat = 0
+    @State private var libraryAnchor: String?
+    @State private var trayAnchor: String?
+    @State private var landingID: UUID?
+    @State private var landingScale: CGFloat = 1
+    @State private var routeMotionDirection = 1
     @Namespace private var photoMotion
     @FocusState private var typing: Bool
     @FocusState private var inlineFocused: Bool
@@ -175,13 +182,17 @@ struct PersonalRoot: View {
         ZStack(alignment: .topLeading) {
             switch capture.route {
             case .home:
-                home
+                home.transition(.opacity)
             case .paper(let day):
                 paper(day)
+                    .id(day)
+                    .transition(capture.held != nil || reduceMotion ? .opacity :
+                        .asymmetric(insertion: .offset(x: CGFloat(routeMotionDirection) * 24).combined(with: .opacity),
+                                    removal: .opacity))
             case .photo:
-                photo
+                photo.transition(.opacity)
             case .targets:
-                calendar(target: true)
+                calendar(target: true).transition(.opacity)
             }
             if palette {
                 GeometryReader { geo in
@@ -237,7 +248,8 @@ struct PersonalRoot: View {
         .background {
             CaptureTouchHost(canBegin: capture.canBegin, touch: capture.touch)
         }
-        .onPreferenceChange(PersonalFrames.self) { capture.frames = $0 }
+        .environment(\.captureLayoutEpoch, capture.layoutEpoch)
+        .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if capture.route == .home { navigation }
         }
@@ -249,6 +261,7 @@ struct PersonalRoot: View {
         .onAppear {
             if !timelineLoaded { timeline = store.notebook.timeTimeline ?? false; timelineLoaded = true }
             capture.reduceMotion = reduceMotion
+            capture.requiresFreshFrames = true
             capture.onNotice = { show($0) }
             capture.onDrop = { image, original, key, day, point in
                 let frame = capture.frames[.paper(day)]
@@ -456,9 +469,9 @@ struct PersonalRoot: View {
                 }
             } else {
                 switch tab {
-                case .time: time
-                case .journals: journals
-                case .stickers: collection { detail = $0 }
+                case .time: time.transition(.opacity)
+                case .journals: journals.transition(.opacity)
+                case .stickers: collection { detail = $0 }.transition(.opacity)
                 }
             }
         }
@@ -469,7 +482,7 @@ struct PersonalRoot: View {
             HStack(spacing: 2) {
                 ForEach(Tab.allCases, id: \.self) { item in
                     Button {
-                        tab = item
+                        withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: item.icon).font(.system(size: 17))
@@ -605,15 +618,20 @@ struct PersonalRoot: View {
                         Button { shiftMonth(1, target: target) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 38) }
                             .accessibilityLabel("Next month")
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 5) {
-                        ForEach(Array(PersonalDay.calendar.veryShortStandaloneWeekdaySymbols.enumerated()), id: \.offset) { _, label in
-                            Text(label).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
-                        }
-                        ForEach(Array(calendarCells(for: displayedMonth).enumerated()), id: \.offset) { _, date in
-                            if let date { dayCell(PersonalDay.key(date), target: target) }
-                            else { Color.clear.frame(height: 49) }
-                        }
-                    }
+                    calendarGrid(displayedMonth, target: target)
+                        .offset(x: target || reduceMotion ? 0 : monthDrag)
+                        .clipped()
+                        .simultaneousGesture(DragGesture(minimumDistance: 20)
+                            .updating($monthDrag) { value, state, transaction in
+                                guard !target, abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
+                                transaction.animation = nil
+                                state = min(90, max(-90, value.translation.width * 0.38))
+                            }
+                            .onEnded { value in
+                                guard !target else { return }
+                                let direction = JournalMotion.monthDirection(value.translation)
+                                if direction != 0 { shiftMonth(direction, target: false) }
+                            }, including: target ? .none : .all)
                     Button("Today") {
                         if target {
                             targetMonth = .now
@@ -627,11 +645,18 @@ struct PersonalRoot: View {
             }
         }
         .background(ivory.ignoresSafeArea())
-        .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { value in
-            guard !target, abs(value.translation.width) > abs(value.translation.height) * 1.4,
-                  abs(value.translation.width) > 65 else { return }
-            shiftMonth(value.translation.width < 0 ? 1 : -1, target: false)
-        })
+    }
+
+    private func calendarGrid(_ date: Date, target: Bool) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 5) {
+            ForEach(Array(PersonalDay.calendar.veryShortStandaloneWeekdaySymbols.enumerated()), id: \.offset) { _, label in
+                Text(label).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
+            }
+            ForEach(Array(calendarCells(for: date).enumerated()), id: \.offset) { _, value in
+                if let value { dayCell(PersonalDay.key(value), target: target) }
+                else { Color.clear.frame(height: 49) }
+            }
+        }
     }
 
     private func calendarCells(for month: Date) -> [Date?] {
@@ -639,8 +664,9 @@ struct PersonalRoot: View {
         guard let interval = calendar.dateInterval(of: .month, for: month),
               let range = calendar.range(of: .day, in: .month, for: month) else { return [] }
         let preceding = calendar.component(.weekday, from: interval.start) - 1
-        return Array(repeating: nil, count: preceding) +
+        let cells: [Date?] = Array(repeating: nil, count: preceding) +
             range.map { calendar.date(byAdding: .day, value: $0 - 1, to: interval.start) }
+        return cells + Array(repeating: nil, count: max(0, 42 - cells.count))
     }
 
     private func dayCell(_ day: String, target: Bool) -> some View {
@@ -665,7 +691,7 @@ struct PersonalRoot: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 47)
+            .frame(maxWidth: .infinity, minHeight: 49, maxHeight: 49)
             .background(day == PersonalDay.today || hovering ? theme.tint : theme.tint.opacity(0.29),
                         in: RoundedRectangle(cornerRadius: 10))
             .overlay {
@@ -695,7 +721,12 @@ struct PersonalRoot: View {
     private func shiftMonth(_ by: Int, target: Bool) {
         let current = target ? targetMonth : month
         if let next = PersonalDay.calendar.date(byAdding: .month, value: by, to: current) {
-            if target { targetMonth = next } else { month = next }
+            if target {
+                capture.invalidateLayout()
+                targetMonth = next
+            } else {
+                withAnimation(JournalMotion.local(reduced: reduceMotion)) { month = next }
+            }
         }
     }
 
@@ -732,6 +763,7 @@ struct PersonalRoot: View {
     }
 
     private func collection(_ pick: @escaping (PersonalSticker) -> Void) -> some View {
+        let anchor = palette ? $trayAnchor : $libraryAnchor
         let query = libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let items = store.notebook.stickers.values.filter { item in
             (!recentOnly || item.lastUsed != nil) &&
@@ -800,8 +832,9 @@ struct PersonalRoot: View {
                                 }
                             }, including: palette ? .none : .all)
                         }
-                    }.padding(.horizontal, 18).padding(.vertical, 13)
+                    }.scrollTargetLayout().padding(.horizontal, 18).padding(.vertical, 13)
                 }
+                .scrollPosition(id: anchor)
                 .modifier(ConditionalRegion(region: palette ? .trayViewport : nil))
             }
             if selectingLibrary {
@@ -835,10 +868,7 @@ struct PersonalRoot: View {
         pickerDay = day
         palette = false
         confirmingSource = false
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            if camera { takePhoto() } else { gallery = true }
-        }
+        if camera { takePhoto() } else { gallery = true }
     }
 
     private var searchView: some View {
@@ -932,16 +962,33 @@ struct PersonalRoot: View {
                 }
             }
             .personalRegion(.viewport)
-            if editing { paperToolbar(day, page: page) }
+            if editing { paperToolbar(day, page: page).transition(.opacity) }
         }
         .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
-        .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in
-            guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, abs(value.translation.width) > 75,
-                  abs(value.translation.width) > abs(value.translation.height) * 1.5,
-                  let index = orderedDays.firstIndex(of: day) else { return }
-            let next = index + (value.translation.width < 0 ? 1 : -1)
-            if orderedDays.indices.contains(next) { open(orderedDays[next]) }
-        })
+        .offset(x: reduceMotion ? 0 : edgeBackProgress)
+        .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .named("personalCapture"))
+            .updating($edgeBackProgress) { value, state, transaction in
+                guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, readingPhoto == nil else { return }
+                transaction.animation = nil
+                state = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation,
+                                                   width: capture.frames[.viewport]?.width ?? 340)
+            }
+            .onEnded { value in
+                guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, readingPhoto == nil else { return }
+                let width = capture.frames[.viewport]?.width ?? 340
+                let edge = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation, width: width)
+                if value.startLocation.x <= 28 && value.translation.width > 0 {
+                    if JournalMotion.shouldCompleteBack(progress: edge, projected: value.predictedEndTranslation.width, width: width) {
+                        leavePaper(day)
+                    }
+                    return
+                }
+                guard abs(value.translation.width) > 75, abs(value.translation.width) > abs(value.translation.height) * 1.5,
+                      let index = orderedDays.firstIndex(of: day) else { return }
+                routeMotionDirection = value.translation.width < 0 ? 1 : -1
+                let next = index + routeMotionDirection
+                if orderedDays.indices.contains(next) { open(orderedDays[next]) }
+            })
     }
 
     private func exportJournal(_ day: String, pdf: Bool) {
@@ -1228,7 +1275,7 @@ struct PersonalRoot: View {
                     }
                 }
             }
-            .scaleEffect(chosen ? liveScale : 1)
+            .scaleEffect((chosen ? liveScale : 1) * (landingID == layer.id && transformOwner == nil ? landingScale : 1))
             .rotationEffect(.degrees(layer.angle + (chosen ? liveRotation.degrees : 0)))
             .position(x: center.x + translation.width, y: center.y + translation.height)
             .onTapGesture(count: 2) {
@@ -1637,7 +1684,7 @@ struct PersonalRoot: View {
     }
 
     private var panelMotion: Animation? {
-        reduceMotion ? nil : .spring(duration: 0.29, bounce: 0.04)
+        JournalMotion.panel(reduced: reduceMotion)
     }
 
     private func closePalette() {
@@ -1885,11 +1932,13 @@ struct PersonalRoot: View {
 
     private func open(_ day: String, edit: Bool = false) {
         store.endHistory()
-        capture.reset()
-        capture.route = .paper(day)
-        editing = edit || store.notebook.drafts[day] != nil
+        withAnimation(JournalMotion.route(reduced: reduceMotion)) {
+            capture.reset()
+            capture.route = .paper(day)
+            editing = edit || store.notebook.drafts[day] != nil
+            selection = nil
+        }
         if editing { store.beginHistory() }
-        selection = nil
     }
 
     private func leavePaper(_ day: String) {
@@ -1897,8 +1946,10 @@ struct PersonalRoot: View {
         perform {
             try store.finish(day)
             store.endHistory()
-            capture.reset()
-            editing = false
+            withAnimation(JournalMotion.route(reduced: reduceMotion)) {
+                capture.reset()
+                editing = false
+            }
         }
     }
 
@@ -1907,11 +1958,13 @@ struct PersonalRoot: View {
         perform {
             try store.finish(day)
             store.endHistory()
-            editing = false
-            selection = nil
-            typing = false
+            withAnimation(JournalMotion.local(reduced: reduceMotion)) {
+                editing = false
+                selection = nil
+                typing = false
+                if !store.page(day).hasContent { capture.reset() }
+            }
             if store.page(day).hasContent { show("Journal saved.") }
-            else { capture.reset() }
         }
     }
 
@@ -1978,6 +2031,16 @@ struct PersonalRoot: View {
     private func completeDrop(_ receipt: PersonalStore.Placement, select: Bool) {
         pendingDrop = nil
         if select { selection = receipt.layer.id }
+        if !reduceMotion {
+            let id = receipt.layer.id
+            landingID = id
+            landingScale = 1.025
+            Task { @MainActor in
+                await Task.yield()
+                guard landingID == id else { return }
+                withAnimation(JournalMotion.route(reduced: reduceMotion)) { landingScale = 1 }
+            }
+        }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         show("Placed on \(PersonalDay.label(receipt.day)).", undo: {
             try store.undo(receipt)

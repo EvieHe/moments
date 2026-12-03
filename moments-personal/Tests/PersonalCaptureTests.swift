@@ -34,6 +34,28 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(capture.route, .paper(origin))
     }
 
+    func testFreshLayoutRejectsOldRouteAndRequiresViewportBeforeDrop() throws {
+        let capture = try setup()
+        capture.requiresFreshFrames = true
+        let firstEpoch = capture.layoutEpoch
+        liftToPaper(capture)
+        XCTAssertGreaterThan(capture.layoutEpoch, firstEpoch)
+        let canvas = CGRect(x: 20, y: 150, width: 300, height: 340)
+        capture.acceptFrames([firstEpoch: [.paper(origin): canvas, .viewport: canvas]])
+        XCTAssertNil(capture.frames[.paper(origin)])
+        XCTAssertFalse(capture.validDrop(at: CGPoint(x: 100, y: 250), canvas: canvas))
+        capture.acceptFrames([capture.layoutEpoch: [.paper(previous): canvas, .paper(origin): canvas]])
+        XCTAssertNil(capture.frames[.paper(previous)])
+        XCTAssertFalse(capture.validDrop(at: CGPoint(x: 100, y: 250), canvas: canvas))
+        capture.acceptFrames([capture.layoutEpoch: [.paper(origin): canvas, .viewport: canvas, .top: CGRect(x: 0, y: 0, width: 330, height: 62)]])
+        var drops = 0
+        capture.onDrop = { _, _, _, _, _ in drops += 1 }
+        capture.touch(.changed, at: CGPoint(x: 195, y: 300))
+        XCTAssertTrue(capture.canCommitContinuousDrop(at: capture.finger, canvas: canvas))
+        capture.touch(.ended, at: capture.finger)
+        XCTAssertEqual(drops, 1)
+    }
+
     func testHeldStickerCanDwellBackToPhotoAndContinueWithoutNewTouch() async throws {
         let capture = try setup()
         let source = capture.source?.id

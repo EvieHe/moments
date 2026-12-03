@@ -12,6 +12,33 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation() throws {
+        continueAfterFailure = false
+        let app = app(run: UUID().uuidString, backup: try photoBackup())
+        let prev = app.buttons["Previous month"]
+        XCTAssertTrue(prev.waitForExistence(timeout: 5))
+        prev.tap()
+        let month = app.buttons["Go to month"]
+        XCTAssertTrue(month.waitForExistence(timeout: 5))
+        let before = month.frame
+        let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "day-")).firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        let id = day.identifier
+        for _ in 0..<3 {
+            app.buttons["tab-Journals"].tap()
+            let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+            XCTAssertTrue(cover.waitForExistence(timeout: 5))
+            cover.tap()
+            XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5))
+            app.buttons["Back"].tap()
+            XCTAssertTrue(app.buttons["tab-Time"].waitForExistence(timeout: 5))
+            app.buttons["tab-Time"].tap()
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
+            XCTAssertEqual(month.frame.height, before.height, accuracy: 1)
+        }
+    }
+
+    @MainActor
     func testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart() {
         let run = UUID().uuidString
         let first = app(run: run)
