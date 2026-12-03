@@ -78,8 +78,9 @@ final class PersonalNavigationTests: XCTestCase {
         reopened.buttons["Add photo"].tap()
         XCTAssertTrue(reopened.buttons["Photo library"].waitForExistence(timeout: 5))
         XCTAssertTrue(reopened.buttons["Take photo"].exists)
-        reopened.buttons["Cancel"].tap()
-        XCTAssertTrue(reopened.buttons["journal-done"].exists)
+        reopened.buttons["Keep writing"].tap()
+        XCTAssertFalse(reopened.buttons["Photo library"].exists)
+        XCTAssertTrue(reopened.buttons["journal-done"].isHittable)
     }
 
     @MainActor

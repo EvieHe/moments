@@ -105,6 +105,7 @@ struct PersonalRoot: View {
         .confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
             Button("Photo library") { gallery = true }
             Button("Take photo") { takePhoto() }
+            Button("Keep writing") { confirmingSource = false }
         }
         .photosPicker(isPresented: $gallery, selection: $picker, matching: .images)
         .onChange(of: picker) { _, item in
