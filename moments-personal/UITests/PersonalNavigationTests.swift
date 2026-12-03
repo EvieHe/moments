@@ -1,9 +1,12 @@
+import CryptoKit
+import UIKit
 import XCTest
 
 final class PersonalNavigationTests: XCTestCase {
-    private func app(run: String) -> XCUIApplication {
+    private func app(run: String, backup: Data? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["MOMENTS_UI_RUN"] = run
+        app.launchEnvironment["MOMENTS_UI_BACKUP"] = backup?.base64EncodedString()
         app.launch()
         return app
     }
@@ -54,5 +57,84 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["journal-done"].tap()
         app.buttons["tab-Journals"].tap()
         XCTAssertTrue(app.staticTexts["No journals yet"].exists)
+    }
+
+    @MainActor
+    func testThemePersistsAndCancelPhotoSourceKeepsEditorOpen() {
+        let run = UUID().uuidString
+        let first = app(run: run)
+        first.buttons["Settings"].tap()
+        let moss = first.segmentedControls.buttons["Moss"].firstMatch
+        XCTAssertTrue(moss.waitForExistence(timeout: 5))
+        moss.tap()
+        XCTAssertTrue(moss.isSelected)
+        first.terminate()
+
+        let reopened = app(run: run)
+        reopened.buttons["Settings"].tap()
+        XCTAssertTrue(reopened.segmentedControls.buttons["Moss"].firstMatch.isSelected)
+        reopened.navigationBars["Settings"].buttons["Done"].tap()
+        reopened.buttons["write-today"].tap()
+        reopened.buttons["Add photo"].tap()
+        XCTAssertTrue(reopened.buttons["Photo library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(reopened.buttons["Take photo"].exists)
+        reopened.buttons["Cancel"].tap()
+        XCTAssertTrue(reopened.buttons["journal-done"].exists)
+    }
+
+    @MainActor
+    func testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement() throws {
+        let app = app(run: UUID().uuidString, backup: try stickerBackup())
+        continueAfterFailure = false
+        app.buttons["tab-Stickers"].tap()
+        let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from ")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        sticker.tap()
+        app.buttons["Place in a journal"].tap()
+        app.buttons["Today"].tap()
+        app.buttons["Place in center"].tap()
+
+        let placed = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch
+        XCTAssertTrue(placed.waitForExistence(timeout: 5))
+        placed.tap()
+        app.buttons["Rotate sticker"].tap()
+        app.buttons["Remove white edge"].tap()
+        XCTAssertTrue(app.buttons["Add white edge"].exists)
+        app.buttons["journal-done"].tap()
+        app.buttons["Back"].tap()
+
+        sticker.tap()
+        app.buttons["Remove from collection"].tap()
+        let confirm = app.buttons["Remove sticker"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["No stickers yet"].waitForExistence(timeout: 5))
+
+        app.buttons["tab-Journals"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
+        app.buttons["Edit journal"].tap()
+        XCTAssertTrue(placed.exists)
+        placed.tap()
+        app.buttons["Remove placement"].tap()
+        XCTAssertFalse(placed.exists)
+    }
+
+    @MainActor
+    private func stickerBackup() throws -> Data {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 28, height: 22)).image { context in
+            UIColor.brown.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 2, y: 2, width: 24, height: 18))
+        }
+        let bytes = try XCTUnwrap(image.pngData())
+        let key = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let sticker: [String: Any] = [
+            "id": key, "day": "2024-10-05", "created": 1000
+        ]
+        let notebook: [String: Any] = [
+            "pages": [:], "drafts": [:], "theme": "Coffee", "stickers": [key: sticker]
+        ]
+        return try JSONSerialization.data(withJSONObject: [
+            "version": 1, "notebook": notebook, "media": [key: bytes.base64EncodedString()]
+        ])
     }
 }

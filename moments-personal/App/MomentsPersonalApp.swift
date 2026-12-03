@@ -13,8 +13,17 @@ struct MomentsPersonalApp: App {
         let base = files.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? files.temporaryDirectory
         var root = base.appendingPathComponent("MomentsPersonal", isDirectory: true)
         #if DEBUG
-        if let run = ProcessInfo.processInfo.environment["MOMENTS_UI_RUN"], let id = UUID(uuidString: run) {
+        let environment = ProcessInfo.processInfo.environment
+        if let run = environment["MOMENTS_UI_RUN"], let id = UUID(uuidString: run) {
             root = files.temporaryDirectory.appendingPathComponent("MomentsUITest-" + id.uuidString)
+            let needsFixture = !files.fileExists(atPath: root.appendingPathComponent("Notebook.json").path)
+            let testStore = PersonalStore(root: root)
+            if needsFixture, let encoded = environment["MOMENTS_UI_BACKUP"],
+               let backup = Data(base64Encoded: encoded) {
+                try? testStore.restore(backup)
+            }
+            _store = StateObject(wrappedValue: testStore)
+            return
         }
         #endif
         _store = StateObject(wrappedValue: PersonalStore(root: root))

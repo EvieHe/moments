@@ -40,7 +40,7 @@ struct PersonalRoot: View {
     @State private var palette = false
     @State private var subjectMenu = false
     @State private var confirmRestore: URL?
-    @State private var confirmRemoveSticker: PersonalSticker?
+    @State private var confirmRemoveSticker = false
     @State private var confirmPhoto: (String, String)?
     @State private var backupFile: NotebookFile?
     @State private var exporting = false
@@ -146,10 +146,6 @@ struct PersonalRoot: View {
         Binding(get: { confirmRestore != nil }, set: { if !$0 { confirmRestore = nil } })
     }
 
-    private var confirmingStickerRemoval: Binding<Bool> {
-        Binding(get: { confirmRemoveSticker != nil }, set: { if !$0 { confirmRemoveSticker = nil } })
-    }
-
     private var confirmingPhotoRemoval: Binding<Bool> {
         Binding(get: { confirmPhoto != nil }, set: { if !$0 { confirmPhoto = nil } })
     }
@@ -160,12 +156,6 @@ struct PersonalRoot: View {
                 titleVisibility: .visible, presenting: confirmRestore) { url in
                     Button("Restore backup", role: .destructive) { restore(url) }
                 }
-            .confirmationDialog("Remove this sticker from the collection?", isPresented: confirmingStickerRemoval,
-                titleVisibility: .visible, presenting: confirmRemoveSticker) { sticker in
-                    Button("Remove from collection", role: .destructive) {
-                        perform { try store.removeSticker(sticker.id); detail = nil }
-                    }
-                } message: { _ in Text("Existing journal placements will stay on their pages.") }
             .confirmationDialog("Remove this photo from the page?", isPresented: confirmingPhotoRemoval,
                 titleVisibility: .visible, presenting: confirmPhoto) { entry in
                     Button("Remove photo", role: .destructive) {
@@ -805,8 +795,7 @@ struct PersonalRoot: View {
                     }
                 }
                 Button("Remove from collection", role: .destructive) {
-                    detail = nil
-                    confirmRemoveSticker = sticker
+                    confirmRemoveSticker = true
                 }
                 Spacer()
             }
@@ -815,6 +804,14 @@ struct PersonalRoot: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { detail = nil } }
             }
+        }
+        .confirmationDialog("Remove this sticker from the collection?", isPresented: $confirmRemoveSticker,
+                            titleVisibility: .visible) {
+            Button("Remove sticker", role: .destructive) {
+                perform { try store.removeSticker(sticker.id); detail = nil }
+            }
+        } message: {
+            Text("Existing journal placements will stay on their pages.")
         }
         .presentationDetents([.large])
     }
@@ -844,6 +841,7 @@ struct PersonalRoot: View {
                     )) {
                         ForEach(PaperTheme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
+                    .pickerStyle(.segmented)
                 }
                 Section("Notebook backup") {
                     Button("Export backup") {
