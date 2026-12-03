@@ -121,7 +121,7 @@ struct PersonalRoot: View {
                 let logicalY = frame.map { point.y * $0.height / max(1, $0.width) } ?? point.y
                 saveDrop(image, original, key, day, LayerPoint(x: point.x, y: logicalY))
             }
-            capture.onLeave = { selection = nil; editing = false }
+            capture.onLeave = { selection = nil; editing = false; store.endHistory() }
         }
         .onChange(of: reduceMotion) { _, value in capture.reduceMotion = value }
         .onChange(of: capture.route) { previous, next in
@@ -140,6 +140,7 @@ struct PersonalRoot: View {
                 }
             }
         }
+        .onChange(of: typing) { _, focused in if !focused { store.closeDraftGroup() } }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active, capture.held != nil { capture.cancel() }
         }
@@ -203,11 +204,8 @@ struct PersonalRoot: View {
                     PaperObjectEditor(layer: PersonalLayer(sticker: "", at: .center, kind: .text),
                                       image: nil, creating: true) { revised in
                         perform {
-                            let added = try store.addText(revised.content ?? "", day: day)
-                            var value = revised
-                            value.id = added.id; value.at = added.at
-                            try store.update(value, day: day)
-                            selection = value.id
+                            let added = try store.addTextObject(revised, day: day)
+                            selection = added.id
                         }
                         creatingText = false; objectStyle = false
                     } cancel: { creatingText = false; objectStyle = false }
@@ -687,11 +685,19 @@ struct PersonalRoot: View {
             }) {
                 if capture.held == nil {
                     if editing {
-                        Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
-                            .frame(minHeight: 44).accessibilityIdentifier("journal-done")
+                        HStack(spacing: 0) {
+                            tool("arrow.uturn.backward", "Undo edit") {
+                                perform { try store.undoEdit(); selection = nil; show("Undone.") }
+                            }.disabled(!store.canUndoEdit)
+                            tool("arrow.uturn.forward", "Redo edit") {
+                                perform { try store.redoEdit(); selection = nil; show("Redone.") }
+                            }.disabled(!store.canRedoEdit)
+                            Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
+                                .frame(minHeight: 44).accessibilityIdentifier("journal-done")
+                        }
                     } else {
                         HStack(spacing: 0) {
-                            Button { editing = true } label: {
+                            Button { store.beginHistory(); editing = true } label: {
                                 Image(systemName: "pencil").frame(width: 44, height: 44)
                             }.accessibilityLabel("Edit journal")
                             Menu {
@@ -703,21 +709,24 @@ struct PersonalRoot: View {
                 }
             }
             .personalRegion(.top)
-            ScrollViewReader { scroll in
-                paperContent(day, page: page)
-                    .onAppear {
-                        if capture.held != nil { scroll.scrollTo("sticker-canvas", anchor: .center) }
-                    }
-                    .onChange(of: capture.selectingPlacement) { _, selecting in
-                        if selecting { scroll.scrollTo("sticker-canvas", anchor: .center) }
-                    }
+            GeometryReader { geometry in
+                ScrollViewReader { scroll in
+                    paperContent(day, page: page, width: max(100, geometry.size.width - 50))
+                        .onAppear {
+                            if capture.held != nil { scroll.scrollTo("sticker-canvas", anchor: .top) }
+                        }
+                        .onChange(of: capture.selectingPlacement) { _, selecting in
+                            if selecting { scroll.scrollTo("sticker-canvas", anchor: .top) }
+                        }
+                }
             }
+            .personalRegion(.viewport)
             if editing { paperToolbar(day, page: page) }
         }
         .background { PersonalPaper(theme: theme, finish: page.finish) }
     }
 
-    private func paperContent(_ day: String, page: PersonalPage) -> some View {
+    private func paperContent(_ day: String, page: PersonalPage, width: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
@@ -730,7 +739,7 @@ struct PersonalRoot: View {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
                 }
                 if editing || page.hasContent || capture.held != nil {
-                    canvas(day, page: page).id("sticker-canvas")
+                    canvas(day, page: page, width: width).id("sticker-canvas")
                 }
             }
             .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
@@ -738,7 +747,7 @@ struct PersonalRoot: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    private func canvas(_ day: String, page: PersonalPage) -> some View {
+    private func canvas(_ day: String, page: PersonalPage, width: CGFloat) -> some View {
         GeometryReader { geometry in
             let size = geometry.size
             let frame = geometry.frame(in: .named("personalCapture"))
@@ -748,27 +757,26 @@ struct PersonalRoot: View {
                         if capture.selectingPlacement { capture.choosePoint(point) }
                         else { selection = nil }
                     }
-                ForEach(page.items) { layer in
-                    paperLayer(layer, image: layer.isText ? nil : store.image(layer.sticker), day: day, size: size)
+                ForEach(Array(page.items.enumerated()), id: \.element.id) { index, layer in
+                    if !(layer.isPrimary && editing && capture.held == nil) {
+                        paperLayer(layer, image: layer.isText ? nil : store.image(layer.sticker), day: day, size: size)
+                            .zIndex(Double(index))
+                    }
                 }
-                if editing && !page.items.contains(where: \.isPrimary) && page.items.isEmpty && capture.held == nil {
-                    TextField("What do you want to remember?", text: Binding(
-                        get: { store.text(day) },
-                        set: { value in perform { try store.draft(value, day: day) } }
-                    ), axis: .vertical)
-                    .font(.system(size: 16)).focused($typing)
-                    .textFieldStyle(.plain).lineLimit(2...5)
-                    .frame(width: size.width - 24)
-                    .position(x: size.width / 2, y: 30)
-                    .accessibilityIdentifier("journal-text")
+                if editing && capture.held == nil && (page.items.isEmpty || page.items.contains(where: \.isPrimary)) {
+                    // Keep the TextField at a stable structural identity when
+                    // the first character materializes the primary note.
+                    let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
+                    paperLayer(primary, image: nil, day: day, size: size)
+                        .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                 }
-                if let held = capture.held, !capture.selectingPlacement, frame.contains(capture.finger) {
+                if let held = capture.held, !capture.selectingPlacement, capture.validDrop(at: capture.finger, canvas: frame) {
                     let point = capture.placement(in: frame, at: capture.finger, held: held)
                     let stamp = PersonalCapture.fit(held.image.size, max: size.width * 0.32)
                     PersonalCutout(image: held.image)
                         .frame(width: stamp.width, height: stamp.height)
                         .position(x: point.x * size.width, y: point.y * size.height)
-                        .opacity(0.72).allowsHitTesting(false).accessibilityHidden(true)
+                        .opacity(0.72).allowsHitTesting(false).accessibilityHidden(true).zIndex(10_000)
                 }
             }
             .overlay {
@@ -779,15 +787,14 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .frame(height: paperHeight(page))
+        .frame(height: page.paperHeight * width / 340)
         .personalRegion(.paper(day))
     }
 
-    private func paperHeight(_ page: PersonalPage) -> CGFloat {
-        // Use the available phone width, not the current paper height, as the
-        // scaling basis. GeometryReader below uses exactly the same width.
-        let width = max(100, UIScreen.main.bounds.width - 50)
-        return page.paperHeight * width / 340
+    private func emptyNote() -> PersonalLayer {
+        var note = PersonalLayer(sticker: "", at: LayerPoint(x: 0.5, y: 38.0 / 340))
+        note.kind = .text; note.primaryNote = true; note.content = ""
+        return note
     }
 
     private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize) -> some View {
@@ -815,16 +822,7 @@ struct PersonalRoot: View {
             }
             .onEnded { _ in
                 guard layer.locked != true else { return }
-                var revised = layer
-                revised.scale = min(2.5, max(0.25, layer.displayScale * liveScale))
-                revised.angle = (layer.angle + liveRotation.degrees).truncatingRemainder(dividingBy: 360)
-                let logicalBounds = revised.rotatedSize(revised.logicalSize(aspect: aspect))
-                let bounds = CGSize(width: logicalBounds.width * unit, height: logicalBounds.height * unit)
-                let point = LayerPoint.at(CGPoint(x: center.x + move.width, y: center.y + move.height),
-                                          in: CGRect(origin: .zero, size: size), size: bounds)
-                revised.at = LayerPoint(x: point.x, y: point.y * size.height / (340 * unit))
-                move = .zero; liveScale = 1; liveRotation = .zero
-                changeSticker(revised, previous: layer, day: day)
+                commitTransform(layer, day: day, size: size, aspect: aspect, center: center)
             }
         return Group {
             if layer.isPrimary && editing && capture.held == nil {
@@ -847,21 +845,77 @@ struct PersonalRoot: View {
                 if chosen {
                     RoundedRectangle(cornerRadius: 5).strokeBorder(theme.ink.opacity(0.65),
                         style: StrokeStyle(lineWidth: 1, dash: [3, 2])).allowsHitTesting(false)
+                    if layer.locked != true {
+                        transformHandles(layer, day: day, size: size, aspect: aspect, center: center)
+                    }
                 }
             }
             .scaleEffect(chosen ? liveScale : 1)
             .rotationEffect(.degrees(layer.angle + (chosen ? liveRotation.degrees : 0)))
             .position(x: center.x + translation.width, y: center.y + translation.height)
             .onTapGesture(count: 2) {
-                if layer.isText { selection = layer.id; creatingText = false; objectStyle = true }
+                if layer.isText {
+                    if editing && !layer.isPrimary { selection = layer.id; creatingText = false; objectStyle = true }
+                }
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
             }
-            .onTapGesture { if editing { selection = chosen ? nil : layer.id } }
-            .gesture(transform, including: editing && layer.locked != true && !layer.isPrimary ? .all : .subviews)
+            .onTapGesture {
+                if editing && !layer.isPrimary { selection = chosen ? nil : layer.id }
+            }
+            .onLongPressGesture(minimumDuration: 0.4) {
+                if editing && !(layer.content ?? "").isEmpty && layer.isPrimary {
+                    typing = false; selection = layer.id
+                }
+            }
+            .gesture(transform, including: editing && layer.locked != true && (!layer.isPrimary || (chosen && !typing)) ? .all : .subviews)
             .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto))
             .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : (layer.content ?? "Text"))
             .accessibilityAddTraits(layer.isText ? [] : .isButton)
             .accessibilityAction { if editing { selection = chosen ? nil : layer.id } }
+    }
+
+    private func commitTransform(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint) {
+        let unit = size.width / 340
+        var revised = layer
+        revised.scale = min(2.5, max(0.25, layer.displayScale * liveScale))
+        revised.angle = (layer.angle + liveRotation.degrees).truncatingRemainder(dividingBy: 360)
+        let logicalBounds = revised.rotatedSize(revised.logicalSize(aspect: aspect))
+        let bounds = CGSize(width: logicalBounds.width * unit, height: logicalBounds.height * unit)
+        let point = LayerPoint.at(CGPoint(x: center.x + move.width, y: center.y + move.height),
+                                  in: CGRect(origin: .zero, size: size), size: bounds)
+        revised.at = LayerPoint(x: point.x, y: point.y * size.height / max(1, 340 * unit))
+        move = .zero; liveScale = 1; liveRotation = .zero
+        changeSticker(revised, previous: layer, day: day)
+    }
+
+    private func transformHandles(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint) -> some View {
+        GeometryReader { proxy in
+            let root = capture.frames[.paper(day)]?.origin ?? .zero
+            let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
+            ForEach(0..<4, id: \.self) { corner in
+                Circle().fill(.white).overlay(Circle().strokeBorder(theme.ink, lineWidth: 1))
+                    .frame(width: 9, height: 9).frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .position(x: corner.isMultiple(of: 2) ? 0 : proxy.size.width, y: corner < 2 ? 0 : proxy.size.height)
+                    .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("personalCapture"))
+                        .onChanged { value in
+                            let initial = max(1, hypot(value.startLocation.x - anchor.x, value.startLocation.y - anchor.y))
+                            let current = hypot(value.location.x - anchor.x, value.location.y - anchor.y)
+                            liveScale = min(2.5 / layer.displayScale, max(0.25 / layer.displayScale, current / initial))
+                        }.onEnded { _ in commitTransform(layer, day: day, size: size, aspect: aspect, center: center) })
+                    .accessibilityHidden(true)
+            }
+            Circle().fill(.white).overlay(Image(systemName: "arrow.trianglehead.clockwise.rotate.90").font(.system(size: 9)).foregroundStyle(theme.ink))
+                .frame(width: 18, height: 18).frame(width: 44, height: 44)
+                .contentShape(Rectangle()).position(x: proxy.size.width / 2, y: -22)
+                .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("personalCapture"))
+                    .onChanged { value in
+                        let initial = atan2(value.startLocation.y - anchor.y, value.startLocation.x - anchor.x)
+                        let current = atan2(value.location.y - anchor.y, value.location.x - anchor.x)
+                        liveRotation = .radians(current - initial)
+                    }.onEnded { _ in commitTransform(layer, day: day, size: size, aspect: aspect, center: center) })
+                .accessibilityHidden(true)
+        }
     }
 
     private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) {
@@ -991,7 +1045,7 @@ struct PersonalRoot: View {
 
     private var hasLivePreview: Bool {
         guard case .paper(let day) = capture.route, let frame = capture.frames[.paper(day)] else { return false }
-        return frame.contains(capture.finger)
+        return capture.validDrop(at: capture.finger, canvas: frame)
     }
 
     private var photo: some View {
@@ -1300,7 +1354,8 @@ struct PersonalRoot: View {
                 } else if let undoAction {
                     Button("Undo") {
                         do {
-                            try undoAction()
+                            if store.historyActive && store.canUndoEdit { try store.undoEdit(); selection = nil }
+                            else { try undoAction() }
                             show("Undone.")
                         } catch {
                             show("Could not undo. Try again.", undo: undoAction)
@@ -1344,15 +1399,18 @@ struct PersonalRoot: View {
     }
 
     private func open(_ day: String, edit: Bool = false) {
+        store.endHistory()
         capture.reset()
         capture.route = .paper(day)
         editing = edit || store.notebook.drafts[day] != nil
+        if editing { store.beginHistory() }
         selection = nil
     }
 
     private func leavePaper(_ day: String) {
         perform {
             try store.finish(day)
+            store.endHistory()
             capture.reset()
             editing = false
         }
@@ -1361,6 +1419,7 @@ struct PersonalRoot: View {
     private func finishPaper(_ day: String) {
         perform {
             try store.finish(day)
+            store.endHistory()
             editing = false
             selection = nil
             typing = false
@@ -1411,12 +1470,14 @@ struct PersonalRoot: View {
             show("Could not open this photo.")
             return
         }
+        store.beginHistory()
         editing = true
         typing = false
         capture.openPhoto(data, thumbnail: image, day: day)
     }
 
     private func saveDrop(_ image: UIImage, _ original: Data?, _ key: String?, _ day: String, _ point: LayerPoint, selectAfter: Bool = false) {
+        store.beginHistory()
         let id = UUID()
         func save() {
             do {

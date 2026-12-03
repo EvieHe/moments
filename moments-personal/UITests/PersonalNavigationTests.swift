@@ -166,6 +166,37 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testAddIndependentTextUndoRedoAndRestart() {
+        let run = UUID().uuidString
+        let first = app(run: run)
+        XCTAssertTrue(first.buttons["write-today"].waitForExistence(timeout: 5))
+        first.buttons["write-today"].tap()
+        let field = first.descendants(matching: .any)["journal-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("First line of the day")
+        first.buttons["journal-done"].tap()
+        XCTAssertTrue(first.staticTexts["First line of the day"].waitForExistence(timeout: 5))
+        first.buttons["Edit journal"].tap()
+        first.buttons["Write text"].tap()
+        let extra = first.descendants(matching: .any)["object-text"].firstMatch
+        XCTAssertTrue(extra.waitForExistence(timeout: 5))
+        extra.tap(); extra.typeText("Second note")
+        first.buttons["Apply"].tap()
+        XCTAssertTrue(first.buttons["Undo edit"].waitForExistence(timeout: 5))
+        first.buttons["Undo edit"].tap()
+        XCTAssertTrue(first.buttons["Redo edit"].isEnabled)
+        first.buttons["Redo edit"].tap()
+        first.buttons["journal-done"].tap()
+        first.terminate()
+        let reopened = app(run: run)
+        reopened.buttons["tab-Journals"].tap()
+        let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
+        XCTAssertTrue(reopened.staticTexts["First line of the day"].waitForExistence(timeout: 5))
+        XCTAssertTrue(reopened.staticTexts["Second note"].exists)
+    }
+
+    @MainActor
     private func stickerBackup() throws -> Data {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 28, height: 22)).image { context in
             UIColor.brown.setFill()

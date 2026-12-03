@@ -210,7 +210,11 @@ struct PersonalPage: Codable, Equatable {
         set {
             if let i = items.firstIndex(where: \.isPrimary) {
                 if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { items.remove(at: i) }
-                else { items[i].content = newValue }
+                else {
+                    let oldHeight = items[i].logicalSize().height
+                    items[i].content = newValue
+                    items[i].at.y += Double(items[i].logicalSize().height - oldHeight) / 680
+                }
             } else if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 var item = PersonalLayer(id: Self.stableID("primary"), sticker: "", at: .center)
                 item.kind = .text
@@ -318,6 +322,58 @@ final class PersonalStore: ObservableObject {
 
     @Published private(set) var notebook = PersonalNotebook()
     @Published private(set) var openingError: String?
+    @Published private(set) var canUndoEdit = false
+    @Published private(set) var canRedoEdit = false
+    private(set) var historyActive = false
+    private var undoHistory: [PersonalNotebook] = []
+    private var redoHistory: [PersonalNotebook] = []
+    private var lastDraftDay: String?
+
+    func beginHistory() {
+        guard !historyActive else { return }
+        historyActive = true
+        clearHistory()
+    }
+
+    func endHistory() {
+        historyActive = false
+        clearHistory()
+    }
+
+    private func clearHistory() {
+        undoHistory.removeAll(); redoHistory.removeAll()
+        lastDraftDay = nil
+        publishHistory()
+    }
+
+    private func publishHistory() {
+        canUndoEdit = !undoHistory.isEmpty
+        canRedoEdit = !redoHistory.isEmpty
+    }
+
+    func closeDraftGroup() { lastDraftDay = nil }
+
+    func undoEdit() throws {
+        guard historyActive, let previous = undoHistory.last else { return }
+        let current = notebook
+        try persist(previous)
+        undoHistory.removeLast()
+        redoHistory.append(current)
+        lastDraftDay = nil
+        notebook = previous
+        publishHistory()
+    }
+
+    func redoEdit() throws {
+        guard historyActive, let next = redoHistory.last else { return }
+        let current = notebook
+        try persist(next)
+        redoHistory.removeLast()
+        undoHistory.append(current)
+        lastDraftDay = nil
+        notebook = next
+        publishHistory()
+    }
     let root: URL
     private static let backupLimit = 180_000_000
     private let cache = NSCache<NSString, UIImage>()
@@ -368,23 +424,38 @@ final class PersonalStore: ObservableObject {
             .filter { hasVisibleContent($0) }.sorted(by: >)
     }
 
-    private func write(_ operation: (inout PersonalNotebook) throws -> Void) throws {
+    private func persist(_ value: PersonalNotebook) throws {
+        guard openingError == nil else { throw PersonalStorageError.unavailable }
+        try JSONEncoder().encode(value).write(to: manifest, options: .atomic)
+    }
+
+    private func write(record: Bool = true, draftDay: String? = nil, _ operation: (inout PersonalNotebook) throws -> Void) throws {
         guard openingError == nil else { throw PersonalStorageError.unavailable }
         var next = notebook
         try operation(&next)
-        try JSONEncoder().encode(next).write(to: manifest, options: .atomic)
+        guard next != notebook else { return }
+        try persist(next)
+        if historyActive && record {
+            if draftDay == nil || draftDay != lastDraftDay {
+                undoHistory.append(notebook)
+                if undoHistory.count > 60 { undoHistory.removeFirst() }
+            }
+            redoHistory.removeAll()
+            lastDraftDay = draftDay
+        }
         notebook = next
+        publishHistory()
     }
 
     func draft(_ text: String, day: String) throws {
         guard day <= PersonalDay.today, PersonalDay.date(day) != nil else { throw PersonalStorageError.invalid }
         guard text != self.text(day) else { return }
-        try write { $0.drafts[day] = text }
+        try write(draftDay: day) { $0.drafts[day] = text }
     }
 
     func finish(_ day: String) throws {
         guard notebook.drafts[day] != nil else { return }
-        try write { try Self.save(Self.openPage(day, in: $0), day: day, in: &$0) }
+        try write(record: false) { try Self.save(Self.openPage(day, in: $0), day: day, in: &$0) }
     }
 
     private static func openPage(_ day: String, in notebook: PersonalNotebook) -> PersonalPage {
@@ -469,10 +540,19 @@ final class PersonalStore: ObservableObject {
     }
 
     func addText(_ text: String, day: String) throws -> PersonalLayer {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw PersonalStorageError.invalid }
         var object = PersonalLayer(sticker: "", at: .center)
         object.kind = .text
         object.content = text
+        return try addTextObject(object, day: day)
+    }
+
+    func addTextObject(_ value: PersonalLayer, day: String) throws -> PersonalLayer {
+        guard value.isText, !(value.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PersonalStorageError.invalid
+        }
+        var object = value
+        object.id = UUID()
+        object.primaryNote = false
         try write {
             var page = Self.openPage(day, in: $0)
             object.at = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
@@ -522,7 +602,7 @@ final class PersonalStore: ObservableObject {
             if newlyCollected { $0.stickers[key] = PersonalSticker(id: key, sourcePhoto: source, day: day, created: .now) }
             $0.stickers[key]?.lastUsed = .now
             var page = Self.openPage(day, in: $0)
-            page.layers.append(layer)
+            page.items.append(layer)
             try Self.save(page, day: day, in: &$0)
         }
         return Placement(day: day, layer: layer, automaticallyCollected: newlyCollected)
@@ -532,7 +612,7 @@ final class PersonalStore: ObservableObject {
         try write {
             var page = Self.openPage(placement.day, in: $0)
             guard page.layers.contains(where: { $0.id == placement.layer.id }) else { return }
-            page.layers.removeAll { $0.id == placement.layer.id }
+            page.items.removeAll { $0.id == placement.layer.id }
             try Self.save(page, day: placement.day, in: &$0)
             if placement.automaticallyCollected,
                !$0.pages.values.contains(where: { $0.layers.contains { $0.sticker == placement.layer.sticker } }) {
@@ -730,7 +810,7 @@ final class PersonalStore: ObservableObject {
                     return distance(a) < distance(b)
                 } ?? .center
                 let layer = PersonalLayer(sticker: key, at: at, sourcePhoto: item.sourcePhoto)
-                page.layers.append(layer)
+                page.items.append(layer)
                 inserted.append(layer)
                 $0.stickers[key]?.lastUsed = .now
             }
@@ -792,6 +872,7 @@ final class PersonalStore: ObservableObject {
         }
         for bytes in backup.media.values { _ = try stage(bytes) }
         try JSONEncoder().encode(backup.notebook).write(to: manifest, options: .atomic)
+        endHistory()
         notebook = backup.notebook
         openingError = nil
         cache.removeAllObjects()

@@ -286,6 +286,36 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(PersonalPage.self, from: JSONEncoder().encode(first)), first)
     }
 
+    func testHistoryGroupsTypingAndRestoresCrossDateCommands() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today, old = "2024-10-01"
+        try store.draft("Unrelated", day: old)
+        store.beginHistory()
+        try store.draft("A", day: day)
+        try store.draft("AB", day: day)
+        XCTAssertTrue(store.canUndoEdit)
+        try store.undoEdit()
+        XCTAssertEqual(store.text(day), "")
+        XCTAssertEqual(store.text(old), "Unrelated")
+        try store.redoEdit()
+        XCTAssertEqual(store.text(day), "AB")
+        let layer = try store.place(png(.green), original: nil, day: day, at: .center).layer
+        try store.transferLayer(layer.id, from: day, to: old, moving: true)
+        XCTAssertTrue(store.page(day).layers.isEmpty)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day).layers, [layer])
+        XCTAssertTrue(store.page(old).layers.isEmpty)
+        try store.redoEdit()
+        XCTAssertEqual(store.page(old).layers, [layer])
+        try store.undoEdit()
+        _ = try store.addText("New edit", day: day)
+        XCTAssertFalse(store.canRedoEdit)
+        store.endHistory()
+        XCTAssertFalse(store.canUndoEdit)
+        XCTAssertEqual(PersonalStore(root: root).page(day), store.page(day))
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum PersonalRegion: Hashable {
-    case photo, paper(String), dates(String), top
+    case photo, paper(String), dates(String), top, viewport
 }
 
 struct PersonalFrames: PreferenceKey {
@@ -138,15 +138,21 @@ final class PersonalCapture: ObservableObject {
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
+    func validDrop(at point: CGPoint, canvas: CGRect) -> Bool {
+        canvas.contains(point) && (frames[.viewport]?.contains(point) ?? true)
+    }
+
     func choosePoint(_ point: CGPoint) {
         guard selectingPlacement, case .paper(let day) = route, let held,
-              let canvas = frames[.paper(day)], canvas.contains(point) else { return }
+              let canvas = frames[.paper(day)], validDrop(at: point, canvas: canvas) else { return }
         finish(held, day: day, canvas: canvas, point: point)
     }
 
     func placeInCenter() {
         guard case .paper(let day) = route, let frame = frames[.paper(day)] else { return }
-        choosePoint(CGPoint(x: frame.midX, y: frame.midY))
+        let visible = frames[.viewport].map { frame.intersection($0) } ?? frame
+        guard !visible.isNull, !visible.isEmpty else { return }
+        choosePoint(CGPoint(x: visible.midX, y: visible.midY))
     }
 
     func canBegin(_ point: CGPoint) -> Bool {
@@ -174,7 +180,7 @@ final class PersonalCapture: ObservableObject {
         case .ended:
             guard tracking else { return }
             if let held, case .paper(let day) = route, let canvas = frames[.paper(day)],
-               canvas.contains(point),
+               validDrop(at: point, canvas: canvas),
                entryPoint.map({ hypot($0.x - point.x, $0.y - point.y) > 8 }) ?? true {
                 finish(held, day: day, canvas: canvas, point: point)
             } else { cancel() }
