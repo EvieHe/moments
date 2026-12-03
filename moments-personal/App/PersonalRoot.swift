@@ -23,6 +23,13 @@ struct PersonalRoot: View {
     @StateObject private var capture = PersonalCapture()
     @Namespace private var photoMotion
     @FocusState private var typing: Bool
+    @FocusState private var inlineFocused: Bool
+    @State private var inlineText: PersonalLayer?
+    @State private var inlineDraft = ""
+    @State private var paperZoom: CGFloat = 1
+    @GestureState private var paperMagnification: CGFloat = 1
+    @State private var widthProposal: PersonalLayer?
+    @State private var widthOriginal: PersonalLayer?
     @State private var tab: Tab = .time
     @State private var timeline = false
     @State private var timelineAnchor: String?
@@ -254,6 +261,9 @@ struct PersonalRoot: View {
             }
             resetTransform()
             paperPreview = nil
+            inlineText = nil
+            inlineFocused = false
+            paperZoom = 1
             typing = false
             if next == .targets {
                 if case .paper(let day) = previous {
@@ -272,6 +282,7 @@ struct PersonalRoot: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 if capture.held != nil || capture.isTracking { capture.cancel() }
+                if case .paper(let day) = capture.route { _ = finishInline(day) }
                 resetTransform()
             }
         }
@@ -838,7 +849,13 @@ struct PersonalRoot: View {
     }
 
     private func paper(_ day: String) -> some View {
-        let page = store.displayPage(day)
+        var page = store.displayPage(day)
+        if let original = inlineText, let index = page.items.firstIndex(where: { $0.id == original.id }) {
+            page.items[index] = original.reflowingText(inlineDraft)
+        }
+        if let proposal = widthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
+            page.items[index] = proposal
+        }
         return VStack(spacing: 0) {
             bar(capture.held != nil && !capture.selectingPlacement
                 ? "↑ Other dates" : PersonalDay.label(day), back: {
@@ -849,11 +866,13 @@ struct PersonalRoot: View {
                     if editing {
                         HStack(spacing: 0) {
                             tool("arrow.uturn.backward", "Undo edit") {
+                                guard finishInline(day) else { return }
                                 perform { try store.undoEdit(); selection = nil; show("Undone.") }
-                            }.disabled(!store.canUndoEdit)
+                            }.disabled(!store.canUndoEdit && inlineText == nil)
                             tool("arrow.uturn.forward", "Redo edit") {
+                                guard finishInline(day) else { return }
                                 perform { try store.redoEdit(); selection = nil; show("Redone.") }
-                            }.disabled(!store.canRedoEdit)
+                            }.disabled(!store.canRedoEdit || inlineText != nil)
                             Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
                                 .frame(minHeight: 44).accessibilityIdentifier("journal-done")
                         }
@@ -875,7 +894,7 @@ struct PersonalRoot: View {
             .personalRegion(.top)
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
-                    paperContent(day, page: page, width: max(100, geometry.size.width - 50))
+                    paperContent(day, page: page, width: max(100, geometry.size.width - 50) * displayedPaperZoom)
                         .onAppear {
                             if capture.held != nil { scroll.scrollTo("sticker-canvas", anchor: .top) }
                         }
@@ -889,7 +908,7 @@ struct PersonalRoot: View {
         }
         .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
         .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in
-            guard !editing, capture.held == nil, abs(value.translation.width) > 75,
+            guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, abs(value.translation.width) > 75,
                   abs(value.translation.width) > abs(value.translation.height) * 1.5,
                   let index = orderedDays.firstIndex(of: day) else { return }
             let next = index + (value.translation.width < 0 ? 1 : -1)
@@ -910,8 +929,12 @@ struct PersonalRoot: View {
         }
     }
 
+    private var displayedPaperZoom: CGFloat {
+        min(2, max(1, paperZoom * paperMagnification))
+    }
+
     private func paperContent(_ day: String, page: PersonalPage, width: CGFloat) -> some View {
-        ScrollView {
+        ScrollView([.vertical, .horizontal]) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
                     .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
@@ -926,8 +949,11 @@ struct PersonalRoot: View {
                     canvas(day, page: page, width: width).id("sticker-canvas")
                 }
             }
+            .frame(width: width, alignment: .leading)
             .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
         }
+        .defaultScrollAnchor(.topLeading)
+        .scrollDisabled(transformOwner != nil || widthProposal != nil || paperMagnification != 1 || capture.held != nil)
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -939,12 +965,30 @@ struct PersonalRoot: View {
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else { selection = nil }
+                        else if finishInline(day) { selection = nil }
                     }
+                    .gesture(MagnifyGesture()
+                        .updating($paperMagnification) { value, state, _ in
+                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing else { return }
+                            state = value.magnification
+                        }
+                        .onEnded { value in
+                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing else { return }
+                            paperZoom = min(2, max(1, paperZoom * value.magnification))
+                        })
+                    .accessibilityLabel("Paper canvas")
+                    .accessibilityAction(named: Text("Zoom in")) {
+                        if capture.held == nil { paperZoom = min(2, paperZoom + 0.25) }
+                    }
+                    .accessibilityAction(named: Text("Reset zoom")) { paperZoom = 1 }
                 ForEach(Array(page.items.enumerated()), id: \.element.id) { index, layer in
                     if !(layer.isPrimary && editing && capture.held == nil) {
-                        paperLayer(layer, image: layer.isText ? nil : store.image(layer.sticker), day: day, size: size)
-                            .zIndex(Double(index))
+                        if editing && inlineText?.id == layer.id {
+                            inlineField(layer, day: day, size: size).zIndex(Double(index))
+                        } else {
+                            paperLayer(layer, image: layer.isText ? nil : store.image(layer.sticker), day: day, size: size)
+                                .zIndex(Double(index))
+                        }
                     }
                 }
                 if editing && capture.held == nil && (page.items.isEmpty || page.items.contains(where: \.isPrimary)) {
@@ -1015,6 +1059,47 @@ struct PersonalRoot: View {
         }
     }
 
+    private func beginInline(_ layer: PersonalLayer, day: String) {
+        guard layer.isText, !layer.isPrimary, layer.locked != true, finishInline(day) else { return }
+        typing = false
+        resetTransform()
+        selection = layer.id
+        inlineDraft = layer.content ?? ""
+        inlineText = layer
+    }
+
+    @discardableResult
+    private func finishInline(_ day: String) -> Bool {
+        guard let original = inlineText else { return true }
+        do {
+            let updated = original.reflowingText(inlineDraft)
+            if updated != original { try store.update(updated, day: day) }
+            if inlineDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { selection = nil }
+            inlineFocused = false
+            inlineText = nil
+            return true
+        } catch {
+            show(error.localizedDescription)
+            return false
+        }
+    }
+
+    private func inlineField(_ layer: PersonalLayer, day: String, size: CGSize) -> some View {
+        let unit = size.width / 340
+        let logical = layer.logicalSize()
+        return TextField("Text", text: $inlineDraft, axis: .vertical)
+            .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
+            .foregroundStyle(layer.noteColor)
+            .multilineTextAlignment(layer.noteTextAlignment)
+            .textFieldStyle(.plain)
+            .focused($inlineFocused)
+            .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+            .rotationEffect(.degrees(layer.angle))
+            .position(x: layer.at.x * size.width, y: layer.at.y * size.width)
+            .accessibilityIdentifier("inline-object-text")
+            .onAppear { inlineFocused = true }
+    }
+
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize) -> some View {
         if !editing {
             let unit = size.width / 340
@@ -1055,7 +1140,7 @@ struct PersonalRoot: View {
             .simultaneously(with: MagnificationGesture())
             .simultaneously(with: RotationGesture())
             .onChanged { value in
-                guard layer.locked != true else { return }
+                guard layer.locked != true, widthProposal == nil, inlineText == nil else { return }
                 guard transformOwner == nil || transformOwner == layer.id else { return }
                 if transformOwner == nil {
                     resetTransform()
@@ -1110,12 +1195,12 @@ struct PersonalRoot: View {
             .onTapGesture(count: 2) {
                 if layer.isText {
                     if editing && layer.isPrimary { selection = nil; typing = true }
-                    else if editing { selection = layer.id; creatingText = false; objectStyle = true }
+                    else if editing { beginInline(layer, day: day) }
                 }
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
             }
             .onTapGesture {
-                if editing { selection = chosen ? nil : layer.id }
+                if editing && finishInline(day) { selection = chosen ? nil : layer.id }
             }
             .onLongPressGesture(minimumDuration: 0.4) {
                 if editing && !(layer.content ?? "").isEmpty && layer.isPrimary {
@@ -1126,12 +1211,16 @@ struct PersonalRoot: View {
             .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto))
             .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : (layer.content ?? "Text"))
             .accessibilityAddTraits(layer.isText ? [] : .isButton)
-            .accessibilityAction { if editing { selection = chosen ? nil : layer.id } }
+            .accessibilityAction { if editing && finishInline(day) { selection = chosen ? nil : layer.id } }
+            .accessibilityAction(named: Text("Edit text on paper")) {
+                if editing && layer.isText && !layer.isPrimary { beginInline(layer, day: day) }
+            }
     }
 
     private func resetTransform() {
         move = .zero; liveScale = 1; liveRotation = .zero
         activeAlignment = .init(); transformOwner = nil; alignmentPeers = []
+        widthProposal = nil; widthOriginal = nil
     }
 
     private func commitTransform(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint) {
@@ -1165,6 +1254,27 @@ struct PersonalRoot: View {
                         }.onEnded { _ in commitTransform(layer, day: day, size: size, aspect: aspect, center: center) })
                     .accessibilityHidden(true)
             }
+            if layer.isText {
+                Capsule().fill(.white).overlay(Capsule().strokeBorder(theme.ink, lineWidth: 1))
+                    .frame(width: 6, height: 19).frame(width: 32, height: 30)
+                    .contentShape(Rectangle())
+                    .position(x: proxy.size.width, y: proxy.size.height / 2)
+                    .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("personalCapture"))
+                        .onChanged { value in
+                            if widthOriginal == nil { widthOriginal = layer }
+                            guard let original = widthOriginal, original.id == layer.id, transformOwner == nil else { return }
+                            let angle = original.angle * .pi / 180
+                            let local = value.translation.width * cos(angle) + value.translation.height * sin(angle)
+                            let unit = size.width / 340 * original.displayScale
+                            widthProposal = original.reflowingWidth(original.noteWidth + local / max(0.01, unit))
+                        }
+                        .onEnded { _ in
+                            guard let original = widthOriginal, let revised = widthProposal else { resetTransform(); return }
+                            resetTransform()
+                            changeSticker(revised, previous: original, day: day)
+                        })
+                    .accessibilityHidden(true)
+            }
             Circle().fill(.white).overlay(Image(systemName: "arrow.trianglehead.clockwise.rotate.90").font(.system(size: 9)).foregroundStyle(theme.ink))
                 .frame(width: 18, height: 18).frame(width: 44, height: 44)
                 .contentShape(Rectangle()).position(x: proxy.size.width / 2, y: -22)
@@ -1188,7 +1298,10 @@ struct PersonalRoot: View {
 
     private func paperToolbar(_ day: String, page: PersonalPage) -> some View {
         HStack(spacing: 4) {
-            if let layer = page.items.first(where: { $0.id == selection }) {
+            if inlineText != nil {
+                Button("Done editing text") { _ = finishInline(day) }
+                    .font(.callout.weight(.semibold)).frame(minHeight: 44)
+            } else if let layer = page.items.first(where: { $0.id == selection }) {
                 if layer.isSticker {
                 tool("slider.horizontal.3", "Sticker style") { stickerStyle = true }
                 tool("rotate.right", "Rotate sticker") {
@@ -1204,6 +1317,9 @@ struct PersonalRoot: View {
                 }
                 } else {
                     tool("slider.horizontal.3", layer.isPhoto ? "Photo style" : "Text style") { creatingText = false; objectStyle = true }
+                    if layer.isText && !layer.isPrimary {
+                        tool("text.cursor", "Edit text on paper") { beginInline(layer, day: day) }
+                    }
                     if layer.isPhoto {
                         tool("photo.on.rectangle", "Replace photo") {
                             replacementID = layer.id; pickerDay = day; gallery = true
@@ -1275,7 +1391,7 @@ struct PersonalRoot: View {
                     paperChooser = true
                 }
             }
-            if !capture.selectingPlacement {
+            if !capture.selectingPlacement && inlineText == nil {
                 if let source = capture.source {
                     Button { capture.reopenPhoto() } label: {
                         Image(uiImage: source.thumbnail).resizable().scaledToFill()
@@ -1721,6 +1837,7 @@ struct PersonalRoot: View {
     }
 
     private func leavePaper(_ day: String) {
+        guard finishInline(day) else { return }
         perform {
             try store.finish(day)
             store.endHistory()
@@ -1730,6 +1847,7 @@ struct PersonalRoot: View {
     }
 
     private func finishPaper(_ day: String) {
+        guard finishInline(day) else { return }
         perform {
             try store.finish(day)
             store.endHistory()

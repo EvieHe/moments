@@ -402,6 +402,25 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(dest.page(day).layers, [sticker])
     }
 
+    func testTextReflowKeepsTopAndWidthHandleKeepsLeadingCorner() throws {
+        var layer = PersonalLayer(sticker: "", at: .center, kind: .text)
+        layer.content = "First"
+        layer.textWidth = 180
+        let originalTop = layer.at.y * 340 - layer.logicalSize().height / 2
+        let longer = layer.reflowingText(String(repeating: "中文 mixed words ", count: 25))
+        XCTAssertGreaterThan(longer.logicalSize().height, layer.logicalSize().height)
+        XCTAssertEqual(longer.at.y * 340 - longer.logicalSize().height / 2, originalTop, accuracy: 0.001)
+        let revised = longer.reflowingWidth(100)
+        XCTAssertEqual(revised.noteWidth, 100)
+        XCTAssertEqual(revised.displayScale, longer.displayScale)
+        XCTAssertEqual(revised.at.x * 340 - revised.logicalSize().width / 2,
+                       longer.at.x * 340 - longer.logicalSize().width / 2, accuracy: 0.001)
+        XCTAssertEqual(revised.at.y * 340 - revised.logicalSize().height / 2,
+                       longer.at.y * 340 - longer.logicalSize().height / 2, accuracy: 0.001)
+        XCTAssertEqual(revised.reflowingWidth(-10).noteWidth, 70)
+        XCTAssertEqual(revised.reflowingWidth(1000).noteWidth, 320)
+    }
+
     func testDirectCropGeometryClampsAndKeepsOppositeCorner() throws {
         let crop = PhotoCrop(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
         let resized = crop.resizing(.topLeft, dx: 0.15, dy: -0.4)

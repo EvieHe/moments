@@ -187,6 +187,27 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         }
     }
 
+    // Preserve the top edge when text changes height. For a side handle,
+    // preserve the left edge in unrotated paper coordinates.
+    func reflowingText(_ value: String) -> PersonalLayer {
+        var next = self
+        next.content = value
+        next.at.y += Double(next.logicalSize().height - logicalSize().height) / 680
+        return next
+    }
+
+    func reflowingWidth(_ width: Double) -> PersonalLayer {
+        var next = self
+        next.textWidth = min(320, max(70, width))
+        let before = logicalSize(), after = next.logicalSize()
+        let dx = Double(after.width - before.width) / 2
+        let dy = Double(after.height - before.height) / 2
+        let radians = angle * .pi / 180
+        next.at.x += (dx * cos(radians) - dy * sin(radians)) / 340
+        next.at.y += (dx * sin(radians) + dy * cos(radians)) / 340
+        return next
+    }
+
     var displayScale: Double { min(2.5, max(0.25, scale ?? 1)) }
     var displayEdge: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     var displayEdgeWidth: Double { min(6, max(1, edgeWidth ?? 2)) }

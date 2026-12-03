@@ -28,11 +28,11 @@
 | F06 | 5.2c | 图层前移/后移/置顶/置底，复制、删除、撤销、锁定解锁、更多或双击打开原图 | 每种动作在真实入口执行，核对顺序/几何/媒体保留 | S/U | P | — |
 | F07 | 5.3a | 相机与相册直接入口，单图预览可保存/长按取贴，多图导入自动排版；加载、拒绝授权、取消和错误可恢复 | 单/多图和取消路径；无重复保存；系统相册/相机权限另验 | U/S/D | P | — |
 | F08 | 5.3b | 原始/白边/拍立得/圆角，非破坏裁剪，直接裁剪控制点及数值替代；替换保留位置/旋转/缩放；原图可读，删除照片不损害贴纸 | 图片尺寸比例/原始 digest、裁剪取消/应用、替换及重启；同源依赖保留 | S/U/V | P | E-20261203-02（待CI） |
-| F09 | 5.4a | 首条文字点纸面即写，独立文字块双击原地编辑；字体、字号、颜色、粗细、对齐、宽度；侧边控制点调整宽度并换行；清空不留空对象 | 中英长文本、换行、键盘、四种宽度、样式和撤销；阅读/导出一致 | S/U/V | P | B0部分覆盖 |
+| F09 | 5.4a | 首条文字点纸面即写，独立文字块双击原地编辑；字体、字号、颜色、粗细、对齐、宽度；侧边控制点调整宽度并换行；清空不留空对象 | 中英长文本、换行、键盘、四种宽度、样式和撤销；阅读/导出一致 | S/U/V | P | E-20261203-03（待CI） |
 | F10 | 5.5 | 视觉纸材选择、实际纸面实时预览，取消/撤销可还原；默认纸材与全局主题独立 | 三纸材×三主题，切换/取消/重启，新旧页相互独立 | S/U/V | P | E-20261203-02（待CI） |
 | F11 | 6a,6b | 真实 Vision 取贴、450ms 左右长按、跨边缘同指连续落贴；跨日悬停/第二指/月份选择，原图可反复返回，区分来源/入口/目标日期 | C02-C08逐项；真实图片、跨日重复、原图保留 | C/S/U/D | P | — |
 | F12 | 6c | 无主体/离开/取消/后台/无效落点不写；稳定 pending ID、重试/丢弃、进程死亡恢复；不可写 sidecar 时明确仅会话恢复 | 注入写入失败、恢复重试两次、取消及重启，无重复记录 | S/C/U/D | P | — |
-| F13 | 7a,7b | 点/双击/长按菜单/拖动/双指变换/控制点、空白滚动与纸面缩放、阅读相邻页、键盘和无障碍替代；冲突有唯一所有者 | 核心交互 C09-C12；无误触、退出可逆、语音辅助 | C/U/D | P | — |
+| F13 | 7a,7b | 点/双击/长按菜单/拖动/双指变换/控制点、空白滚动与纸面缩放、阅读相邻页、键盘和无障碍替代；冲突有唯一所有者 | 核心交互 C09-C12；无误触、退出可逆、语音辅助 | C/U/D | P | E-20261203-03（待CI） |
 | F14 | 8.1 | 日历/时间线记忆、月份滑动/箭头/年月跳转/Today、文本和日期搜索、代表贴纸、草稿标记、过去空白日期；返回原滚动位置 | 日历/时间线/搜索打开同日记录；空页不创建；切换和恢复位置 | S/U/V | P | B0部分覆盖 |
 | F15 | 8.2 | 封面浏览/吸附/定位/搜索、完整读写/相邻翻阅、PNG/PDF 导出、整页删除确认及恢复 | 正常入口打开、导出内容/分页/字体/布局、删除取消/恢复/重启 | S/U/V | P | — |
 | F16 | 8.3 | 四列收藏、Recent/All、命名/搜索、时间/来源/使用日期、今日快速放置、指定日期、批量选中/移除；旧摆放不受删除收藏影响 | 真实入口搜索/命名/复用、批量/来源/使用日期与冷重启 | S/U/V | P | B0部分覆盖 |
@@ -53,8 +53,8 @@
 | C08 | E2 | 角落原图保留并返回同一来源；连续20次取贴/回原图/跨日放置，分析可复用，不反复打开 picker；退出恢复上下文 | 20次循环、取消、进程重启后按来源恢复；记录重复/丢失次数=0 | C/U/V/D | P | — |
 | C09 | E3,M10 | 单指直接移动，双指以指间中心缩放/旋转，稳定对象 ID；一指先松/重新抓取/中断，最终只提交一次；锁定不可变形 | UIKit 与 SwiftUI17+ 技术 spike 对比；坐标/次数断言及真实多指 | C/S/U/D | P | — |
 | C10 | E3,M11 | 靠近纸面中心/边缘/其他物件时轻量对齐线，初始吸附5pt、脱离9pt；只在进入吸附时反馈一次；可自由脱离 | 吸附阈值/迟滞/多候选/快速离开，无强制网格或反复振动 | C/V/D | P | E-20261203-02（待CI） |
-| C11 | E3,7a | 空白单指滚动、空白双指纸面缩放，物件优先，取贴优先，边缘返回不冲突；锁定仍可选中 | 手势所有权矩阵，模拟器状态/真实双指；滚动与坐标一致 | C/U/D | N | — |
-| C12 | E3 | 选中/取消工具栏占位固定；8–10pt视觉控制点与合理44pt触摸区不重叠；小对象可用；文字宽度与缩放区别 | 最小对象、320pt、旋转、小手柄、键盘；所有已约定动作仍可达 | U/V/D | P | — |
+| C11 | E3,7a | 空白单指滚动、空白双指纸面缩放，物件优先，取贴优先，边缘返回不冲突；锁定仍可选中 | 手势所有权矩阵，模拟器状态/真实双指；滚动与坐标一致 | C/U/D | P | E-20261203-03（待CI） |
+| C12 | E3 | 选中/取消工具栏占位固定；8–10pt视觉控制点与合理44pt触摸区不重叠；小对象可用；文字宽度与缩放区别 | 最小对象、320pt、旋转、小手柄、键盘；所有已约定动作仍可达 | U/V/D | P | E-20261203-03（待CI） |
 | C13 | E3 | 单图/多图/多贴纸自动找空白；按照片比例一列/两列，保留既有物件，必要时延长纸面并滚到新对象；不强制模板 | 1/2/12张不同纵横比、已有长文本/对象和长纸；确定性/无无意重叠 | S/U/V | P | E-20261203-02（待CI） |
 
 ## 3. 全局动效（M）
@@ -100,7 +100,7 @@
 | Q03 | ENGINEERING alpha | Core Image morphology 或同等预计算轮廓，与旧方案边缘/半透明/孔洞对照，按 digest/style/radius/resolution 缓存，不在拖动帧内滤镜 | 对照图片、内存/耗时/重复渲染、边缘不裁切 | S/P/V | N | — |
 | Q04 | ENGINEERING media | 160/512/1600预览分级、后台ImageIO、请求合并/取消、邻页预取、内存限制、原图不改写 | 冷/热加载、快速滚动、重复请求和内存峰值；原图digest | S/P/U | P | — |
 | Q05 | ENGINEERING persistence | 串行增量持久化/可靠草稿日志、非主线程媒体写入、可恢复 pending、历史有界；不中断已证实原子性 | 迁移/断电/失败/撤销/重复提交/高频输入；主线程工作测量 | S/P | P | — |
-| Q06 | ENGINEERING layout | 精确文字测量与统一 read/edit/export 布局、逻辑坐标稳定；四宽度320/375/390/430、键盘、安全区、长中英文、多对象、三主题、6行月 | 自动化几何+截图；不支持的320用合成宽度，明确区别 | S/U/V | P | — |
+| Q06 | ENGINEERING layout | 精确文字测量与统一 read/edit/export 布局、逻辑坐标稳定；四宽度320/375/390/430、键盘、安全区、长中英文、多对象、三主题、6行月 | 自动化几何+截图；不支持的320用合成宽度，明确区别 | S/U/V | P | E-20261203-03（待CI） |
 | Q07 | ENGINEERING observability | Signpost：photo decode/analysis/hold/route stable/drop preview/commit/first frame/scroll；Instruments Time Profiler/SwiftUI/Hitches | 基线及候选的设备/OS/样本数/冷暖/p50/p95/内存/掉帧数据 | P | N | — |
 | Q08 | M-E,E2 | 触摸反馈P95≤100ms，热开页P95≤300ms，热识别长按阈值后P95≤100ms；持久保存P95≤500ms或明确pending（>150ms提示）；帧预算60Hz16.7ms/120Hz8.3ms | 测量点及工具明确；模拟器不能冒充真机，未达标记录原因和修复 | P/D | N | — |
 | Q09 | ENGINEERING stress | 365天/1000摆放与>180MB独立图片归档；另外1000张不同素材滚动/检索/备份，记录内存、耗时、取消与损坏恢复 | 已有两个规模fixture仅覆盖前两项；新增独立素材压力与异常，保留摘要 | S/P/U | P | B0部分覆盖 |
@@ -148,3 +148,7 @@
 
 ### E-20261203-02 — crop handles, photo rows, cached guides and paper UI regression
 - IDs F08/F10/C10/C13/M11. Direct crop normalized against unmodified original: four corners and translation, clamp minimum and opposite edge, keep sliders. Style draft only persists on Apply. Multi-photo portrait/square pairs use deterministic equal-top two-column layout; landscape/single remains centered; existing objects untouched; atomic batch and dedup preserved. Alignment candidates frozen at gesture start and use rotated bounds (not per-frame image read); corrected peer test fixture to avoid nearer center candidate. Added crop geometry, multi-photo row/undo/restart, theme/paper/undo store tests and normal-entry paper choice preview/cancel/apply/undo/restart UI test. CI pending. Photo style actual-paper live preview, all aspect mixes/12 photos and direct touch/visual inspection not closed.
+
+### E-20261203-03 — inline text, intrinsic width and paper zoom
+- 前批实证：[47098247744](https://github.com/EvieHe/moments/actions/runs/47098247744)，26ca3f78，36/36 unit（2 alignment, 8 capture, 26 store）+10/10 UI=46/46；纸材取消/应用/撤销/重启、裁剪与多图数据、单overlay落点几何、吸附迟滞均通过对应测试。201,578,159-byte archive 16 images ~12.62s。整行视觉/实体触感仍未闭环。
+- IDs F09/F13/C11/C12/Q06. Design: existing independent text double-tap or contextual accessible action opens inline field, with a local draft and explicit Done, main Done/Back or background flush. Commit once, blank removes, failure retains current editor; original primary durable input unchanged. Add intrinsic width handle preserving rotated leading corner; use transient proposal, not persistence during drag. Blank-only MagnifyGesture scales paper layout (1–2x) with two-axis scrolling; retain physical-gesture and zoom-anchor verification. Existing creation style dialog retained. New reflow math tests and actual UI edit/undo/relaunch test. CI pending. Local independent draft not yet durable per-character if process is killed before flush; exact typography, handle hit areas, zoom centroid, conflict/cancellation and visual/device tests open. No row closed.

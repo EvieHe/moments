@@ -200,6 +200,49 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testIndependentTextEditsOnPaperAndUndoRestoresOriginal() throws {
+        continueAfterFailure = false
+        let run = UUID().uuidString
+        let app = app(run: run)
+        app.buttons["write-today"].tap()
+        let primary = app.descendants(matching: .any)["journal-text"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout: 5))
+        primary.tap(); primary.typeText("First line")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        app.buttons["Write text"].tap()
+        let extra = app.descendants(matching: .any)["object-text"].firstMatch
+        XCTAssertTrue(extra.waitForExistence(timeout: 5))
+        extra.tap(); extra.typeText("Second")
+        app.buttons["Apply"].tap()
+        let edit = app.buttons["Edit text on paper"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5)); edit.tap()
+        let inline = app.descendants(matching: .any)["inline-object-text"].firstMatch
+        XCTAssertTrue(inline.waitForExistence(timeout: 5))
+        inline.tap()
+        inline.typeText(" updated")
+        let edited = try XCTUnwrap(inline.value as? String)
+        XCTAssertTrue(edited.contains("updated"))
+        app.buttons["Done editing text"].tap()
+        XCTAssertFalse(inline.exists)
+        app.buttons["Undo edit"].tap()
+        app.buttons["journal-done"].tap()
+        XCTAssertTrue(app.staticTexts["Second"].waitForExistence(timeout: 5))
+        app.buttons["Edit journal"].tap()
+        let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Second")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5)); item.doubleTap()
+        XCTAssertTrue(inline.waitForExistence(timeout: 5))
+        inline.tap(); inline.typeText(" again")
+        let final = try XCTUnwrap(inline.value as? String)
+        app.buttons["journal-done"].tap()
+        app.terminate()
+        let restored = self.app(run: run)
+        restored.buttons["tab-Journals"].tap()
+        restored.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
+        XCTAssertTrue(restored.staticTexts[final].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testCollectionSearchRenameAndReuseToday() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
