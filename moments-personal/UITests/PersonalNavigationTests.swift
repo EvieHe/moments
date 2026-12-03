@@ -359,7 +359,9 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: try photoBackup())
         app.buttons["tab-Journals"].tap()
         let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
-        XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
+        XCTAssertTrue(cover.waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Actual-paper-cover")
+        cover.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Add photo"].exists)
         let fit = app.buttons["Fit all content"]

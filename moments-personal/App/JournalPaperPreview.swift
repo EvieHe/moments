@@ -1,0 +1,99 @@
+import SwiftUI
+import UIKit
+
+/// Same date/title hierarchy in the editable board, preview and exported paper.
+struct JournalPaperHeader: View {
+    let day: String
+    let theme: PaperTheme
+    let finish: PaperFinish
+    var blank = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
+                .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
+            InkTitle(text: blank ? "Write here" :
+                (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
+                finish: finish)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+/// The cover is a bounded crop of the same logical paper, not a second
+/// layout of its content. Only media intersecting the visible crop is loaded.
+@MainActor
+struct JournalStaticCanvas: View {
+    let page: PersonalPage
+    let board: PaperBoardGeometry
+    let visibleHeight: CGFloat
+    var images: [String: UIImage] = [:]
+    var store: PersonalStore? = nil
+
+    static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
+        let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
+        return items.filter { item in
+            let size = item.rotatedSize(item.logicalSize())
+            let center = board.local(item.at)
+            let bounds = CGRect(x: center.x - size.width * board.unit / 2,
+                                y: center.y - size.height * board.unit / 2,
+                                width: size.width * board.unit, height: size.height * board.unit)
+            return bounds.intersects(visible)
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(Self.visibleItems(page.items, board: board, height: visibleHeight)) { item in
+                if let store, !item.isText {
+                    JournalThumbnail(store: store, key: item.sticker, tier: .medium, showProgress: false) { image in
+                        positioned(item, image: image)
+                    }
+                } else {
+                    positioned(item, image: images[item.sticker])
+                }
+            }
+        }
+        .frame(width: board.size.width, height: visibleHeight)
+        .clipped()
+    }
+
+    private func positioned(_ item: PersonalLayer, image: UIImage?) -> some View {
+        let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+        let size = item.logicalSize(aspect: aspect)
+        return PaperObjectArt(layer: item, image: image, unit: board.unit)
+            .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
+            .rotationEffect(.degrees(item.angle))
+            .position(board.local(item.at))
+    }
+}
+
+@MainActor
+struct JournalCoverPreview: View {
+    let day: String
+    let page: PersonalPage
+    let theme: PaperTheme
+    let store: PersonalStore
+
+    var body: some View {
+        GeometryReader { geometry in
+            let scale = geometry.size.width / 390
+            let visibleHeight = geometry.size.height / max(0.01, scale)
+            let extent = PaperBoardGeometry.extent(page.items)
+            let board = PaperBoardGeometry(extent: extent, unit: 340 / max(1, extent.width))
+            VStack(alignment: .leading, spacing: 12) {
+                JournalPaperHeader(day: day, theme: theme, finish: page.finish)
+                JournalStaticCanvas(page: page, board: board, visibleHeight: min(board.size.height, visibleHeight),
+                                    store: store)
+            }
+            .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
+            .frame(width: 390, height: visibleHeight, alignment: .topLeading)
+            .background { PersonalPaper(theme: theme, finish: page.finish) }
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .clipped()
+        }
+        .accessibilityHidden(true)
+    }
+}

@@ -722,7 +722,7 @@ struct PersonalRoot: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 49, maxHeight: 49)
-            .background(day == PersonalDay.today || hovering ? theme.tint : theme.tint.opacity(0.29),
+            .background(day == PersonalDay.today || hovering ? theme.tint : theme.tint.opacity(hasContent ? 0.13 : 0.06),
                         in: RoundedRectangle(cornerRadius: 10))
             .overlay {
                 if hovering {
@@ -768,17 +768,16 @@ struct PersonalRoot: View {
                     LazyHStack(spacing: 13) {
                         ForEach(orderedDays, id: \.self) { day in
                             Button { open(day) } label: {
-                                VStack(alignment: .leading, spacing: 11) {
-                                    Text(PersonalDay.label(day).uppercased()).font(.caption2.weight(.semibold))
-                                    Text(pageTitle(day)).font(.system(size: 29, weight: .semibold, design: .serif))
-                                        .lineLimit(2)
-                                    timelineArt(day).scaleEffect(1.35).frame(maxHeight: .infinity)
-                                    Image(systemName: "chevron.right").frame(maxWidth: .infinity, alignment: .trailing)
-                                }
-                                .padding(23).frame(width: 267, height: 358)
-                                .background(theme.tint, in: RoundedRectangle(cornerRadius: 10))
+                                JournalCoverPreview(day: day, page: store.displayPage(day), theme: theme, store: store)
+                                    .frame(width: 267, height: 358)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 6).strokeBorder(theme.ink.opacity(0.14), lineWidth: 0.7)
+                                    }
+                                    .shadow(color: .black.opacity(0.07), radius: 4, x: 0, y: 2)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(PersonalDay.label(day) + ", " + pageTitle(day))
                             .accessibilityIdentifier("cover-\(day)")
                         }
                     }
@@ -840,7 +839,7 @@ struct PersonalRoot: View {
                             } label: {
                                 VStack(spacing: 6) {
                                     Color.clear.aspectRatio(1, contentMode: .fit)
-                                        .background(theme.tint.opacity(0.52), in: RoundedRectangle(cornerRadius: 12))
+                                        .background(theme.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
                                         .overlay {
                                             JournalThumbnail(store: store, key: item.id, tier: .small) { image in
                                                 PersonalCutout(image: image).padding(10)
@@ -1109,12 +1108,8 @@ struct PersonalRoot: View {
     private func paperContent(_ day: String, page: PersonalPage, board: PaperBoardGeometry, baseWidth: CGFloat) -> some View {
         ScrollView([.vertical, .horizontal]) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
-                    .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
-                InkTitle(text: editing && !page.hasContent ? "Write here" :
-                    (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
-                    finish: paperPreview ?? page.finish)
-                    .accessibilityAddTraits(.isHeader)
+                JournalPaperHeader(day: day, theme: theme, finish: paperPreview ?? page.finish,
+                                   blank: editing && !page.hasContent)
                 if capture.selectingPlacement {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
                 }

@@ -56,21 +56,8 @@ private struct JournalExportPaper: View {
         let extent = PaperBoardGeometry.extent(page.items)
         let board = PaperBoardGeometry(extent: extent, unit: 340 / max(1, extent.width))
         VStack(alignment: .leading, spacing: 12) {
-            Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
-                .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
-            InkTitle(text: PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? day, finish: page.finish)
-            ZStack(alignment: .topLeading) {
-                Color.clear
-                ForEach(page.items) { item in
-                    let image = images[item.sticker]
-                    let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
-                    let size = item.logicalSize(aspect: aspect)
-                    PaperObjectArt(layer: item, image: image, unit: board.unit)
-                        .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
-                        .rotationEffect(.degrees(item.angle))
-                        .position(board.local(item.at))
-                }
-            }.frame(width: board.size.width, height: board.size.height)
+            JournalPaperHeader(day: day, theme: theme, finish: page.finish)
+            JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height, images: images)
         }
         .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
         .frame(width: 390, alignment: .leading)

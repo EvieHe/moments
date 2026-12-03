@@ -3,6 +3,17 @@ import UIKit
 @testable import MomentsPersonal
 
 final class PaperBoardGeometryTests: XCTestCase {
+    @MainActor
+    func testCoverCropOnlyLoadsIntersectingObjectsWithoutChangingPositions() {
+        let near = PersonalLayer(sticker: "near", at: LayerPoint(x: 0.5, y: 0.5))
+        let far = PersonalLayer(sticker: "far", at: LayerPoint(x: 0.5, y: 9))
+        let board = PaperBoardGeometry(extent: .init(x: 0, y: 0, width: 340, height: 3400), unit: 1)
+        let visible = JournalStaticCanvas.visibleItems([near, far], board: board, height: 480)
+        XCTAssertEqual(visible.map(\.id), [near.id])
+        XCTAssertEqual(board.local(visible[0].at), CGPoint(x: 170, y: 170))
+        XCTAssertEqual(JournalStaticCanvas.visibleItems([near, far], board: board, height: 3400).map(\.id), [near.id, far.id])
+    }
+
     func testScrollRebaseKeepsLogicalPointDuringZoomAndExpansion() {
         let old = PaperBoardGeometry(extent: .init(x: 0, y: 0, width: 340, height: 680), unit: 1)
         let next = PaperBoardGeometry(extent: .init(x: -340, y: -170, width: 1020, height: 850), unit: 1.7)

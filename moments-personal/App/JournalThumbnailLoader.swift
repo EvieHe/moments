@@ -91,6 +91,7 @@ struct JournalThumbnail<Content: View>: View {
     let store: PersonalStore
     let key: String
     let tier: JournalPreviewTier
+    var showProgress = true
     @ViewBuilder let content: (UIImage) -> Content
     @State private var loaded: UIImage?
     @State private var loadedKey: String?
@@ -102,7 +103,9 @@ struct JournalThumbnail<Content: View>: View {
                 content(image)
             } else {
                 Color.clear
-                    .overlay { ProgressView().controlSize(.mini).opacity(0.45) }
+                    .overlay {
+                        if showProgress { ProgressView().controlSize(.mini).opacity(0.45) }
+                    }
                     .accessibilityHidden(true)
             }
         }
