@@ -65,7 +65,7 @@
 | M02 | M02 | Time/Journals/Stickers 切换稳定底栏、局部淡变/指示状态；各自滚动、月份、筛选恢复 | A→B→A反复20次；保持状态，无闪白/残留 | U/V | P | E-20261203-05（待CI） |
 | M03 | M03 | 月份跟随横滑方向，释放吸附，取消还原；固定日历行高/头部；纵滚与点击不冲突 | 30–70%拖动反向取消，快速左右切换、六行月 | U/V/D | P | E-20261203-05（待CI） |
 | M04 | M04 | 时间线与封面原生滚动/惯性/吸附，无重复弹跳，滑动不误点 | 快慢滑动、暂停、点击、返回位置 | U/V/D | P | — |
-| M05 | M05 | 日历/封面→手帐从真实来源展开；返回同源，交互式边缘返回可取消；源不存在用合适 fallback；iOS17兼容 | 稳定ID、正常入口、取消30–70%、20次进退、精确位置恢复 | U/V/D | P | E-20261203-05（待CI） |
+| M05 | M05 | 日历/封面→手帐从真实来源展开；返回同源，交互式边缘返回可取消；源不存在用合适 fallback；iOS17兼容 | 稳定ID、正常入口、取消30–70%、20次进退、精确位置恢复 | U/V/D | P | E-20261203-08（设计对照） |
 | M06 | M06 | 全局+打开今天，纸面自然显现；Done仅收编辑工具，纸面/滚动不跳；Back恢复原Tab | 编辑/空白/键盘/待保存/快速返回，核对数据和位置 | U/V | P | E-20261203-05（待CI） |
 | M07 | M07 | 原图打开/关闭/下拉退出，缩略图与大图同源；阅读预览独立无误编辑；重复返回不丢上下文 | 读写两路径、退出取消、来源缺失 fallback | U/V/D | P | E-20261203-04（待CI） |
 | M08 | M08 | 主体识别与拿起局部动效；原色和轮廓保留；同指抓取 | C02图像/录屏/事件证据 | C/V/D | P | — |
@@ -82,12 +82,12 @@
 
 | ID | 原规格 | 功能与预期效果（逐项验收） | 验证标准 | 类型 | 状态 | 证据 |
 |---|---|---|---|---|---|---|
-| V01 | E4,E5 | 先做基线与候选高保真对照，正常入口可交互原型；确定颜色/字体/间距/图标/线条/阴影/纹理统一规范；重大变化待审，不推翻已认可体验 | 完整页面清单、基线/候选图、评审记录和原型；原生方案与设计匹配 | V | N | — |
+| V01 | E4,E5 | 先做基线与候选高保真对照，正常入口可交互原型；确定颜色/字体/间距/图标/线条/阴影/纹理统一规范；重大变化待审，不推翻已认可体验 | 完整页面清单、基线/候选图、评审记录和原型；原生方案与设计匹配 | V | P | E-20261203-08（设计对照） |
 | V02 | E3 | 手帐空白/有内容/阅读/未选中/选中/变换/键盘/长页：内容第一，编辑工具第二，纸材质感克制，无固定矫情文案 | 每种状态、三主题、四宽度对照截图，逐页视觉审查 | U/V | P | — |
 | V03 | E3 | 工具栏文字/相机/照片/贴纸/纸材入口明确，选中上下文工具，固定源图位置；小屏次要工具可横滚；无必经新步骤 | 对照全部 F 项入口与旧版可达性，44pt主控目标 | U/V | P | — |
 | V04 | E2,E3 | 原图/取贴/目标日期/纸面/失败恢复/素材托盘/样式面板视觉统一，原色保留，轮廓与阴影细腻 | 真实咖啡/食物/植物/透明孔洞等素材截图与录屏；无工具覆盖手指 | V/D | P | E-20261203-07（待CI） |
 | V05 | E4 | 日历/时间线：日期主层级，一天最多一个代表物件或草稿/点，不添加多余文案；稳定六行月与空状态 | 有/无记录、草稿、未来日期、6行月、三主题 | U/V | P | — |
-| V06 | E4 | 手帐封面为用户内容生成的真实纸面预览，轻纸边、留白、标题来自记录，阅读无编辑干扰；封面展开和返回位置一致 | 同页封面/读/编/导出并排比较，长内容和空页；M05/M14 | U/V | P | — |
+| V06 | E4 | 手帐封面为用户内容生成的真实纸面预览，轻纸边、留白、标题来自记录，阅读无编辑干扰；封面展开和返回位置一致 | 同页封面/读/编/导出并排比较，长内容和空页；M05/M14 | U/V | P | E-20261203-08（设计对照） |
 | V07 | E4 | 收藏四列、短英文日期、真实图片、留白、搜索/Recent/All/多选/详情不喧宾夺主；空库和批量清晰 | 空/1/大量、不同素材比例、详情/批选/删除状态 | U/V | P | E-20261203-07（待CI） |
 | V08 | E4,E5 | 设置/搜索/年月跳转/权限/备份/最近删除/错误/隐私锁：克制原生、可读、无不必要装饰；中文字体回退与对比度验证 | 逐页截图、系统状态、三主题对比度；无障碍阅读 | U/V/D | P | — |
 
@@ -165,3 +165,6 @@
 
 ### E-20261203-07 — bounded thumbnail pipeline and contour cache
 - IDs F05/Q03/Q04/V04/V07. Apple ImageIO thumbnail sizing/transform and Core Image morphologyMaximum APIs verified in official docs (https://developer.apple.com/documentation/imageio/kcgimagesourcethumbnailmaxpixelsize, https://developer.apple.com/documentation/coreimage/cimorphologymaximum). 160px list/calendar and 512px timeline art decoded on a serial background queue; duplicate URL+tier requests coalesce, cache 24MiB/180 entries, task cancellation prevents stale view assignment. Detail tier exists but existing 1600px synchronous paper/source/export path deliberately unchanged in this increment to preserve geometry and export correctness. Original immutable media bytes retained. Padded alpha maximum cached by retained UIImage identity, exact raster geometry/radius, 24MiB/128 entries; previous multi-ring Canvas fallback if filter fails. Color/art remains separate, card/original unchanged. First miss can still render synchronously; no claim of measured frame improvements. Added thumbnail coalescing/resolution/original-byte and pixel-level padded outline/internal hole tests. CI pending. Neighbour prefetch, cache invalidation on all cleanup paths, cold mask timing/visual parity, full detail decode and real-device profiling remain open. No row closed.
+
+### E-20261203-08 — design comparison only
+- V01/V06/M05: [VISUAL-REVIEW.md](VISUAL-REVIEW.md) and [interactive cover comparison](visual-review/cover-comparison.html). Source-based structural baseline A, same sample content in candidate B, source-oriented enter/return, edge cancel, theme and reduced-motion controls. Not a native screenshot, not a production UI replacement; browser/native validation and actual visual review remain open. The cover strategy and page-by-page review checklist explicitly preserve current paths and require native comparison. Prior 47109358197 cancelled when superseded; current cumulative code CI [47110101709](https://github.com/EvieHe/moments/actions/runs/47110101709) running at fd73af2. No row closed.
