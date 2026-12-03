@@ -21,6 +21,6 @@ open MomentsPersonal.xcodeproj
 
 - [页面标准与真机步骤](moments-personal/ACCEPTANCE.md)
 - [已跑测试与模拟器安装包](moments-personal/VERIFICATION.md)
-- [接手 prompt](moments-personal/HANDOFF.md)
+- [产品原则与长期维护交接](moments-personal/HANDOFF.md)
 
 历史情侣版工程和部署配置位于 [feat/m5-implementation](https://github.com/EvieHe/moments/tree/feat/m5-implementation)。
