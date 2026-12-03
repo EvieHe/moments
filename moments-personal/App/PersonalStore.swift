@@ -165,6 +165,18 @@ final class PersonalStore: ObservableObject {
 
     func text(_ day: String) -> String { notebook.drafts[day] ?? page(day).text }
 
+    // Include persisted, unfinished writing in every date-based entry point.
+    // An untouched blank editor still does not become a journal.
+    func hasVisibleContent(_ day: String) -> Bool {
+        page(day).hasContent ||
+        !(notebook.drafts[day] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var visibleDays: [String] {
+        Set(notebook.pages.keys).union(notebook.drafts.keys)
+            .filter { hasVisibleContent($0) }.sorted(by: >)
+    }
+
     private func write(_ operation: (inout PersonalNotebook) throws -> Void) throws {
         guard openingError == nil else { throw PersonalStorageError.unavailable }
         var next = notebook
@@ -307,6 +319,18 @@ final class PersonalStore: ObservableObject {
         try write {
             var page = Self.openPage(day, in: $0)
             page.layers.removeAll { $0.id == id }
+            try Self.save(page, day: day, in: &$0)
+        }
+    }
+
+    // Restore just the removed instance, at its original stacking position.
+    // Do not overwrite edits or placements made since the deletion.
+    func restoreRemovedLayer(_ layer: PersonalLayer, day: String, index: Int) throws {
+        guard bytes(layer.sticker) != nil else { throw PersonalStorageError.invalid }
+        try write {
+            var page = Self.openPage(day, in: $0)
+            guard !page.layers.contains(where: { $0.id == layer.id }) else { return }
+            page.layers.insert(layer, at: min(max(0, index), page.layers.count))
             try Self.save(page, day: day, in: &$0)
         }
     }

@@ -26,6 +26,7 @@ struct PersonalRoot: View {
     @State private var timeline = false
     @State private var currentCover: String?
     @State private var month = PersonalDay.calendar.startOfDay(for: .now)
+    @State private var targetMonth = PersonalDay.calendar.startOfDay(for: .now)
     @State private var editing = false
     @State private var selection: UUID?
     @State private var move: CGSize = .zero
@@ -47,8 +48,9 @@ struct PersonalRoot: View {
     @State private var importing = false
     @State private var notice: String?
     @State private var toastToken = UUID()
-    @State private var latest: PersonalStore.Placement?
+    @State private var undoAction: (() throws -> Void)?
     @State private var retry: (() -> Void)?
+    @State private var pendingDrop: (() -> Void)?
     private let ivory = Color(red: 0.997, green: 0.991, blue: 0.979)
 
     var body: some View { confirmations }
@@ -85,6 +87,8 @@ struct PersonalRoot: View {
             if capture.route == .home { navigation }
         }
         .overlay(alignment: .bottom) { toast }
+        .disabled(pendingDrop != nil)
+        .overlay(alignment: .bottom) { pendingPlacementNotice }
         .background(ivory.ignoresSafeArea())
         .tint(store.notebook.theme.ink)
         .onAppear {
@@ -94,7 +98,20 @@ struct PersonalRoot: View {
             capture.onLeave = { selection = nil; editing = false }
         }
         .onChange(of: reduceMotion) { _, value in capture.reduceMotion = value }
-        .onChange(of: capture.route) { _, _ in selection = nil; move = .zero; typing = false }
+        .onChange(of: capture.route) { previous, next in
+            selection = nil
+            move = .zero
+            typing = false
+            if next == .targets {
+                if case .paper(let day) = previous {
+                    targetMonth = PersonalDay.date(day) ?? .now
+                } else if let day = capture.origin {
+                    targetMonth = PersonalDay.date(day) ?? .now
+                } else {
+                    targetMonth = .now
+                }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active, capture.held != nil { capture.cancel() }
         }
@@ -257,7 +274,7 @@ struct PersonalRoot: View {
         }
     }
 
-    private var orderedDays: [String] { store.notebook.pages.keys.sorted(by: >) }
+    private var orderedDays: [String] { store.visibleDays }
 
     private func timelineRow(_ day: String, reversed: Bool) -> some View {
         Button { open(day) } label: {
@@ -301,7 +318,8 @@ struct PersonalRoot: View {
     }
 
     private func calendar(target: Bool) -> some View {
-        VStack(spacing: 0) {
+        let displayedMonth = target ? targetMonth : month
+        return VStack(spacing: 0) {
             if target {
                 bar("Place in journal", back: { capture.cancel() }) { EmptyView() }
                 Text(capture.selectingPlacement ? "Choose a date, then tap the paper." :
@@ -311,26 +329,28 @@ struct PersonalRoot: View {
             ScrollView {
                 VStack(spacing: 12) {
                     HStack {
-                        Text(month.formatted(.dateTime.month(.wide).year().locale(PersonalDay.displayLocale)))
+                        Text(displayedMonth.formatted(.dateTime.month(.wide).year().locale(PersonalDay.displayLocale)))
                             .font(.system(.title3, design: .serif).weight(.semibold))
                         Spacer()
-                        Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 38) }
+                        Button { shiftMonth(-1, target: target) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 38) }
                             .accessibilityLabel("Previous month")
-                        Button { shiftMonth(1) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 38) }
+                        Button { shiftMonth(1, target: target) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 38) }
                             .accessibilityLabel("Next month")
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 5) {
                         ForEach(Array(PersonalDay.calendar.veryShortStandaloneWeekdaySymbols.enumerated()), id: \.offset) { _, label in
                             Text(label).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
                         }
-                        ForEach(Array(calendarCells.enumerated()), id: \.offset) { _, date in
+                        ForEach(Array(calendarCells(for: displayedMonth).enumerated()), id: \.offset) { _, date in
                             if let date { dayCell(PersonalDay.key(date), target: target) }
                             else { Color.clear.frame(height: 49) }
                         }
                     }
                     Button("Today") {
-                        month = .now
-                        if target { capture.selectDate(PersonalDay.today) }
+                        if target {
+                            targetMonth = .now
+                            capture.selectDate(PersonalDay.today)
+                        } else { month = .now }
                     }
                     .buttonStyle(.bordered)
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -341,7 +361,7 @@ struct PersonalRoot: View {
         .background(ivory.ignoresSafeArea())
     }
 
-    private var calendarCells: [Date?] {
+    private func calendarCells(for month: Date) -> [Date?] {
         let calendar = PersonalDay.calendar
         guard let interval = calendar.dateInterval(of: .month, for: month),
               let range = calendar.range(of: .day, in: .month, for: month) else { return [] }
@@ -353,16 +373,17 @@ struct PersonalRoot: View {
     private func dayCell(_ day: String, target: Bool) -> some View {
         let page = store.page(day)
         let sticker = page.layers.first
+        let hasContent = store.hasVisibleContent(day)
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
         return Button {
             if target { capture.selectDate(day) }
-            else { open(day, edit: !page.hasContent) }
+            else { open(day, edit: !hasContent) }
         } label: {
             VStack(spacing: 0) {
                 Text(dayNumber).font(.system(size: sticker == nil ? 14 : 10, design: .serif))
                 if let sticker, let image = store.image(sticker.sticker) {
                     PersonalCutout(image: image, whiteEdge: sticker.whiteEdge).frame(width: 28, height: 25)
-                } else if page.hasContent {
+                } else if hasContent {
                     Circle().fill(theme.ink).frame(width: 4, height: 4).padding(.top, 4)
                 }
             }
@@ -377,13 +398,16 @@ struct PersonalRoot: View {
         .buttonStyle(.plain)
         .disabled(day > PersonalDay.today)
         .opacity(day > PersonalDay.today ? 0.45 : 1)
-        .accessibilityLabel("\(PersonalDay.label(day))\(page.hasContent ? ", journal" : "")")
+        .accessibilityLabel("\(PersonalDay.label(day))\(hasContent ? ", journal" : "")")
         .accessibilityIdentifier("day-\(day)")
         .modifier(ConditionalRegion(region: target ? .dates(day) : nil))
     }
 
-    private func shiftMonth(_ by: Int) {
-        if let next = PersonalDay.calendar.date(byAdding: .month, value: by, to: month) { month = next }
+    private func shiftMonth(_ by: Int, target: Bool) {
+        let current = target ? targetMonth : month
+        if let next = PersonalDay.calendar.date(byAdding: .month, value: by, to: current) {
+            if target { targetMonth = next } else { month = next }
+        }
     }
 
     private var journals: some View {
@@ -626,7 +650,14 @@ struct PersonalRoot: View {
                     perform { try store.update(revised, day: day) }
                 }
                 tool("trash", "Remove placement") {
-                    perform { try store.remove(layer.id, day: day); selection = nil }
+                    let index = page.layers.firstIndex(where: { $0.id == layer.id }) ?? 0
+                    perform {
+                        try store.remove(layer.id, day: day)
+                        selection = nil
+                        show("Sticker removed.", undo: {
+                            try store.restoreRemovedLayer(layer, day: day, index: index)
+                        })
+                    }
                 }
                 tool("checkmark", "Deselect") { selection = nil }
             } else if capture.selectingPlacement {
@@ -868,9 +899,14 @@ struct PersonalRoot: View {
                 Text(notice).font(.caption)
                 if let retry {
                     Button("Retry") { self.retry = nil; retry() }.font(.caption.weight(.semibold))
-                } else if let latest {
+                } else if let undoAction {
                     Button("Undo") {
-                        perform { try store.undo(latest); self.latest = nil; show("Placement undone.") }
+                        do {
+                            try undoAction()
+                            show("Undone.")
+                        } catch {
+                            show("Could not undo. Try again.", undo: undoAction)
+                        }
                     }
                     .font(.caption.weight(.semibold))
                 }
@@ -881,15 +917,37 @@ struct PersonalRoot: View {
         }
     }
 
+    @ViewBuilder private var pendingPlacementNotice: some View {
+        if let pendingDrop {
+            VStack(spacing: 9) {
+                Text("Sticker not saved").font(.callout.weight(.semibold))
+                Text("Retry to keep your placement, or discard this attempt.")
+                    .font(.caption).multilineTextAlignment(.center)
+                HStack(spacing: 20) {
+                    Button("Discard", role: .destructive) {
+                        self.pendingDrop = nil
+                        show("Placement discarded.")
+                    }
+                    Button("Retry", action: pendingDrop)
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(16)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 60)
+            .accessibilityIdentifier("pending-placement")
+        }
+    }
+
     private func pageTitle(_ day: String) -> String {
-        let line = store.page(day).text.split(separator: "\n").first.map(String.init) ?? ""
+        let line = store.text(day).split(separator: "\n").first.map(String.init) ?? ""
         return line.isEmpty ? (day == PersonalDay.today ? "Today" : PersonalDay.label(day)) : String(line.prefix(55))
     }
 
     private func open(_ day: String, edit: Bool = false) {
         capture.reset()
         capture.route = .paper(day)
-        month = PersonalDay.date(day) ?? .now
         editing = edit || store.notebook.drafts[day] != nil
         selection = nil
     }
@@ -945,7 +1003,6 @@ struct PersonalRoot: View {
             return
         }
         editing = true
-        month = PersonalDay.date(day) ?? .now
         typing = false
         capture.openPhoto(data, thumbnail: image, day: day)
     }
@@ -961,28 +1018,34 @@ struct PersonalRoot: View {
                     guard let data = image.pngData() else { throw PersonalStorageError.invalid }
                     receipt = try store.place(data, original: original, day: day, at: point, id: id)
                 }
-                latest = receipt
+                pendingDrop = nil
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                show("Placed on \(PersonalDay.label(day)).", keepUndo: true)
+                show("Placed on \(PersonalDay.label(day)).", undo: { try store.undo(receipt) })
             } catch {
-                show("Could not save this placement.", retry: save)
+                // Keep the same operation ID, media and exact destination until
+                // the user explicitly retries or discards this attempt.
+                notice = nil
+                retry = nil
+                undoAction = nil
+                pendingDrop = save
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
             }
         }
         save()
     }
 
-    private func show(_ message: String, keepUndo: Bool = false, retry: (() -> Void)? = nil) {
+    private func show(_ message: String, undo: (() throws -> Void)? = nil, retry: (() -> Void)? = nil) {
         let token = UUID()
         toastToken = token
         notice = message
         self.retry = retry
-        if !keepUndo { latest = nil }
+        undoAction = undo
         guard retry == nil else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(4.5))
             guard toastToken == token else { return }
             notice = nil
-            latest = nil
+            undoAction = nil
         }
     }
 

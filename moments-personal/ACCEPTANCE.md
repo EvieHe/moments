@@ -61,3 +61,12 @@
 ## 在 Mac 上运行
 
 从 `feat/moments-personal` 分支进入 `moments-personal`，运行 `xcodegen generate` 后打开 `MomentsPersonal.xcodeproj`。选择 `MomentsPersonal` scheme 和 iPhone 模拟器即可运行。真机安装时选择自己的 Apple Developer Team。GitHub Actions 提供同一提交的模拟器构建和 XCTest 结果。
+
+## Reliability increment R1
+
+| ID | Acceptance |
+| --- | --- |
+| R01 | Nonblank unfinished drafts appear in Calendar, Timeline and Journals after a cold restart; opening one resumes the editor. Whitespace-only drafts do not create visible entries. |
+| R02 | A failed sticker drop retains its original operation ID, media, date and coordinates; a dedicated retry/discard notice blocks further editing until resolved. Retry does not duplicate placements. Process termination during an unsaved attempt is not yet covered. |
+| R03 | Removing a placed sticker offers Undo; restoration keeps its original ID, position, angle, edge and stacking order without overwriting later writing. |
+| R04 | The cross-date picker has an independent month. Returning from a journal or sticker operation preserves the month last browsed in Time. |

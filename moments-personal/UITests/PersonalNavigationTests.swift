@@ -48,6 +48,29 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testUnfinishedWritingAppearsInJournalsAfterRestart() {
+        let run = UUID().uuidString
+        let first = app(run: run)
+        XCTAssertTrue(first.buttons["write-today"].waitForExistence(timeout: 5))
+        first.buttons["write-today"].tap()
+        let field = first.descendants(matching: .any)["journal-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Unfinished memory")
+        first.terminate()
+
+        let reopened = app(run: run)
+        XCTAssertTrue(reopened.buttons["tab-Journals"].waitForExistence(timeout: 5))
+        reopened.buttons["tab-Journals"].tap()
+        let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5))
+        cover.tap()
+        let restored = reopened.descendants(matching: .any)["journal-text"].firstMatch
+        XCTAssertTrue(restored.waitForExistence(timeout: 5))
+        XCTAssertEqual(restored.value as? String, "Unfinished memory")
+    }
+
+    @MainActor
     func testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone() {
         let app = app(run: UUID().uuidString)
         XCTAssertTrue(app.buttons["tab-Time"].waitForExistence(timeout: 5))

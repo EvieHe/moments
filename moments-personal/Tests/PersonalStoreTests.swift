@@ -116,6 +116,41 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook.stickers.count, 1)
     }
 
+    func testHistoricalDraftIsVisibleAfterRestartWithoutCreatingBlankPages() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let past = "2024-10-05", empty = "2024-10-06"
+        try store.draft("A memory to finish", day: past)
+        try store.draft("  ", day: empty)
+        let reopened = PersonalStore(root: root)
+        XCTAssertTrue(reopened.notebook.pages.isEmpty)
+        XCTAssertEqual(reopened.visibleDays, [past])
+        XCTAssertTrue(reopened.hasVisibleContent(past))
+        XCTAssertFalse(reopened.hasVisibleContent(empty))
+        try reopened.finish(past)
+        XCTAssertEqual(reopened.visibleDays, [past])
+        XCTAssertEqual(reopened.page(past).text, "A memory to finish")
+    }
+
+    func testUndoRemovalRestoresOnlyInstanceAndOriginalStackingOrder() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        var first = try store.place(png(.red), original: nil, day: day, at: .center).layer
+        first.angle = 45
+        first.whiteEdge = false
+        try store.update(first, day: day)
+        let second = try store.place(png(.blue), original: nil, day: day, at: .center).layer
+        try store.remove(first.id, day: day)
+        try store.draft("Keep this edit", day: day)
+        try store.restoreRemovedLayer(first, day: day, index: 0)
+        try store.restoreRemovedLayer(first, day: day, index: 0)
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.page(day).layers, [first, second])
+        XCTAssertEqual(reopened.text(day), "Keep this edit")
+    }
+
     func testValidCanvasPositionClampsAtEdgesWithoutChangingAspect() {
         let canvas = CGRect(x: 10, y: 20, width: 300, height: 340)
         let result = LayerPoint.at(CGPoint(x: 289, y: 30), in: canvas, size: CGSize(width: 120, height: 50))

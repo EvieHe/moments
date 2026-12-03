@@ -16,3 +16,7 @@
 | P10、F11–F12 | 模拟器验证切到 Moss 后重启保留。存储测试验证主题、纸材、正文、照片与贴纸的备份还原，损坏文件被拒绝。 | 三套主题和三种表面在小屏上的对比，系统文件导出和导入。 |
 | P11、F08 | 存储故障注入验证失败无半写入，重复重试不生成重复贴纸。 | 系统弹窗和错误重试的提示位置、清晰度。 |
 | P12 | 控制器测试验证点选主体、选日期、居中落贴的替代路径。 | VoiceOver 的焦点顺序、减少动态效果与大字号。 |
+
+## Reliability increment R1 (new source; CI pending at commit time)
+
+The 15-test successful run above remains the baseline, not a result for this increment. Added two storage tests (historical draft discovery, deletion undo) and one ordinary-entry UI test (restart and resume unfinished writing). R01–R04 are implemented; rerun the simulator suite and confirm the actual failure notice and month restoration before claiming acceptance. Real Vision, physical gestures, long-notebook performance and system photo/file flows remain device verification gaps.
