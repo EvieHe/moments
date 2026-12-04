@@ -358,6 +358,25 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement() throws {
+        let fixture = try mixedJournalBackup(twoPhotos: true)
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        app.buttons["Reopen original photo"].tap()
+        let sources = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "photo-source-"))
+        XCTAssertTrue(sources.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(sources.count, 2)
+        let other = sources.allElementsBoundByIndex.first { !$0.isSelected }
+        XCTAssertNotNil(other)
+        other?.tap()
+        XCTAssertTrue(other?.isSelected == true)
+        app.buttons["photo-back"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Placed photo")).count, 2)
+    }
+
+    @MainActor
     func testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing() throws {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
@@ -820,7 +839,7 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func mixedJournalBackup() throws -> (day: String, data: Data) {
+    private func mixedJournalBackup(twoPhotos: Bool = false) throws -> (day: String, data: Data) {
         let date = DateFormatter()
         date.locale = Locale(identifier: "en_US_POSIX")
         date.calendar = Calendar(identifier: .gregorian)
@@ -874,11 +893,26 @@ final class PersonalNavigationTests: XCTestCase {
         let stickers: [String: Any] = Dictionary(uniqueKeysWithValues: keys.prefix(2).map { key in
             (key, ["id": key, "day": day, "created": 1000] as [String: Any])
         })
+        var objects = [note, cup, blossom, memory]
+        var media = Dictionary(uniqueKeysWithValues: zip(keys, images.map { $0.base64EncodedString() }))
+        if twoPhotos {
+            let second = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 90), format: format).image { c in
+                UIColor.blue.setFill()
+                c.cgContext.fill(CGRect(x: 0, y: 0, width: 120, height: 90))
+                UIColor.white.setFill()
+                c.cgContext.fillEllipse(in: CGRect(x: 30, y: 10, width: 60, height: 60))
+            }
+            let bytes = try XCTUnwrap(second.pngData())
+            let key = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            media[key] = bytes.base64EncodedString()
+            var extra = item(key, x: 0.5, y: 1.35, kind: "photo")
+            extra["photoAspect"] = 120.0 / 90.0
+            objects.append(extra)
+        }
         let notebook: [String: Any] = [
-            "pages": [day: ["items": [note, cup, blossom, memory], "finish": "Fine paper", "representative": cup["id"]!]],
+            "pages": [day: ["items": objects, "finish": "Fine paper", "representative": cup["id"]!]],
             "drafts": [:], "theme": "Coffee", "stickers": stickers
         ]
-        let media = Dictionary(uniqueKeysWithValues: zip(keys, images.map { $0.base64EncodedString() }))
         let backup = try JSONSerialization.data(withJSONObject: ["version": 2, "notebook": notebook, "media": media])
         return (day, backup)
     }

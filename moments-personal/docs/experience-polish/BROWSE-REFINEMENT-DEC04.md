@@ -31,3 +31,5 @@ Selection-only toolbar uses existing neutral surface and icons. Filter changes e
 Sticker share choices: swipe previews or choose PNG / Original + Sticker / Card. Default original composition remains; no source means Card default. PNG uses actual transparent cutout; card uses the existing neutral artwork, never a second decorative frame. Save/Share honor the selected format.
 
 Cross-date object transfer keeps existing object geometry and atomic history; the date chooser previews the destination and completion can be undone in the same edit session. Journal export opens a full-content, scrollable preview using the existing renderer and Image/PDF switch; PDF guides are display-only. No change to stored paper or capture.
+
+Multi-photo workflow: batch import still auto-arranges and saves; reopen a saved photo to switch between the same journal's original photos, without a new import. Existing long-press gesture, original thumbnail and placement target are preserved. A new unsaved photo remains in the original single-source mode.

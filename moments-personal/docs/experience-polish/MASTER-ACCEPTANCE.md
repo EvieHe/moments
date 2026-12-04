@@ -322,3 +322,7 @@ Default remains the existing source-photo composition (or card if no source). Op
 
 ### UX fifth batch — transfer and journal export preview
 P1-08: target date selection includes the actual journal cover or a blank page; same-day transfer disabled, existing transfer transaction unchanged. Successful copy/move offers existing editor history undo when available. P2-03: PNG/PDF preview uses frozen export renderer output, scrolls long content, shows PDF page boundaries; sharing generates the chosen file from that same raster, cancel makes no file. Existing share cleanup retained; failed writes clean temporary directory. Added render/file and preview cancellation regression coverage. Device acceptance pending.
+
+
+### UX-P1-02 — continuous saved-photo extraction
+Preserve batch import and original single-photo behavior. When a saved source belongs to a journal with multiple photos, preview exposes a compact source thumbnail strip. Switch uses stored original bytes, same capture state machine and current destination day; stale recognition results rejected by existing source-ID check. Source list belongs to the original browse journal even after a cross-date drop. No new placement or media write on switching, blocked during hold/tracking/pending save. Added two-photo fixture and no-duplicate-placement navigation regression. Device acceptance pending. The strip is intentionally not shown for a new unsaved single-photo source.

@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import LocalAuthentication
 import PhotosUI
 import SwiftUI
@@ -137,6 +138,8 @@ struct PersonalRoot: View {
     @State private var gallery = false
     @State private var picker: [PhotosPickerItem] = []
     @State private var pickerDay: String?
+    @State private var photoBrowseDay: String?
+    @State private var photoBrowseKey: String?
     @State private var camera = false
     @State private var loadingPhoto = false
     @State private var palette = false
@@ -387,6 +390,7 @@ struct PersonalRoot: View {
                 if capture.held != nil { editing = true; store.beginHistory() }
             } else if next == .home {
                 paperViewDay = nil; paperZoom = 1; boardReserve = nil
+                photoBrowseDay = nil; photoBrowseKey = nil
                 if returnToSearch {
                     returnToSearch = false
                     Task { @MainActor in
@@ -2325,6 +2329,12 @@ struct PersonalRoot: View {
                         }
                 }
             }
+            if let day = photoBrowseDay, let key = photoBrowseKey {
+                let photos = store.displayPage(day).photos
+                if photos.count > 1 && photos.contains(key) {
+                    AnyView(photoSourceStrip(photos, selected: key))
+                }
+            }
             Button("Choose subject") {
                 if capture.subjectOptions.isEmpty { capture.chooseSubject() }
                 else { subjectMenu = true }
@@ -2341,6 +2351,55 @@ struct PersonalRoot: View {
         .foregroundStyle(.white)
         .tint(.white)
         .allowsHitTesting(capture.held == nil)
+    }
+
+    private func photoSourceStrip(_ keys: [String], selected: String) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(keys, id: \.self) { key in
+                        Button { switchPhotoSource(key) } label: {
+                            JournalThumbnail(store: store, key: key, tier: .small, showProgress: false) { image in
+                                Image(uiImage: image).resizable().scaledToFill()
+                            }
+                            .frame(width: 46, height: 46)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .padding(3)
+                            .overlay {
+                                if key == selected {
+                                    RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.9), lineWidth: 2)
+                                }
+                            }
+                            .opacity(key == selected ? 1 : 0.75)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Photo \((keys.firstIndex(of: key) ?? 0) + 1) of \(keys.count)")
+                        .accessibilityAddTraits(key == selected ? .isSelected : [])
+                        .accessibilityIdentifier("photo-source-" + key)
+                        .id(key)
+                    }
+                }.padding(.horizontal, 4)
+            }
+            .scrollIndicators(.hidden)
+            .onAppear { proxy.scrollTo(selected, anchor: .center) }
+            .onChange(of: selected) { _, key in proxy.scrollTo(key, anchor: .center) }
+        }
+        .frame(height: 54)
+        .disabled(capture.held != nil || capture.isTracking || savingDrop || pendingDrop != nil)
+    }
+
+    private func switchPhotoSource(_ key: String) {
+        guard capture.route == .photo, capture.held == nil, !capture.isTracking,
+              !savingDrop, pendingDrop == nil, key != photoBrowseKey,
+              let destination = capture.origin, let sourceDay = photoBrowseDay,
+              store.displayPage(sourceDay).photos.contains(key) else { return }
+        guard let data = store.bytes(key), data.count <= 40_000_000,
+              let image = PersonalStore.previewImage(data) else {
+            show("Could not open this photo.")
+            return
+        }
+        photoBrowseKey = key
+        capture.openPhoto(data, thumbnail: image, day: destination)
     }
 
     private var subjects: some View {
@@ -2795,6 +2854,7 @@ struct PersonalRoot: View {
         }
         coverOrigin = nil
         coverFlight = nil
+        photoBrowseDay = nil; photoBrowseKey = nil
         store.endHistory()
         capture.reset()
         paperViewDay = day
@@ -2894,6 +2954,9 @@ struct PersonalRoot: View {
         store.beginHistory()
         editing = true
         typing = false
+        let key = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        photoBrowseDay = day
+        photoBrowseKey = key
         capture.openPhoto(data, thumbnail: image, day: day)
     }
 
