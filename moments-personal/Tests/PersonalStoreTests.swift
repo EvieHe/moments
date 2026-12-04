@@ -60,6 +60,27 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(store.notebook.pages.isEmpty)
     }
 
+    func testNamedCollectionSurvivesRestartAndDeletionOnlyUnfiles() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let day = PersonalDay.today
+        let placed = try store.place(png(.red), original: nil, day: day, at: .center)
+        let id = try store.createCollection(name: "Cafe")
+        try store.assignCollection([placed.layer.sticker], to: id)
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.collections.first?.name, "Cafe")
+        XCTAssertEqual(reopened.notebook.stickers[placed.layer.sticker]?.collectionID, id)
+        try reopened.renameCollection(id, name: "Coffee")
+        XCTAssertEqual(reopened.collections.first?.name, "Coffee")
+        try reopened.deleteCollection(id)
+        XCTAssertTrue(reopened.collections.isEmpty)
+        XCTAssertNil(reopened.notebook.stickers[placed.layer.sticker]?.collectionID)
+        XCTAssertNotNil(reopened.notebook.stickers[placed.layer.sticker])
+        XCTAssertEqual(reopened.page(day).layers, [placed.layer])
+        XCTAssertNotNil(reopened.image(placed.layer.sticker))
+    }
+
     func testFirstDropUndoClearsEmptyPageAndDoesNotTouchOtherDates() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

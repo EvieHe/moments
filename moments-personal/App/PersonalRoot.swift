@@ -595,7 +595,8 @@ struct PersonalRoot: View {
         HStack(spacing: 8) {
             navigationItem(.time)
             Button { open(PersonalDay.today, edit: true) } label: {
-                MomentIcon("plus", size: 25)
+                Image(systemName: "plus")
+                    .font(.system(size: 24, weight: .semibold, design: .rounded))
                     .foregroundStyle(browseInk)
                     .frame(width: 54, height: 54)
                     .background(browseTile, in: Circle())
@@ -615,8 +616,7 @@ struct PersonalRoot: View {
             librarySearchFocused = false
             withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
         } label: {
-            Image(systemName: item == .time ? "calendar" : "square.stack.fill")
-                .font(.system(size: 25, weight: .semibold, design: .rounded))
+            MomentIcon(item.icon, selected: tab == item, size: 26)
                 .foregroundStyle(tab == item ? browseInk : browseInk.opacity(0.43))
                 .frame(maxWidth: .infinity, minHeight: 54)
             .contentShape(Rectangle())
@@ -669,7 +669,7 @@ struct PersonalRoot: View {
             Text(title)
                 .font(.system(size: 14, weight: selected ? .semibold : .medium))
                 .foregroundStyle(selected ? browseInk : browseInk.opacity(0.58))
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(selected ? Color.white : Color.clear, in: Capsule())
                 .contentShape(Rectangle())
         }
@@ -1086,8 +1086,9 @@ struct PersonalRoot: View {
     private func collection(_ pick: @escaping (PersonalSticker) -> Void) -> some View {
         let anchor = palette ? $trayAnchor : $libraryAnchor
         let query = libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeCollection = store.collections.contains { $0.id == collectionID } ? collectionID : nil
         let items = store.notebook.stickers.values.filter { item in
-            (palette || collectionID == nil || item.collectionID == collectionID) &&
+            (palette || activeCollection == nil || item.collectionID == activeCollection) &&
             (!recentOnly || item.lastUsed != nil) &&
             (query.isEmpty || (item.name ?? "").localizedCaseInsensitiveContains(query) ||
              item.day.localizedCaseInsensitiveContains(query) ||

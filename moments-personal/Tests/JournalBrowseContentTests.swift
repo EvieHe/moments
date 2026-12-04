@@ -22,6 +22,18 @@ final class JournalBrowseContentTests: XCTestCase {
         XCTAssertTrue(JournalBrowseContent.timelineMedia(page).isEmpty)
     }
 
+    func testDailyBannerPrefersUniqueStickersWithoutChangingPage() {
+        var page = PersonalPage()
+        let first = PersonalLayer(sticker: "coffee", at: .center)
+        let copy = PersonalLayer(sticker: "coffee", at: .center)
+        let second = PersonalLayer(sticker: "bagel", at: .center)
+        let photo = PersonalLayer(sticker: "photo", at: .center, kind: .photo)
+        page.items = [first, copy, second, photo]
+        page.representative = second.id
+        XCTAssertEqual(JournalBrowseContent.bannerMedia(page).map(\.id), [second.id, first.id])
+        XCTAssertEqual(page.items, [first, copy, second, photo])
+    }
+
     func testResponsiveCoverAndBrowseCardSuppression() {
         for width in [CGFloat(320), 375, 390, 430] {
             let viewport = CGSize(width: width, height: 600)
