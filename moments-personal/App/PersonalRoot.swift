@@ -156,6 +156,9 @@ struct PersonalRoot: View {
     private let ivory = Color(red: 0.997, green: 0.991, blue: 0.979)
     private let browseInk = Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255)
     private let browseTile = Color(red: 155.0/255, green: 149.0/255, blue: 138.0/255).opacity(0.10)
+    // Calendar A: deliberately independent of other browse controls.
+    private let calendarTile = Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255)
+    private let calendarBanner = Color(red: 242.0/255, green: 240.0/255, blue: 236.0/255)
 
     var body: some View {
         Group {
@@ -733,27 +736,31 @@ struct PersonalRoot: View {
             }
             ScrollView {
                 VStack(spacing: 12) {
-                    HStack {
-                        Button { shiftMonth(-1, target: target) } label: { MomentIcon("chevron.left", size: 17).frame(width: 44, height: 44) }
-                            .accessibilityLabel("Previous month")
-                        Spacer(minLength: 0)
-                        Button {
-                            jumpDate = min(displayedMonth, Date())
-                            monthJump = true
-                        } label: {
-                            VStack(spacing: 4) {
-                                Text(displayedMonth.formatted(.dateTime.month(.wide).locale(Locale(identifier: "en_US"))))
-                                    .font(.system(size: target ? 20 : 30, weight: .semibold))
-                                Text(displayedMonth.formatted(.dateTime.year().locale(Locale(identifier: "en_US"))))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }.foregroundStyle(browseInk)
+                    if target {
+                        HStack {
+                            Button { shiftMonth(-1, target: target) } label: { MomentIcon("chevron.left", size: 17).frame(width: 44, height: 44) }
+                                .accessibilityLabel("Previous month")
+                            Spacer(minLength: 0)
+                            Button {
+                                jumpDate = min(displayedMonth, Date())
+                                monthJump = true
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Text(displayedMonth.formatted(.dateTime.month(.wide).locale(Locale(identifier: "en_US"))))
+                                        .font(.system(size: target ? 20 : 30, weight: .semibold))
+                                    Text(displayedMonth.formatted(.dateTime.year().locale(Locale(identifier: "en_US"))))
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }.foregroundStyle(browseInk)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(target)
+                            .accessibilityLabel("Go to month")
+                            Spacer(minLength: 0)
+                            Button { shiftMonth(1, target: target) } label: { MomentIcon("chevron.right", size: 19).frame(width: 44, height: 44) }
+                                .accessibilityLabel("Next month")
                         }
-                        .buttonStyle(.plain)
-                        .disabled(target)
-                        .accessibilityLabel("Go to month")
-                        Spacer(minLength: 0)
-                        Button { shiftMonth(1, target: target) } label: { MomentIcon("chevron.right", size: 19).frame(width: 44, height: 44) }
-                            .accessibilityLabel("Next month")
+                    } else {
+                        AnyView(browseMonthHeader(displayedMonth))
                     }
                     calendarGrid(displayedMonth, target: target)
                         .offset(x: target || reduceMotion ? 0 : monthDrag)
@@ -781,14 +788,57 @@ struct PersonalRoot: View {
                     .frame(minHeight: 44)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .padding(.horizontal, 20).padding(.vertical, 10)
+                .padding(.horizontal, target ? 20 : 14).padding(.vertical, 10)
             }
         }
         .background(ivory.ignoresSafeArea())
     }
 
+    private func browseMonthHeader(_ date: Date) -> some View {
+        HStack(spacing: 2) {
+            Button {
+                jumpDate = min(date, Date())
+                monthJump = true
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(date.formatted(.dateTime.month(.wide).locale(Locale(identifier: "en_US"))))
+                        .font(.system(size: 30, weight: .semibold))
+                        .tracking(-0.8)
+                    Text(date.formatted(.dateTime.year().locale(Locale(identifier: "en_US"))))
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(browseInk.opacity(0.62))
+                }
+                .foregroundStyle(browseInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Go to month")
+            Spacer(minLength: 2)
+            monthArrow(-1, label: "Previous month")
+            monthArrow(1, label: "Next month")
+        }
+        .padding(.horizontal, 6)
+    }
+
+    private func monthArrow(_ direction: Int, label: String) -> some View {
+        Button { shiftMonth(direction, target: false) } label: {
+            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(browseInk)
+                .frame(width: 34, height: 34)
+                .background(calendarTile, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
     private func calendarGrid(_ date: Date, target: Bool) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: target ? 0 : 5), count: 7)
+        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: target ? 0 : 3), count: 7)
         return VStack(spacing: 5) {
             LazyVGrid(columns: columns, spacing: 0) {
                 ForEach(Array(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].enumerated()), id: \.offset) { _, label in
@@ -798,7 +848,7 @@ struct PersonalRoot: View {
             LazyVGrid(columns: columns, spacing: target ? 0 : 5) {
                 ForEach(Array(calendarCells(for: date).enumerated()), id: \.offset) { _, value in
                     if let value { dayCell(PersonalDay.key(value), target: target) }
-                    else { Color.clear.frame(height: target ? 49 : 53) }
+                    else { Color.clear.frame(height: target ? 49 : 63) }
                 }
             }
             .overlay {
@@ -806,7 +856,7 @@ struct PersonalRoot: View {
                     .allowsHitTesting(false).accessibilityHidden(true) }
             }
         }
-        .padding(target ? 0 : 10)
+        .padding(target ? 0 : 8)
         .background(target ? Color.clear : Color.white, in: RoundedRectangle(cornerRadius: 22))
     }
 
@@ -824,13 +874,13 @@ struct PersonalRoot: View {
                             Text(page.allText).font(.system(size: 13)).lineLimit(2)
                                 .foregroundStyle(browseInk).frame(maxWidth: .infinity, alignment: .leading)
                         } else {
-                            JournalStickerStrip(items: art, store: store).frame(height: 72)
+                            JournalStickerStrip(items: art, store: store, contactShadow: true).frame(height: 72)
                         }
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 92)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
+                    .background(calendarBanner, in: RoundedRectangle(cornerRadius: 20))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -859,25 +909,56 @@ struct PersonalRoot: View {
             if target { capture.selectDate(day) }
             else { open(day) }
         } label: {
-            VStack(spacing: 1) {
-                Text(dayNumber)
-                    .font(.system(size: target || hasContent ? 10 : 14, weight: day == PersonalDay.today ? .semibold : .regular))
-                    .foregroundStyle(day == PersonalDay.today ? theme.ink : browseInk)
-                    .overlay(alignment: .bottom) {
-                        if day == PersonalDay.today {
-                            Capsule().fill(theme.ink).frame(height: 1).offset(y: 2)
+            Group {
+                if target {
+                VStack(spacing: 1) {
+                    Text(dayNumber)
+                        .font(.system(size: target || hasContent ? 10 : 14, weight: day == PersonalDay.today ? .semibold : .regular))
+                        .foregroundStyle(day == PersonalDay.today ? theme.ink : browseInk)
+                        .overlay(alignment: .bottom) {
+                            if day == PersonalDay.today {
+                                Capsule().fill(theme.ink).frame(height: 1).offset(y: 2)
+                            }
+                        }
+                    if hasContent {
+                        JournalDayMark(page: page, theme: theme, store: store, draft: store.notebook.drafts[day] != nil)
+                            .scaleEffect(target ? 0.73 : 0.80)
+                            .frame(width: target ? 40 : 32, height: target ? 27 : 32)
+                    } else if target {
+                        Color.clear.frame(width: 40, height: 27)
+                    }
+                }
+                        .frame(maxWidth: .infinity, minHeight: 49, maxHeight: 49)
+                    .background(hovering ? theme.tint.opacity(0.65) : Color.clear, in: RoundedRectangle(cornerRadius: 11))
+                } else {
+                    ZStack(alignment: .topLeading) {
+                        if hasContent {
+                            JournalDayMark(page: page, theme: theme, store: store,
+                                           draft: store.notebook.drafts[day] != nil, enlarged: true)
+                                .padding(.horizontal, 1)
+                                .padding(.top, 15)
+                                .padding(.bottom, 2)
+                            Text(dayNumber)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(browseInk)
+                                .padding(.leading, 4)
+                                .padding(.top, 4)
+                        } else {
+                            Text(dayNumber)
+                                .font(.system(size: 14, weight: .regular))
+                                .foregroundStyle(browseInk)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                if hasContent {
-                    JournalDayMark(page: page, theme: theme, store: store, draft: store.notebook.drafts[day] != nil)
-                        .scaleEffect(target ? 0.73 : 0.80)
-                        .frame(width: target ? 40 : 32, height: target ? 27 : 32)
-                } else if target {
-                    Color.clear.frame(width: 40, height: 27)
+                    .frame(maxWidth: .infinity, minHeight: 63, maxHeight: 63)
+                    .background(calendarTile, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(alignment: .topTrailing) {
+                        if day == PersonalDay.today {
+                            Circle().fill(theme.ink).frame(width: 5, height: 5).padding(5)
+                        }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: target ? 49 : 53, maxHeight: target ? 49 : 53)
-            .background(hovering ? theme.tint.opacity(0.65) : (target ? Color.clear : browseTile), in: RoundedRectangle(cornerRadius: 11))
             .overlay(alignment: .bottom) {
                 if hovering {
                     HoverProgress(tint: theme.ink, duration: PersonalCapture.hoverDuration, reduceMotion: reduceMotion).id(day)

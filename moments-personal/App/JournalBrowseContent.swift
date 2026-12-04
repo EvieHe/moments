@@ -73,6 +73,7 @@ struct JournalDayMark: View {
     let theme: PaperTheme
     let store: PersonalStore
     let draft: Bool
+    var enlarged = false
 
     var body: some View {
         ZStack {
@@ -81,17 +82,20 @@ struct JournalDayMark: View {
                     if item.isSticker {
                         PersonalCutout(image: image, whiteEdge: item.whiteEdge, edge: JournalBrowseContent.browseEdge(item),
                                        width: min(1.4, item.displayEdgeWidth), hasShadow: false)
+                            .compositingGroup()
+                            .shadow(color: .black.opacity(enlarged ? 0.12 : 0), radius: 1.25, x: 0, y: 1)
                     } else {
                         Image(uiImage: image).resizable().scaledToFit()
                     }
-                }.frame(width: 38, height: 34)
+                }.frame(maxWidth: enlarged ? .infinity : 38, maxHeight: enlarged ? .infinity : 34)
             } else if draft {
                 Circle().strokeBorder(theme.ink, lineWidth: 1).frame(width: 6, height: 6)
             } else {
                 Circle().fill(theme.ink).frame(width: 4, height: 4)
             }
         }
-        .frame(width: 40, height: 37)
+        .frame(maxWidth: enlarged ? .infinity : 40, maxHeight: enlarged ? .infinity : 37)
+        .frame(width: enlarged ? nil : 40, height: enlarged ? nil : 37)
         .overlay(alignment: .bottomTrailing) {
             if draft && JournalBrowseContent.calendarMark(page) != nil {
                 Circle().strokeBorder(theme.ink, lineWidth: 0.8).frame(width: 5, height: 5)
@@ -153,6 +157,7 @@ struct JournalMomentArt: View {
 struct JournalStickerStrip: View {
     let items: [PersonalLayer]
     let store: PersonalStore
+    var contactShadow = false
     var body: some View {
         GeometryReader { geometry in
             let count = max(1, items.count)
@@ -163,6 +168,8 @@ struct JournalStickerStrip: View {
                         if item.isSticker {
                             PersonalCutout(image: image, edge: JournalBrowseContent.browseEdge(item),
                                            width: min(1.4, item.displayEdgeWidth), hasShadow: false)
+                                    .compositingGroup()
+                                    .shadow(color: .black.opacity(contactShadow ? 0.10 : 0), radius: 1.5, x: 0, y: 1)
                         } else {
                             Image(uiImage: image).resizable().scaledToFit()
                                 .clipShape(RoundedRectangle(cornerRadius: 9))

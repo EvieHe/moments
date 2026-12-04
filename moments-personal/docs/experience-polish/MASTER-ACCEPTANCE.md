@@ -274,3 +274,7 @@
 
 ### E-20261204-23 — approved browse and drawer refinement
 - Removed inset sticker preview background; smaller subject on continuous ivory. Unified segmented headers, icon-only dock without underline, editorial timeline, daily calendar banners, large rounded cover with bottom date and retained swipe/open/return. Added optional collection metadata and actual thumbnail tabs with create/rename/move/delete (deletion unfiles). Existing data and capture route unchanged. [Design](BROWSE-REFINEMENT-DEC04.md). Device acceptance by user.
+
+
+### Calendar A contrast and readability
+- Approved calendar-only palette, larger adaptive date thumbnails, left-aligned English month/year and stronger arrow glyphs, subtle contour shadow. Existing capture target layout and stored artwork unchanged. Device acceptance by user.
