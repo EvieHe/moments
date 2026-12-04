@@ -78,6 +78,9 @@ struct PersonalRoot: View {
     @State private var storageMessage: String?
     @State private var cleanupConfirm = false
     @State private var permanentlyDeleteDay: String?
+    @State private var restoreDeletedDay: String?
+    @State private var restoreDeletedDate = Date()
+    @State private var recoveryMessage: String?
     @State private var currentCover: String?
     @State private var coverOrigin: CoverOrigin?
     @State private var coverFlight: CoverFlight?
@@ -548,12 +551,22 @@ struct PersonalRoot: View {
                 get: { deleteDay != nil }, set: { if !$0 { deleteDay = nil } }
             ), presenting: deleteDay) { day in
                 Button("Delete journal", role: .destructive) {
-                    perform { try store.deletePage(day); capture.reset(); deleteDay = nil; show("Journal moved to recently deleted.") }
+                    perform {
+                        try store.deletePage(day)
+                        store.endHistory()
+                        capture.reset()
+                        deleteDay = nil
+                        show("Journal deleted. Restore in Settings → Recently deleted.")
+                    }
                 }
+            } message: { _ in
+                Text("You can restore this journal from Settings → Recently deleted. Your collected stickers stay in the library.")
             }
             .confirmationDialog("Replace the notebook with this backup?", isPresented: confirmingBackup,
                 titleVisibility: .visible, presenting: confirmRestore) { url in
                     Button("Restore backup", role: .destructive) { restore(url) }
+                } message: { url in
+                    Text("\(url.lastPathComponent)\n\nRestoring replaces your current journals, drafts, sticker collections and notebook settings. Export a backup first if you want to keep them. The file is checked before replacement.")
                 }
             .confirmationDialog("Remove this photo from the page?", isPresented: confirmingPhotoRemoval,
                 titleVisibility: .visible, presenting: confirmPhoto) { entry in
@@ -2757,45 +2770,110 @@ struct PersonalRoot: View {
                     ForEach(days, id: \.self) { day in
                         HStack {
                             Button("Restore \(day)") {
-                                do { try store.restorePage(day); storageMessage = "Journal restored." }
-                                catch { storageMessage = error.localizedDescription }
-                            }.disabled(store.hasVisibleContent(day))
+                                recoveryMessage = nil
+                                if store.hasVisibleContent(day) {
+                                    restoreDeletedDate = PersonalDay.date(day) ?? .now
+                                    restoreDeletedDay = day
+                                } else {
+                                    do { try store.restorePage(day); recoveryMessage = "Journal restored." }
+                                    catch { recoveryMessage = error.localizedDescription }
+                                }
+                            }
                             Spacer()
                             Button(role: .destructive) { permanentlyDeleteDay = day } label: { MomentIcon("trash", size: 20) }
                                 .buttonStyle(.borderless).accessibilityLabel("Permanently delete \(day)")
                         }
                         if store.hasVisibleContent(day) {
-                            Text("Another journal already exists on this date.").font(.caption).foregroundStyle(.secondary)
+                            Text("This date has a journal. Restore to another empty date to keep both.").font(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                    if let recoveryMessage {
+                        Text(recoveryMessage).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Section("Notebook backup") {
                     Button("Export backup") { exportArchive() }
-                    Button("Export legacy JSON") {
-                        perform {
-                            backupFile = NotebookFile(data: try store.backup())
-                            settings = false
-                            exporting = true
-                        }
-                    }
-                    Text("The archive keeps original media and does not have the legacy JSON size limit.")
+                    Text("Includes journals, drafts, original photos, stickers, collections and recently deleted journals.")
                         .font(.caption).foregroundStyle(.secondary)
                     Button("Import backup") { settings = false; importing = true }
+                    DisclosureGroup("Other backup options") {
+                        Button("Export legacy JSON") {
+                            perform {
+                                backupFile = NotebookFile(data: try store.backup())
+                                settings = false
+                                exporting = true
+                            }
+                        }
+                        Text("For compatibility with older versions. Large notebooks should use Export backup.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle("Settings")
+            .sheet(isPresented: Binding(
+                get: { restoreDeletedDay != nil },
+                set: { if !$0 { restoreDeletedDay = nil } }
+            )) {
+                if let day = restoreDeletedDay {
+                    recoveryDateSheet(day)
+                }
+            }
             .confirmationDialog("Permanently delete this journal?", isPresented: Binding(
                 get: { permanentlyDeleteDay != nil }, set: { if !$0 { permanentlyDeleteDay = nil } }
             ), presenting: permanentlyDeleteDay) { day in
                 Button("Delete permanently", role: .destructive) {
-                    do { try store.permanentlyDeletePage(day); permanentlyDeleteDay = nil }
-                    catch { storageMessage = error.localizedDescription }
+                    do {
+                        try store.permanentlyDeletePage(day)
+                        permanentlyDeleteDay = nil
+                        recoveryMessage = "Journal permanently deleted."
+                    }
+                    catch { recoveryMessage = error.localizedDescription }
                 }
+            } message: { _ in
+                Text("This journal cannot be restored after permanent deletion. Other journals and collected stickers are not deleted.")
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { settings = false } }
             }
         }
+    }
+
+    private func recoveryDateSheet(_ day: String) -> some View {
+        let target = PersonalDay.key(restoreDeletedDate)
+        let occupied = store.hasVisibleContent(target)
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Restore the journal from " + PersonalDay.label(day) + " to an empty date. Both journals will be kept.")
+                        .font(.callout).foregroundStyle(browseInk)
+                    DatePicker("Restore to", selection: $restoreDeletedDate, in: ...Date(), displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                    Text(occupied ? "This date already has a journal." : "This date is empty.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let recoveryMessage {
+                        Text(recoveryMessage).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(20)
+            }
+            .background(ivory)
+            .navigationTitle("Restore journal")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { restoreDeletedDay = nil; recoveryMessage = nil }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Restore") {
+                        do {
+                            try store.restorePage(day, to: target)
+                            restoreDeletedDay = nil
+                            recoveryMessage = "Journal restored to " + PersonalDay.label(target) + "."
+                        } catch { recoveryMessage = error.localizedDescription }
+                    }
+                    .disabled(occupied)
+                }
+            }
+        }.presentationDetents([.large])
     }
 
     @ViewBuilder private var toast: some View {
@@ -3104,7 +3182,7 @@ struct PersonalRoot: View {
             archiveLabel = "Exporting notebook…"; archiveProgress = 0; archiveBusy = true
             archiveTask = Task { @MainActor in
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
-                let url = directory.appendingPathComponent("Moments-backup.momentsarchive")
+                let url = directory.appendingPathComponent("Moments-backup-" + PersonalDay.today + ".momentsarchive")
                 defer { archiveBusy = false; archiveTask = nil }
                 do {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -3118,7 +3196,8 @@ struct PersonalRoot: View {
                     sharedFile = JournalSharedFile(url: url)
                 } catch {
                     try? FileManager.default.removeItem(at: directory)
-                    if !(error is CancellationError) { show("Could not export backup.") }
+                    if error is CancellationError { show("Backup export canceled.") }
+                    else { show("Could not export backup.", retry: { exportArchive() }) }
                 }
             }
         } catch { storageMessage = error.localizedDescription }
@@ -3148,10 +3227,18 @@ struct PersonalRoot: View {
                 case .legacy(let data): try store.restore(data)
                 }
                 capture.reset(); editing = false
+                photoBrowseDay = nil; photoBrowseKey = nil
+                librarySelection.removeAll(); selectingLibrary = false
+                collectionID = nil; trayCollectionID = nil
+                libraryQuery = ""; trayQuery = ""; recentOnly = false; trayRecentOnly = false
+                libraryAnchor = nil; trayAnchor = nil; currentCover = nil; timelineAnchor = nil
+                searchText = ""; searchAnchor = nil; returnToSearch = false
+                calendarScrollMemory.forget()
                 timeline = store.notebook.timeTimeline ?? false
                 show("Notebook restored.")
             } catch {
-                if !(error is CancellationError) { show("Could not restore backup. Existing journals were kept.") }
+                if error is CancellationError { show("Restore canceled. Existing journals were kept.") }
+                else { show("Could not restore backup. Existing journals were kept.") }
             }
         }
     }

@@ -478,6 +478,27 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(PersonalStore(root: root).notebook.timeTimeline, true)
     }
 
+    func testRestoreDeletedJournalToEmptyDatePreservesBothAndRejectsOccupiedDestination() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let original = "2024-10-04", target = "2024-10-03"
+        try store.draft("Older memory", day: original)
+        let sticker = try store.place(png(.red), original: png(.blue), day: original, at: .center).layer
+        try store.deletePage(original)
+        try store.draft("New memory", day: original)
+        let before = store.notebook
+        XCTAssertThrowsError(try store.restorePage(original))
+        XCTAssertEqual(store.notebook, before)
+        try store.restorePage(original, to: target)
+        XCTAssertEqual(store.displayPage(original).allText, "New memory")
+        XCTAssertEqual(store.displayPage(target).allText, "Older memory")
+        XCTAssertEqual(store.displayPage(target).layers, [sticker])
+        XCTAssertNil(store.notebook.deletedPages?[original])
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.notebook, store.notebook)
+    }
+
     func testExportProducesPNGAndPDFWithJournalContent() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

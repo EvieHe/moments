@@ -39,3 +39,5 @@ Timeline uses an unobtrusive month/year heading, variable single-photo height, s
 Style panels share neutral surface and actual artwork renderer. No inset decorative card. Text preview follows alignment and width; existing controls unchanged. Apply failure leaves the sheet open, Cancel/dismiss discard proposals. Sticker/text can remain in medium sheet, photo starts large for crop.
 
 Theme and paper selectors retain their existing controls and options. Preview selected theme with latest journal content, and each paper finish with the current journal; empty journals show a type/ink sample only. Preview is read-only.
+
+Recovery conflicts: select a vacant date explicitly; existing journal and recovered composition both remain. Never merge or overwrite automatically. Backup explains scope and replacement, filenames use export date, legacy JSON stays available under Other backup options.

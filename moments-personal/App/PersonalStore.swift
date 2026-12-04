@@ -1135,11 +1135,12 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func restorePage(_ day: String) throws {
+    func restorePage(_ day: String, to destination: String? = nil) throws {
+        let target = destination ?? day
         try write {
             guard let page = $0.deletedPages?[day],
-                  !Self.openPage(day, in: $0).hasContent else { throw PersonalStorageError.invalid }
-            try Self.save(page, day: day, in: &$0)
+                  !Self.openPage(target, in: $0).hasContent else { throw PersonalStorageError.invalid }
+            try Self.save(page, day: target, in: &$0)
             $0.deletedPages?[day] = nil
         }
     }

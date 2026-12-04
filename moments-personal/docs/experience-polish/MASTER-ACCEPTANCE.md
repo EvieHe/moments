@@ -338,3 +338,7 @@ Sticker and photo sheets use shared unframed PaperObjectArt preview, logical asp
 
 ### UX-P2-04 / P2-05 — theme and paper previews
 Settings keeps existing theme/default-paper segmented controls; selected theme preview uses most recent actual journal text/media and chosen default paper (typographic swatch for an empty notebook). Paper chooser samples use the current journal's actual content with each existing finish; live proposal, Apply/Cancel and history unchanged. No persisted data or new theme assets. Device visual acceptance pending.
+
+
+### UX-P2-06 / P2-07 — safe recovery and backup clarity
+Restore conflicts offer an explicit alternate empty date; no overwrite, merge, or automatic date change. Atomic store write keeps the existing journal and moves the deleted composition intact only after validation. Delete closes edit history and states recovery location; permanent deletion explains scope. Backup export uses dated filename, scope and legacy compatibility disclosure, restore confirmation names file and replacement scope, cancellation feedback, failed export retry, successful restore resets stale browse filters/anchors. Original archive format/validation unchanged. Regression for conflicting restore and persisted alternate-date recovery. Device acceptance pending.
