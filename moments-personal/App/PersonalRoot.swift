@@ -227,7 +227,7 @@ struct PersonalRoot: View {
         let shown = detail != nil
         return ZStack {
             AnyView(confirmations)
-                .blur(radius: shown ? 12 : 0, opaque: true)
+                .blur(radius: shown ? 12 : 0, opaque: shown)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: shown)
                 .allowsHitTesting(!shown)
                 .accessibilityHidden(shown)

@@ -188,6 +188,7 @@ struct StickerPreviewModal<Options: View>: View {
         .offset(x: -CGFloat(pageIndex) * stride + pageDrag)
         .frame(width: width, height: height, alignment: .leading)
         .clipped()
+        .contentShape(Rectangle())
     }
 
     private func pageGesture(width: CGFloat) -> some Gesture {
