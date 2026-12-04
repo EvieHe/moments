@@ -35,11 +35,11 @@ struct PaperObjectArt: View {
             if let image {
                 PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
                                width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
-            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
+            } else { MomentIcon("photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .photo:
             if let image {
                 PaperPhotoArt(image: image, crop: layer.normalizedCrop, style: layer.photoFrame ?? .original, paddingScale: unit * layer.displayScale)
-            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
+            } else { MomentIcon("photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .text:
             Text(layer.content ?? "")
                 .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))

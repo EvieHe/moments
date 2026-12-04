@@ -221,3 +221,6 @@
 
 ### E-20261204-12 — mixed-content native browse fixture
 - Add actual normal-entry UI test for one journal containing a note, photo, two distinct cutouts; calendar, timeline and cover all open same editable composition with two stickers, one photo and unchanged note; collection has exactly two independent assets. Emit native screenshot of calendar/timeline/cover/editor/collection for visual comparison. Synthetic media, not user data. CI 47234262381 at f0135a9 failed before accessible job steps (3s run, log BlobNotFound), cannot classify as code/test failure; cumulative rerun pending. No rows closed.
+
+### E-20261204-13 — approved Curved/Broken visual icon family
+- V01/V03/V04/V05/V07/V08/Q10: replace app-specific chrome SF Symbols with bundled Iconly Curved/Broken, Bold selected nav and original matching specialty glyphs. Preserve labels/actions/layout and data. Source/license in ICON-SYSTEM.md; lightweight preview uses same SVG files. Brand candidate only; no chosen home-screen AppIcon. Prior browse CI failure not diagnosed (log endpoint timeout). Cumulative CI and native visual inspection pending; no row closed.
