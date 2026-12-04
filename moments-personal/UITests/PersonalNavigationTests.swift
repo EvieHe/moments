@@ -12,6 +12,46 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate() throws {
+        continueAfterFailure = false
+        let fixture = try mixedJournalBackup()
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        let day = app.buttons["day-\(fixture.day)"]
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Mixed-journal-calendar")
+        func verifyEditor() {
+            XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.descendants(matching: .any)["journal-text"].firstMatch.value as? String,
+                           "A little coffee and flowers")
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Placed sticker")).count, 2)
+            XCTAssertTrue(app.buttons["Placed photo"].exists)
+            app.buttons["journal-back"].tap()
+        }
+        day.tap()
+        verifyEditor()
+        let timeline = app.segmentedControls.buttons["Timeline"].firstMatch
+        XCTAssertTrue(timeline.waitForExistence(timeout: 5)); timeline.tap()
+        let row = app.buttons["timeline-\(fixture.day)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Mixed-journal-timeline")
+        row.tap(); verifyEditor()
+        app.buttons["tab-Journals"].tap()
+        let cover = app.buttons["cover-\(fixture.day)"]
+        XCTAssertTrue(cover.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).count, 1)
+        captureScreenshot(app, name: "Mixed-journal-cover")
+        cover.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Mixed-journal-editor")
+        verifyEditor()
+        app.buttons["tab-Stickers"].tap()
+        let stickers = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from "))
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(stickers.count, 2)
+        captureScreenshot(app, name: "Mixed-journal-independent-stickers")
+    }
+
+    @MainActor
     func testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try photoBackup())
@@ -494,6 +534,70 @@ final class PersonalNavigationTests: XCTestCase {
                 print("MOMENTS_VISUAL|\(name)|\(i)|\(count)|" + String(decoding: bytes[range], as: UTF8.self))
             }
         }
+    }
+
+    @MainActor
+    private func mixedJournalBackup() throws -> (day: String, data: Data) {
+        let date = DateFormatter()
+        date.locale = Locale(identifier: "en_US_POSIX")
+        date.calendar = Calendar(identifier: .gregorian)
+        date.dateFormat = "yyyy-MM-dd"
+        let day = date.string(from: .now)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let coffee = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 80), format: format).image { c in
+            UIColor(red: 0.73, green: 0.56, blue: 0.40, alpha: 1).setFill()
+            c.cgContext.fillEllipse(in: CGRect(x: 60, y: 20, width: 26, height: 32))
+            UIBezierPath(roundedRect: CGRect(x: 10, y: 15, width: 60, height: 56), cornerRadius: 18).fill()
+            UIColor.brown.setFill()
+            c.cgContext.fillEllipse(in: CGRect(x: 14, y: 12, width: 52, height: 20))
+        }
+        let flower = UIGraphicsImageRenderer(size: CGSize(width: 70, height: 90), format: format).image { c in
+            UIColor(red: 0.43, green: 0.51, blue: 0.36, alpha: 1).setStroke()
+            c.cgContext.setLineWidth(4)
+            c.cgContext.move(to: CGPoint(x: 35, y: 35)); c.cgContext.addLine(to: CGPoint(x: 38, y: 88)); c.cgContext.strokePath()
+            UIColor(red: 0.79, green: 0.54, blue: 0.59, alpha: 1).setFill()
+            for i in 0..<5 {
+                let a = CGFloat(i) * 2 * .pi / 5
+                c.cgContext.fillEllipse(in: CGRect(x: 25 + cos(a)*17, y: 24 + sin(a)*17, width: 22, height: 22))
+            }
+            UIColor(red: 0.88, green: 0.73, blue: 0.44, alpha: 1).setFill()
+            c.cgContext.fillEllipse(in: CGRect(x: 29, y: 28, width: 14, height: 14))
+        }
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 150), format: format).image { c in
+            UIColor(red: 0.79, green: 0.82, blue: 0.73, alpha: 1).setFill()
+            c.cgContext.fill(CGRect(x: 0, y: 0, width: 240, height: 150))
+            UIColor(red: 0.48, green: 0.58, blue: 0.43, alpha: 1).setFill()
+            c.cgContext.move(to: CGPoint(x: 0, y: 135)); c.cgContext.addLine(to: CGPoint(x: 78, y: 32))
+            c.cgContext.addLine(to: CGPoint(x: 145, y: 105)); c.cgContext.addLine(to: CGPoint(x: 200, y: 52))
+            c.cgContext.addLine(to: CGPoint(x: 240, y: 110)); c.cgContext.addLine(to: CGPoint(x: 240, y: 150))
+            c.cgContext.addLine(to: CGPoint(x: 0, y: 150)); c.cgContext.closePath(); c.cgContext.fillPath()
+        }
+        let images = try [coffee, flower, photo].map { try XCTUnwrap($0.pngData()) }
+        let keys = images.map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
+        func item(_ key: String, x: Double, y: Double, kind: String, angle: Double = 0) -> [String: Any] {
+            ["id": UUID().uuidString, "sticker": key, "at": ["x": x, "y": y],
+             "kind": kind, "angle": angle, "whiteEdge": true]
+        }
+        var note = item("", x: 0.5, y: 0.13, kind: "text")
+        note["content"] = "A little coffee and flowers"; note["primaryNote"] = true
+        var cup = item(keys[0], x: 0.29, y: 0.40, kind: "sticker", angle: -8)
+        cup["stickerAspect"] = 90.0 / 80.0
+        var blossom = item(keys[1], x: 0.73, y: 0.46, kind: "sticker", angle: 7)
+        blossom["stickerAspect"] = 70.0 / 90.0
+        var memory = item(keys[2], x: 0.49, y: 0.79, kind: "photo", angle: -3)
+        memory["photoAspect"] = 240.0 / 150.0
+        let stickers: [String: Any] = Dictionary(uniqueKeysWithValues: keys.prefix(2).map { key in
+            (key, ["id": key, "day": day, "created": 1000] as [String: Any])
+        })
+        let notebook: [String: Any] = [
+            "pages": [day: ["items": [note, cup, blossom, memory], "finish": "Fine paper", "representative": cup["id"]!]],
+            "drafts": [:], "theme": "Coffee", "stickers": stickers
+        ]
+        let media = Dictionary(uniqueKeysWithValues: zip(keys, images.map { $0.base64EncodedString() }))
+        let backup = try JSONSerialization.data(withJSONObject: ["version": 2, "notebook": notebook, "media": media])
+        return (day, backup)
     }
 
     @MainActor
