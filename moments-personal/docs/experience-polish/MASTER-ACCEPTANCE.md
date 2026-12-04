@@ -263,3 +263,6 @@
 
 ### E-20261204-22 — centered creation action
 - User prefers symmetric Time / + / Library. Remove enclosing capsule; equal flexible side destinations, fixed 54pt neutral central plus, shared icon style and minimal active underline. Preserve write-today route and both subsections. Update geometry assertions for centered action and symmetry. Device acceptance by user.
+
+### Bottom navigation refinement — icon only
+- Remove visible Time/Library labels; retain accessibility names, identifiers and original routes. Equal side widths and centered plus unchanged.

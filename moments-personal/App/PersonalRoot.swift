@@ -593,8 +593,7 @@ struct PersonalRoot: View {
             withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
         } label: {
             VStack(spacing: 3) {
-                MomentIcon(item.icon, selected: tab == item, size: 21)
-                Text(item.rawValue).font(.system(size: 11, weight: tab == item ? .semibold : .regular))
+                MomentIcon(item.icon, selected: tab == item, size: 24)
                 Capsule().fill(tab == item ? browseInk : .clear)
                     .frame(width: 12, height: 1.5)
             }
@@ -603,6 +602,7 @@ struct PersonalRoot: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(item.rawValue)
         .accessibilityAddTraits(tab == item ? .isSelected : [])
         .accessibilityIdentifier("tab-\(item.rawValue)")
     }
