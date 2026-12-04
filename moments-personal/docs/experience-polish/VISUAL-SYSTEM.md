@@ -24,3 +24,6 @@ Compare blank, mixed, text-only, photo-only, draft and long/signed journal at 32
 
 
 [Two destinations](TWO-DESTINATIONS.md) supersedes three-tab and browse solid-week-rule layout.
+
+
+**Final approved brand:** the charcoal/ivory M mascot in [ICON-SYSTEM.md](ICON-SYSTEM.md) replaces the previous rose monogram. Fixed monochrome brand, theme-specific utility glyphs. Preserve the approved silhouette and both small trailing dots; no upper-right dot or additional decoration.

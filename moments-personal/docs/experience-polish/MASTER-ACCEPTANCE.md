@@ -278,3 +278,7 @@
 
 ### Calendar A contrast and readability
 - Approved calendar-only palette, larger adaptive date thumbnails, left-aligned English month/year and stronger arrow glyphs, subtle contour shadow. Existing capture target layout and stored artwork unchanged. Device acceptance by user.
+
+
+### Brand selection — final user-selected monochrome brand asset replacement (2026-12-04)
+- V01/V08/Q10: latest baseline 99762ae. Trace the approved reference silhouette into a shared smooth vector path; preserve eyes and two lower-left dots, no upper-right circle. Full-bleed opaque 1024px AppIcon, transparent template and dark/light source variants, preview updated; existing privacy unlock brand uses fixed charcoal. Existing AppIcon catalog configuration unchanged. No functional icon, navigation, capture, persistence or bundle ID changes. Static raster encoding/pixel round-trip and landmark checks performed; user owns native visual acceptance. No whole row closed.

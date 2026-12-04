@@ -164,7 +164,8 @@ struct PersonalRoot: View {
         Group {
             if privacyEnabled && !unlocked {
                 VStack(spacing: 20) {
-                    MomentIcon("brand", size: 54).foregroundStyle(theme.ink)
+                    MomentIcon("brand", size: 72)
+                        .foregroundStyle(Color(red: 65.0 / 255, green: 64.0 / 255, blue: 62.0 / 255))
                     Text("Moments").font(.system(.largeTitle, design: .serif))
                     Button("Unlock") { authenticate(enable: nil) }
                         .buttonStyle(.borderedProminent).disabled(authenticationBusy)
