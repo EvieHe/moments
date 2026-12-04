@@ -760,7 +760,7 @@ struct PersonalRoot: View {
             LazyVGrid(columns: columns, spacing: 0) {
                 ForEach(Array(calendarCells(for: date).enumerated()), id: \.offset) { _, value in
                     if let value { dayCell(PersonalDay.key(value), target: target) }
-                    else { Color.clear.frame(height: 61) }
+                    else { Color.clear.frame(height: target ? 49 : 61) }
                 }
             }
             .overlay {
@@ -800,11 +800,13 @@ struct PersonalRoot: View {
                     }
                 if hasContent {
                     JournalDayMark(page: page, theme: theme, store: store, draft: store.notebook.drafts[day] != nil)
+                        .scaleEffect(target ? 0.73 : 1)
+                        .frame(height: target ? 27 : 37)
                 } else {
-                    Color.clear.frame(width: 40, height: 37)
+                    Color.clear.frame(width: 40, height: target ? 27 : 37)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 61, maxHeight: 61)
+            .frame(maxWidth: .infinity, minHeight: target ? 49 : 61, maxHeight: target ? 49 : 61)
             .background(hovering ? theme.tint.opacity(0.65) : Color.clear)
             .overlay(alignment: .bottom) {
                 if hovering {

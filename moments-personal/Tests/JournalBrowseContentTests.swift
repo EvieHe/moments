@@ -23,7 +23,7 @@ final class JournalBrowseContentTests: XCTestCase {
     }
 
     func testResponsiveCoverAndBrowseCardSuppression() {
-        for width in [320.0, 375, 390, 430] {
+        for width in [CGFloat(320), 375, 390, 430] {
             let viewport = CGSize(width: width, height: 600)
             let cover = JournalBrowseContent.coverSize(viewport)
             XCTAssertEqual(cover.width, width - 40, accuracy: 0.001)
