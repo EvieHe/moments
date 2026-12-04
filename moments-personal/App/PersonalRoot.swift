@@ -2529,6 +2529,11 @@ struct PersonalRoot: View {
                     Button("View source journal") { detail = nil; open(sticker.day) }
                 }
                 if let key = sticker.sourcePhoto {
+                    if current.sourceFraming != nil {
+                        Button("Reset photo framing") {
+                            perform { try store.saveStickerSourceFraming(sticker.id, framing: .initial) }
+                        }
+                    }
                     Button("Extract more stickers") {
                         if let data = store.bytes(key) { detail = nil; openPhoto(data, day: sticker.day) }
                     }

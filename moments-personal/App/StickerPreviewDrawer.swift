@@ -46,7 +46,7 @@ struct StickerPreviewDrawer<Options: View>: View {
     var body: some View {
         GeometryReader { geometry in
             let width = min(400, geometry.size.width * StickerShareLayout.widthFraction,
-                            max(1, (geometry.size.height - 146) / StickerShareLayout.compositeHeightRatio))
+                            max(1, (geometry.size.height - (framingFailed ? 246 : feedback == nil ? 188 : 212)) / StickerShareLayout.compositeHeightRatio))
             VStack(spacing: 0) {
                 HStack {
                     Button(action: requestClose) {
@@ -81,7 +81,7 @@ struct StickerPreviewDrawer<Options: View>: View {
                                 .buttonStyle(StickerDrawerAction(fill: .white.opacity(0.23), ink: .white))
                                 .accessibilityIdentifier("sticker-save")
                             Button("Share") { share() }
-                                .buttonStyle(StickerDrawerAction(fill: StickerShareArtwork.sand, ink: .white))
+                                .buttonStyle(StickerDrawerAction(fill: StickerShareArtwork.actionSand, ink: .white))
                                 .accessibilityIdentifier("sticker-share")
                         }
                         .disabled(saving || interacting || framingFailed)
@@ -97,6 +97,9 @@ struct StickerPreviewDrawer<Options: View>: View {
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .onAppear { framing = initialFraming; persisted = initialFraming }
+        .onChange(of: initialFraming) { _, value in
+            if !interacting && !framingFailed { framing = value; persisted = value }
+        }
         .interactiveDismissDisabled(saving || interacting || framingFailed)
         .alert("Framing not saved", isPresented: $discardPrompt) {
             Button("Discard changes", role: .destructive) { close() }
@@ -163,6 +166,7 @@ struct StickerPreviewDrawer<Options: View>: View {
 
     private func sourceControls(width: CGFloat) -> AnyView {
         AnyView(StickerPhotoTouchSurface(
+            framing: framing,
             onInteraction: { active in
                 interacting = active
                 if !active { commitFraming() }
@@ -255,7 +259,10 @@ struct StickerPreviewDrawer<Options: View>: View {
 /// artwork are the same view; touch surface is never included in the export.
 @MainActor
 struct StickerShareArtwork: View {
-    static let sand = Color(red: 214.0/255, green: 179.0/255, blue: 138.0/255)
+    // Solid sample from the approved amber/beige reference; no gradient,
+    // texture overlay, or artificial divider.
+    static let sand = Color(red: 223.0/255, green: 177.0/255, blue: 126.0/255)
+    static let actionSand = Color(red: 216.0/255, green: 178.0/255, blue: 143.0/255)
     let image: UIImage
     let original: UIImage?
     let caption: String
@@ -297,6 +304,7 @@ struct StickerShareArtwork: View {
             }
         }
         .frame(width: width, height: width * (original == nil ? 1 : StickerShareLayout.compositeHeightRatio))
+        .background(Self.sand)
         .clipShape(RoundedRectangle(cornerRadius: width * StickerShareLayout.cornerRatio, style: .continuous))
     }
 }
@@ -305,6 +313,7 @@ struct StickerShareArtwork: View {
 /// sheet. Each recognizer reports incremental changes; save once when the
 /// last active recognizer ends. A genuine tap still opens the full original.
 private struct StickerPhotoTouchSurface: UIViewRepresentable {
+    let framing: StickerSourceFraming
     let onInteraction: (Bool) -> Void
     let onTransform: (CGSize, CGFloat, CGPoint?) -> Void
     let onTap: () -> Void
@@ -336,6 +345,7 @@ private struct StickerPhotoTouchSurface: UIViewRepresentable {
     func updateUIView(_ view: TouchView, context: Context) {
         context.coordinator.parent = self
         view.activate = onTap
+        view.accessibilityValue = String(format: "%.3f,%.3f,%.3f", framing.zoom, framing.x, framing.y)
         view.accessibilityCustomActions = [
             UIAccessibilityCustomAction(name: "Zoom in") { _ in onTransform(.zero, 1.25, nil); onInteraction(false); return true },
             UIAccessibilityCustomAction(name: "Zoom out") { _ in onTransform(.zero, 0.8, nil); onInteraction(false); return true },

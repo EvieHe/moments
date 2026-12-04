@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import SwiftUI
 @testable import MomentsPersonal
 
 @MainActor
@@ -19,6 +20,42 @@ final class StickerSourceFramingTests: XCTestCase {
                     }
                 }
             }
+        }
+    }
+
+    func testCompositeRendererHasNoWhiteDividerAndUsesExactCanvas() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let sticker = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 80), format: format).image { c in
+            UIColor.red.setFill()
+            c.cgContext.fillEllipse(in: CGRect(x: 6, y: 6, width: 48, height: 68))
+        }
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 160), format: format).image { c in
+            UIColor.blue.setFill()
+            c.cgContext.fill(CGRect(x: 0, y: 0, width: 100, height: 160))
+        }
+        let renderer = ImageRenderer(content: StickerShareArtwork(image: sticker, original: photo, caption: "",
+            framing: .initial, width: StickerShareLayout.canvasWidth))
+        renderer.scale = 3
+        let rendered = try XCTUnwrap(renderer.uiImage?.cgImage)
+        XCTAssertEqual(rendered.width, 960)
+        XCTAssertEqual(Double(rendered.height), Double(StickerShareLayout.canvasHeight(composite: true) * 3), accuracy: 1)
+        let seam = Int((StickerShareLayout.topRatio * StickerShareLayout.canvasWidth * 3).rounded())
+        func pixel(_ x: Int, _ y: Int) throws -> [UInt8] {
+            let crop = try XCTUnwrap(rendered.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+            var bytes = [UInt8](repeating: 0, count: 4)
+            bytes.withUnsafeMutableBytes { buffer in
+                let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                context?.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            return bytes
+        }
+        for y in (seam - 3)...(seam + 3) {
+            let rgba = try pixel(120, y)
+            XCTAssertEqual(rgba[3], 255)
+            XCTAssertFalse(rgba[0] > 245 && rgba[1] > 245 && rgba[2] > 245, "Unexpected white seam at \(y)")
         }
     }
 

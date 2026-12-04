@@ -462,8 +462,15 @@ final class PersonalNavigationTests: XCTestCase {
         sticker.tap()
         let source = app.buttons["sticker-view-original"]
         XCTAssertTrue(source.waitForExistence(timeout: 5))
+        let initial = source.value as? String
         let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 30)))
+        let changed = NSPredicate { _, _ in
+            source.value as? String != initial
+        }
+        expectation(for: changed, evaluatedWith: source)
+        waitForExpectations(timeout: 5)
+        let saved = source.value as? String
         XCTAssertTrue(app.buttons["sticker-format-Original + Sticker"].isSelected)
         XCTAssertFalse(app.navigationBars["Original photo"].exists)
         XCTAssertTrue(app.buttons["sticker-share"].isEnabled)
@@ -471,6 +478,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         sticker.tap()
         XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertEqual(source.value as? String, saved)
         captureScreenshot(app, name: "Sticker-composite-reopened")
         app.buttons["sticker-close"].tap()
     }
