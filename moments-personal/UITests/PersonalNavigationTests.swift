@@ -779,6 +779,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Photo style"].waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Editor-photo-selected")
         app.buttons["Photo style"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["object-style-preview"].firstMatch.waitForExistence(timeout: 5))
         let crop = app.sliders["Crop width"]
         XCTAssertTrue(crop.waitForExistence(timeout: 5))
         XCTAssertEqual(crop.value as? String, "100%", "Original full-width crop")

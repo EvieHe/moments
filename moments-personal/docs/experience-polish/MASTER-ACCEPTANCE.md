@@ -330,3 +330,7 @@ Preserve batch import and original single-photo behavior. When a saved source be
 
 ### UX-P1-07 / P2-01 — arrange and timeline
 Arrange actions in the existing object menu use directional icons and a clear section; unavailable layer moves are disabled at actual stack boundaries. Existing transaction/history retained, no extra toolbar slots. Timeline uses month/year headings at date boundaries, stable date anchors, more room for text-only entries, adaptive single-photo heights and left-aligned single cutouts. Calendar and banners unchanged. Added month-boundary and editorial height unit cases. Device acceptance pending.
+
+
+### UX-P1-06 — consistent style preview and transaction
+Sticker and photo sheets use shared unframed PaperObjectArt preview, logical aspect and rotation fitting; text uses the actual selected font, ink, alignment and width in its existing editor. All use the neutral panel, same Apply/Cancel, live proposal to paper, and drag indicator. Text starts at medium detent, photo crop stays large. A failed style write no longer dismisses the sheet; proposed state remains available for retry or cancel. Existing crop handles, edge options, scale, rotation, typography and history retained. Existing cancel/apply regressions plus shared preview assertion; device acceptance pending.

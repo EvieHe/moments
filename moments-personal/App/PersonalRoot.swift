@@ -496,11 +496,13 @@ struct PersonalRoot: View {
             if case .paper(let day) = capture.route {
                 if let layer = store.displayPage(day).items.first(where: { $0.id == selection }) {
                     PaperObjectEditor(layer: layer, image: layer.isPhoto ? store.image(layer.sticker) : nil, creating: false) { revised in
-                        changeSticker(revised, previous: layer, day: day)
+                        guard changeSticker(revised, previous: layer, day: day) else { return false }
                         stylePreview = nil
                         objectStyle = false
+                        return true
                     } cancel: { stylePreview = nil; objectStyle = false } preview: { stylePreview = $0 }
                     .presentationDetents([.large, .medium], selection: $objectStyleDetent)
+                    .presentationDragIndicator(.visible)
                 }
             }
         }
@@ -509,11 +511,13 @@ struct PersonalRoot: View {
                let layer = store.page(day).layers.first(where: { $0.id == selection }),
                let image = store.image(layer.sticker) {
                 StickerStyleEditor(layer: layer, image: image) { revised in
-                    changeSticker(revised, previous: layer, day: day)
+                    guard changeSticker(revised, previous: layer, day: day) else { return false }
                     stylePreview = nil
                     stickerStyle = false
+                    return true
                 } cancel: { stylePreview = nil; stickerStyle = false } preview: { stylePreview = $0 }
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             }
         }
     }
@@ -2155,11 +2159,16 @@ struct PersonalRoot: View {
         }
     }
 
-    private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) {
-        guard revised != previous else { return }
-        perform {
+    @discardableResult
+    private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) -> Bool {
+        guard revised != previous else { return true }
+        do {
             try store.update(revised, day: day)
             show("Updated.", undo: { try store.update(previous, day: day) })
+            return true
+        } catch {
+            show(error.localizedDescription)
+            return false
         }
     }
 
@@ -2186,7 +2195,7 @@ struct PersonalRoot: View {
                 }
                 } else {
                     tool("slider.horizontal.3", layer.isPhoto ? "Photo style" : "Text style") {
-                        objectStyleDetent = .large; objectStyle = true
+                        objectStyleDetent = layer.isText ? .medium : .large; objectStyle = true
                     }
                     if layer.isText && !layer.isPrimary {
                         tool("text.cursor", "Edit text on paper") { beginInline(layer, day: day) }
@@ -3195,20 +3204,16 @@ private struct HoverProgress: View {
 
 private struct StickerStyleEditor: View {
     @State var layer: PersonalLayer
+    @State private var saveFailed = false
     let image: UIImage
-    let apply: (PersonalLayer) -> Void
+    let apply: (PersonalLayer) -> Bool
     let cancel: () -> Void
     var preview: (PersonalLayer) -> Void = { _ in }
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    PersonalCutout(image: image, edge: layer.displayEdge, width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
-                        .frame(width: 110, height: 110)
-                        .scaleEffect(min(1.4, layer.displayScale))
-                        .rotationEffect(.degrees(layer.angle))
-                        .frame(maxWidth: .infinity, minHeight: 124)
-                        .background(Color(red: 0.97, green: 0.95, blue: 0.91), in: RoundedRectangle(cornerRadius: 12))
+                    JournalObjectStylePreview(layer: layer, image: image)
                     Text("Edge").font(.headline)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 5) {
                         ForEach(StickerEdge.allCases) { edge in
@@ -3247,12 +3252,16 @@ private struct StickerStyleEditor: View {
                     }
                 }.padding(20)
             }
+            .journalStylePanel()
             .navigationTitle("Sticker style")
             .onChange(of: layer) { _, value in preview(value) }
+            .alert("Could not save style", isPresented: $saveFailed) {
+                Button("OK", role: .cancel) {}
+            } message: { Text("Your changes are still here. Try Apply again or Cancel.") }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
-                ToolbarItem(placement: .confirmationAction) { Button("Apply") { apply(layer) } }
+                ToolbarItem(placement: .confirmationAction) { Button("Apply") { if !apply(layer) { saveFailed = true } } }
             }
         }
     }

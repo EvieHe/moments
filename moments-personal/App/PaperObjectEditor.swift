@@ -78,11 +78,40 @@ struct PaperPhotoArt: View {
     }
 }
 
+/// Shared, unframed live artwork used in object style sheets.
+/// The same renderer and logical geometry are used on the editable paper.
+struct JournalObjectStylePreview: View {
+    let layer: PersonalLayer
+    let image: UIImage?
+
+    var body: some View {
+        let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+        let logical = layer.logicalSize(aspect: aspect)
+        let rotated = layer.rotatedSize(logical)
+        let unit = min(1, min(220 / max(1, rotated.width), 142 / max(1, rotated.height)))
+        PaperObjectArt(layer: layer, image: image, unit: unit)
+            .frame(width: logical.width * unit, height: logical.height * unit)
+            .rotationEffect(.degrees(layer.angle))
+            .frame(maxWidth: .infinity)
+            .frame(height: 156)
+            .accessibilityLabel("Live style preview")
+            .accessibilityIdentifier("object-style-preview")
+    }
+}
+
+extension View {
+    func journalStylePanel() -> some View {
+        background(Color(red: 254.0/255, green: 253.0/255, blue: 250.0/255).ignoresSafeArea())
+            .tint(Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255))
+    }
+}
+
 struct PaperObjectEditor: View {
     @State var layer: PersonalLayer
+    @State private var saveFailed = false
     let image: UIImage?
     let creating: Bool
-    let apply: (PersonalLayer) -> Void
+    let apply: (PersonalLayer) -> Bool
     let cancel: () -> Void
     var preview: (PersonalLayer) -> Void = { _ in }
 
@@ -93,7 +122,12 @@ struct PaperObjectEditor: View {
                     if layer.isText {
                         TextEditor(text: Binding(get: { layer.content ?? "" }, set: { layer.content = $0 }))
                             .font(layer.noteFont(size: layer.noteSize)).foregroundStyle(layer.noteColor)
-                            .frame(minHeight: 110).accessibilityIdentifier("object-text")
+                            .multilineTextAlignment(layer.noteTextAlignment)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 110)
+                            .frame(maxWidth: layer.noteWidth * layer.displayScale, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("object-text")
                         Picker("Typeface", selection: Binding(get: { layer.typeface ?? .system }, set: { layer.typeface = $0 })) {
                             ForEach(NoteTypeface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.pickerStyle(.segmented)
@@ -109,12 +143,7 @@ struct PaperObjectEditor: View {
                         Text("Text width · \(Int(layer.noteWidth))")
                         Slider(value: Binding(get: { layer.noteWidth }, set: { layer.textWidth = $0 }), in: 70...320)
                     } else if let image {
-                        let logical = layer.logicalSize()
-                        let previewScale = min(160 / logical.width, 220 / logical.height)
-                        PaperPhotoArt(image: image, crop: layer.normalizedCrop, style: layer.photoFrame ?? .original,
-                                      paddingScale: previewScale * layer.displayScale)
-                            .frame(width: logical.width * previewScale, height: logical.height * previewScale)
-                            .frame(maxWidth: .infinity)
+                        JournalObjectStylePreview(layer: layer, image: image)
                         PhotoCropHandles(image: image, crop: Binding(get: { layer.normalizedCrop }, set: { layer.crop = $0 }))
                             .frame(height: 200)
                         Picker("Frame", selection: Binding(get: { layer.photoFrame ?? .original }, set: { layer.photoFrame = $0 })) {
@@ -148,13 +177,17 @@ struct PaperObjectEditor: View {
                     Slider(value: Binding(get: { layer.angle.truncatingRemainder(dividingBy: 360) }, set: { layer.angle = $0 }), in: -360...360)
                 }.padding(20)
             }
+            .journalStylePanel()
             .navigationTitle(layer.isText ? (creating ? "Add text" : "Text style") : "Photo style")
             .onChange(of: layer) { _, value in preview(value) }
+            .alert("Could not save style", isPresented: $saveFailed) {
+                Button("OK", role: .cancel) {}
+            } message: { Text("Your changes are still here. Try Apply again or Cancel.") }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") { apply(layer) }
+                    Button("Apply") { if !apply(layer) { saveFailed = true } }
                         .disabled(creating && (layer.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
