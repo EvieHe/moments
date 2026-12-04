@@ -13,8 +13,13 @@ struct MomentIcon: View {
     static func assetName(_ name: String, selected: Bool = false) -> String {
         "moments-" + name.replacingOccurrences(of: ".", with: "-") + (selected && selectable.contains(name) ? "-selected" : "")
     }
+    static func fallbackSymbol(_ name: String) -> String {
+        if name == "brand" { return "book.closed" }
+        if name.hasSuffix("-selected") { return String(name.dropLast("-selected".count)) }
+        return name
+    }
     var body: some View {
-        Image(Self.assetName(name, selected: selected))
+        Image(systemName: Self.fallbackSymbol(name))
             .renderingMode(.template).resizable().scaledToFit()
             .frame(width: size, height: size)
             .accessibilityHidden(true)

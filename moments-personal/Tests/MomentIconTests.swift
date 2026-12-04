@@ -4,12 +4,13 @@ import UIKit
 
 @MainActor
 final class MomentIconTests: XCTestCase {
-    func testEveryBundledIconResolves() {
+    func testStartupRecoveryUsesAvailableSystemSymbols() {
         for name in MomentIcon.names {
-            XCTAssertNotNil(UIImage(named: MomentIcon.assetName(name)), name)
+            XCTAssertNotNil(UIImage(systemName: MomentIcon.fallbackSymbol(name)), name)
         }
-        for name in MomentIcon.selectable {
-            XCTAssertNotNil(UIImage(named: MomentIcon.assetName(name, selected: true)), name)
-        }
+    }
+    func testAssetNamesRemainStableForFutureValidation() {
+        XCTAssertEqual(MomentIcon.assetName("calendar", selected: true), "moments-calendar-selected")
+        XCTAssertEqual(MomentIcon.assetName("book.closed"), "moments-book-closed")
     }
 }

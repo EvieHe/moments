@@ -152,7 +152,7 @@ struct PersonalRoot: View {
         Group {
             if privacyEnabled && !unlocked {
                 VStack(spacing: 20) {
-                    MomentIcon("lock", size: 37)
+                    Image(systemName: "lock").font(.system(size: 37, weight: .light))
                     Text("Moments").font(.system(.largeTitle, design: .serif))
                     Button("Unlock") { authenticate(enable: nil) }
                         .buttonStyle(.borderedProminent).disabled(authenticationBusy)
@@ -520,13 +520,13 @@ struct PersonalRoot: View {
                     if tab != .stickers {
                         tool("magnifyingglass", "Search journals") { searchText = ""; searchOpen = true }
                     }
-                    Button { settings = true } label: { MomentIcon("slider.horizontal.3").frame(width: 44, height: 44) }
+                    Button { settings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
                         .accessibilityLabel("Settings")
                 }
             }
             if let error = store.openingError {
                 ContentUnavailableView {
-                    Label { Text(error) } icon: { MomentIcon("book.closed", size: 36) }
+                    Label(error, systemImage: "book.closed")
                 } actions: {
                     Button("Retry") { store.reload() }
                 }
@@ -548,7 +548,7 @@ struct PersonalRoot: View {
                         withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
                     } label: {
                         VStack(spacing: 4) {
-                            MomentIcon(item.icon, selected: tab == item, size: 23)
+                            Image(systemName: item.icon).font(.system(size: 17))
                             Text(item.rawValue).font(.caption2)
                         }
                         .frame(maxWidth: .infinity, minHeight: 46)
@@ -562,7 +562,7 @@ struct PersonalRoot: View {
             .background(ivory, in: Capsule())
             .overlay(Capsule().strokeBorder(.black.opacity(0.06)))
             Button { open(PersonalDay.today, edit: true) } label: {
-                MomentIcon("plus", size: 26)
+                Image(systemName: "plus").font(.system(size: 23, weight: .medium))
                     .foregroundStyle(.white).frame(width: 49, height: 49)
                     .background(theme.ink, in: Circle())
             }
@@ -630,8 +630,21 @@ struct PersonalRoot: View {
     }
 
     private func timelineArt(_ day: String) -> some View {
-        JournalMomentArt(page: store.displayPage(day), theme: theme, store: store)
-            .frame(maxWidth: .infinity)
+        Group {
+            if let layer = store.representativeLayer(day) {
+                JournalThumbnail(store: store, key: layer.sticker, tier: .medium) { image in
+                    PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge, width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
+                }.frame(width: 91, height: 84)
+            } else if let key = store.page(day).photos.first {
+                JournalThumbnail(store: store, key: key, tier: .medium) { image in
+                    Image(uiImage: image).resizable().scaledToFill()
+                }.frame(width: 86, height: 70).clipShape(.rect(cornerRadius: 6))
+            } else {
+                Image(systemName: "text.alignleft").font(.system(size: 21)).foregroundStyle(theme.ink)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
     }
 
     private func dateCaption(_ day: String, alignment: HorizontalAlignment) -> some View {
@@ -665,9 +678,9 @@ struct PersonalRoot: View {
                         .disabled(target)
                         .accessibilityLabel("Go to month")
                         Spacer()
-                        Button { shiftMonth(-1, target: target) } label: { MomentIcon("chevron.left").frame(width: 40, height: 38) }
+                        Button { shiftMonth(-1, target: target) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 38) }
                             .accessibilityLabel("Previous month")
-                        Button { shiftMonth(1, target: target) } label: { MomentIcon("chevron.right").frame(width: 40, height: 38) }
+                        Button { shiftMonth(1, target: target) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 38) }
                             .accessibilityLabel("Next month")
                     }
                     calendarGrid(displayedMonth, target: target)
@@ -722,7 +735,8 @@ struct PersonalRoot: View {
     }
 
     private func dayCell(_ day: String, target: Bool) -> some View {
-        let page = store.displayPage(day)
+        let page = store.page(day)
+        let sticker = store.representativeLayer(day)
         let hasContent = store.hasVisibleContent(day)
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
         let hovering = target && day == capture.target
@@ -731,9 +745,17 @@ struct PersonalRoot: View {
             else { open(day) }
         } label: {
             VStack(spacing: 0) {
-                Text(dayNumber).font(.system(size: hasContent ? 11 : 14, design: .serif))
-                if hasContent {
-                    JournalDayMark(page: page, theme: theme, store: store, draft: store.notebook.drafts[day] != nil)
+                Text(dayNumber).font(.system(size: sticker == nil ? 14 : 10, design: .serif))
+                if let sticker {
+                    JournalThumbnail(store: store, key: sticker.sticker, tier: .small) { image in
+                        PersonalCutout(image: image, whiteEdge: sticker.whiteEdge, edge: sticker.displayEdge, width: min(2, sticker.displayEdgeWidth), hasShadow: sticker.displayShadow)
+                    }.frame(width: 28, height: 25)
+                } else if hasContent {
+                    if store.notebook.drafts[day] != nil {
+                        Circle().strokeBorder(theme.ink, lineWidth: 1).frame(width: 7, height: 7).padding(.top, 4)
+                    } else {
+                        Circle().fill(theme.ink).frame(width: 4, height: 4).padding(.top, 4)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 49, maxHeight: 49)
@@ -842,7 +864,7 @@ struct PersonalRoot: View {
                         }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
-                    ContentUnavailableView { Label { Text("No matching stickers") } icon: { MomentIcon("magnifyingglass", size: 36) } }
+                    ContentUnavailableView("No matching stickers", systemImage: "magnifyingglass")
                 }
             } else {
                 ScrollView {
@@ -863,7 +885,7 @@ struct PersonalRoot: View {
                                             }
                                         }
                                         .overlay(alignment: .topTrailing) {
-                                            if librarySelection.contains(item.id) { MomentIcon("checkmark.circle.fill").padding(3) }
+                                            if librarySelection.contains(item.id) { Image(systemName: "checkmark.circle.fill").padding(3) }
                                         }
                                     Text(item.created.formatted(.dateTime.month(.abbreviated).day().locale(PersonalDay.displayLocale)))
                                         .font(.system(size: 10)).foregroundStyle(.secondary)
@@ -941,7 +963,7 @@ struct PersonalRoot: View {
 
     private func empty(_ title: String, icon: String, create: Bool = true) -> some View {
         VStack(spacing: 15) {
-            MomentIcon(icon, size: 30).foregroundStyle(theme.ink)
+            Image(systemName: icon).font(.system(size: 26, weight: .light)).foregroundStyle(theme.ink)
                 .accessibilityHidden(true)
             Text(title).font(.system(.headline, design: .serif))
             if create { Button("Write today") { open(PersonalDay.today, edit: true) }.buttonStyle(.bordered) }
@@ -989,13 +1011,13 @@ struct PersonalRoot: View {
                     } else {
                         HStack(spacing: 0) {
                             Button { store.beginHistory(); editing = true } label: {
-                                MomentIcon("pencil").frame(width: 44, height: 44)
+                                Image(systemName: "pencil").frame(width: 44, height: 44)
                             }.accessibilityLabel("Edit journal")
                             Menu {
                                 Button("Export image") { exportJournal(day, pdf: false) }
                                 Button("Export PDF") { exportJournal(day, pdf: true) }
                                 Button("Delete journal", role: .destructive) { deleteDay = day }
-                            } label: { MomentIcon("ellipsis").frame(width: 44, height: 44) }
+                            } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                             .accessibilityLabel("Journal actions")
                         }
                     }
@@ -1566,7 +1588,7 @@ struct PersonalRoot: View {
                         })
                     .accessibilityHidden(true)
             }
-            Circle().fill(.white).overlay(MomentIcon("rotate.right", size: 11).foregroundStyle(theme.ink))
+            Circle().fill(.white).overlay(Image(systemName: "arrow.trianglehead.clockwise.rotate.90").font(.system(size: 9)).foregroundStyle(theme.ink))
                 .frame(width: 18, height: 18).frame(width: 44, height: 44)
                 .contentShape(Rectangle()).position(x: proxy.size.width / 2, y: -22)
                 .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("personalCapture"))
@@ -1659,7 +1681,7 @@ struct PersonalRoot: View {
                     }
                     Button("Copy to another day") { transferMoving = false; transferDate = .now; transferOpen = true }
                     Button("Move to another day") { transferMoving = true; transferDate = .now; transferOpen = true }
-                } label: { MomentIcon("ellipsis").frame(width: 44, height: 44) }
+                } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                 .accessibilityLabel("More sticker actions")
                 tool("checkmark", "Deselect") { selection = nil }
             } else if capture.selectingPlacement {
@@ -1726,7 +1748,7 @@ struct PersonalRoot: View {
     }
 
     private func tool(_ image: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { MomentIcon(image).frame(width: 44, height: 44) }.accessibilityLabel(label)
+        Button(action: action) { Image(systemName: image).frame(width: 44, height: 44) }.accessibilityLabel(label)
     }
 
     private var photo: some View {
@@ -1914,7 +1936,7 @@ struct PersonalRoot: View {
                     Menu {
                         Button("Take photo") { beginTrayCapture(camera: true) }
                         Button("Photo library") { beginTrayCapture(camera: false) }
-                    } label: { MomentIcon("plus") }.accessibilityLabel("Create sticker")
+                    } label: { Image(systemName: "plus") }.accessibilityLabel("Create sticker")
                 }
             }
         }
@@ -1947,7 +1969,7 @@ struct PersonalRoot: View {
                                     .frame(width: 82, height: 56).clipShape(RoundedRectangle(cornerRadius: 6))
                                 Text(finish.rawValue)
                                 Spacer()
-                                if (paperPreview ?? store.displayPage(day).finish) == finish { MomentIcon("checkmark") }
+                                if (paperPreview ?? store.displayPage(day).finish) == finish { Image(systemName: "checkmark") }
                             }
                         }.buttonStyle(.plain)
                             .accessibilityIdentifier("paper-\(finish.rawValue)")
@@ -2048,7 +2070,7 @@ struct PersonalRoot: View {
                                 catch { storageMessage = error.localizedDescription }
                             }.disabled(store.hasVisibleContent(day))
                             Spacer()
-                            Button(role: .destructive) { permanentlyDeleteDay = day } label: { MomentIcon("trash") }
+                            Button(role: .destructive) { permanentlyDeleteDay = day } label: { Image(systemName: "trash") }
                                 .buttonStyle(.borderless).accessibilityLabel("Permanently delete \(day)")
                         }
                         if store.hasVisibleContent(day) {
