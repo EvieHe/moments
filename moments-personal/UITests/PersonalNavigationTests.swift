@@ -108,6 +108,29 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testCalendarBannerReturnRestoresBrowsePosition() throws {
+        let fixture = try mixedJournalBackup()
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        let banner = app.buttons["banner-\(fixture.day)"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 5))
+        if !banner.isHittable { app.swipeUp() }
+        XCTAssertTrue(banner.isHittable)
+        // Keep the lower part of the calendar on screen on return.
+        app.swipeUp()
+        let before = banner.frame.midY
+        XCTAssertTrue(banner.isHittable)
+        banner.tap()
+        XCTAssertTrue(app.buttons["journal-back"].waitForExistence(timeout: 5))
+        app.buttons["journal-back"].tap()
+        XCTAssertTrue(banner.waitForExistence(timeout: 5))
+        let restored = NSPredicate { _, _ in
+            banner.isHittable && abs(banner.frame.midY - before) < 12
+        }
+        expectation(for: restored, evaluatedWith: banner)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
     func testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks() {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString)

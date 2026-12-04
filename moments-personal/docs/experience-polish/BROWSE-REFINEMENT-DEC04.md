@@ -22,3 +22,5 @@ Sticker preview: source photograph itself is the read-only viewing control, no e
 
 ### Direct editing refinements
 Write text directly on paper for initial and subsequent notes. New secondary note is provisional until content exists, using the same persistent inline transaction and history. New appended photo or note requests scroll to appended content; continuous sticker placement does not use this request. Deselect stays reachable beside the existing source thumbnail while other tools retain horizontal overflow. No new style palette.
+
+Calendar browsing remembers vertical position on explicit departure to journals or other tabs and restores it within the same month. Does not intercept scrolling, add a cooldown, or apply to the target placement calendar.

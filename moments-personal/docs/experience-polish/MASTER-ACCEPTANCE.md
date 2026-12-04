@@ -306,3 +306,7 @@ Keep continuous ivory background and generous whitespace. Subject fitting respon
 
 ### UX third batch — direct text and append feedback
 P1-01: existing primary-note behavior remains; subsequent independent text is created directly on paper using the existing inline edit/auto-save/undo transaction. Empty provisional objects are not saved. Style editing remains separate. P1-03: single/multi photo append requests end-of-paper reveal and reports duplicate/no-op imports honestly. Existing import data/order unchanged. P1-04 partial: selected-state Deselect is pinned outside the scrollable tools; source thumbnail stays in its existing trailing slot; no actions removed or visual restyle. Regression cases updated for direct text/undo/restart and blank note. Device acceptance pending; precise reveal and keyboard scroll interaction still need checking.
+
+
+### UX-P1-11 — calendar browse position
+Remember vertical offset on ordinary calendar departure to a journal, Timeline or Library; restore on reappearance, clamped to the actual content size. Explicit month changes invalidate the remembered offset. No scroll gesture interception; target placement calendar untouched. Added banner round-trip position regression. Device validation pending; no claim of measured pixel accuracy.

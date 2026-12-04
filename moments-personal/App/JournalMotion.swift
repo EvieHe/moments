@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum JournalMotion {
     static func coverFrame(source: CGRect, destination: CGRect, progress: CGFloat) -> CGRect {
@@ -72,6 +73,72 @@ struct CalendarDateActivation: ViewModifier {
             content.buttonStyle(.plain)
         } else {
             content.buttonStyle(CalendarTapOnlyStyle())
+        }
+    }
+}
+
+
+/// Saves the browse calendar's vertical position only at explicit departure.
+/// Never owns a gesture, scroll delegate, or the cross-date placement grid.
+@MainActor
+final class CalendarBrowseScrollMemory: ObservableObject {
+    private weak var scroll: UIScrollView?
+    private var savedY: CGFloat?
+    private var needsRestore = false
+    private var scheduled = false
+    private var generation = 0
+
+    func connect(_ view: UIScrollView) {
+        if scroll !== view {
+            generation += 1
+            scheduled = false
+            scroll = view
+        }
+        scheduleRestore()
+    }
+
+    func remember() {
+        guard let scroll, scroll.window != nil else { return }
+        generation += 1
+        scheduled = false
+        needsRestore = false
+        savedY = max(0, scroll.contentOffset.y + scroll.adjustedContentInset.top)
+    }
+
+    func resume() {
+        needsRestore = savedY != nil
+        scheduleRestore()
+    }
+
+    func forget() {
+        generation += 1
+        scheduled = false
+        needsRestore = false
+        savedY = nil
+    }
+
+    private func scheduleRestore() {
+        guard needsRestore, !scheduled, let view = scroll, view.window != nil else { return }
+        scheduled = true
+        let ticket = generation
+        DispatchQueue.main.async { [weak self, weak view] in
+            guard let self, self.generation == ticket else { return }
+            self.scheduled = false
+            guard let view, self.scroll === view, view.window != nil,
+                  self.needsRestore, let y = self.savedY else { return }
+            view.layoutIfNeeded()
+            guard view.bounds.height > 0, view.contentSize.height > 0 else { return }
+            // Do not take a user's fresh gesture away from them.
+            guard !view.isTracking, !view.isDragging, !view.isDecelerating else {
+                self.forget()
+                return
+            }
+            let inset = view.adjustedContentInset
+            let low = -inset.top
+            let high = max(low, view.contentSize.height - view.bounds.height + inset.bottom)
+            self.savedY = nil
+            self.needsRestore = false
+            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: min(high, max(low, y - inset.top))), animated: false)
         }
     }
 }

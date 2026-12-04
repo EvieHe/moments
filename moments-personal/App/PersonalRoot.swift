@@ -22,6 +22,7 @@ struct PersonalRoot: View {
     @StateObject private var capture = PersonalCapture()
     @GestureState private var edgeBackProgress: CGFloat = 0
     @GestureState private var monthDrag = CalendarSwipeState()
+    @StateObject private var calendarScrollMemory = CalendarBrowseScrollMemory()
     @State private var libraryAnchor: String?
     @State private var trayAnchor: String?
     @State private var landingID: UUID?
@@ -630,6 +631,7 @@ struct PersonalRoot: View {
 
     private func navigationItem(_ item: Tab) -> some View {
         Button {
+            if tab == .time && !timeline && item != .time { calendarScrollMemory.remember() }
             librarySearchFocused = false
             withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
         } label: {
@@ -677,6 +679,7 @@ struct PersonalRoot: View {
 
     private func timeTab(_ title: String, value: Bool) -> some View {
         browseTab(title, selected: timeline == value) {
+            if !timeline && value { calendarScrollMemory.remember() }
             withAnimation(JournalMotion.local(reduced: reduceMotion)) { timeline = value }
         }
     }
@@ -803,6 +806,15 @@ struct PersonalRoot: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .padding(.horizontal, target ? 20 : 14).padding(.vertical, 10)
+                .background {
+                    if !target {
+                        CaptureScrollProbe { scroll in calendarScrollMemory.connect(scroll) }
+                    }
+                }
+            }
+            .onAppear { if !target { calendarScrollMemory.resume() } }
+            .onChange(of: month) { _, _ in
+                if !target { calendarScrollMemory.forget() }
             }
         }
         .background(ivory.ignoresSafeArea())
@@ -2638,6 +2650,9 @@ struct PersonalRoot: View {
     }
 
     private func open(_ day: String, edit: Bool = true) {
+        if capture.route == .home && tab == .time && !timeline {
+            calendarScrollMemory.remember()
+        }
         coverOrigin = nil
         coverFlight = nil
         store.endHistory()
