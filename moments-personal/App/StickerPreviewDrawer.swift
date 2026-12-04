@@ -2,6 +2,15 @@ import SwiftUI
 import UIKit
 import Photos
 
+private enum StickerExportFormat: String, CaseIterable, Identifiable {
+    case transparent = "PNG"
+    case composite = "Original + Sticker"
+    case card = "Card"
+
+    var id: String { rawValue }
+    var filename: String { self == .transparent ? "Sticker.png" : "Moment.png" }
+}
+
 /// The original sticker and source photo are read-only; the share artwork is
 /// a separate export, never a mutation of a journal or a library record.
 @MainActor
@@ -15,10 +24,17 @@ struct StickerPreviewDrawer<Options: View>: View {
 
     @State private var shared: JournalSharedFile?
     @State private var originalOpen = false
+    @State private var format: StickerExportFormat = .composite
     @State private var saving = false
     @State private var feedback: String?
     private let ink = Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255)
     private let ivory = Color(red: 254.0/255, green: 253.0/255, blue: 250.0/255)
+    private var formats: [StickerExportFormat] {
+        original == nil ? [.transparent, .card] : [.transparent, .composite, .card]
+    }
+    private var currentFormat: StickerExportFormat {
+        formats.contains(format) ? format : .card
+    }
     private var caption: String {
         let time = created.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(Locale(identifier: "en_US")))
         let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -41,12 +57,39 @@ struct StickerPreviewDrawer<Options: View>: View {
             .padding(.horizontal, 16)
             ScrollView {
                 if let image {
-                    StickerShareArtwork(image: image, original: original, caption: caption,
-                                        viewOriginal: { originalOpen = true })
+                    VStack(spacing: 14) {
+                        TabView(selection: Binding(get: { currentFormat }, set: { format = $0 })) {
+                            ForEach(formats) { choice in
+                                preview(image, choice: choice).tag(choice)
+                            }
+                        }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
                         .aspectRatio(0.8, contentMode: .fit)
                         .frame(maxWidth: 320)
-                        .padding(.horizontal, 24)
-                        .frame(maxWidth: .infinity)
+                        HStack(spacing: 3) {
+                            ForEach(formats) { choice in
+                                Button {
+                                    format = choice
+                                    feedback = nil
+                                } label: {
+                                    Text(choice.rawValue)
+                                        .font(.system(size: 12, weight: currentFormat == choice ? .semibold : .medium))
+                                        .lineLimit(1).minimumScaleFactor(0.75)
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                        .background(currentFormat == choice ? Color.white : Color.clear, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(currentFormat == choice ? .isSelected : [])
+                                .accessibilityIdentifier("sticker-format-" + choice.rawValue)
+                            }
+                        }
+                        .padding(3)
+                        .background(Color(red: 0.94, green: 0.93, blue: 0.91), in: Capsule())
+                        .frame(maxWidth: 320)
+                        .disabled(saving)
+                    }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity)
                 } else {
                     ContentUnavailableView("Sticker unavailable", systemImage: "photo")
                 }
@@ -73,6 +116,7 @@ struct StickerPreviewDrawer<Options: View>: View {
         .padding(.top, 14)
         .foregroundStyle(ink)
         .background(ivory.ignoresSafeArea())
+        .onChange(of: format) { _, _ in if !saving { feedback = nil } }
         .sheet(item: $shared) { JournalShareSheet(url: $0.url) }
         .sheet(isPresented: $originalOpen) {
             if let original {
@@ -81,10 +125,30 @@ struct StickerPreviewDrawer<Options: View>: View {
         }
     }
 
-    private func renderedPNG() throws -> Data {
+    @ViewBuilder
+    private func preview(_ image: UIImage, choice: StickerExportFormat) -> some View {
+        if choice == .transparent {
+            // Show the actual cutout pixels, without compositing a paper
+            // surface, outline or shadow into the transparent export.
+            Image(uiImage: image).resizable().scaledToFit()
+                .padding(64)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityLabel("Transparent sticker preview")
+        } else {
+            StickerShareArtwork(image: image, original: choice == .composite ? original : nil,
+                                caption: caption,
+                                viewOriginal: choice == .composite ? { originalOpen = true } : nil)
+        }
+    }
+
+    private func renderedPNG(_ choice: StickerExportFormat) throws -> Data {
         guard let image else { throw PersonalStorageError.invalid }
+        if choice == .transparent {
+            guard let data = image.pngData() else { throw PersonalStorageError.invalid }
+            return data
+        }
         let renderer = ImageRenderer(content:
-            StickerShareArtwork(image: image, original: original, caption: caption)
+            StickerShareArtwork(image: image, original: choice == .composite ? original : nil, caption: caption)
                 .frame(width: 320, height: 400)
         )
         renderer.scale = 3
@@ -96,9 +160,10 @@ struct StickerPreviewDrawer<Options: View>: View {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
         do {
-            let data = try renderedPNG()
+            let choice = currentFormat
+            let data = try renderedPNG(choice)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent("Moment.png")
+            let url = folder.appendingPathComponent(choice.filename)
             try data.write(to: url, options: .atomic)
             shared = JournalSharedFile(url: url)
         } catch {
@@ -111,10 +176,11 @@ struct StickerPreviewDrawer<Options: View>: View {
         guard !saving else { return }
         saving = true
         feedback = nil
+        let choice = currentFormat
         Task { @MainActor in
             defer { saving = false }
             do {
-                let data = try renderedPNG()
+                let data = try renderedPNG(choice)
                 let authorization = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 guard authorization == .authorized || authorization == .limited else {
                     feedback = "Allow photo access in Settings to save."

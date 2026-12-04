@@ -314,3 +314,7 @@ Remember vertical offset on ordinary calendar departure to a journal, Timeline o
 
 ### UX fourth batch — collection selection, cover crop, search return
 P1-18: compact selection-only toolbar, explicit count/cancel/move/remove, selected keys restricted to visible filter results. Move out of collection distinct from removal from library. P1-14: long narrow cover uses a bounded first viewport at readable scale, preserving actual positions; wide freeform boards retain full composition fit, full journal and cover flight unchanged. P2-02: search results use actual date/text/media, keep query and selected result anchor when returning. Added long-cover and search-return regressions. No schema changes. Device acceptance pending.
+
+
+### UX-P1-21 — sticker export choices
+Default remains the existing source-photo composition (or card if no source). Optional PNG is the actual cutout pixels with alpha, without paper/shadow/text; Card uses existing single-subject dated artwork. Horizontal page swipe and compact capsule controls share one format state. Save and Share use the selected format; selection is captured before the asynchronous Photos authorization. No change to original data or default capture. Added UI regression for default, switching, source access and dismissal. Photos/share output and visual swipe pending device acceptance.

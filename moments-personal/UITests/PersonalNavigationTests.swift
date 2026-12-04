@@ -358,6 +358,32 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testStickerShareFormatsPreserveDefaultAndSourceAccess() throws {
+        let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
+        openLibrary(app, section: "Stickers")
+        let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        sticker.tap()
+        let composite = app.buttons["sticker-format-Original + Sticker"]
+        XCTAssertTrue(composite.waitForExistence(timeout: 5))
+        if !composite.isHittable { app.swipeUp() }
+        XCTAssertTrue(composite.isSelected)
+        let png = app.buttons["sticker-format-PNG"]
+        png.tap()
+        XCTAssertTrue(png.isSelected)
+        XCTAssertTrue(app.buttons["sticker-save"].isEnabled)
+        XCTAssertTrue(app.buttons["sticker-share"].isEnabled)
+        let card = app.buttons["sticker-format-Card"]
+        card.tap()
+        XCTAssertTrue(card.isSelected)
+        composite.tap()
+        XCTAssertTrue(composite.isSelected)
+        XCTAssertTrue(app.buttons["sticker-view-original"].exists)
+        app.buttons["sticker-close"].tap()
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
         openLibrary(app, section: "Stickers")
