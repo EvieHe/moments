@@ -22,6 +22,22 @@ final class JournalBrowseContentTests: XCTestCase {
         XCTAssertTrue(JournalBrowseContent.timelineMedia(page).isEmpty)
     }
 
+    func testTimelineMonthBoundariesAndEditorialSizing() {
+        XCTAssertTrue(JournalBrowseContent.startsMonth("2026-12-04", previous: nil))
+        XCTAssertFalse(JournalBrowseContent.startsMonth("2026-12-01", previous: "2026-12-04"))
+        XCTAssertTrue(JournalBrowseContent.startsMonth("2026-11-30", previous: "2026-12-01"))
+        XCTAssertTrue(JournalBrowseContent.startsMonth("2025-12-31", previous: "2026-12-01"))
+        let sticker = PersonalLayer(sticker: "cup", at: .center)
+        var portrait = PersonalLayer(sticker: "portrait", at: .center, kind: .photo)
+        portrait.photoAspect = 0.6
+        var landscape = PersonalLayer(sticker: "landscape", at: .center, kind: .photo)
+        landscape.photoAspect = 2
+        XCTAssertEqual(JournalBrowseContent.editorialHeight([]), 0)
+        XCTAssertLessThan(JournalBrowseContent.editorialHeight([sticker]), JournalBrowseContent.editorialHeight([portrait]))
+        XCTAssertGreaterThan(JournalBrowseContent.editorialHeight([portrait]), JournalBrowseContent.editorialHeight([landscape]))
+        XCTAssertEqual(JournalBrowseContent.editorialHeight([sticker, portrait]), 150)
+    }
+
     func testDailyBannerPrefersUniqueStickersWithoutChangingPage() {
         var page = PersonalPage()
         let first = PersonalLayer(sticker: "coffee", at: .center)

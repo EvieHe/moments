@@ -26,6 +26,22 @@ enum JournalBrowseContent {
         return result
     }
 
+    static func startsMonth(_ day: String, previous: String?) -> Bool {
+        guard let previous else { return true }
+        return day.prefix(7) != previous.prefix(7)
+    }
+
+    /// Only Timeline uses these heights; calendar marks and banners stay fixed.
+    static func editorialHeight(_ items: [PersonalLayer]) -> CGFloat {
+        guard !items.isEmpty else { return 0 }
+        if let photo = items.first(where: \.isPhoto) {
+            if items.count > 1 { return 150 }
+            let aspect = max(0.25, min(4, photo.logicalAspect))
+            return min(192, max(96, 188 / aspect))
+        }
+        return items.count == 1 ? 86 : 110
+    }
+
     static func bannerMedia(_ page: PersonalPage) -> [PersonalLayer] {
         var seen = Set<String>()
         let preferred = [calendarMark(page)].compactMap { $0 } + page.items.filter { $0.isSticker }
@@ -211,7 +227,7 @@ struct JournalEditorialArt: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                     .frame(width: rest.isEmpty ? geometry.size.width : geometry.size.width * 0.59,
-                           height: geometry.size.height)
+                           height: geometry.size.height, alignment: .leading)
                     if !rest.isEmpty {
                         VStack(spacing: -8) {
                             ForEach(rest) { item in
@@ -224,6 +240,13 @@ struct JournalEditorialArt: View {
                         }
                     }
                 }
+            } else if let item = items.first, items.count == 1 {
+                JournalThumbnail(store: store, key: item.sticker, tier: .medium, showProgress: false) { image in
+                    PersonalCutout(image: image, edge: JournalBrowseContent.browseEdge(item),
+                                   width: min(1.4, item.displayEdgeWidth), hasShadow: false)
+                }
+                .frame(width: min(geometry.size.width, 116), height: geometry.size.height)
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 JournalStickerStrip(items: items, store: store)
             }

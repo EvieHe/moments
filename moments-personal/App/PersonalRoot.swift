@@ -680,8 +680,15 @@ struct PersonalRoot: View {
                     if orderedDays.isEmpty { empty("No memories yet", icon: "calendar") }
                     else {
                         LazyVStack(spacing: 24) {
-                            ForEach(orderedDays, id: \.self) { day in
-                                timelineRow(day).id(day)
+                            let days = orderedDays
+                            ForEach(Array(days.enumerated()), id: \.element) { index, day in
+                                VStack(alignment: .leading, spacing: 16) {
+                                    if JournalBrowseContent.startsMonth(day, previous: index == 0 ? nil : days[index - 1]) {
+                                        timelineMonthHeading(day)
+                                    }
+                                    timelineRow(day)
+                                }
+                                .id(day)
                             }
                         }
                         .scrollTargetLayout()
@@ -717,6 +724,17 @@ struct PersonalRoot: View {
 
     private var orderedDays: [String] { store.visibleDays }
 
+    private func timelineMonthHeading(_ day: String) -> some View {
+        Text(PersonalDay.date(day)?.formatted(.dateTime.month(.wide).year().locale(PersonalDay.displayLocale)) ?? day)
+            .font(.system(size: 20, weight: .semibold))
+            .tracking(-0.3)
+            .foregroundStyle(browseInk)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("timeline-month-" + String(day.prefix(7)))
+    }
+
     private func timelineRow(_ day: String) -> some View {
         let page = store.displayPage(day)
         let art = JournalBrowseContent.timelineMedia(page)
@@ -728,12 +746,12 @@ struct PersonalRoot: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if !art.isEmpty {
                         JournalEditorialArt(items: art, store: store)
-                            .frame(height: art.contains(where: { $0.isPhoto }) ? 150 : 110)
+                            .frame(height: JournalBrowseContent.editorialHeight(art))
                     }
                     if !note.isEmpty {
                         Text(note).font(.system(size: 15))
                             .foregroundStyle(browseInk)
-                            .lineLimit(4)
+                            .lineLimit(art.isEmpty ? 7 : 4)
                             .multilineTextAlignment(.leading)
                     }
                 }
@@ -2197,12 +2215,19 @@ struct PersonalRoot: View {
                             show("Duplicated.", undo: { try store.remove(copy.id, day: day) })
                         }
                     }
-                    ForEach([("Bring forward", 1), ("Send backward", -1), ("Bring to front", page.items.count), ("Send to back", -page.items.count)], id: \.0) { action in
-                        Button(action.0) {
-                            perform {
-                                try store.arrangeLayer(layer.id, day: day, offset: action.1)
-                                show("Order updated.", undo: { try store.replaceItems(page.items, day: day) })
-                            }
+                    Section("Arrange") {
+                        let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
+                        ForEach([("Bring forward", "chevron.up", 1),
+                                 ("Send backward", "chevron.down", -1),
+                                 ("Bring to front", "chevron.up.2", page.items.count),
+                                 ("Send to back", "chevron.down.2", -page.items.count)], id: \.0) { action in
+                            Button {
+                                perform {
+                                    try store.arrangeLayer(layer.id, day: day, offset: action.2)
+                                    show("Order updated.", undo: { try store.replaceItems(page.items, day: day) })
+                                }
+                            } label: { Label(action.0, systemImage: action.1) }
+                            .disabled(action.2 > 0 ? index == page.items.count - 1 : index == 0)
                         }
                     }
                     Button(layer.locked == true ? "Unlock" : "Lock") {

@@ -326,3 +326,7 @@ P1-08: target date selection includes the actual journal cover or a blank page; 
 
 ### UX-P1-02 — continuous saved-photo extraction
 Preserve batch import and original single-photo behavior. When a saved source belongs to a journal with multiple photos, preview exposes a compact source thumbnail strip. Switch uses stored original bytes, same capture state machine and current destination day; stale recognition results rejected by existing source-ID check. Source list belongs to the original browse journal even after a cross-date drop. No new placement or media write on switching, blocked during hold/tracking/pending save. Added two-photo fixture and no-duplicate-placement navigation regression. Device acceptance pending. The strip is intentionally not shown for a new unsaved single-photo source.
+
+
+### UX-P1-07 / P2-01 — arrange and timeline
+Arrange actions in the existing object menu use directional icons and a clear section; unavailable layer moves are disabled at actual stack boundaries. Existing transaction/history retained, no extra toolbar slots. Timeline uses month/year headings at date boundaries, stable date anchors, more room for text-only entries, adaptive single-photo heights and left-aligned single cutouts. Calendar and banners unchanged. Added month-boundary and editorial height unit cases. Device acceptance pending.
