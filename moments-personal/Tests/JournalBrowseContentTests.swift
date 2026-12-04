@@ -48,6 +48,21 @@ final class JournalBrowseContentTests: XCTestCase {
     }
 
     @MainActor
+    func testLongNarrowCoverShowsReadableFirstViewportWithoutRearranging() {
+        var page = PersonalPage()
+        let first = PersonalLayer(sticker: "coffee", at: LayerPoint(x: 0.5, y: 0.4))
+        let last = PersonalLayer(sticker: "flower", at: LayerPoint(x: 0.5, y: 8))
+        page.items = [first, last]
+        let available = CGSize(width: 340, height: 390)
+        let full = JournalBrowseContent.coverBoard(page, available: available)
+        let preview = JournalBrowseContent.coverPreviewBoard(page, available: available)
+        XCTAssertGreaterThan(preview.unit, full.unit)
+        XCTAssertLessThanOrEqual(preview.size.height, available.height + 0.001)
+        XCTAssertEqual(JournalStaticCanvas.visibleItems(page.items, board: preview, height: preview.size.height).map(\.id), [first.id])
+        XCTAssertEqual(page.items, [first, last])
+    }
+
+    @MainActor
     func testCoverFitsAllAuthoredObjectsAcrossExpandedBoardWithoutChangingCoordinates() {
         var page = PersonalPage()
         var first = PersonalLayer(sticker: "coffee", at: LayerPoint(x: -2, y: 1))

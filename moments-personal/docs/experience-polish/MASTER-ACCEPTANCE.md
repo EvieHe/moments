@@ -310,3 +310,7 @@ P1-01: existing primary-note behavior remains; subsequent independent text is cr
 
 ### UX-P1-11 — calendar browse position
 Remember vertical offset on ordinary calendar departure to a journal, Timeline or Library; restore on reappearance, clamped to the actual content size. Explicit month changes invalidate the remembered offset. No scroll gesture interception; target placement calendar untouched. Added banner round-trip position regression. Device validation pending; no claim of measured pixel accuracy.
+
+
+### UX fourth batch — collection selection, cover crop, search return
+P1-18: compact selection-only toolbar, explicit count/cancel/move/remove, selected keys restricted to visible filter results. Move out of collection distinct from removal from library. P1-14: long narrow cover uses a bounded first viewport at readable scale, preserving actual positions; wide freeform boards retain full composition fit, full journal and cover flight unchanged. P2-02: search results use actual date/text/media, keep query and selected result anchor when returning. Added long-cover and search-return regressions. No schema changes. Device acceptance pending.

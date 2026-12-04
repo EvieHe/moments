@@ -81,7 +81,7 @@ struct JournalCoverPreview: View {
             let scale = geometry.size.width / 390
             let visibleHeight = geometry.size.height / max(0.01, scale)
             let available = CGSize(width: 340, height: max(1, visibleHeight - 80))
-            let board = JournalBrowseContent.coverBoard(page, available: available)
+            let board = JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
                                     store: store)

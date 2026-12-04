@@ -108,6 +108,25 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testSearchResultReturnsToSameSearch() throws {
+        let fixture = try mixedJournalBackup()
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["Search journals"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap(); search.typeText("coffee")
+        let result = app.buttons["search-journal-\(fixture.day)"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        result.tap()
+        XCTAssertTrue(app.buttons["journal-back"].waitForExistence(timeout: 5))
+        app.buttons["journal-back"].tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "coffee")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["tab-Time"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testCalendarBannerReturnRestoresBrowsePosition() throws {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)

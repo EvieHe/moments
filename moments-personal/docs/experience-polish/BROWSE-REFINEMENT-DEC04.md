@@ -24,3 +24,6 @@ Sticker preview: source photograph itself is the read-only viewing control, no e
 Write text directly on paper for initial and subsequent notes. New secondary note is provisional until content exists, using the same persistent inline transaction and history. New appended photo or note requests scroll to appended content; continuous sticker placement does not use this request. Deselect stays reachable beside the existing source thumbnail while other tools retain horizontal overflow. No new style palette.
 
 Calendar browsing remembers vertical position on explicit departure to journals or other tabs and restores it within the same month. Does not intercept scrolling, add a cooldown, or apply to the target placement calendar.
+
+### Browse continuity
+Selection-only toolbar uses existing neutral surface and icons. Filter changes exclude hidden selections. Long narrow journal covers use a readable top viewport of actual authored content, not a recomposed collage; full journal opening and flight remain native. Search results use actual content and return to the same search.

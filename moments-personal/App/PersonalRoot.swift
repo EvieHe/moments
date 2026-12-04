@@ -108,6 +108,8 @@ struct PersonalRoot: View {
     @State private var replacementID: UUID?
     @State private var searchOpen = false
     @State private var searchText = ""
+    @State private var searchAnchor: String?
+    @State private var returnToSearch = false
     @State private var monthJump = false
     @State private var jumpDate = Date()
     @State private var libraryQuery = ""
@@ -382,7 +384,17 @@ struct PersonalRoot: View {
             if case .paper(let day) = next {
                 if paperViewDay != day { paperZoom = 1; paperViewDay = day; boardReserve = nil }
                 if capture.held != nil { editing = true; store.beginHistory() }
-            } else if next == .home { paperViewDay = nil; paperZoom = 1; boardReserve = nil }
+            } else if next == .home {
+                paperViewDay = nil; paperZoom = 1; boardReserve = nil
+                if returnToSearch {
+                    returnToSearch = false
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard capture.route == .home else { return }
+                        searchOpen = true
+                    }
+                }
+            }
             typing = false
             if next == .targets {
                 if case .paper(let day) = previous {
@@ -568,7 +580,7 @@ struct PersonalRoot: View {
                     MomentIcon("slider.horizontal.3", size: 22).frame(width: 44, height: 44)
                 }.accessibilityLabel("Settings")
             } else {
-                tool("magnifyingglass", "Search journals") { searchText = ""; searchOpen = true }
+                tool("magnifyingglass", "Search journals") { searchText = ""; searchAnchor = nil; searchOpen = true }
             }
             HStack(spacing: 3) {
                 if tab == .time {
@@ -1299,19 +1311,69 @@ struct PersonalRoot: View {
             }
             if selectingLibrary {
                 if capture.route == .home {
-                    Menu("Move selected") {
-                        Button("Unfiled") { perform { try store.assignCollection(librarySelection, to: nil); librarySelection.removeAll(); selectingLibrary = false } }
-                        ForEach(store.collections) { group in
-                            Button(group.name) { perform { try store.assignCollection(librarySelection, to: group.id); librarySelection.removeAll(); selectingLibrary = false } }
-                        }
-                    }.disabled(librarySelection.isEmpty)
-                    Button("Remove selected (\(librarySelection.count))", role: .destructive) { batchRemove = true }
-                        .disabled(librarySelection.isEmpty)
-                        .confirmationDialog("Remove selected stickers?", isPresented: $batchRemove) {
-                            Button("Remove", role: .destructive) {
-                                perform { try store.removeStickers(librarySelection); librarySelection.removeAll(); selectingLibrary = false }
+                    HStack(spacing: 10) {
+                        Button {
+                            selectingLibrary = false
+                            librarySelection.removeAll()
+                        } label: {
+                            MomentIcon("xmark", size: 18).frame(width: 44, height: 44)
+                        }.buttonStyle(.plain).accessibilityLabel("Cancel sticker selection")
+                        Spacer(minLength: 0)
+                        Text("\(librarySelection.count) selected")
+                            .font(.system(size: 13, weight: .medium)).foregroundStyle(browseInk)
+                        Spacer(minLength: 0)
+                        Menu {
+                            if activeCollection != nil {
+                                Button("Move out of collection") {
+                                    perform {
+                                        try store.assignCollection(librarySelection, to: nil)
+                                        librarySelection.removeAll(); selectingLibrary = false
+                                        show("Moved out of collection.")
+                                    }
+                                }
+                            } else {
+                                Button("Unfiled") {
+                                    perform {
+                                        try store.assignCollection(librarySelection, to: nil)
+                                        librarySelection.removeAll(); selectingLibrary = false
+                                        show("Stickers unfiled.")
+                                    }
+                                }
                             }
-                        } message: { Text("Existing placements stay in your journals.") }
+                            ForEach(store.collections.filter { $0.id != activeCollection }) { group in
+                                Button(group.name) {
+                                    perform {
+                                        try store.assignCollection(librarySelection, to: group.id)
+                                        librarySelection.removeAll(); selectingLibrary = false
+                                        show("Moved to " + group.name + ".")
+                                    }
+                                }
+                            }
+                        } label: {
+                            MomentIcon("folder", size: 22).frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Move selected")
+                        .disabled(librarySelection.isEmpty)
+                        Button(role: .destructive) { batchRemove = true } label: {
+                            MomentIcon("trash", size: 21).frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove selected (\(librarySelection.count))")
+                        .disabled(librarySelection.isEmpty)
+                    }
+                    .padding(.horizontal, 8)
+                    .foregroundStyle(browseInk)
+                    .background(browseTile, in: RoundedRectangle(cornerRadius: 17))
+                    .padding(.horizontal, 18).padding(.bottom, 5)
+                    .confirmationDialog("Remove selected stickers from library?", isPresented: $batchRemove) {
+                        Button("Remove", role: .destructive) {
+                            perform {
+                                try store.removeStickers(librarySelection)
+                                librarySelection.removeAll(); selectingLibrary = false
+                                show("Stickers removed from library.")
+                            }
+                        }
+                    } message: { Text("Existing placements stay in your journals.") }
                 } else {
                     Button("Add selected (\(librarySelection.count))") {
                         guard case .paper(let day) = capture.route else { return }
@@ -1326,6 +1388,9 @@ struct PersonalRoot: View {
                 }
             }
         }
+        .onChange(of: items.map(\.id)) { _, visible in
+            librarySelection.formIntersection(Set(visible))
+        }
         .onDisappear { selectingLibrary = false; librarySelection.removeAll() }
     }
 
@@ -1339,18 +1404,51 @@ struct PersonalRoot: View {
 
     private var searchView: some View {
         NavigationStack {
-            List(store.searchDays(searchText), id: \.self) { day in
-                Button {
-                    searchOpen = false
-                    open(day)
-                } label: {
-                    VStack(alignment: .leading) {
-                        Text(pageTitle(day)).lineLimit(2)
-                        Text(day).font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    ForEach(store.searchDays(searchText), id: \.self) { day in
+                        Button {
+                            searchAnchor = day
+                            returnToSearch = true
+                            searchOpen = false
+                            open(day)
+                        } label: {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    browseDate(day)
+                                    let note = store.displayPage(day).allText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if !note.isEmpty {
+                                        Text(note).font(.system(size: 14))
+                                            .lineLimit(2).multilineTextAlignment(.leading)
+                                            .foregroundStyle(browseInk)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                if !JournalBrowseContent.timelineMedia(store.displayPage(day)).isEmpty {
+                                    JournalMomentArt(page: store.displayPage(day), theme: theme, store: store)
+                                        .frame(width: 104, height: 76)
+                                }
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, minHeight: 86, alignment: .leading)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("search-journal-\(day)")
+                        .id(day)
                     }
                 }
+                .scrollTargetLayout()
+                .padding(16)
+                if store.searchDays(searchText).isEmpty {
+                    Text("No matching journals").font(.callout).foregroundStyle(.secondary).padding(24)
+                }
             }
+            .background(ivory)
+            .scrollPosition(id: $searchAnchor)
             .searchable(text: $searchText, prompt: "Text or date")
+            .onChange(of: searchText) { _, _ in searchAnchor = nil }
             .navigationTitle("Find a journal")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { searchOpen = false } } }
         }
