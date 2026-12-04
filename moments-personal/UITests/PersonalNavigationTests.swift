@@ -358,6 +358,25 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing() throws {
+        let fixture = try mixedJournalBackup()
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        app.buttons["journal-done"].tap()
+        app.buttons["Journal actions"].tap()
+        app.buttons["Export image"].tap()
+        let share = app.buttons["journal-export-share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        let format = app.segmentedControls["journal-export-format"]
+        XCTAssertTrue(format.waitForExistence(timeout: 5))
+        format.buttons["PDF"].tap()
+        XCTAssertTrue(format.buttons["PDF"].isSelected)
+        app.buttons["Close preview"].tap()
+        XCTAssertTrue(app.buttons["Edit journal"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testStickerShareFormatsPreserveDefaultAndSourceAccess() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
         openLibrary(app, section: "Stickers")

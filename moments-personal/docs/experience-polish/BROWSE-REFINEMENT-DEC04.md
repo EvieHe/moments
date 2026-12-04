@@ -29,3 +29,5 @@ Calendar browsing remembers vertical position on explicit departure to journals 
 Selection-only toolbar uses existing neutral surface and icons. Filter changes exclude hidden selections. Long narrow journal covers use a readable top viewport of actual authored content, not a recomposed collage; full journal opening and flight remain native. Search results use actual content and return to the same search.
 
 Sticker share choices: swipe previews or choose PNG / Original + Sticker / Card. Default original composition remains; no source means Card default. PNG uses actual transparent cutout; card uses the existing neutral artwork, never a second decorative frame. Save/Share honor the selected format.
+
+Cross-date object transfer keeps existing object geometry and atomic history; the date chooser previews the destination and completion can be undone in the same edit session. Journal export opens a full-content, scrollable preview using the existing renderer and Image/PDF switch; PDF guides are display-only. No change to stored paper or capture.

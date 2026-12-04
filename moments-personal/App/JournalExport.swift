@@ -67,15 +67,24 @@ private struct JournalExportPaper: View {
 
 @MainActor
 enum JournalExport {
-    static func make(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pdf: Bool) throws -> URL {
+    static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage]) throws -> UIImage {
         let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images))
         let extent = PaperBoardGeometry.extent(page.items)
         let height = extent.height * 340 / max(1, extent.width)
         renderer.scale = min(2, 12000 / max(1, height + 150))
         guard let image = renderer.uiImage else { throw PersonalStorageError.invalid }
+        return image
+    }
+
+    static func make(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pdf: Bool) throws -> URL {
+        try make(day: day, image: render(day: day, page: page, theme: theme, images: images), pdf: pdf)
+    }
+
+    static func make(day: String, image: UIImage, pdf: Bool) throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(day + (pdf ? ".pdf" : ".png"))
+        do {
         if pdf {
             let width: CGFloat = 390
             let total = image.size.height * width / max(1, image.size.width)
@@ -94,5 +103,101 @@ enum JournalExport {
             try data.write(to: url, options: .atomic)
         }
         return url
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
+        }
+    }
+}
+
+
+/// Frozen export pixels are used for both the preview and the shared file.
+/// Previewing does not create a temporary file or change the notebook.
+struct JournalExportPreview: Identifiable {
+    let id = UUID()
+    let day: String
+    let image: UIImage
+    let pdf: Bool
+}
+
+@MainActor
+struct JournalExportPreviewSheet: View {
+    let preview: JournalExportPreview
+    @Environment(\.dismiss) private var dismiss
+    @State private var formatPDF = false
+    @State private var shared: JournalSharedFile?
+    @State private var error: String?
+    private let ivory = Color(red: 254.0/255, green: 253.0/255, blue: 250.0/255)
+    private let ink = Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255)
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .frame(width: 44, height: 44)
+                }.accessibilityLabel("Close preview")
+                Spacer()
+                Text("Share journal").font(.system(size: 16, weight: .semibold))
+                Spacer()
+                Color.clear.frame(width: 44, height: 44)
+            }.padding(.horizontal, 16)
+            ScrollView {
+                // Use the same raster, with PDF page boundaries where applicable.
+                // No full-page shrink: long journals remain vertically scrollable.
+                GeometryReader { geometry in
+                    let width = geometry.size.width
+                    let total = preview.image.size.height * width / max(1, preview.image.size.width)
+                    Image(uiImage: preview.image).resizable().scaledToFit()
+                        .frame(width: width, height: total)
+                        .overlay(alignment: .topLeading) {
+                            if formatPDF {
+                                let pageHeight = width * 842 / 390
+                                let count = Int(ceil(total / max(1, pageHeight)))
+                                if count > 1 {
+                                    ForEach(1..<count, id: \.self) { index in
+                                        Path { path in
+                                            let y = CGFloat(index) * pageHeight
+                                            path.move(to: CGPoint(x: 0, y: y))
+                                            path.addLine(to: CGPoint(x: width, y: y))
+                                        }.stroke(ink.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                                    }
+                                }
+                            }
+                        }
+                }
+                .aspectRatio(preview.image.size.width / max(1, preview.image.size.height), contentMode: .fit)
+                .frame(maxWidth: 360)
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Journal export preview")
+            }.scrollIndicators(.hidden)
+            Picker("Format", selection: $formatPDF) {
+                Text("Image").tag(false)
+                Text("PDF").tag(true)
+            }.pickerStyle(.segmented).padding(.horizontal, 24)
+                .accessibilityIdentifier("journal-export-format")
+            if let error { Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal) }
+            Button {
+                do {
+                    let url = try JournalExport.make(day: preview.day, image: preview.image, pdf: formatPDF)
+                    shared = JournalSharedFile(url: url)
+                } catch { self.error = error.localizedDescription }
+            } label: {
+                Text("Share").font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(ink, in: RoundedRectangle(cornerRadius: 17))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("journal-export-share")
+            .padding(.horizontal, 24).padding(.bottom, 12)
+        }
+        .padding(.top, 14)
+        .foregroundStyle(ink)
+        .background(ivory.ignoresSafeArea())
+        .onAppear { formatPDF = preview.pdf }
+        .sheet(item: $shared) { JournalShareSheet(url: $0.url) }
     }
 }

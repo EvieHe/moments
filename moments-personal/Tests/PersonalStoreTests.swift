@@ -483,8 +483,9 @@ final class PersonalStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = PersonalStore(root: root), day = PersonalDay.today
         try store.draft("A real journal", day: day); try store.finish(day)
-        let png = try JournalExport.make(day: day, page: store.page(day), theme: .coffee, images: [:], pdf: false)
-        let pdf = try JournalExport.make(day: day, page: store.page(day), theme: .coffee, images: [:], pdf: true)
+        let rendered = try JournalExport.render(day: day, page: store.page(day), theme: .coffee, images: [:])
+        let png = try JournalExport.make(day: day, image: rendered, pdf: false)
+        let pdf = try JournalExport.make(day: day, image: rendered, pdf: true)
         defer { try? FileManager.default.removeItem(at: png.deletingLastPathComponent()); try? FileManager.default.removeItem(at: pdf.deletingLastPathComponent()) }
         XCTAssertNotNil(UIImage(data: try Data(contentsOf: png)))
         XCTAssertEqual(String(data: try Data(contentsOf: pdf).prefix(4), encoding: .ascii), "%PDF")

@@ -68,6 +68,7 @@ struct PersonalRoot: View {
     @State private var authenticationBusy = false
     @State private var privacyMessage: String?
     @State private var sharedFile: JournalSharedFile?
+    @State private var journalExportPreview: JournalExportPreview?
     @State private var readingPhoto: JournalReadingPhoto?
     @State private var archiveTask: Task<Void, Never>?
     @State private var archiveBusy = false
@@ -456,6 +457,7 @@ struct PersonalRoot: View {
         photoPresentation
         .sheet(isPresented: $settings) { settingsView }
         .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
+        .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview) }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
         .sheet(isPresented: $searchOpen) { searchView }
         .sheet(isPresented: $monthJump) {
@@ -1639,7 +1641,8 @@ struct PersonalRoot: View {
                 guard let image = store.image(key) else { throw PersonalStorageError.invalid }
                 images[key] = image
             }
-            sharedFile = JournalSharedFile(url: try JournalExport.make(day: day, page: page, theme: theme, images: images, pdf: pdf))
+            let image = try JournalExport.render(day: day, page: page, theme: theme, images: images)
+            journalExportPreview = JournalExportPreview(day: day, image: image, pdf: pdf)
         }
     }
 
@@ -2543,8 +2546,39 @@ struct PersonalRoot: View {
 
     private var transferView: some View {
         NavigationStack {
-            DatePicker("Destination", selection: $transferDate, in: ...Date(), displayedComponents: .date)
-                .datePickerStyle(.graphical).padding()
+            ScrollView {
+                VStack(spacing: 12) {
+                    DatePicker("Destination", selection: $transferDate, in: ...Date(), displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                    let target = PersonalDay.key(transferDate)
+                    let page = store.displayPage(target)
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            browseDate(target)
+                            Text(page.hasContent ? "Existing journal" : "New journal")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if case .paper(let day) = capture.route, target == day {
+                                Text("Choose another date").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if page.hasContent {
+                            JournalCoverPreview(day: target, page: page, theme: theme, store: store)
+                                .frame(width: 96, height: 116)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .shadow(color: .black.opacity(0.06), radius: 4, y: 2)
+                        } else {
+                            RoundedRectangle(cornerRadius: 10).fill(.white)
+                                .frame(width: 96, height: 116)
+                                .shadow(color: .black.opacity(0.06), radius: 4, y: 2)
+                        }
+                    }
+                    .padding(12)
+                    .background(browseTile, in: RoundedRectangle(cornerRadius: 17))
+                    .accessibilityIdentifier("transfer-destination-preview")
+                }.padding(18)
+            }
+                .background(ivory)
                 .navigationTitle(transferMoving ? "Move item" : "Copy item")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { transferOpen = false } }
@@ -2553,10 +2587,18 @@ struct PersonalRoot: View {
                             guard case .paper(let day) = capture.route, let id = selection else { return }
                             let target = PersonalDay.key(transferDate)
                             perform {
-                                try store.transferLayer(id, from: day, to: target, moving: transferMoving)
+                                let moving = transferMoving
+                                try store.transferLayer(id, from: day, to: target, moving: moving)
                                 transferOpen = false
-                                if transferMoving { selection = nil }
-                                show("Updated \(target).")
+                                if moving { selection = nil }
+                                // Both pages are covered by the same existing
+                                // history snapshot, not two independent writes.
+                                if store.historyActive && store.canUndoEdit {
+                                    show(moving ? "Moved to \(target)." : "Copied to \(target).",
+                                         undo: { try store.undoEdit() })
+                                } else {
+                                    show(moving ? "Moved to \(target)." : "Copied to \(target).")
+                                }
                             }
                         }.disabled({ if case .paper(let day) = capture.route { return day == PersonalDay.key(transferDate) }; return true }())
                     }

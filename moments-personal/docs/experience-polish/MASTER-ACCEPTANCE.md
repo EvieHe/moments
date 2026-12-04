@@ -318,3 +318,7 @@ P1-18: compact selection-only toolbar, explicit count/cancel/move/remove, select
 
 ### UX-P1-21 — sticker export choices
 Default remains the existing source-photo composition (or card if no source). Optional PNG is the actual cutout pixels with alpha, without paper/shadow/text; Card uses existing single-subject dated artwork. Horizontal page swipe and compact capsule controls share one format state. Save and Share use the selected format; selection is captured before the asynchronous Photos authorization. No change to original data or default capture. Added UI regression for default, switching, source access and dismissal. Photos/share output and visual swipe pending device acceptance.
+
+
+### UX fifth batch — transfer and journal export preview
+P1-08: target date selection includes the actual journal cover or a blank page; same-day transfer disabled, existing transfer transaction unchanged. Successful copy/move offers existing editor history undo when available. P2-03: PNG/PDF preview uses frozen export renderer output, scrolls long content, shows PDF page boundaries; sharing generates the chosen file from that same raster, cancel makes no file. Existing share cleanup retained; failed writes clean temporary directory. Added render/file and preview cancellation regression coverage. Device acceptance pending.
