@@ -111,11 +111,19 @@ final class PersonalNavigationTests: XCTestCase {
     func testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try photoBackup())
-        let prev = app.buttons["Previous month"]
-        XCTAssertTrue(prev.waitForExistence(timeout: 5))
-        prev.tap()
         let month = app.buttons["Go to month"]
         XCTAssertTrue(month.waitForExistence(timeout: 5))
+        let initialMonth = month.value as? String
+        let firstDay = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "day-")).firstMatch
+        XCTAssertTrue(firstDay.waitForExistence(timeout: 5))
+        let y = (firstDay.frame.midY - app.frame.minY) / app.frame.height
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: y))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: y)))
+        let changed = NSPredicate { _, _ in (month.value as? String) != initialMonth }
+        expectation(for: changed, evaluatedWith: month)
+        waitForExpectations(timeout: 5)
+        XCTAssertFalse(app.buttons["Previous month"].exists)
+        XCTAssertFalse(app.buttons["Next month"].exists)
         let before = month.frame
         let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "day-")).firstMatch
         XCTAssertTrue(day.waitForExistence(timeout: 5))

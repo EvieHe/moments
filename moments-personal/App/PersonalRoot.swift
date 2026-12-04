@@ -157,7 +157,8 @@ struct PersonalRoot: View {
     private let browseInk = Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255)
     private let browseTile = Color(red: 155.0/255, green: 149.0/255, blue: 138.0/255).opacity(0.10)
     // Calendar A: deliberately independent of other browse controls.
-    private let calendarTile = Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255)
+    private let calendarTile = Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255).opacity(0.55)
+    private let calendarDateInk = Color(red: 114.0/255, green: 111.0/255, blue: 105.0/255)
     private let calendarBanner = Color(red: 242.0/255, green: 240.0/255, blue: 236.0/255)
 
     var body: some View {
@@ -817,25 +818,12 @@ struct PersonalRoot: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Go to month")
-            Spacer(minLength: 2)
-            monthArrow(-1, label: "Previous month")
-            monthArrow(1, label: "Next month")
+            .accessibilityValue(date.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "en_US"))))
+            .accessibilityAction(named: Text("Previous month")) { shiftMonth(-1, target: false) }
+            .accessibilityAction(named: Text("Next month")) { shiftMonth(1, target: false) }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
-    }
-
-    private func monthArrow(_ direction: Int, label: String) -> some View {
-        Button { shiftMonth(direction, target: false) } label: {
-            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundStyle(browseInk)
-                .frame(width: 34, height: 34)
-                .background(calendarTile, in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     private func calendarGrid(_ date: Date, target: Bool) -> some View {
@@ -941,13 +929,13 @@ struct PersonalRoot: View {
                                 .padding(.bottom, 2)
                             Text(dayNumber)
                                 .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(browseInk)
+                                .foregroundStyle(day == PersonalDay.today ? browseInk : calendarDateInk)
                                 .padding(.leading, 4)
                                 .padding(.top, 4)
                         } else {
                             Text(dayNumber)
                                 .font(.system(size: 14, weight: .regular))
-                                .foregroundStyle(browseInk)
+                                .foregroundStyle(day == PersonalDay.today ? browseInk : calendarDateInk)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
