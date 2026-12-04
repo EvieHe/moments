@@ -46,3 +46,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Open [lightweight demo](iconly-preview.html) locally in the checkout. Native asset loading and UI CI pending. No change to product routes, data or photo/gesture behavior.
+
+
+**2026-12-04 P0 launch recovery:** design retained, runtime application temporarily disabled/reverted while investigating device signal 11. Do not re-enable before isolated validation and successful over-install launch. No data change.

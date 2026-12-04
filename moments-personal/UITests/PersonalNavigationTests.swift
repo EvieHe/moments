@@ -12,6 +12,28 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch() throws {
+        continueAfterFailure = false
+        let run = UUID().uuidString
+        let initial = app(run: run, backup: try photoBackup())
+        XCTAssertTrue(initial.buttons["tab-Time"].waitForExistence(timeout: 10))
+        initial.terminate()
+        for _ in 0..<3 {
+            // Read the same existing notebook without reinjecting fixture.
+            let reopened = app(run: run)
+            XCTAssertTrue(reopened.buttons["tab-Time"].waitForExistence(timeout: 10))
+            reopened.buttons["tab-Journals"].tap()
+            let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+            XCTAssertTrue(cover.waitForExistence(timeout: 5))
+            cover.tap()
+            XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
+            XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A photo memory")
+            XCTAssertTrue(reopened.buttons["Placed photo"].exists)
+            reopened.terminate()
+        }
+    }
+
+    @MainActor
     func testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate() throws {
         continueAfterFailure = false
         let fixture = try mixedJournalBackup()

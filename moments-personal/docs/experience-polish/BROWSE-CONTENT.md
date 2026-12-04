@@ -19,3 +19,6 @@
 - 日期命中范围和六行稳定、目标悬停不受干扰；时间轴一日一行，收藏一素材一格，轮播一日一张。
 - 真正的原生模拟器多对象样例截图需审查三入口的层次、留白、真实媒体颜色、不同主题和四种宽度；手帐位置不变，点击/返回上下文不丢失。
 - 本次实现不宣称截图审查完成，新增选择/几何测试，累计 CI 待验证。
+
+
+**2026-12-04 P0 launch recovery:** design retained, runtime application temporarily disabled/reverted while investigating device signal 11. Do not re-enable before isolated validation and successful over-install launch. No data change.
