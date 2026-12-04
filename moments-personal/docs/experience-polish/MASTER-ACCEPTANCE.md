@@ -37,8 +37,8 @@
 | F11 | 6a,6b | 真实 Vision 取贴、450ms 左右长按、跨边缘同指连续落贴；跨日悬停/第二指/月份选择，原图可反复返回，区分来源/入口/目标日期 | C02-C08逐项；真实图片、跨日重复、原图保留 | C/S/U/D | P | — |
 | F12 | 6c | 无主体/离开/取消/后台/无效落点不写；稳定 pending ID、重试/丢弃、进程死亡恢复；不可写 sidecar 时明确仅会话恢复 | 注入写入失败、恢复重试两次、取消及重启，无重复记录 | S/C/U/D | P | E-20261203-04（待CI） |
 | F13 | 7a,7b | 点/双击/长按菜单/拖动/双指变换/控制点、空白滚动与纸面缩放、阅读相邻页、键盘和无障碍替代；冲突有唯一所有者 | 核心交互 C09-C12；无误触、退出可逆、语音辅助 | C/U/D | P | E-20261203-03（待CI） |
-| F14 | 8.1 | 日历/时间线记忆、月份滑动/箭头/年月跳转/Today、文本和日期搜索、代表贴纸、草稿标记、过去空白日期；返回原滚动位置 | 日历/时间线/搜索打开同日记录；空页不创建；切换和恢复位置 | S/U/V | P | E-20261203-05（待CI） |
-| F15 | 8.2 | 封面浏览/吸附/定位/搜索、完整读写/相邻翻阅、PNG/PDF 导出、整页删除确认及恢复 | 正常入口打开、导出内容/分页/字体/布局、删除取消/恢复/重启 | S/U/V | P | — |
+| F14 | 8.1 | 日历/时间线记忆、月份滑动/箭头/年月跳转/Today、文本和日期搜索、代表贴纸、草稿标记、过去空白日期；返回原滚动位置 | 日历/时间线/搜索打开同日记录；空页不创建；切换和恢复位置 | S/U/V | P | E-20261204-11（待CI） |
+| F15 | 8.2 | 封面浏览/吸附/定位/搜索、完整读写/相邻翻阅、PNG/PDF 导出、整页删除确认及恢复 | 正常入口打开、导出内容/分页/字体/布局、删除取消/恢复/重启 | S/U/V | P | E-20261204-11（待CI） |
 | F16 | 8.3 | 四列收藏、Recent/All、命名/搜索、时间/来源/使用日期、今日快速放置、指定日期、批量选中/移除；旧摆放不受删除收藏影响 | 真实入口搜索/命名/复用、批量/来源/使用日期与冷重启 | S/U/V | P | B0部分覆盖 |
 | F17 | 8.4 | 主题/默认纸材、设备认证与后台遮挡、存储计量、引用安全清理、可扩展备份导入导出、最近删除/永久删除 | 正确/损坏/取消备份；认证和文件分享系统界面；原图和撤销引用安全 | S/U/D | P | B0部分覆盖 |
 | F18 | cross-cutting | 一日一页、本地优先、原始图片不改写、版本兼容、统一 read/edit/export 几何、原子命令、撤销重做、无生产假素材 | 旧/新 manifest migration、重启、断电模拟、删除/恢复、导出视觉核对 | S/U/V | P | B0部分覆盖 |
@@ -90,8 +90,8 @@
 | V02 | E3 | 手帐空白/有内容/阅读/未选中/选中/变换/键盘/长页：内容第一，编辑工具第二，纸材质感克制，无固定矫情文案 | 每种状态、三主题、四宽度对照截图，逐页视觉审查 | U/V | P | — |
 | V03 | E3 | 工具栏文字/相机/照片/贴纸/纸材入口明确，选中上下文工具，固定源图位置；小屏次要工具可横滚；无必经新步骤 | 对照全部 F 项入口与旧版可达性，44pt主控目标 | U/V | P | — |
 | V04 | E2,E3 | 原图/取贴/目标日期/纸面/失败恢复/素材托盘/样式面板视觉统一，原色保留，轮廓与阴影细腻 | 真实咖啡/食物/植物/透明孔洞等素材截图与录屏；无工具覆盖手指 | V/D | P | E-20261203-07（待CI） |
-| V05 | E4 | 日历/时间线：日期主层级，一天最多一个代表物件或草稿/点，不添加多余文案；稳定六行月与空状态 | 有/无记录、草稿、未来日期、6行月、三主题 | U/V | P | — |
-| V06 | E4 | 手帐封面为用户内容生成的真实纸面预览，轻纸边、留白、标题来自记录，阅读无编辑干扰；封面展开和返回位置一致 | 同页封面/读/编/导出并排比较，长内容和空页；M05/M14 | U/V | P | E-20261203-08（设计对照） |
+| V05 | E4 | 日历：一天最多一个纸面印记；时间轴：真实当日内容的1–3件组合，文字摘要，独立于素材；稳定六行月与空状态 | 有/无记录、草稿、照片/文字/多贴、未来日期、6行月、三主题 | S/U/V | P | E-20261204-11（待CI） |
+| V06 | E4 | 手帐封面为用户内容生成的真实纸面预览，轻纸边、留白、标题来自记录，阅读无编辑干扰；封面展开和返回位置一致 | 同页封面/读/编/导出并排比较，长内容和空页；M05/M14 | U/V | P | E-20261204-11（待CI） |
 | V07 | E4 | 收藏四列、短英文日期、真实图片、留白、搜索/Recent/All/多选/详情不喧宾夺主；空库和批量清晰 | 空/1/大量、不同素材比例、详情/批选/删除状态 | U/V | P | E-20261203-07（待CI） |
 | V08 | E4,E5 | 设置/搜索/年月跳转/权限/备份/最近删除/错误/隐私锁：克制原生、可读、无不必要装饰；中文字体回退与对比度验证 | 逐页截图、系统状态、三主题对比度；无障碍阅读 | U/V/D | P | — |
 
@@ -104,7 +104,7 @@
 | Q03 | ENGINEERING alpha | Core Image morphology 或同等预计算轮廓，与旧方案边缘/半透明/孔洞对照，按 digest/style/radius/resolution 缓存，不在拖动帧内滤镜 | 对照图片、内存/耗时/重复渲染、边缘不裁切 | S/P/V | P | E-20261203-07（待CI） |
 | Q04 | ENGINEERING media | 160/512/1600预览分级、后台ImageIO、请求合并/取消、邻页预取、内存限制、原图不改写 | 冷/热加载、快速滚动、重复请求和内存峰值；原图digest | S/P/U | P | E-20261203-07（待CI） |
 | Q05 | ENGINEERING persistence | 串行增量持久化/可靠草稿日志、非主线程媒体写入、可恢复 pending、历史有界；不中断已证实原子性 | 迁移/断电/失败/撤销/重复提交/高频输入；主线程工作测量 | S/P | P | E-20261203-04（待CI） |
-| Q06 | ENGINEERING layout | 精确文字测量与统一 read/edit/export 布局、逻辑坐标稳定；四宽度320/375/390/430、键盘、安全区、长中英文、多对象、三主题、6行月 | 自动化几何+截图；不支持的320用合成宽度，明确区别 | S/U/V | P | E-20261203-03（待CI） |
+| Q06 | ENGINEERING layout | 精确文字测量与统一 read/edit/export 布局、逻辑坐标稳定；四宽度320/375/390/430、键盘、安全区、长中英文、多对象、三主题、6行月 | 自动化几何+截图；不支持的320用合成宽度，明确区别 | S/U/V | P | E-20261204-11（待CI） |
 | Q07 | ENGINEERING observability | Signpost：photo decode/analysis/hold/route stable/drop preview/commit/first frame/scroll；Instruments Time Profiler/SwiftUI/Hitches | 基线及候选的设备/OS/样本数/冷暖/p50/p95/内存/掉帧数据 | P | N | — |
 | Q08 | M-E,E2 | 触摸反馈P95≤100ms，热开页P95≤300ms，热识别长按阈值后P95≤100ms；持久保存P95≤500ms或明确pending（>150ms提示）；帧预算60Hz16.7ms/120Hz8.3ms | 测量点及工具明确；模拟器不能冒充真机，未达标记录原因和修复 | P/D | N | — |
 | Q09 | ENGINEERING stress | 365天/1000摆放与>180MB独立图片归档；另外1000张不同素材滚动/检索/备份，记录内存、耗时、取消与损坏恢复 | 已有两个规模fixture仅覆盖前两项；新增独立素材压力与异常，保留摘要 | S/P/U | P | B0部分覆盖 |
@@ -214,3 +214,7 @@
 
 ### E-20261204-10 — native visual evidence and 20-cycle navigation regression
 - V01–V08/A01/Q10: existing XCUI fixture screenshot helper retains full screenshot attachments and emits compact, chunked JPEG previews in test logs (only isolated synthetic test notebook; no product telemetry). Added screenshots of blank calendar/editor/collection, Moss settings, material tray, sticker style, in addition to real-paper cover, reader, photo/style and existing journal return. New 20 normal cover open/back UI loop checks default editing, unchanged text, no duplicate journal and source location within 3pt. This is not interactive multi-touch or motion frame evidence. Latest cumulative run must succeed and actual emitted pixels must be reviewed before marking any visual row closed. Current environment cannot directly inspect xcresult binary; log image path is a review mechanism, not proof until execution.
+
+### E-20261204-11 — browsing hierarchy after user device feedback
+- Prior cumulative CI [47231598290](https://github.com/EvieHe/moments/actions/runs/47231598290), SHA ef80f6c: 63/63 unit + 14/14 UI, TEST SUCCEEDED. 20 cover returns passed. Existing-photo hidden chrome regression resolved at this SHA. 20 synthetic 512px commits p50 3.543ms/p95 4.398ms; cached controller lift p95 0.060ms; not device frame metrics. Inspected emitted native screenshots Actual-paper-cover, Cover-after-20-returns, Calendar-empty and Editor-photo-selected: real paper cover renders but single synthetic photo sample doesn't exercise multi-object journals; large whitespace and prior height crop are observable design issues. No whole row closed based on those four screenshots.
+- F14/F15/V05/V06/Q06: user says browse surfaces confusingly look like individual stickers. [BROWSE-CONTENT.md](BROWSE-CONTENT.md) specifies calendar single paper mark, timeline 1–3 genuine distinct media on compact sheet with actual text caption, cover fits all authored objects in actual arrangement, independent collection unchanged. Photo/text-only/draft cases explicit. New pure selection and expanded-board fit tests. No schema/data write. Design tradeoff: extreme board zoomed down, timeline editorial selection not an authored layout; no invented duplicates. New cumulative CI and multi-content native visual review pending.

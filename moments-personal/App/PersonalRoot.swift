@@ -630,21 +630,8 @@ struct PersonalRoot: View {
     }
 
     private func timelineArt(_ day: String) -> some View {
-        Group {
-            if let layer = store.representativeLayer(day) {
-                JournalThumbnail(store: store, key: layer.sticker, tier: .medium) { image in
-                    PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge, width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
-                }.frame(width: 91, height: 84)
-            } else if let key = store.page(day).photos.first {
-                JournalThumbnail(store: store, key: key, tier: .medium) { image in
-                    Image(uiImage: image).resizable().scaledToFill()
-                }.frame(width: 86, height: 70).clipShape(.rect(cornerRadius: 6))
-            } else {
-                Image(systemName: "text.alignleft").font(.system(size: 21)).foregroundStyle(theme.ink)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityHidden(true)
+        JournalMomentArt(page: store.displayPage(day), theme: theme, store: store)
+            .frame(maxWidth: .infinity)
     }
 
     private func dateCaption(_ day: String, alignment: HorizontalAlignment) -> some View {
@@ -735,8 +722,7 @@ struct PersonalRoot: View {
     }
 
     private func dayCell(_ day: String, target: Bool) -> some View {
-        let page = store.page(day)
-        let sticker = store.representativeLayer(day)
+        let page = store.displayPage(day)
         let hasContent = store.hasVisibleContent(day)
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
         let hovering = target && day == capture.target
@@ -745,17 +731,9 @@ struct PersonalRoot: View {
             else { open(day) }
         } label: {
             VStack(spacing: 0) {
-                Text(dayNumber).font(.system(size: sticker == nil ? 14 : 10, design: .serif))
-                if let sticker {
-                    JournalThumbnail(store: store, key: sticker.sticker, tier: .small) { image in
-                        PersonalCutout(image: image, whiteEdge: sticker.whiteEdge, edge: sticker.displayEdge, width: min(2, sticker.displayEdgeWidth), hasShadow: sticker.displayShadow)
-                    }.frame(width: 28, height: 25)
-                } else if hasContent {
-                    if store.notebook.drafts[day] != nil {
-                        Circle().strokeBorder(theme.ink, lineWidth: 1).frame(width: 7, height: 7).padding(.top, 4)
-                    } else {
-                        Circle().fill(theme.ink).frame(width: 4, height: 4).padding(.top, 4)
-                    }
+                Text(dayNumber).font(.system(size: hasContent ? 11 : 14, design: .serif))
+                if hasContent {
+                    JournalDayMark(page: page, theme: theme, store: store, draft: store.notebook.drafts[day] != nil)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 49, maxHeight: 49)

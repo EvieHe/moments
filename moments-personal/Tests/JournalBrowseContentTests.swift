@@ -1,0 +1,45 @@
+import XCTest
+import UIKit
+@testable import MomentsPersonal
+
+final class JournalBrowseContentTests: XCTestCase {
+    func testCalendarOneMarkTimelineVarietyAndNoInventedDuplicates() {
+        var page = PersonalPage()
+        let first = PersonalLayer(sticker: "coffee", at: .center)
+        let chosen = PersonalLayer(sticker: "flower", at: .center)
+        let copy = PersonalLayer(sticker: "flower", at: .center)
+        let photo = PersonalLayer(sticker: "photo", at: .center, kind: .photo)
+        let text = PersonalLayer(sticker: "", at: .center, kind: .text, content: "记得今天")
+        page.items = [first, chosen, copy, photo, text]
+        page.representative = chosen.id
+        XCTAssertEqual(JournalBrowseContent.calendarMark(page)?.id, chosen.id)
+        XCTAssertEqual(JournalBrowseContent.timelineMedia(page).map(\.id), [chosen.id, photo.id, first.id])
+        page.items = [photo, text]
+        XCTAssertEqual(JournalBrowseContent.calendarMark(page)?.id, photo.id)
+        XCTAssertEqual(JournalBrowseContent.timelineMedia(page).map(\.id), [photo.id])
+        page.items = [text]
+        XCTAssertNil(JournalBrowseContent.calendarMark(page))
+        XCTAssertTrue(JournalBrowseContent.timelineMedia(page).isEmpty)
+    }
+
+    @MainActor
+    func testCoverFitsAllAuthoredObjectsAcrossExpandedBoardWithoutChangingCoordinates() {
+        var page = PersonalPage()
+        var first = PersonalLayer(sticker: "coffee", at: LayerPoint(x: -2, y: 1))
+        first.angle = 32
+        let last = PersonalLayer(sticker: "flower", at: LayerPoint(x: 3, y: 7))
+        let note = PersonalLayer(sticker: "", at: LayerPoint(x: 0.5, y: 0.5), kind: .text, content: "今天")
+        page.items = [first, last, note]
+        let original = page.items
+        let board = JournalBrowseContent.coverBoard(page, available: CGSize(width: 340, height: 390))
+        XCTAssertLessThanOrEqual(board.size.width, 340.001)
+        XCTAssertLessThanOrEqual(board.size.height, 390.001)
+        XCTAssertEqual(JournalStaticCanvas.visibleItems(page.items, board: board, height: board.size.height).map(\.id), original.map(\.id))
+        for item in page.items {
+            let roundTrip = board.logical(board.local(item.at))
+            XCTAssertEqual(roundTrip.x, item.at.x, accuracy: 0.000001)
+            XCTAssertEqual(roundTrip.y, item.at.y, accuracy: 0.000001)
+        }
+        XCTAssertEqual(page.items, original)
+    }
+}
