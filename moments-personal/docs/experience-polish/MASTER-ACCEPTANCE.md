@@ -259,3 +259,7 @@
 
 ### E-20261204-21 — two destinations and restrained calendar
 - Implemented approved English neutral calendar, actual monthly summary, unified two-tab dock and Library subsections. Updated navigation tests. No data or capture routing changes; device acceptance by user. [Design](TWO-DESTINATIONS.md).
+
+
+### E-20261204-22 — centered creation action
+- User prefers symmetric Time / + / Library. Remove enclosing capsule; equal flexible side destinations, fixed 54pt neutral central plus, shared icon style and minimal active underline. Preserve write-today route and both subsections. Update geometry assertions for centered action and symmetry. Device acceptance by user.

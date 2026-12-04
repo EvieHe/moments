@@ -67,7 +67,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(tabs[0].width, tabs[1].width, accuracy: 2)
         XCTAssertEqual(tabs[0].midY, tabs[1].midY, accuracy: 2)
         XCTAssertEqual(app.buttons["write-today"].frame.midY, tabs[1].midY, accuracy: 2)
-        XCTAssertGreaterThan(app.buttons["write-today"].frame.minX, tabs[1].maxX)
+        let create = app.buttons["write-today"].frame
+        XCTAssertEqual(create.midX, app.frame.midX, accuracy: 2)
+        XCTAssertLessThan(tabs[0].maxX, create.minX)
+        XCTAssertLessThan(create.maxX, tabs[1].minX)
+        XCTAssertEqual(create.midX - tabs[0].midX, tabs[1].midX - create.midX, accuracy: 2)
         captureScreenshot(app, name: "Mixed-journal-cover")
         cover.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))

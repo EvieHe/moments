@@ -569,44 +569,42 @@ struct PersonalRoot: View {
     }
 
     private var navigation: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 2) {
-                ForEach(Tab.allCases, id: \.self) { item in
-                    Button {
-                        librarySearchFocused = false
-                        withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
-                    } label: {
-                        VStack(spacing: 3) {
-                            MomentIcon(item.icon, selected: tab == item, size: 21)
-                            Text(item.rawValue).font(.system(size: 11, weight: tab == item ? .semibold : .regular))
-                        }
-                        .foregroundStyle(tab == item ? browseInk : Color.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(tab == item ? browseTile : Color.clear, in: Capsule())
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(tab == item ? .isSelected : [])
-                    .accessibilityIdentifier("tab-\(item.rawValue)")
-                }
-            }
-            .padding(3)
-            .background(.white, in: Capsule())
-            .overlay { Capsule().strokeBorder(browseInk.opacity(0.045), lineWidth: 1) }
+        HStack(spacing: 8) {
+            navigationItem(.time)
             Button { open(PersonalDay.today, edit: true) } label: {
-                MomentIcon("plus", size: 24)
+                MomentIcon("plus", size: 25)
                     .foregroundStyle(browseInk)
                     .frame(width: 54, height: 54)
-                    .background(.white, in: Circle())
-                    .overlay { Circle().strokeBorder(browseInk.opacity(0.045), lineWidth: 1) }
+                    .background(browseTile, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Write today")
             .accessibilityIdentifier("write-today")
+            navigationItem(.library)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 6)
         .background(ivory.ignoresSafeArea(edges: .bottom))
+    }
+
+    private func navigationItem(_ item: Tab) -> some View {
+        Button {
+            librarySearchFocused = false
+            withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
+        } label: {
+            VStack(spacing: 3) {
+                MomentIcon(item.icon, selected: tab == item, size: 21)
+                Text(item.rawValue).font(.system(size: 11, weight: tab == item ? .semibold : .regular))
+                Capsule().fill(tab == item ? browseInk : .clear)
+                    .frame(width: 12, height: 1.5)
+            }
+            .foregroundStyle(tab == item ? browseInk : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(tab == item ? .isSelected : [])
+        .accessibilityIdentifier("tab-\(item.rawValue)")
     }
 
     private func heading<Accessory: View>(_ name: String, @ViewBuilder accessory: () -> Accessory) -> some View {
