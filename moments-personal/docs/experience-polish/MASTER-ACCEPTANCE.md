@@ -346,3 +346,7 @@ Restore conflicts offer an explicit alternate empty date; no overwrite, merge, o
 
 ### UX-P1-13 / P1-15 / P1-17 — browse regression sweep
 Cover activation uses explicit tap recognition, with accessibility activation; native horizontal scroll/snap untouched. Keep the tapped cover ID independently of optional flight animation, including Reduce Motion and missing geometry. Reject stale cover callbacks outside Library/Journals. Collection menu uses the same valid-category fallback as the grid, and restore clears stale search/focus. Added two-cover swipe/tap/return regression; existing twenty-cycle test retained. Device acceptance pending; these are source corrections, not measured gesture results.
+
+
+### Consolidated user-path tracker
+[UX-REPAIR-TRACKER.md](UX-REPAIR-TRACKER.md) tracks the original 37 tasks plus calendar swipe regression, distinguishing source changes, partial scope, device verification and product decision. No unsupported PASS claims.
