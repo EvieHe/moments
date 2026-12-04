@@ -34,6 +34,21 @@ enum JournalBrowseContent {
     }
 }
 
+struct CalendarWeekRules: View {
+    let ink: Color
+    var body: some View {
+        Canvas { context, size in
+            var lines = Path()
+            for row in 0...6 {
+                let y = CGFloat(row) * size.height / 6
+                lines.move(to: CGPoint(x: 0, y: y))
+                lines.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            context.stroke(lines, with: .color(ink.opacity(0.23)), lineWidth: 0.6)
+        }
+    }
+}
+
 @MainActor
 struct JournalDayMark: View {
     let page: PersonalPage
@@ -43,11 +58,6 @@ struct JournalDayMark: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Color.white.opacity(0.6))
-            RoundedRectangle(cornerRadius: 3)
-                .strokeBorder(theme.ink.opacity(draft ? 0.65 : 0.23),
-                              style: StrokeStyle(lineWidth: 0.7, dash: draft ? [2, 2] : []))
             if let item = JournalBrowseContent.calendarMark(page) {
                 JournalThumbnail(store: store, key: item.sticker, tier: .small, showProgress: false) { image in
                     if item.isSticker {
@@ -56,16 +66,19 @@ struct JournalDayMark: View {
                     } else {
                         Image(uiImage: image).resizable().scaledToFit()
                     }
-                }.frame(width: 19, height: 17)
+                }.frame(width: 28, height: 25)
+            } else if draft {
+                Circle().strokeBorder(theme.ink, lineWidth: 1).frame(width: 6, height: 6)
             } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    Capsule().fill(theme.ink.opacity(0.55)).frame(width: 12, height: 1)
-                    Capsule().fill(theme.ink.opacity(0.35)).frame(width: 9, height: 1)
-                    Capsule().fill(theme.ink.opacity(0.35)).frame(width: 11, height: 1)
-                }
+                Circle().fill(theme.ink).frame(width: 4, height: 4)
             }
         }
-        .frame(width: 24, height: 22)
+        .frame(width: 30, height: 27)
+        .overlay(alignment: .bottomTrailing) {
+            if draft && JournalBrowseContent.calendarMark(page) != nil {
+                Circle().strokeBorder(theme.ink, lineWidth: 0.8).frame(width: 5, height: 5)
+            }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -79,17 +92,11 @@ struct JournalMomentArt: View {
     var body: some View {
         let media = JournalBrowseContent.timelineMedia(page)
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 5)
-                .fill(Color.white.opacity(0.6))
-                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(theme.ink.opacity(0.15), lineWidth: 0.7) }
-                .shadow(color: .black.opacity(0.035), radius: 2, y: 1)
+            Color.clear
             if media.isEmpty {
-                // A text-only journal is still a journal; no fake photograph.
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach([45.0, 54.0, 36.0], id: \.self) { width in
-                        Capsule().fill(theme.ink.opacity(0.24)).frame(width: width, height: 1.5)
-                    }
-                }.position(x: 56, y: 43)
+                // Real text is already displayed beside the timeline axis.
+                // No fake lines, paper tile or empty decorative frame.
+                Color.clear
             } else {
                 ForEach(Array(media.enumerated()), id: \.element.id) { index, item in
                     let slot = slot(index, count: media.count)

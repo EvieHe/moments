@@ -22,3 +22,6 @@
 
 
 **2026-12-04 P0 launch recovery:** design retained, runtime application temporarily disabled/reverted while investigating device signal 11. Do not re-enable before isolated validation and successful over-install launch. No data change.
+
+## 2026-12-04 真机反馈：去框、收敛控制
+本节覆盖此前纸面印记及时间轴小纸面容器的设计。日历使用连续的横向周实线，取消独立日期色块和贴纸边框；今天仅日期下划线，跨日悬停才临时高亮并保留进度。真实透明贴纸直接展示，照片保留本身边界，文字用小点，草稿用空心点。Timeline 保留 1–3 个真实不同物件和日期文字，去掉组合外框、底色和阴影。收藏四列直接展示透明贴纸；搜索、All/Recently used、选择及设置统一进入右上角省略号菜单；搜索仅主动展开时显示，关闭清空搜索；选择模式保留批量操作和取消，素材托盘也提供相同菜单。轮播手帐纸面不在本轮修改范围。用户报告本地已解决 AppIcon 配置和 iOS 泛型栈溢出，GitHub 尚未同步该修复；本轮远端补独立 AnyView 边界，不改 project.yml，合并时保留已真机验证的本地配置。CI 和真机仍需验证。

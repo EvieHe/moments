@@ -103,6 +103,8 @@ struct PersonalRoot: View {
     @State private var monthJump = false
     @State private var jumpDate = Date()
     @State private var libraryQuery = ""
+    @State private var librarySearchVisible = false
+    @FocusState private var librarySearchFocused: Bool
     @State private var recentOnly = false
     @State private var selectingLibrary = false
     @State private var librarySelection: Set<String> = []
@@ -220,17 +222,20 @@ struct PersonalRoot: View {
         }
     }
 
-    private var captureSurface: some View {
-        ZStack(alignment: .topLeading) {
-            if capture.route == .home { home.transition(.opacity) }
+    // Bound the runtime generic type after the reported device stack overflow.
+    private var captureSurface: some View { AnyView(captureSurfaceContent) }
+
+    private var captureSurfaceContent: some View {
+        AnyView(ZStack(alignment: .topLeading) {
+            if capture.route == .home { AnyView(home).transition(.opacity) }
             if let day = mountedPaperDay {
-                paper(day).id(day)
+                AnyView(paper(day)).id(day)
                     .opacity(capture.route == .photo ? 0 : 1)
                     .allowsHitTesting(capture.route != .photo)
                     .accessibilityHidden(capture.route == .photo)
             }
-            if capture.route == .photo { photo.transition(.opacity) }
-            if capture.route == .targets { calendar(target: true).transition(.opacity) }
+            if capture.route == .photo { AnyView(photo).transition(.opacity) }
+            if capture.route == .targets { AnyView(calendar(target: true)).transition(.opacity) }
             if palette {
                 GeometryReader { geo in
                     let baseHeight = geo.size.height * (paletteExpanded ? 0.93 : 0.58)
@@ -284,7 +289,7 @@ struct PersonalRoot: View {
                     .accessibilityHidden(true)
                     .zIndex(10)
             }
-        }
+        })
         .coordinateSpace(name: "personalCapture")
         .background {
             CaptureTouchHost(canBegin: { point in
@@ -517,11 +522,13 @@ struct PersonalRoot: View {
         VStack(spacing: 0) {
             heading(tab.rawValue) {
                 HStack(spacing: 0) {
-                    if tab != .stickers {
+                    if tab == .stickers {
+                        libraryOptions(includeSettings: true)
+                    } else {
                         tool("magnifyingglass", "Search journals") { searchText = ""; searchOpen = true }
+                        Button { settings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Settings")
                     }
-                    Button { settings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Settings")
                 }
             }
             if let error = store.openingError {
@@ -534,7 +541,7 @@ struct PersonalRoot: View {
                 switch tab {
                 case .time: time.transition(.opacity)
                 case .journals: journals.transition(.opacity)
-                case .stickers: collection { detail = $0 }.transition(.opacity)
+                case .stickers: AnyView(collection { detail = $0 }).transition(.opacity)
                 }
             }
         }
@@ -617,7 +624,7 @@ struct PersonalRoot: View {
             HStack(spacing: 12) {
                 if !reversed { timelineArt(day) }
                 if reversed { dateCaption(day, alignment: .trailing) }
-                Rectangle().fill(theme.tint).frame(width: 1)
+                Rectangle().fill(theme.ink.opacity(0.24)).frame(width: 1)
                     .overlay { Circle().fill(theme.ink).frame(width: 6, height: 6) }
                 if reversed { timelineArt(day) }
                 if !reversed { dateCaption(day, alignment: .leading) }
@@ -630,21 +637,8 @@ struct PersonalRoot: View {
     }
 
     private func timelineArt(_ day: String) -> some View {
-        Group {
-            if let layer = store.representativeLayer(day) {
-                JournalThumbnail(store: store, key: layer.sticker, tier: .medium) { image in
-                    PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge, width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
-                }.frame(width: 91, height: 84)
-            } else if let key = store.page(day).photos.first {
-                JournalThumbnail(store: store, key: key, tier: .medium) { image in
-                    Image(uiImage: image).resizable().scaledToFill()
-                }.frame(width: 86, height: 70).clipShape(.rect(cornerRadius: 6))
-            } else {
-                Image(systemName: "text.alignleft").font(.system(size: 21)).foregroundStyle(theme.ink)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityHidden(true)
+        JournalMomentArt(page: store.displayPage(day), theme: theme, store: store)
+            .frame(maxWidth: .infinity)
     }
 
     private func dateCaption(_ day: String, alignment: HorizontalAlignment) -> some View {
@@ -713,13 +707,22 @@ struct PersonalRoot: View {
     }
 
     private func calendarGrid(_ date: Date, target: Bool) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 5) {
-            ForEach(Array(PersonalDay.calendar.veryShortStandaloneWeekdaySymbols.enumerated()), id: \.offset) { _, label in
-                Text(label).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+        return VStack(spacing: 5) {
+            LazyVGrid(columns: columns, spacing: 0) {
+                ForEach(Array(PersonalDay.calendar.veryShortStandaloneWeekdaySymbols.enumerated()), id: \.offset) { _, label in
+                    Text(label).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
+                }
             }
-            ForEach(Array(calendarCells(for: date).enumerated()), id: \.offset) { _, value in
-                if let value { dayCell(PersonalDay.key(value), target: target) }
-                else { Color.clear.frame(height: 49) }
+            LazyVGrid(columns: columns, spacing: 0) {
+                ForEach(Array(calendarCells(for: date).enumerated()), id: \.offset) { _, value in
+                    if let value { dayCell(PersonalDay.key(value), target: target) }
+                    else { Color.clear.frame(height: 49) }
+                }
+            }
+            .overlay {
+                CalendarWeekRules(ink: theme.ink)
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
     }
@@ -735,8 +738,7 @@ struct PersonalRoot: View {
     }
 
     private func dayCell(_ day: String, target: Bool) -> some View {
-        let page = store.page(day)
-        let sticker = store.representativeLayer(day)
+        let page = store.displayPage(day)
         let hasContent = store.hasVisibleContent(day)
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
         let hovering = target && day == capture.target
@@ -744,30 +746,23 @@ struct PersonalRoot: View {
             if target { capture.selectDate(day) }
             else { open(day) }
         } label: {
-            VStack(spacing: 0) {
-                Text(dayNumber).font(.system(size: sticker == nil ? 14 : 10, design: .serif))
-                if let sticker {
-                    JournalThumbnail(store: store, key: sticker.sticker, tier: .small) { image in
-                        PersonalCutout(image: image, whiteEdge: sticker.whiteEdge, edge: sticker.displayEdge, width: min(2, sticker.displayEdgeWidth), hasShadow: sticker.displayShadow)
-                    }.frame(width: 28, height: 25)
-                } else if hasContent {
-                    if store.notebook.drafts[day] != nil {
-                        Circle().strokeBorder(theme.ink, lineWidth: 1).frame(width: 7, height: 7).padding(.top, 4)
-                    } else {
-                        Circle().fill(theme.ink).frame(width: 4, height: 4).padding(.top, 4)
+            VStack(spacing: 1) {
+                Text(dayNumber)
+                    .font(.system(size: 12, weight: day == PersonalDay.today ? .semibold : .regular, design: .serif))
+                    .foregroundStyle(day == PersonalDay.today ? theme.ink : Color.primary)
+                    .overlay(alignment: .bottom) {
+                        if day == PersonalDay.today {
+                            Capsule().fill(theme.ink).frame(height: 1).offset(y: 2)
+                        }
                     }
+                if hasContent {
+                    JournalDayMark(page: page, theme: theme, store: store, draft: store.notebook.drafts[day] != nil)
+                } else {
+                    Color.clear.frame(width: 30, height: 27)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 49, maxHeight: 49)
-            .background(day == PersonalDay.today || hovering ? theme.tint : theme.tint.opacity(hasContent ? 0.13 : 0.06),
-                        in: RoundedRectangle(cornerRadius: 10))
-            .overlay {
-                if hovering {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(theme.ink.opacity(0.7), lineWidth: 1.5)
-                        .allowsHitTesting(false)
-                }
-            }
+            .background(hovering ? theme.tint.opacity(0.65) : Color.clear)
             .overlay(alignment: .bottom) {
                 if hovering {
                     HoverProgress(tint: theme.ink, duration: PersonalCapture.hoverDuration, reduceMotion: reduceMotion).id(day)
@@ -830,6 +825,74 @@ struct PersonalRoot: View {
         }
     }
 
+    private func libraryOptions(includeSettings: Bool) -> some View {
+        Menu {
+            Button {
+                librarySearchVisible = true
+                librarySearchFocused = true
+            } label: { Label("Search stickers", systemImage: "magnifyingglass") }
+            Button {
+                recentOnly = false
+            } label: {
+                Label("All stickers", systemImage: recentOnly ? "square.grid.2x2" : "checkmark")
+            }
+            Button {
+                recentOnly = true
+            } label: {
+                Label("Recently used", systemImage: recentOnly ? "checkmark" : "clock")
+            }
+            Button {
+                selectingLibrary.toggle()
+                librarySelection.removeAll()
+            } label: {
+                Label(selectingLibrary ? "Cancel selection" : "Select stickers",
+                      systemImage: selectingLibrary ? "xmark" : "checkmark.circle")
+            }
+            if includeSettings {
+                Divider()
+                Button { settings = true } label: { Label("Settings", systemImage: "gearshape") }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 20, weight: .medium))
+                .frame(width: 44, height: 44)
+                .overlay(alignment: .topTrailing) {
+                    if recentOnly || !libraryQuery.isEmpty || selectingLibrary {
+                        Circle().fill(theme.ink).frame(width: 5, height: 5).padding(8)
+                    }
+                }
+        }
+        .accessibilityLabel("Sticker options")
+        .accessibilityIdentifier("library-options")
+        .accessibilityValue(recentOnly ? "Recently used" : "All stickers")
+    }
+
+    private var librarySearchRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search name or date", text: $libraryQuery)
+                .textFieldStyle(.plain)
+                .focused($librarySearchFocused)
+                .submitLabel(.search)
+                .onSubmit { librarySearchFocused = false }
+                .accessibilityIdentifier("library-search")
+                .onAppear { librarySearchFocused = true }
+            Button {
+                librarySearchFocused = false
+                libraryQuery = ""
+                librarySearchVisible = false
+            } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Close sticker search")
+        }
+        .padding(.horizontal, 22)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(theme.ink.opacity(0.16)).frame(height: 0.5)
+                .padding(.horizontal, 22)
+        }
+    }
+
     private func collection(_ pick: @escaping (PersonalSticker) -> Void) -> some View {
         let anchor = palette ? $trayAnchor : $libraryAnchor
         let query = libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -840,19 +903,7 @@ struct PersonalRoot: View {
              PersonalDay.label(item.day).localizedCaseInsensitiveContains(query))
         }.sorted { recentOnly ? ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) : $0.created > $1.created }
         return VStack(spacing: 8) {
-            HStack {
-                Picker("Library filter", selection: $recentOnly) {
-                    Text("All").tag(false)
-                    Text("Recent").tag(true)
-                }.pickerStyle(.segmented)
-                Button(selectingLibrary ? "Cancel" : "Select") {
-                    selectingLibrary.toggle()
-                    librarySelection.removeAll()
-                }.font(.callout)
-            }.padding(.horizontal, 18)
-            TextField("Search name or date", text: $libraryQuery)
-                .textFieldStyle(.roundedBorder).padding(.horizontal, 18)
-                .accessibilityIdentifier("library-search")
+            if librarySearchVisible { librarySearchRow }
             if items.isEmpty {
                 if store.notebook.stickers.isEmpty {
                     if capture.route == .home { empty("No stickers yet", icon: "square.grid.2x2") }
@@ -878,7 +929,6 @@ struct PersonalRoot: View {
                             } label: {
                                 VStack(spacing: 6) {
                                     Color.clear.aspectRatio(1, contentMode: .fit)
-                                        .background(theme.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
                                         .overlay {
                                             JournalThumbnail(store: store, key: item.id, tier: .small) { image in
                                                 PersonalCutout(image: image).padding(10)
@@ -1932,6 +1982,7 @@ struct PersonalRoot: View {
             .navigationTitle("Choose a sticker")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { closePalette() } }
+                ToolbarItem(placement: .secondaryAction) { libraryOptions(includeSettings: false) }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Take photo") { beginTrayCapture(camera: true) }
