@@ -108,6 +108,38 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks() {
+        continueAfterFailure = false
+        let app = app(run: UUID().uuidString)
+        let header = app.buttons["Go to month"]
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        func drag(_ dx: CGFloat) {
+            let date = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "day-")).allElementsBoundByIndex.first {
+                $0.isHittable && $0.isEnabled && $0.frame.midX > app.frame.width * 0.30 && $0.frame.midX < app.frame.width * 0.70
+            }
+            guard let date else { XCTFail("No visible date"); return }
+            let start = date.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.04, thenDragTo: start.withOffset(CGVector(dx: dx, dy: 0)))
+            XCTAssertTrue(header.exists)
+            XCTAssertFalse(app.buttons["journal-done"].exists)
+        }
+        for _ in 0..<3 {
+            let before = header.value as? String
+            drag(100)
+            XCTAssertNotEqual(header.value as? String, before)
+            drag(-100)
+            XCTAssertEqual(header.value as? String, before)
+            drag(30)
+            XCTAssertEqual(header.value as? String, before)
+        }
+        guard let date = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "day-")).allElementsBoundByIndex.first(where: { $0.isHittable && $0.isEnabled }) else {
+            XCTFail("No tappable date"); return
+        }
+        date.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try photoBackup())

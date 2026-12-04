@@ -21,7 +21,7 @@ struct PersonalRoot: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var capture = PersonalCapture()
     @GestureState private var edgeBackProgress: CGFloat = 0
-    @GestureState private var monthDrag: CGFloat = 0
+    @GestureState private var monthDrag = CalendarSwipeState()
     @State private var libraryAnchor: String?
     @State private var trayAnchor: String?
     @State private var landingID: UUID?
@@ -765,13 +765,13 @@ struct PersonalRoot: View {
                         AnyView(browseMonthHeader(displayedMonth))
                     }
                     calendarGrid(displayedMonth, target: target)
-                        .offset(x: target || reduceMotion ? 0 : monthDrag)
+                        .offset(x: target || reduceMotion ? 0 : monthDrag.offset)
                         .clipped()
-                        .simultaneousGesture(DragGesture(minimumDistance: 20)
+                        .simultaneousGesture(DragGesture(minimumDistance: 10)
                             .updating($monthDrag) { value, state, transaction in
-                                guard !target, abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
+                                guard !target else { return }
                                 transaction.animation = nil
-                                state = min(90, max(-90, value.translation.width * 0.38))
+                                state = CalendarSwipeState(translation: value.translation)
                             }
                             .onEnded { value in
                                 guard !target else { return }
@@ -896,7 +896,12 @@ struct PersonalRoot: View {
         let hovering = target && day == capture.target
         return Button {
             if target { capture.selectDate(day) }
-            else { open(day) }
+            else {
+                guard !monthDrag.isDragging,
+                      capture.route == .home, tab == .time, !timeline,
+                      PersonalDay.date(day).map({ PersonalDay.calendar.isDate($0, equalTo: month, toGranularity: .month) }) == true else { return }
+                open(day)
+            }
         } label: {
             Group {
                 if target {
@@ -956,7 +961,7 @@ struct PersonalRoot: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .modifier(CalendarDateActivation(target: target))
         .disabled(day > PersonalDay.today)
         .opacity(day > PersonalDay.today ? 0.45 : 1)
         .accessibilityLabel("\(PersonalDay.label(day))\(hasContent ? ", journal" : "")")

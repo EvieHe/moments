@@ -32,6 +32,20 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: 100, height: 100)), 0)
     }
 
+    func testCalendarSwipeBlocksActivationEvenWhenMonthDoesNotChange() {
+        XCTAssertFalse(CalendarSwipeState().isDragging)
+        let short = CalendarSwipeState(translation: CGSize(width: 25, height: 1))
+        XCTAssertTrue(short.isDragging)
+        XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: 25, height: 1)), 0)
+        let vertical = CalendarSwipeState(translation: CGSize(width: 1, height: 80))
+        XCTAssertTrue(vertical.isDragging)
+        XCTAssertEqual(vertical.offset, 0)
+        let horizontal = CalendarSwipeState(translation: CGSize(width: -100, height: 5))
+        XCTAssertTrue(horizontal.isDragging)
+        XCTAssertLessThan(horizontal.offset, 0)
+        XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: -100, height: 5)), 1)
+    }
+
     func testReduceMotionDisablesCustomTransitions() {
         XCTAssertNil(JournalMotion.route(reduced: true))
         XCTAssertNil(JournalMotion.panel(reduced: true))

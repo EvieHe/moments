@@ -7,3 +7,6 @@ Keep pure ivory background (#FEFDFA rounded RGB); white calendar panel, opaque #
 
 ### Calendar A — lighter tiles and swipe-only header
 Browse date cells use #EFEEEA at 55% opacity over the white calendar panel (approximately #F6F6F3); ordinary date ink #726F69, today retains dark ink and theme dot. Remove visible month arrows from browse header; horizontal month swipe remains, tap month/year still opens picker, VoiceOver custom month actions retained. Capture target calendar and its buttons unchanged. Banner tint, thumbnail sizing and contour shadows unchanged. UI test now exercises swipe navigation.
+
+### Calendar gesture correction
+Browse dates activate on taps only, not drag release. Horizontal drag state tracks movement from 10pt; month commit threshold remains 65pt with directional ratio. No post-swipe lockout. Target placement gestures and approved appearance unchanged.

@@ -37,3 +37,41 @@ enum JournalMotion {
         return translation.width < 0 ? 1 : -1
     }
 }
+
+
+/// Only the ordinary calendar uses explicit tap recognition. A drag must
+/// never invoke a date's button on release, even when the month did not change.
+struct CalendarSwipeState: Equatable {
+    var isDragging = false
+    var offset: CGFloat = 0
+
+    init() {}
+
+    init(translation: CGSize) {
+        isDragging = true
+        if abs(translation.width) > abs(translation.height) * 1.4 {
+            offset = min(90, max(-90, translation.width * 0.38))
+        }
+    }
+}
+
+/// Preserve the Button's accessibility activation, but use a tap recognizer
+/// rather than a press/release action for ordinary date cells.
+struct CalendarTapOnlyStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .onTapGesture { configuration.trigger() }
+    }
+}
+
+struct CalendarDateActivation: ViewModifier {
+    let target: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if target {
+            content.buttonStyle(.plain)
+        } else {
+            content.buttonStyle(CalendarTapOnlyStyle())
+        }
+    }
+}

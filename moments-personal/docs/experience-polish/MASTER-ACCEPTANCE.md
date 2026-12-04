@@ -286,3 +286,7 @@
 
 ### Calendar A — lighter date cells
 - Reduce browse tile opacity to 55%, soften ordinary date labels, remove visible browse month arrows while preserving swipe, month picker and accessibility month actions. Target calendar untouched. Update month-context regression to swipe. Device acceptance by user.
+
+
+### UX-P0-08 — calendar swipe must not open a date
+User-reported regression. Ordinary date cells use explicit tap-only primitive button style, separate from target placement buttons; drag state suppresses date activation, and visible-month/route checks reject stale date actions. Existing month threshold and visual layout unchanged. Added gesture-state and repeated swipe/short drag/normal tap regression cases. Source implementation complete; device acceptance pending user. No cooldown or change to persisted data.
