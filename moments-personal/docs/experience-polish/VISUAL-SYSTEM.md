@@ -21,3 +21,6 @@ Compare blank, mixed, text-only, photo-only, draft and long/signed journal at 32
 
 
 **Brand implementation update:** [ICON-SYSTEM.md](ICON-SYSTEM.md) supersedes the temporary icon fallback provision. Use the approved Curved/Broken catalog with an actual AppIcon and a small UIImage-based view. Native system menu controls remain native. Brand and theme are independent; AppIcon rose/ivory is fixed, UI glyphs are tinted by the selected theme.
+
+
+[Two destinations](TWO-DESTINATIONS.md) supersedes three-tab and browse solid-week-rule layout.

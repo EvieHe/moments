@@ -255,3 +255,7 @@
 
 ### E-20261204-20 — approved brand and full icon assets
 - V01/V03/V04/V07/V08/Q10/Q11: choose existing continuous m mark as desktop brand, opaque 1024px RGB PNG in AppIcon.appiconset and exact SVG source. Restore approved Curved/Broken and selected glyphs via small UIImage-based MomentIcon with SF fallback; cover custom product controls and keep native menu glyphs native. Configure actual AppIcon instead of an empty name, leave the fixed root type boundaries, bundle ID, local store and capture unchanged. Added catalog-name regression test. PNG encoding checked against decoded original pixels. User owns native installation/visual acceptance; no software or device PASS asserted from static generation. No whole row closed.
+
+
+### E-20261204-21 — two destinations and restrained calendar
+- Implemented approved English neutral calendar, actual monthly summary, unified two-tab dock and Library subsections. Updated navigation tests. No data or capture routing changes; device acceptance by user. [Design](TWO-DESTINATIONS.md).

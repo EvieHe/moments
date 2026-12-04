@@ -22,7 +22,7 @@ final class PersonalNavigationTests: XCTestCase {
             // Read the same existing notebook without reinjecting fixture.
             let reopened = app(run: run)
             XCTAssertTrue(reopened.buttons["tab-Time"].waitForExistence(timeout: 10))
-            reopened.buttons["tab-Journals"].tap()
+            openLibrary(reopened, section: "Journals")
             let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
             XCTAssertTrue(cover.waitForExistence(timeout: 5))
             cover.tap()
@@ -57,23 +57,23 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Mixed-journal-timeline")
         row.tap(); verifyEditor()
-        app.buttons["tab-Journals"].tap()
+        openLibrary(app, section: "Journals")
         let cover = app.buttons["cover-\(fixture.day)"]
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).count, 1)
         XCTAssertGreaterThan(cover.frame.width, app.frame.width * 0.84)
         XCTAssertGreaterThan(cover.frame.height, app.frame.height * 0.50)
-        let tabs = ["Time", "Journals", "Stickers"].map { app.buttons["tab-\($0)"].frame }
+        let tabs = ["Time", "Library"].map { app.buttons["tab-\($0)"].frame }
         XCTAssertEqual(tabs[0].width, tabs[1].width, accuracy: 2)
-        XCTAssertEqual(tabs[1].width, tabs[2].width, accuracy: 2)
-        XCTAssertEqual(tabs[1].midX, app.frame.midX, accuracy: 3)
-        XCTAssertLessThan(app.buttons["write-today"].frame.maxY, tabs[2].minY + 1)
+        XCTAssertEqual(tabs[0].midY, tabs[1].midY, accuracy: 2)
+        XCTAssertEqual(app.buttons["write-today"].frame.midY, tabs[1].midY, accuracy: 2)
+        XCTAssertGreaterThan(app.buttons["write-today"].frame.minX, tabs[1].maxX)
         captureScreenshot(app, name: "Mixed-journal-cover")
         cover.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Mixed-journal-editor")
         verifyEditor()
-        app.buttons["tab-Stickers"].tap()
+        openLibrary(app, section: "Stickers")
         let stickers = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from "))
         XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(stickers.count, 2)
@@ -84,7 +84,7 @@ final class PersonalNavigationTests: XCTestCase {
     func testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try photoBackup())
-        app.buttons["tab-Journals"].tap()
+        openLibrary(app, section: "Journals")
         let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
         let id = cover.identifier
@@ -117,7 +117,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(day.waitForExistence(timeout: 5))
         let id = day.identifier
         for _ in 0..<3 {
-            app.buttons["tab-Journals"].tap()
+            openLibrary(app, section: "Journals")
             let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
             XCTAssertTrue(cover.waitForExistence(timeout: 5))
             cover.tap()
@@ -154,7 +154,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A quiet afternoon")
         reopened.buttons["Back"].tap()
 
-        reopened.buttons["tab-Journals"].tap()
+        openLibrary(reopened, section: "Journals")
         let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
         cover.tap()
@@ -183,8 +183,8 @@ final class PersonalNavigationTests: XCTestCase {
         first.terminate()
 
         let reopened = app(run: run)
-        XCTAssertTrue(reopened.buttons["tab-Journals"].waitForExistence(timeout: 5))
-        reopened.buttons["tab-Journals"].tap()
+        XCTAssertTrue(reopened.buttons["tab-Library"].waitForExistence(timeout: 5))
+        openLibrary(reopened, section: "Journals")
         let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
         cover.tap()
@@ -198,14 +198,14 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString)
         XCTAssertTrue(app.buttons["tab-Time"].waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Calendar-empty")
-        app.buttons["tab-Stickers"].tap()
+        openLibrary(app, section: "Stickers")
         XCTAssertTrue(app.staticTexts["No stickers yet"].exists)
         captureScreenshot(app, name: "Collection-empty")
         app.buttons["write-today"].tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Editor-empty")
         app.buttons["journal-done"].tap()
-        app.buttons["tab-Journals"].tap()
+        openLibrary(app, section: "Journals")
         XCTAssertTrue(app.staticTexts["No journals yet"].exists)
     }
 
@@ -236,7 +236,7 @@ final class PersonalNavigationTests: XCTestCase {
     func testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
         continueAfterFailure = false
-        app.buttons["tab-Stickers"].tap()
+        openLibrary(app, section: "Stickers")
         let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from ")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         sticker.tap()
@@ -260,7 +260,7 @@ final class PersonalNavigationTests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(app.staticTexts["No stickers yet"].waitForExistence(timeout: 5))
 
-        app.buttons["tab-Journals"].tap()
+        openLibrary(app, section: "Journals")
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertTrue(placed.exists)
@@ -322,7 +322,7 @@ final class PersonalNavigationTests: XCTestCase {
         first.buttons["journal-done"].tap()
         first.terminate()
         let reopened = app(run: run)
-        reopened.buttons["tab-Journals"].tap()
+        openLibrary(reopened, section: "Journals")
         let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
@@ -369,7 +369,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["journal-done"].tap()
         app.terminate()
         let restored = self.app(run: run)
-        restored.buttons["tab-Journals"].tap()
+        openLibrary(restored, section: "Journals")
         restored.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
         XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout: 5))
         restored.buttons["journal-done"].tap()
@@ -380,7 +380,7 @@ final class PersonalNavigationTests: XCTestCase {
     func testCollectionSearchRenameAndReuseToday() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
-        app.buttons["tab-Stickers"].tap()
+        openLibrary(app, section: "Stickers")
         let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from ")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         sticker.tap()
@@ -477,7 +477,7 @@ final class PersonalNavigationTests: XCTestCase {
     func testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try photoBackup())
-        app.buttons["tab-Journals"].tap()
+        openLibrary(app, section: "Journals")
         let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Actual-paper-cover")
@@ -519,7 +519,7 @@ final class PersonalNavigationTests: XCTestCase {
         continueAfterFailure = false
         let run = UUID().uuidString
         let app = app(run: run, backup: try photoBackup())
-        app.buttons["tab-Journals"].tap()
+        openLibrary(app, section: "Journals")
         let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
@@ -551,11 +551,21 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["journal-done"].tap()
         app.terminate()
         let reopened = self.app(run: run)
-        reopened.buttons["tab-Journals"].tap()
+        openLibrary(reopened, section: "Journals")
         reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
         reopened.buttons["journal-done"].tap()
         XCTAssertTrue(reopened.buttons["View original photo"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func openLibrary(_ app: XCUIApplication, section: String) {
+        let library = app.buttons["tab-Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 5))
+        library.tap()
+        let choice = app.buttons[section].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
     }
 
     @MainActor
