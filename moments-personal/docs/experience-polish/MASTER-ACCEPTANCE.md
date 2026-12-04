@@ -266,3 +266,7 @@
 
 ### Bottom navigation refinement — icon only
 - Remove visible Time/Library labels; retain accessibility names, identifiers and original routes. Equal side widths and centered plus unchanged.
+
+
+### Sticker drawer visual refinement
+- Replaced old full-screen form with draggable preview sheet, composed from real saved sticker and source photo if available. Save to Photos and Share export the preview PNG. Existing actions moved into menu; adjusted corresponding UI test selectors. No persisted schema or editing/capture changes. Device acceptance pending user.

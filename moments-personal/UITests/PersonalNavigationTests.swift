@@ -244,6 +244,7 @@ final class PersonalNavigationTests: XCTestCase {
         let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from ")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         sticker.tap()
+        app.buttons["sticker-actions"].tap()
         app.buttons["Place in a journal"].tap()
         app.buttons["Today"].tap()
         app.buttons["Place in center"].tap()
@@ -258,6 +259,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Back"].tap()
 
         sticker.tap()
+        app.buttons["sticker-actions"].tap()
         app.buttons["Remove from collection"].tap()
         let confirm = app.buttons["Remove sticker"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
@@ -388,13 +390,14 @@ final class PersonalNavigationTests: XCTestCase {
         let sticker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sticker from ")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         sticker.tap()
+        app.buttons["sticker-actions"].tap()
         app.buttons["Rename"].tap()
         let name = app.alerts.textFields.firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("Coffee")
         app.alerts.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts["Coffee"].waitForExistence(timeout: 5))
-        app.navigationBars["Sticker"].buttons["Done"].tap()
+        app.buttons["sticker-close"].tap()
         let options = app.buttons["library-options"]
         XCTAssertTrue(options.waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["library-search"].exists)
@@ -421,6 +424,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(search.exists)
         captureScreenshot(app, name: "Sticker-library-minimal")
         sticker.tap()
+        app.buttons["sticker-actions"].tap()
         app.buttons["Place in today"].tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch.exists)

@@ -2016,25 +2016,18 @@ struct PersonalRoot: View {
     }
 
     private func stickerDetail(_ sticker: PersonalSticker) -> some View {
-        NavigationStack {
-            ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let image = store.image(sticker.id) {
-                    PersonalCutout(image: image, edge: .white, width: 2, hasShadow: false)
-                        .frame(maxWidth: .infinity).frame(height: 280)
-                        .padding(.vertical, 12)
-                }
-                Text(sticker.created.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(PersonalDay.displayLocale)))
-                    .font(.caption).foregroundStyle(.secondary)
-                Text(store.notebook.stickers[sticker.id]?.name ?? "").font(.headline)
+        let current = store.notebook.stickers[sticker.id] ?? sticker
+        return StickerPreviewDrawer(
+            image: store.image(sticker.id),
+            original: sticker.sourcePhoto.flatMap { store.image($0) },
+            name: current.name,
+            created: sticker.created,
+            close: { detail = nil }
+        ) {
+            Menu {
                 Button("Rename") {
                     renameValue = store.notebook.stickers[sticker.id]?.name ?? ""
                     renameOpen = true
-                }
-                .alert("Sticker name", isPresented: $renameOpen) {
-                    TextField("Name", text: $renameValue)
-                    Button("Cancel", role: .cancel) {}
-                    Button("Save") { perform { try store.renameSticker(sticker.id, name: renameValue) } }
                 }
                 Button("Place in today") {
                     guard let image = store.image(sticker.id) else { return }
@@ -2048,7 +2041,6 @@ struct PersonalRoot: View {
                     editing = true
                     capture.useSticker(image, key: sticker.id, day: nil)
                 }
-                .buttonStyle(.borderedProminent)
                 if store.notebook.pages[sticker.day] != nil {
                     Button("View source journal") { detail = nil; open(sticker.day) }
                 }
@@ -2058,7 +2050,7 @@ struct PersonalRoot: View {
                     }
                 }
                 if !store.usageDays(sticker.id).isEmpty {
-                    DisclosureGroup("Used in \(store.usageDays(sticker.id).count) journals") {
+                    Menu("Used in \(store.usageDays(sticker.id).count) journals") {
                         ForEach(store.usageDays(sticker.id), id: \.self) { day in
                             Button(day) { detail = nil; open(day) }
                         }
@@ -2067,14 +2059,18 @@ struct PersonalRoot: View {
                 Button("Remove from collection", role: .destructive) {
                     confirmRemoveSticker = true
                 }
-                Spacer()
+
+            } label: {
+                MomentIcon("ellipsis", size: 22)
+                    .frame(width: 44, height: 44)
             }
-            .padding(23)
-            }
-            .navigationTitle("Sticker")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { detail = nil } }
-            }
+            .accessibilityLabel("Sticker actions")
+            .accessibilityIdentifier("sticker-actions")
+        }
+        .alert("Sticker name", isPresented: $renameOpen) {
+            TextField("Name", text: $renameValue)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { perform { try store.renameSticker(sticker.id, name: renameValue) } }
         }
         .confirmationDialog("Remove this sticker from the collection?", isPresented: $confirmRemoveSticker,
                             titleVisibility: .visible) {
@@ -2084,7 +2080,8 @@ struct PersonalRoot: View {
         } message: {
             Text("Existing journal placements will stay on their pages.")
         }
-        .presentationDetents([.large])
+        .presentationDetents([.fraction(0.80), .large])
+        .presentationDragIndicator(.visible)
     }
 
     private var panelMotion: Animation? {
