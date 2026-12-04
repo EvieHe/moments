@@ -80,17 +80,24 @@ struct JournalCoverPreview: View {
         GeometryReader { geometry in
             let scale = geometry.size.width / 390
             let visibleHeight = geometry.size.height / max(0.01, scale)
-            let available = CGSize(width: 340, height: max(1, visibleHeight - 125))
+            let available = CGSize(width: 340, height: max(1, visibleHeight - 80))
             let board = JournalBrowseContent.coverBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
-                JournalPaperHeader(day: day, theme: theme, finish: page.finish)
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
                                     store: store)
                     .frame(maxWidth: .infinity, alignment: .center)
+                Spacer(minLength: 8)
+                Text(PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))) ?? day)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
+            .padding(.horizontal, 25).padding(.top, 20).padding(.bottom, 20)
             .frame(width: 390, height: visibleHeight, alignment: .topLeading)
-            .background { PersonalPaper(theme: theme, finish: page.finish) }
+            .background {
+                if page.finish == .fine { Color.white }
+                else { PersonalPaper(theme: theme, finish: page.finish) }
+            }
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
@@ -120,7 +127,7 @@ struct JournalCoverFlight: View, Animatable {
         let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: progress)
         JournalCoverPreview(day: day, page: page, theme: theme, store: store)
             .frame(width: rect.width, height: rect.height)
-            .clipShape(RoundedRectangle(cornerRadius: 6 * (1 - min(1, max(0, progress)))))
+            .clipShape(RoundedRectangle(cornerRadius: 22 * (1 - min(1, max(0, progress)))))
             .position(x: rect.midX, y: rect.midY)
             .opacity(min(1, max(0, (1-progress)*4)))
             .allowsHitTesting(false)

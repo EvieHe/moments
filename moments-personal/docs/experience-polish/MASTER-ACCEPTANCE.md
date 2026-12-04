@@ -270,3 +270,7 @@
 
 ### Sticker drawer visual refinement
 - Replaced old full-screen form with draggable preview sheet, composed from real saved sticker and source photo if available. Save to Photos and Share export the preview PNG. Existing actions moved into menu; adjusted corresponding UI test selectors. No persisted schema or editing/capture changes. Device acceptance pending user.
+
+
+### E-20261204-23 — approved browse and drawer refinement
+- Removed inset sticker preview background; smaller subject on continuous ivory. Unified segmented headers, icon-only dock without underline, editorial timeline, daily calendar banners, large rounded cover with bottom date and retained swipe/open/return. Added optional collection metadata and actual thumbnail tabs with create/rename/move/delete (deletion unfiles). Existing data and capture route unchanged. [Design](BROWSE-REFINEMENT-DEC04.md). Device acceptance by user.

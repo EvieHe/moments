@@ -26,6 +26,14 @@ enum JournalBrowseContent {
         return result
     }
 
+    static func bannerMedia(_ page: PersonalPage) -> [PersonalLayer] {
+        var seen = Set<String>()
+        let preferred = [calendarMark(page)].compactMap { $0 } + page.items.filter { $0.isSticker }
+        let stickers = preferred.filter { $0.isSticker && seen.insert($0.sticker).inserted }
+        if !stickers.isEmpty { return Array(stickers.prefix(4)) }
+        return timelineMedia(page)
+    }
+
     static func coverSize(_ viewport: CGSize) -> CGSize {
         CGSize(width: max(1, viewport.width - 40), height: max(1, viewport.height - 16))
     }
@@ -138,5 +146,66 @@ struct JournalMomentArt: View {
         case 1: return CGRect(x: 61, y: 5, width: 46, height: 43)
         default: return CGRect(x: 60, y: 43, width: 46, height: 40)
         }
+    }
+}
+
+@MainActor
+struct JournalStickerStrip: View {
+    let items: [PersonalLayer]
+    let store: PersonalStore
+    var body: some View {
+        GeometryReader { geometry in
+            let count = max(1, items.count)
+            let width = min(geometry.size.height * 1.12, geometry.size.width / (1 + CGFloat(count - 1) * 0.78))
+            HStack(spacing: -width * 0.22) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    JournalThumbnail(store: store, key: item.sticker, tier: .medium, showProgress: false) { image in
+                        if item.isSticker {
+                            PersonalCutout(image: image, edge: JournalBrowseContent.browseEdge(item),
+                                           width: min(1.4, item.displayEdgeWidth), hasShadow: false)
+                        } else {
+                            Image(uiImage: image).resizable().scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 9))
+                        }
+                    }
+                    .frame(width: width, height: geometry.size.height * 0.87)
+                    .rotationEffect(.degrees(index.isMultiple(of: 2) ? -4 : 5))
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        }.accessibilityHidden(true)
+    }
+}
+
+@MainActor
+struct JournalEditorialArt: View {
+    let items: [PersonalLayer]
+    let store: PersonalStore
+    var body: some View {
+        GeometryReader { geometry in
+            if let photo = items.first(where: { $0.isPhoto }) {
+                let rest = items.filter { $0.id != photo.id }
+                HStack(spacing: 10) {
+                    JournalThumbnail(store: store, key: photo.sticker, tier: .medium, showProgress: false) { image in
+                        Image(uiImage: image).resizable().scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .frame(width: rest.isEmpty ? geometry.size.width : geometry.size.width * 0.59,
+                           height: geometry.size.height)
+                    if !rest.isEmpty {
+                        VStack(spacing: -8) {
+                            ForEach(rest) { item in
+                                JournalThumbnail(store: store, key: item.sticker, tier: .medium, showProgress: false) { image in
+                                    if item.isSticker {
+                                        PersonalCutout(image: image, edge: JournalBrowseContent.browseEdge(item), width: min(1.4, item.displayEdgeWidth), hasShadow: false)
+                                    } else { Image(uiImage: image).resizable().scaledToFit() }
+                                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }
+                    }
+                }
+            } else {
+                JournalStickerStrip(items: items, store: store)
+            }
+        }.accessibilityHidden(true)
     }
 }

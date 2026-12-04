@@ -43,7 +43,6 @@ struct StickerPreviewDrawer<Options: View>: View {
                     StickerShareArtwork(image: image, original: original, caption: caption)
                         .aspectRatio(0.8, contentMode: .fit)
                         .frame(maxWidth: 320)
-                        .clipShape(RoundedRectangle(cornerRadius: 24))
                         .padding(.horizontal, 24)
                         .frame(maxWidth: .infinity)
                 } else {
@@ -133,12 +132,12 @@ private struct StickerShareArtwork: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let topHeight = geometry.size.height * (original == nil ? 1 : 0.46)
+            let topHeight = geometry.size.height * (original == nil ? 1 : 0.56)
             VStack(spacing: 0) {
                 VStack(spacing: 8) {
                     PersonalCutout(image: image, edge: .white, width: 2, hasShadow: false)
-                        .frame(width: geometry.size.width * 0.56,
-                               height: topHeight * 0.67)
+                        .frame(width: geometry.size.width * 0.44,
+                               height: min(160, topHeight * 0.54))
                     Text(caption)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255))
@@ -148,15 +147,15 @@ private struct StickerShareArtwork: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: topHeight)
-                .background(Color(red: 0.91, green: 0.89, blue: 0.86))
+                .background(Color(red: 254.0/255, green: 253.0/255, blue: 250.0/255))
                 if let original {
                     Image(uiImage: original).resizable().scaledToFit()
                         .frame(width: geometry.size.width, height: geometry.size.height - topHeight)
-                        .background(Color(red: 0.95, green: 0.94, blue: 0.92))
-                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
                 }
             }
         }
+        .background(Color(red: 254.0/255, green: 253.0/255, blue: 250.0/255))
     }
 }
 

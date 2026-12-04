@@ -391,6 +391,12 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
     let created: Date
     var name: String?
     var lastUsed: Date?
+    var collectionID: UUID? = nil
+}
+
+struct StickerCollection: Identifiable, Codable, Equatable {
+    let id: UUID
+    var name: String
 }
 
 struct PersonalNotebook: Codable, Equatable {
@@ -402,6 +408,7 @@ struct PersonalNotebook: Codable, Equatable {
     var deletedPages: [String: PersonalPage]?
     var defaultFinish: PaperFinish?
     var timeTimeline: Bool?
+    var stickerCollections: [StickerCollection]? = nil
 }
 
 struct PersonalBackup: Codable {
@@ -1038,6 +1045,42 @@ final class PersonalStore: ObservableObject {
 
     func removeStickers(_ keys: Set<String>) throws {
         try write { next in for key in keys { next.stickers[key] = nil } }
+    }
+
+    var collections: [StickerCollection] { notebook.stickerCollections ?? [] }
+
+    func createCollection(name: String) throws -> UUID {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw PersonalStorageError.invalid }
+        let group = StickerCollection(id: UUID(), name: String(trimmed.prefix(60)))
+        try write(record: false) { $0.stickerCollections = ($0.stickerCollections ?? []) + [group] }
+        return group.id
+    }
+
+    func renameCollection(_ id: UUID, name: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw PersonalStorageError.invalid }
+        try write(record: false) { next in
+            guard var groups = next.stickerCollections, let index = groups.firstIndex(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
+            groups[index].name = String(trimmed.prefix(60))
+            next.stickerCollections = groups
+        }
+    }
+
+    func assignCollection(_ keys: Set<String>, to id: UUID?) throws {
+        try write(record: false) { next in
+            if let id, !(next.stickerCollections ?? []).contains(where: { $0.id == id }) { throw PersonalStorageError.invalid }
+            for key in keys where next.stickers[key] != nil { next.stickers[key]?.collectionID = id }
+        }
+    }
+
+    func deleteCollection(_ id: UUID) throws {
+        try write(record: false) { next in
+            next.stickerCollections = (next.stickerCollections ?? []).filter { $0.id != id }
+            for key in Array(next.stickers.keys) where next.stickers[key]?.collectionID == id {
+                next.stickers[key]?.collectionID = nil
+            }
+        }
     }
 
     func renameSticker(_ key: String, name: String) throws {
