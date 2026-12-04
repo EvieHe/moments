@@ -109,7 +109,7 @@
 | Q08 | M-E,E2 | 触摸反馈P95≤100ms，热开页P95≤300ms，热识别长按阈值后P95≤100ms；持久保存P95≤500ms或明确pending（>150ms提示）；帧预算60Hz16.7ms/120Hz8.3ms | 测量点及工具明确；模拟器不能冒充真机，未达标记录原因和修复 | P/D | N | — |
 | Q09 | ENGINEERING stress | 365天/1000摆放与>180MB独立图片归档；另外1000张不同素材滚动/检索/备份，记录内存、耗时、取消与损坏恢复 | 已有两个规模fixture仅覆盖前两项；新增独立素材压力与异常，保留摘要 | S/P/U | P | B0部分覆盖 |
 | Q10 | M-D | VoiceOver语义/替代入口、Reduce Motion、44pt主控、对比度、长文字与系统键盘 | 模拟器可测无障碍树/几何；实体 VoiceOver/触感另验 | U/V/D | P | — |
-| Q11 | cross-cutting | 最低iOS17、无非授权SDK/云传输、不破坏已认可路径；真实原生构建、回归全部通过 | 最低版本兼容/代码检查；全套CI和产物，新增测试覆盖正常与异常 | S/C/U | P | — |
+| Q11 | cross-cutting | 最低iOS17、无非授权SDK/云传输、不破坏已认可路径；真实原生构建、回归全部通过 | 最低版本兼容/代码检查；全套CI和产物，新增测试覆盖正常与异常 | S/C/U | BLOCKED | E-20261204-16：CI runner 未执行构建步骤 |
 
 ## 6. 最终验收（A）
 
@@ -232,3 +232,10 @@
 ### E-20261204-15 — user device feedback: frameless browsing and compact library controls
 - User confirms local AppIcon/XcodeGen and deep generic SwiftUI stack overflow repairs, successful device launch. Remote HEAD at start remains 8e7c9b2; exact local changes unavailable. Add captureSurface and route type-erasure boundaries on remote without modifying project.yml or storage. Preserve local tested configuration during merge; no claim the remote build has passed device launch.
 - V05/V07/F14/F16: weekly solid horizontal rules, no per-date tile or sticker frame; underline today, transient hover highlight/progress retained; real unframed timeline 1–3 media, no fake text graphic; no collection cell background. Single top-right menu on Stickers for search/filter/select/settings; conditional search and close/reset, same filter/search/select in tray toolbar. Update existing search/reuse UI test to exercise menu, filters, selection, and hidden search state. Retain four-column layout and data. Native CI/visual review pending.
+
+
+### E-20261204-16 — maintenance handoff / P0 launch verification blocked
+- Reviewed branch HEAD `4bd19852ffc6dbaa59b081f87b1bb005c531f2c7`, handoff, acceptance, verification, app entry, store startup, root routing and latest changes. Last successful cumulative simulator run remains [47231598290](https://github.com/EvieHe/moments/actions/runs/47231598290), SHA ef80f6c, 63 unit + 14 UI. It does not validate current code.
+- [47245254898](https://github.com/EvieHe/moments/actions/runs/47245254898) attempt 1 job 144746787711 failed after ~1 second, steps empty; job log returned BlobNotFound. Re-ran failed job for identical SHA; attempt 2 job 144753547167 failed after ~2 seconds, steps empty and log again BlobNotFound. No checkout/XcodeGen/xcodebuild evidence. Root cause of CI failure unknown; do not classify as compilation or test failure. Q11 BLOCKED until a macOS runner executes and produces readable build/test evidence.
+- P0 launch: remote already contains partial AnyView route boundaries, active vector icon assets excluded by project.yml, and persisted legacy photo notebook three-relaunch UI regression (not yet executed at this SHA). Local successful launch and local AppIcon/XcodeGen/type-depth changes are reported in E-15; exact local diff and symbolicated crash absent. Do not claim the remote launch issue is resolved. No runtime or storage changes made this turn; no row closed.
+- Recovery gate: obtain local known-good diff or symbolicated .ips; preserve bundle identifier, application support directory and notebook/media; never delete app or reset data to hide failure. Compare local fixes against HEAD, isolate any necessary runtime change from visual changes, build/test current source and exercise clean launch plus over-install with existing notebook, three cold relaunches and normal navigation. Only reintroduce icon assets independently after P0 passes. Keep all existing acceptance IDs and design direction.
