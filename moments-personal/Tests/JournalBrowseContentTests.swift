@@ -22,6 +22,19 @@ final class JournalBrowseContentTests: XCTestCase {
         XCTAssertTrue(JournalBrowseContent.timelineMedia(page).isEmpty)
     }
 
+    func testResponsiveCoverAndBrowseCardSuppression() {
+        for width in [320.0, 375, 390, 430] {
+            let viewport = CGSize(width: width, height: 600)
+            let cover = JournalBrowseContent.coverSize(viewport)
+            XCTAssertEqual(cover.width, width - 40, accuracy: 0.001)
+            XCTAssertEqual(cover.height, 584, accuracy: 0.001)
+        }
+        var layer = PersonalLayer(sticker: "coffee", at: .center)
+        layer.edge = .card
+        XCTAssertEqual(JournalBrowseContent.browseEdge(layer), .white)
+        XCTAssertEqual(layer.displayEdge, .card)
+    }
+
     @MainActor
     func testCoverFitsAllAuthoredObjectsAcrossExpandedBoardWithoutChangingCoordinates() {
         var page = PersonalPage()

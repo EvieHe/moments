@@ -19,9 +19,32 @@ struct MomentIcon: View {
         return name
     }
     var body: some View {
-        Image(systemName: Self.fallbackSymbol(name))
-            .renderingMode(.template).resizable().scaledToFit()
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        Group {
+            if name == "square.grid.2x2" {
+                // Original peeled sticker silhouette; not an asset-catalog dependency.
+                Canvas { context, bounds in
+                    let k = min(bounds.width, bounds.height) / 24
+                    var outline = Path()
+                    outline.move(to: CGPoint(x: 17*k, y: 3*k))
+                    outline.addQuadCurve(to: CGPoint(x: 3*k, y: 13*k), control: CGPoint(x: 4*k, y: 1*k))
+                    outline.addQuadCurve(to: CGPoint(x: 11*k, y: 21*k), control: CGPoint(x: 3*k, y: 21*k))
+                    outline.addQuadCurve(to: CGPoint(x: 21*k, y: 11*k), control: CGPoint(x: 17*k, y: 20*k))
+                    outline.addQuadCurve(to: CGPoint(x: 17*k, y: 3*k), control: CGPoint(x: 23*k, y: 5*k))
+                    outline.closeSubpath()
+                    if selected { context.fill(outline, with: .color(Color.primary.opacity(0.10))) }
+                    context.stroke(outline, with: .foreground, style: StrokeStyle(lineWidth: 1.7*k, lineCap: .round, lineJoin: .round))
+                    var peel = Path()
+                    peel.move(to: CGPoint(x: 11*k, y: 21*k))
+                    peel.addQuadCurve(to: CGPoint(x: 21*k, y: 11*k), control: CGPoint(x: 11*k, y: 11*k))
+                    context.stroke(peel, with: .foreground, style: StrokeStyle(lineWidth: 1.7*k, lineCap: .round))
+                }
+            } else {
+                Image(systemName: Self.fallbackSymbol(name))
+                    .font(.system(size: size * 0.88, weight: selected ? .semibold : .regular, design: .rounded))
+                    .imageScale(.medium)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

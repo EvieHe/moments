@@ -26,6 +26,16 @@ enum JournalBrowseContent {
         return result
     }
 
+    static func coverSize(_ viewport: CGSize) -> CGSize {
+        CGSize(width: max(1, viewport.width - 40), height: max(1, viewport.height - 16))
+    }
+
+    // Browse is a different projection from the actual paper: card edges are
+    // intentionally suppressed here, never rewritten on the saved layer.
+    static func browseEdge(_ item: PersonalLayer) -> StickerEdge {
+        item.displayEdge == .card ? .white : item.displayEdge
+    }
+
     static func coverBoard(_ page: PersonalPage, available: CGSize) -> PaperBoardGeometry {
         let extent = PaperBoardGeometry.extent(page.items)
         let unit = min(1, max(0.000001, min(available.width / max(1, extent.width),
@@ -44,7 +54,7 @@ struct CalendarWeekRules: View {
                 lines.move(to: CGPoint(x: 0, y: y))
                 lines.addLine(to: CGPoint(x: size.width, y: y))
             }
-            context.stroke(lines, with: .color(ink.opacity(0.23)), lineWidth: 0.6)
+            context.stroke(lines, with: .color(ink.opacity(0.38)), lineWidth: 0.85)
         }
     }
 }
@@ -61,19 +71,19 @@ struct JournalDayMark: View {
             if let item = JournalBrowseContent.calendarMark(page) {
                 JournalThumbnail(store: store, key: item.sticker, tier: .small, showProgress: false) { image in
                     if item.isSticker {
-                        PersonalCutout(image: image, whiteEdge: item.whiteEdge, edge: item.displayEdge,
+                        PersonalCutout(image: image, whiteEdge: item.whiteEdge, edge: JournalBrowseContent.browseEdge(item),
                                        width: min(1.4, item.displayEdgeWidth), hasShadow: false)
                     } else {
                         Image(uiImage: image).resizable().scaledToFit()
                     }
-                }.frame(width: 28, height: 25)
+                }.frame(width: 38, height: 34)
             } else if draft {
                 Circle().strokeBorder(theme.ink, lineWidth: 1).frame(width: 6, height: 6)
             } else {
                 Circle().fill(theme.ink).frame(width: 4, height: 4)
             }
         }
-        .frame(width: 30, height: 27)
+        .frame(width: 40, height: 37)
         .overlay(alignment: .bottomTrailing) {
             if draft && JournalBrowseContent.calendarMark(page) != nil {
                 Circle().strokeBorder(theme.ink, lineWidth: 0.8).frame(width: 5, height: 5)
@@ -91,29 +101,29 @@ struct JournalMomentArt: View {
 
     var body: some View {
         let media = JournalBrowseContent.timelineMedia(page)
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            if media.isEmpty {
-                // Real text is already displayed beside the timeline axis.
-                // No fake lines, paper tile or empty decorative frame.
+        GeometryReader { geometry in
+            let factor = min(geometry.size.width / 112, geometry.size.height / 88)
+            ZStack(alignment: .topLeading) {
                 Color.clear
-            } else {
                 ForEach(Array(media.enumerated()), id: \.element.id) { index, item in
-                    let slot = slot(index, count: media.count)
+                    let base = slot(index, count: media.count)
+                    let slot = CGRect(x: base.minX * factor, y: base.minY * factor,
+                                      width: base.width * factor, height: base.height * factor)
                     JournalThumbnail(store: store, key: item.sticker, tier: .medium, showProgress: false) { image in
-                        let aspect = Double(image.size.width / max(1, image.size.height))
-                        let logical = item.logicalSize(aspect: aspect)
-                        let unit = min(slot.width / max(1, logical.width), slot.height / max(1, logical.height))
-                        PaperObjectArt(layer: item, image: image, unit: unit)
-                            .frame(width: logical.width * unit, height: logical.height * unit)
+                        if item.isSticker {
+                            PersonalCutout(image: image, edge: JournalBrowseContent.browseEdge(item),
+                                           width: min(1.5, item.displayEdgeWidth), hasShadow: false)
+                        } else {
+                            Image(uiImage: image).resizable().scaledToFit()
+                        }
                     }
                     .frame(width: slot.width, height: slot.height)
-                    .rotationEffect(.degrees(media.count == 1 ? 0 : index == 0 ? -5 : index == 1 ? 5 : -3))
                     .position(x: slot.midX, y: slot.midY)
                 }
             }
+            .frame(width: 112 * factor, height: 88 * factor)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 112, height: 88)
         .accessibilityHidden(true)
     }
 

@@ -80,12 +80,13 @@ struct JournalCoverPreview: View {
         GeometryReader { geometry in
             let scale = geometry.size.width / 390
             let visibleHeight = geometry.size.height / max(0.01, scale)
-            let extent = PaperBoardGeometry.extent(page.items)
-            let board = PaperBoardGeometry(extent: extent, unit: 340 / max(1, extent.width))
+            let available = CGSize(width: 340, height: max(1, visibleHeight - 125))
+            let board = JournalBrowseContent.coverBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalPaperHeader(day: day, theme: theme, finish: page.finish)
-                JournalStaticCanvas(page: page, board: board, visibleHeight: min(board.size.height, visibleHeight),
+                JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
                                     store: store)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
             .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
             .frame(width: 390, height: visibleHeight, alignment: .topLeading)

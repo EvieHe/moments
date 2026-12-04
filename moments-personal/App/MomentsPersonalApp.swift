@@ -86,14 +86,14 @@ struct PersonalPaper: View {
             if finish != .frosted {
                 Canvas { context, size in
                     var specks = Path()
-                    let count = finish == .fine ? 1600 : 2800
+                    let count = finish == .fine ? 950 : 1750
                     for index in 0..<count {
                         let x = Double((index * 7919 + 13) % 2039) / 2039 * size.width
                         let y = Double((index * 1433 + 97) % 2089) / 2089 * size.height
-                        let width = index.isMultiple(of: 5) ? 1.1 : 0.55
+                        let width = index.isMultiple(of: 5) ? 0.85 : 0.42
                         specks.addEllipse(in: CGRect(x: x, y: y, width: width, height: 0.65))
                     }
-                    context.fill(specks, with: .color(theme.ink.opacity(finish == .fine ? 0.09 : 0.19)))
+                    context.fill(specks, with: .color(theme.ink.opacity(finish == .fine ? 0.055 : 0.12)))
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

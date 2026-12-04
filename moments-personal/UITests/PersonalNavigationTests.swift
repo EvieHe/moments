@@ -51,7 +51,7 @@ final class PersonalNavigationTests: XCTestCase {
         }
         day.tap()
         verifyEditor()
-        let timeline = app.segmentedControls.buttons["Timeline"].firstMatch
+        let timeline = app.buttons["Timeline"].firstMatch
         XCTAssertTrue(timeline.waitForExistence(timeout: 5)); timeline.tap()
         let row = app.buttons["timeline-\(fixture.day)"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -61,6 +61,13 @@ final class PersonalNavigationTests: XCTestCase {
         let cover = app.buttons["cover-\(fixture.day)"]
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).count, 1)
+        XCTAssertGreaterThan(cover.frame.width, app.frame.width * 0.84)
+        XCTAssertGreaterThan(cover.frame.height, app.frame.height * 0.50)
+        let tabs = ["Time", "Journals", "Stickers"].map { app.buttons["tab-\($0)"].frame }
+        XCTAssertEqual(tabs[0].width, tabs[1].width, accuracy: 2)
+        XCTAssertEqual(tabs[1].width, tabs[2].width, accuracy: 2)
+        XCTAssertEqual(tabs[1].midX, app.frame.midX, accuracy: 3)
+        XCTAssertLessThan(app.buttons["write-today"].frame.maxY, tabs[2].minY + 1)
         captureScreenshot(app, name: "Mixed-journal-cover")
         cover.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))

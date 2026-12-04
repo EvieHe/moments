@@ -526,7 +526,7 @@ struct PersonalRoot: View {
                         libraryOptions(includeSettings: true)
                     } else {
                         tool("magnifyingglass", "Search journals") { searchText = ""; searchOpen = true }
-                        Button { settings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
+                        Button { settings = true } label: { MomentIcon("slider.horizontal.3", size: 20).frame(width: 44, height: 44) }
                             .accessibilityLabel("Settings")
                     }
                 }
@@ -548,41 +548,48 @@ struct PersonalRoot: View {
     }
 
     private var navigation: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 2) {
+        VStack(spacing: 6) {
+            HStack {
+                Spacer()
+                Button { open(PersonalDay.today, edit: true) } label: {
+                    MomentIcon("plus", size: 25)
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .background(theme.ink, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Write today")
+                .accessibilityIdentifier("write-today")
+            }
+            .padding(.horizontal, 22)
+            HStack(spacing: 0) {
                 ForEach(Tab.allCases, id: \.self) { item in
                     Button {
                         withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
                     } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: item.icon).font(.system(size: 17))
-                            Text(item.rawValue).font(.caption2)
+                        VStack(spacing: 5) {
+                            MomentIcon(item.icon, selected: tab == item, size: 22)
+                            Text(item.rawValue).font(.system(size: 10, weight: tab == item ? .semibold : .regular))
+                            Capsule().fill(tab == item ? theme.ink : .clear).frame(width: 13, height: 2)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(tab == item ? theme.tint : Color.clear, in: Capsule())
+                        .foregroundStyle(tab == item ? theme.ink : Color.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityAddTraits(tab == item ? .isSelected : [])
                     .accessibilityIdentifier("tab-\(item.rawValue)")
                 }
             }
-            .padding(3)
-            .background(ivory, in: Capsule())
-            .overlay(Capsule().strokeBorder(.black.opacity(0.06)))
-            Button { open(PersonalDay.today, edit: true) } label: {
-                Image(systemName: "plus").font(.system(size: 23, weight: .medium))
-                    .foregroundStyle(.white).frame(width: 49, height: 49)
-                    .background(theme.ink, in: Circle())
-            }
-            .accessibilityLabel("Write today")
-            .accessibilityIdentifier("write-today")
+            .padding(.horizontal, 12)
         }
-        .padding(.horizontal, 16).padding(.vertical, 5)
+        .padding(.bottom, 3)
         .background(ivory.ignoresSafeArea(edges: .bottom))
     }
 
     private func heading<Accessory: View>(_ name: String, @ViewBuilder accessory: () -> Accessory) -> some View {
         HStack {
-            Text(name).font(.system(size: 34, weight: .semibold, design: .serif))
+            Text(name).font(.system(size: 32, weight: .medium, design: .serif))
             Spacer()
             accessory()
         }
@@ -591,11 +598,11 @@ struct PersonalRoot: View {
 
     private var time: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Time view", selection: $timeline) {
-                Text("Calendar").tag(false)
-                Text("Timeline").tag(true)
+            HStack(spacing: 25) {
+                timeTab("Calendar", value: false)
+                timeTab("Timeline", value: true)
+                Spacer(minLength: 0)
             }
-            .pickerStyle(.segmented)
             .padding(.horizontal, 22)
             if timeline {
                 ScrollView {
@@ -617,19 +624,45 @@ struct PersonalRoot: View {
         }
     }
 
+    private func timeTab(_ title: String, value: Bool) -> some View {
+        Button {
+            withAnimation(JournalMotion.local(reduced: reduceMotion)) { timeline = value }
+        } label: {
+            VStack(spacing: 6) {
+                Text(title).font(.system(size: 15, weight: timeline == value ? .medium : .regular))
+                Capsule().fill(timeline == value ? theme.ink : .clear).frame(height: 1.5)
+            }
+            .foregroundStyle(timeline == value ? theme.ink : Color.secondary)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(timeline == value ? .isSelected : [])
+    }
+
     private var orderedDays: [String] { store.visibleDays }
 
     private func timelineRow(_ day: String, reversed: Bool) -> some View {
-        Button { open(day) } label: {
+        let page = store.displayPage(day)
+        let hasArt = !JournalBrowseContent.timelineMedia(page).isEmpty
+        let note = page.allText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Button { open(day) } label: {
             HStack(spacing: 12) {
-                if !reversed { timelineArt(day) }
-                if reversed { dateCaption(day, alignment: .trailing) }
-                Rectangle().fill(theme.ink.opacity(0.24)).frame(width: 1)
-                    .overlay { Circle().fill(theme.ink).frame(width: 6, height: 6) }
-                if reversed { timelineArt(day) }
-                if !reversed { dateCaption(day, alignment: .leading) }
+                if !reversed {
+                    if hasArt { timelineArt(day) }
+                    else { timelineNote(note, alignment: .trailing) }
+                }
+                if reversed { dateCaption(day, note: hasArt ? note : "", alignment: .trailing) }
+                Rectangle().fill(theme.ink.opacity(0.28)).frame(width: 1)
+                    .overlay { Circle().fill(theme.ink).frame(width: 5, height: 5) }
+                if reversed {
+                    if hasArt { timelineArt(day) }
+                    else { timelineNote(note, alignment: .leading) }
+                }
+                if !reversed { dateCaption(day, note: hasArt ? note : "", alignment: .leading) }
             }
-            .frame(height: 110)
+            .frame(minHeight: hasArt ? 126 : 76)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -639,12 +672,20 @@ struct PersonalRoot: View {
     private func timelineArt(_ day: String) -> some View {
         JournalMomentArt(page: store.displayPage(day), theme: theme, store: store)
             .frame(maxWidth: .infinity)
+            .frame(height: 112)
     }
 
-    private func dateCaption(_ day: String, alignment: HorizontalAlignment) -> some View {
+    private func timelineNote(_ note: String, alignment: HorizontalAlignment) -> some View {
+        Text(note).font(.system(.callout, design: .serif))
+            .lineLimit(3)
+            .multilineTextAlignment(alignment == .leading ? .leading : .trailing)
+            .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
+    }
+
+    private func dateCaption(_ day: String, note: String, alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 5) {
             Text(PersonalDay.label(day)).font(.caption).foregroundStyle(theme.ink)
-            Text(pageTitle(day)).font(.system(.callout, design: .serif).weight(.semibold)).lineLimit(2)
+            if !note.isEmpty { timelineNote(note, alignment: alignment) }
         }
         .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
     }
@@ -672,9 +713,9 @@ struct PersonalRoot: View {
                         .disabled(target)
                         .accessibilityLabel("Go to month")
                         Spacer()
-                        Button { shiftMonth(-1, target: target) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 38) }
+                        Button { shiftMonth(-1, target: target) } label: { MomentIcon("chevron.left", size: 19).frame(width: 44, height: 44) }
                             .accessibilityLabel("Previous month")
-                        Button { shiftMonth(1, target: target) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 38) }
+                        Button { shiftMonth(1, target: target) } label: { MomentIcon("chevron.right", size: 19).frame(width: 44, height: 44) }
                             .accessibilityLabel("Next month")
                     }
                     calendarGrid(displayedMonth, target: target)
@@ -697,7 +738,9 @@ struct PersonalRoot: View {
                             capture.selectDate(PersonalDay.today)
                         } else { month = .now }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.plain)
+                    .font(.callout.weight(.medium))
+                    .frame(minHeight: 44)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .padding(.horizontal, 20).padding(.vertical, 10)
@@ -717,7 +760,7 @@ struct PersonalRoot: View {
             LazyVGrid(columns: columns, spacing: 0) {
                 ForEach(Array(calendarCells(for: date).enumerated()), id: \.offset) { _, value in
                     if let value { dayCell(PersonalDay.key(value), target: target) }
-                    else { Color.clear.frame(height: 49) }
+                    else { Color.clear.frame(height: 61) }
                 }
             }
             .overlay {
@@ -758,10 +801,10 @@ struct PersonalRoot: View {
                 if hasContent {
                     JournalDayMark(page: page, theme: theme, store: store, draft: store.notebook.drafts[day] != nil)
                 } else {
-                    Color.clear.frame(width: 30, height: 27)
+                    Color.clear.frame(width: 40, height: 37)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 49, maxHeight: 49)
+            .frame(maxWidth: .infinity, minHeight: 61, maxHeight: 61)
             .background(hovering ? theme.tint.opacity(0.65) : Color.clear)
             .overlay(alignment: .bottom) {
                 if hovering {
@@ -796,33 +839,38 @@ struct PersonalRoot: View {
         Group {
             if orderedDays.isEmpty { empty("No journals yet", icon: "book.closed") }
             else {
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 13) {
-                        ForEach(orderedDays, id: \.self) { day in
-                            Button { openCover(day) } label: {
-                                JournalCoverPreview(day: day, page: store.displayPage(day), theme: theme, store: store)
-                                    .frame(width: 267, height: 358)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 6).strokeBorder(theme.ink.opacity(0.14), lineWidth: 0.7)
-                                    }
-                                    .shadow(color: .black.opacity(0.07), radius: 4, x: 0, y: 2)
+                GeometryReader { geometry in
+                    let size = JournalBrowseContent.coverSize(geometry.size)
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: 12) {
+                            ForEach(orderedDays, id: \.self) { day in
+                                journalCover(day, size: size)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(PersonalDay.label(day) + ", " + pageTitle(day))
-                            .accessibilityIdentifier("cover-\(day)")
-                            .personalRegion(.cover(day))
                         }
+                        .scrollTargetLayout()
+                        .padding(.horizontal, 20).padding(.vertical, 8)
                     }
-                    .scrollTargetLayout().padding(.horizontal, 22).padding(.vertical, 17)
+                    .scrollTargetBehavior(.viewAligned)
+                    .scrollPosition(id: $currentCover)
+                    .scrollIndicators(.hidden)
+                    .personalRegion(.coverViewport)
                 }
-                .scrollTargetBehavior(.viewAligned)
-                .scrollPosition(id: $currentCover)
-                .scrollIndicators(.hidden)
-                .personalRegion(.coverViewport)
-                Spacer()
             }
         }
+    }
+
+    private func journalCover(_ day: String, size: CGSize) -> some View {
+        Button { openCover(day) } label: {
+            JournalCoverPreview(day: day, page: store.displayPage(day), theme: theme, store: store)
+                .frame(width: size.width, height: size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(theme.ink.opacity(0.10), lineWidth: 0.6) }
+                .shadow(color: .black.opacity(0.045), radius: 4, y: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(PersonalDay.label(day) + ", " + pageTitle(day))
+        .accessibilityIdentifier("cover-\(day)")
+        .personalRegion(.cover(day))
     }
 
     private func libraryOptions(includeSettings: Bool) -> some View {
@@ -853,8 +901,7 @@ struct PersonalRoot: View {
                 Button { settings = true } label: { Label("Settings", systemImage: "gearshape") }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 20, weight: .medium))
+            MomentIcon("ellipsis", size: 21)
                 .frame(width: 44, height: 44)
                 .overlay(alignment: .topTrailing) {
                     if recentOnly || !libraryQuery.isEmpty || selectingLibrary {
@@ -931,7 +978,7 @@ struct PersonalRoot: View {
                                     Color.clear.aspectRatio(1, contentMode: .fit)
                                         .overlay {
                                             JournalThumbnail(store: store, key: item.id, tier: .small) { image in
-                                                PersonalCutout(image: image).padding(10)
+                                                PersonalCutout(image: image, edge: .white, width: 1.4, hasShadow: false).padding(5)
                                             }
                                         }
                                         .overlay(alignment: .topTrailing) {
@@ -1013,10 +1060,8 @@ struct PersonalRoot: View {
 
     private func empty(_ title: String, icon: String, create: Bool = true) -> some View {
         VStack(spacing: 15) {
-            Image(systemName: icon).font(.system(size: 26, weight: .light)).foregroundStyle(theme.ink)
-                .accessibilityHidden(true)
-            Text(title).font(.system(.headline, design: .serif))
-            if create { Button("Write today") { open(PersonalDay.today, edit: true) }.buttonStyle(.bordered) }
+            Text(title).font(.system(.callout, design: .serif)).foregroundStyle(.secondary)
+            // Home always exposes the independent Write today action.
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
@@ -1067,7 +1112,7 @@ struct PersonalRoot: View {
                                 Button("Export image") { exportJournal(day, pdf: false) }
                                 Button("Export PDF") { exportJournal(day, pdf: true) }
                                 Button("Delete journal", role: .destructive) { deleteDay = day }
-                            } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+                            } label: { MomentIcon("ellipsis", size: 20).frame(width: 44, height: 44) }
                             .accessibilityLabel("Journal actions")
                         }
                     }
@@ -1370,7 +1415,7 @@ struct PersonalRoot: View {
     private func primaryField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
         let unit = board.unit
         let logical = layer.logicalSize()
-        return TextField("What do you want to remember?", text: Binding(
+        return TextField("Write here", text: Binding(
             get: { store.text(day) },
             set: { value in perform { try store.draft(value, day: day) } }
         ), axis: .vertical)
@@ -1731,7 +1776,7 @@ struct PersonalRoot: View {
                     }
                     Button("Copy to another day") { transferMoving = false; transferDate = .now; transferOpen = true }
                     Button("Move to another day") { transferMoving = true; transferDate = .now; transferOpen = true }
-                } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+                } label: { MomentIcon("ellipsis", size: 20).frame(width: 44, height: 44) }
                 .accessibilityLabel("More sticker actions")
                 tool("checkmark", "Deselect") { selection = nil }
             } else if capture.selectingPlacement {
@@ -1793,12 +1838,13 @@ struct PersonalRoot: View {
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(.regularMaterial, in: Capsule())
+        .background(ivory)
+        .overlay(alignment: .top) { Rectangle().fill(theme.ink.opacity(0.12)).frame(height: 0.5) }
         .padding(.bottom, 7)
     }
 
     private func tool(_ image: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: image).frame(width: 44, height: 44) }.accessibilityLabel(label)
+        Button(action: action) { MomentIcon(image, size: 20).frame(width: 44, height: 44) }.accessibilityLabel(label)
     }
 
     private var photo: some View {
@@ -1898,8 +1944,9 @@ struct PersonalRoot: View {
             ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let image = store.image(sticker.id) {
-                    PersonalCutout(image: image).frame(maxWidth: .infinity).frame(height: 210)
-                        .padding().background(theme.tint.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
+                    PersonalCutout(image: image, edge: .white, width: 2, hasShadow: false)
+                        .frame(maxWidth: .infinity).frame(height: 280)
+                        .padding(.vertical, 12)
                 }
                 Text(sticker.created.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(PersonalDay.displayLocale)))
                     .font(.caption).foregroundStyle(.secondary)
