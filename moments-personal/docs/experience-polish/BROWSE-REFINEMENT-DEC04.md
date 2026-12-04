@@ -10,3 +10,7 @@ Browse date cells use #EFEEEA at 55% opacity over the white calendar panel (appr
 
 ### Calendar gesture correction
 Browse dates activate on taps only, not drag release. Horizontal drag state tracks movement from 10pt; month commit threshold remains 65pt with directional ratio. No post-swipe lockout. Target placement gestures and approved appearance unchanged.
+
+
+### Collection reuse
+The editor tray shares the collection-chip rendering with the library but owns its own selected category, search and recent filter. The main library is the management surface; the tray is a placement surface. Existing direct tap and continuous drag retained. Recent and All in collection are scope-local filters; no-match filters can be cleared.

@@ -316,6 +316,26 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter() throws {
+        let id = UUID()
+        let app = app(run: UUID().uuidString, backup: try stickerBackup(collectionID: id))
+        openLibrary(app, section: "Stickers")
+        app.buttons["library-options"].tap()
+        app.buttons["Recently used"].tap()
+        XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout: 5))
+        app.buttons["write-today"].tap()
+        app.buttons["Choose from stickers"].tap()
+        let category = app.buttons["tray-category-\(id.uuidString)"]
+        XCTAssertTrue(category.waitForExistence(timeout: 5))
+        category.tap()
+        let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        app.buttons["journal-back"].tap()
+        XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testEditorCollectionTapPlacesAndSelectsWithoutDateSelection() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
         XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 5))
@@ -726,19 +746,23 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func stickerBackup() throws -> Data {
+    private func stickerBackup(collectionID: UUID? = nil) throws -> Data {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 28, height: 22)).image { context in
             UIColor.brown.setFill()
             context.cgContext.fillEllipse(in: CGRect(x: 2, y: 2, width: 24, height: 18))
         }
         let bytes = try XCTUnwrap(image.pngData())
         let key = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-        let sticker: [String: Any] = [
+        var sticker: [String: Any] = [
             "id": key, "day": "2024-10-05", "created": 1000
         ]
-        let notebook: [String: Any] = [
+        if let collectionID { sticker["collectionID"] = collectionID.uuidString }
+        var notebook: [String: Any] = [
             "pages": [:], "drafts": [:], "theme": "Coffee", "stickers": [key: sticker]
         ]
+        if let collectionID {
+            notebook["stickerCollections"] = [["id": collectionID.uuidString, "name": "Cafe"]]
+        }
         return try JSONSerialization.data(withJSONObject: [
             "version": 1, "notebook": notebook, "media": [key: bytes.base64EncodedString()]
         ])

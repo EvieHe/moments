@@ -290,3 +290,7 @@
 
 ### UX-P0-08 — calendar swipe must not open a date
 User-reported regression. Ordinary date cells use explicit tap-only primitive button style, separate from target placement buttons; drag state suppresses date activation, and visible-month/route checks reject stale date actions. Existing month threshold and visual layout unchanged. Added gesture-state and repeated swipe/short drag/normal tap regression cases. Source implementation complete; device acceptance pending user. No cooldown or change to persisted data.
+
+
+### UX-P0-06 — collection reuse in editor
+Reused existing horizontal collection tabs in the sticker tray, keeping independent category, query, recent filter, focus and scroll state. Tray tap, hold-to-drag, batch add and create flows unchanged. Main library keeps collection management. Clear filters is available on no-match states, and All/Recently used no longer silently resets the selected category. Added regression fixture for a named collection with independent home/tray recent states. Static source implementation; device acceptance by user.
