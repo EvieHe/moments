@@ -302,3 +302,7 @@ P1-16: empty named collection offers Add stickers, existing collection menu offe
 
 ### UX-P1-19 / P1-20 — adaptive drawer artwork and direct source viewing
 Keep continuous ivory background and generous whitespace. Subject fitting responds to wide/tall aspect ratio, with subtle alpha-contour contact shadow; preview and export share artwork geometry. Tapping actual source image opens the existing reading viewer; no extra visible control or export overlay. Regression fixture covers read-only source preview, returning to the same drawer, then back to library. Device acceptance pending.
+
+
+### UX third batch — direct text and append feedback
+P1-01: existing primary-note behavior remains; subsequent independent text is created directly on paper using the existing inline edit/auto-save/undo transaction. Empty provisional objects are not saved. Style editing remains separate. P1-03: single/multi photo append requests end-of-paper reveal and reports duplicate/no-op imports honestly. Existing import data/order unchanged. P1-04 partial: selected-state Deselect is pinned outside the scrollable tools; source thumbnail stays in its existing trailing slot; no actions removed or visual restyle. Regression cases updated for direct text/undo/restart and blank note. Device acceptance pending; precise reveal and keyboard scroll interaction still need checking.

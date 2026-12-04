@@ -406,6 +406,31 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testBlankSecondaryTextDoesNotCreateAStoredObject() {
+        let run = UUID().uuidString
+        let first = app(run: run)
+        first.buttons["write-today"].tap()
+        let field = first.descendants(matching: .any)["journal-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("Only note")
+        first.buttons["journal-done"].tap()
+        first.buttons["Edit journal"].tap()
+        first.buttons["Write text"].tap()
+        let extra = first.descendants(matching: .any)["inline-object-text"].firstMatch
+        XCTAssertTrue(extra.waitForExistence(timeout: 5))
+        first.buttons["Done editing text"].tap()
+        XCTAssertFalse(extra.exists)
+        first.buttons["journal-done"].tap()
+        first.terminate()
+        let reopened = app(run: run)
+        reopened.buttons["write-today"].tap()
+        XCTAssertTrue(reopened.descendants(matching: .any)["journal-text"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(reopened.descendants(matching: .any)["inline-object-text"].exists)
+        reopened.buttons["journal-done"].tap()
+        XCTAssertTrue(reopened.staticTexts["Only note"].exists)
+    }
+
+    @MainActor
     func testAddIndependentTextUndoRedoAndRestart() {
         let run = UUID().uuidString
         let first = app(run: run)
@@ -419,10 +444,10 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(first.staticTexts["First line of the day"].waitForExistence(timeout: 5))
         first.buttons["Edit journal"].tap()
         first.buttons["Write text"].tap()
-        let extra = first.descendants(matching: .any)["object-text"].firstMatch
+        let extra = first.descendants(matching: .any)["inline-object-text"].firstMatch
         XCTAssertTrue(extra.waitForExistence(timeout: 5))
         extra.tap(); extra.typeText("Second note")
-        first.buttons["Apply"].tap()
+        first.buttons["Done editing text"].tap()
         XCTAssertTrue(first.buttons["Undo edit"].waitForExistence(timeout: 5))
         first.buttons["Undo edit"].tap()
         XCTAssertFalse(first.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Second note")).firstMatch.exists)
@@ -452,10 +477,10 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["journal-done"].tap()
         app.buttons["Edit journal"].tap()
         app.buttons["Write text"].tap()
-        let extra = app.descendants(matching: .any)["object-text"].firstMatch
+        let extra = app.descendants(matching: .any)["inline-object-text"].firstMatch
         XCTAssertTrue(extra.waitForExistence(timeout: 5))
         extra.tap(); extra.typeText("Second")
-        app.buttons["Apply"].tap()
+        app.buttons["Done editing text"].tap()
         let edit = app.buttons["Edit text on paper"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5)); edit.tap()
         let inline = app.descendants(matching: .any)["inline-object-text"].firstMatch

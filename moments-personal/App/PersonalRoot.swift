@@ -33,6 +33,7 @@ struct PersonalRoot: View {
     @State private var inlineText: PersonalLayer?
     @State private var inlineDraft = ""
     @State private var inlineIndex = 0
+    @State private var revealPaperEnd = UUID()
     @State private var stylePreview: PersonalLayer?
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
@@ -103,7 +104,6 @@ struct PersonalRoot: View {
     @State private var stickerStyle = false
     @State private var objectStyle = false
     @State private var objectStyleDetent: PresentationDetent = .large
-    @State private var creatingText = false
     @State private var replacementID: UUID?
     @State private var searchOpen = false
     @State private var searchText = ""
@@ -475,16 +475,7 @@ struct PersonalRoot: View {
          .sheet(isPresented: $subjectMenu) { subjects }
         .sheet(isPresented: $objectStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route {
-                if creatingText {
-                    PaperObjectEditor(layer: PersonalLayer(sticker: "", at: .center, kind: .text),
-                                      image: nil, creating: true) { revised in
-                        perform {
-                            let added = try store.addTextObject(revised, day: day)
-                            selection = added.id
-                        }
-                        creatingText = false; objectStyle = false
-                    } cancel: { creatingText = false; objectStyle = false }
-                } else if let layer = store.displayPage(day).items.first(where: { $0.id == selection }) {
+                if let layer = store.displayPage(day).items.first(where: { $0.id == selection }) {
                     PaperObjectEditor(layer: layer, image: layer.isPhoto ? store.image(layer.sticker) : nil, creating: false) { revised in
                         changeSticker(revised, previous: layer, day: day)
                         stylePreview = nil
@@ -1453,6 +1444,16 @@ struct PersonalRoot: View {
                         .onChange(of: capture.selectingPlacement) { _, selecting in
                             if selecting && capture.source == nil { scroll.scrollTo("sticker-canvas", anchor: .top) }
                         }
+                        .onChange(of: revealPaperEnd) { _, request in
+                            Task { @MainActor in
+                                await Task.yield()
+                                guard revealPaperEnd == request, capture.route == .paper(day),
+                                      capture.held == nil, transformOwner == nil else { return }
+                                // The appended objects use nextPosition; keep the
+                                // original horizontal zoom and reveal the new row.
+                                scroll.scrollTo("paper-content-end", anchor: .bottom)
+                            }
+                        }
                 }
             }
             .personalRegion(.viewport)
@@ -1579,6 +1580,9 @@ struct PersonalRoot: View {
                 }
                 if editing || page.hasContent || capture.held != nil {
                     canvas(day, page: page, board: board).id("sticker-canvas")
+                    Color.clear.frame(height: 1).padding(.top, -12)
+                        .id("paper-content-end")
+                        .accessibilityHidden(true)
                 }
             }
             .frame(width: max(baseWidth, board.size.width), alignment: .leading)
@@ -1729,6 +1733,30 @@ struct PersonalRoot: View {
                 Button("Arrange text") { typing = false; selection = layer.id }
             }
         }
+    }
+
+    /// New secondary notes reuse the existing inline edit transaction. A
+    /// blank provisional note is not persisted until it contains text.
+    private func addTextOnPaper(_ day: String) {
+        guard capture.route == .paper(day), capture.held == nil, finishInline(day) else { return }
+        let page = store.displayPage(day)
+        if page.items.isEmpty {
+            selection = nil
+            typing = true
+            return
+        }
+        typing = false
+        resetTransform()
+        store.closeDraftGroup()
+        var note = PersonalLayer(sticker: "", at: .center, kind: .text)
+        note.primaryNote = false
+        note.content = ""
+        note.at = page.nextPosition(size: note.logicalSize(), topIfEmpty: true)
+        inlineIndex = page.items.count
+        inlineDraft = ""
+        selection = note.id
+        inlineText = note
+        revealPaperEnd = UUID()
     }
 
     private func beginInline(_ layer: PersonalLayer, day: String) {
@@ -2023,7 +2051,7 @@ struct PersonalRoot: View {
                 }
                 } else {
                     tool("slider.horizontal.3", layer.isPhoto ? "Photo style" : "Text style") {
-                        creatingText = false; objectStyleDetent = .large; objectStyle = true
+                        objectStyleDetent = .large; objectStyle = true
                     }
                     if layer.isText && !layer.isPrimary {
                         tool("text.cursor", "Edit text on paper") { beginInline(layer, day: day) }
@@ -2074,14 +2102,12 @@ struct PersonalRoot: View {
                     Button("Move to another day") { transferMoving = true; transferDate = .now; transferOpen = true }
                 } label: { MomentIcon("ellipsis", size: 20).frame(width: 44, height: 44) }
                 .accessibilityLabel("More sticker actions")
-                tool("checkmark", "Deselect") { selection = nil }
             } else if capture.selectingPlacement {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
                 Button("Place in center") { capture.placeInCenter() }.font(.callout.weight(.semibold))
             } else {
                 tool("text.cursor", "Write text") {
-                    if store.displayPage(day).items.isEmpty { typing = true }
-                    else { typing = false; creatingText = true; objectStyle = true }
+                    addTextOnPaper(day)
                 }
                 tool("camera", "Take photo") {
                     typing = false
@@ -2101,6 +2127,10 @@ struct PersonalRoot: View {
             }
             }.fixedSize(horizontal: true, vertical: false)
             }.scrollIndicators(.hidden).frame(height: 44)
+            if inlineText == nil && !capture.selectingPlacement &&
+                page.items.contains(where: { $0.id == selection }) {
+                tool("checkmark", "Deselect") { selection = nil }
+            }
             if !capture.selectingPlacement && inlineText == nil {
                 if let source = capture.source {
                     Button { capture.reopenPhoto() } label: {
@@ -2151,8 +2181,11 @@ struct PersonalRoot: View {
                     perform {
                         let added = try store.keepPhotos([source.data], day: day)
                         capture.closePhoto()
-                        if let item = added.last { selection = item.id }
-                        show("Original photo saved.")
+                        if let item = added.last {
+                            selection = item.id
+                            revealPaperEnd = UUID()
+                            show("Original photo saved.")
+                        } else { show("Photo already in this journal.") }
                     }
                 }
                 .font(.caption.weight(.semibold))
@@ -2685,8 +2718,11 @@ struct PersonalRoot: View {
                 else if photos.count == 1 { openPhoto(first, day: day) }
                 else {
                     let added = try store.keepPhotos(photos, day: day)
-                    selection = added.last?.id
-                    show("Photos added.")
+                    if let item = added.last {
+                        selection = item.id
+                        revealPaperEnd = UUID()
+                        show("Photos added.")
+                    } else { show("Photos already in this journal.") }
                 }
             } catch { show("Could not open these photos.") }
         }

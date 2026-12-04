@@ -19,3 +19,6 @@ The editor tray shares the collection-chip rendering with the library but owns i
 Empty collection → Add stickers → select → commit. Existing filed stickers show their source collection and require explicit move confirmation; Cancel writes nothing. The sticker drawer's View original action is read-only and returns to the drawer; Extract more stickers is the separate existing capture route. While holding a sticker, Other dates receives a soft neutral capsule; existing top geometry and target logic preserved.
 
 Sticker preview: source photograph itself is the read-only viewing control, no extra visible caption or icon. Source-less records have no such control. The shared artwork adapts subject bounding area to aspect ratio, retaining white edge, soft contact shadow and pure background; export omits interaction. Save/Share still export existing composite format.
+
+### Direct editing refinements
+Write text directly on paper for initial and subsequent notes. New secondary note is provisional until content exists, using the same persistent inline transaction and history. New appended photo or note requests scroll to appended content; continuous sticker placement does not use this request. Deselect stays reachable beside the existing source thumbnail while other tools retain horizontal overflow. No new style palette.
