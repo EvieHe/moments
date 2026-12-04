@@ -134,3 +134,51 @@ struct JournalCoverFlight: View, Animatable {
             .accessibilityHidden(true)
     }
 }
+
+
+/// Settings and paper selection are read-only samples of actual notebook
+/// content, using the chosen paper surface rather than inventing a journal.
+@MainActor
+struct JournalPaperSample: View {
+    let day: String?
+    let page: PersonalPage
+    let theme: PaperTheme
+    let finish: PaperFinish
+    let store: PersonalStore
+
+    var body: some View {
+        GeometryReader { geometry in
+            let compact = geometry.size.width < 160
+            let media = JournalBrowseContent.timelineMedia(page)
+            let note = page.allText.trimmingCharacters(in: .whitespacesAndNewlines)
+            HStack(spacing: compact ? 4 : 12) {
+                VStack(alignment: .leading, spacing: compact ? 4 : 8) {
+                    if let day {
+                        Text(PersonalDay.label(day))
+                            .font(.system(size: compact ? 9 : 15, weight: .semibold))
+                            .lineLimit(1)
+                    } else {
+                        Text("Aa").font(.system(size: compact ? 19 : 28, weight: .medium))
+                    }
+                    if !note.isEmpty {
+                        Text(note).font(.system(size: compact ? 8 : 12))
+                            .lineLimit(compact ? 2 : 3)
+                    }
+                    Capsule().fill(theme.tint)
+                        .frame(width: compact ? 18 : 28, height: compact ? 4 : 6)
+                }
+                .foregroundStyle(theme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !media.isEmpty {
+                    JournalMomentArt(page: page, theme: theme, store: store)
+                        .frame(width: geometry.size.width * (compact ? 0.45 : 0.44),
+                               height: geometry.size.height * 0.70)
+                }
+            }
+            .padding(compact ? 8 : 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background { PersonalPaper(theme: theme, finish: finish) }
+        .accessibilityHidden(true)
+    }
+}

@@ -334,3 +334,7 @@ Arrange actions in the existing object menu use directional icons and a clear se
 
 ### UX-P1-06 — consistent style preview and transaction
 Sticker and photo sheets use shared unframed PaperObjectArt preview, logical aspect and rotation fitting; text uses the actual selected font, ink, alignment and width in its existing editor. All use the neutral panel, same Apply/Cancel, live proposal to paper, and drag indicator. Text starts at medium detent, photo crop stays large. A failed style write no longer dismisses the sheet; proposed state remains available for retry or cancel. Existing crop handles, edge options, scale, rotation, typography and history retained. Existing cancel/apply regressions plus shared preview assertion; device acceptance pending.
+
+
+### UX-P2-04 / P2-05 — theme and paper previews
+Settings keeps existing theme/default-paper segmented controls; selected theme preview uses most recent actual journal text/media and chosen default paper (typographic swatch for an empty notebook). Paper chooser samples use the current journal's actual content with each existing finish; live proposal, Apply/Cancel and history unchanged. No persisted data or new theme assets. Device visual acceptance pending.

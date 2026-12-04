@@ -37,3 +37,5 @@ Multi-photo workflow: batch import still auto-arranges and saves; reopen a saved
 Timeline uses an unobtrusive month/year heading, variable single-photo height, shorter single-sticker rows and up to seven lines for text-only entries. Object Arrange section keeps existing four operations with directional icons and boundary disabling, no added tool row.
 
 Style panels share neutral surface and actual artwork renderer. No inset decorative card. Text preview follows alignment and width; existing controls unchanged. Apply failure leaves the sheet open, Cancel/dismiss discard proposals. Sticker/text can remain in medium sheet, photo starts large for crop.
+
+Theme and paper selectors retain their existing controls and options. Preview selected theme with latest journal content, and each paper finish with the current journal; empty journals show a type/ink sample only. Preview is read-only.

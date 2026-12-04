@@ -2604,8 +2604,15 @@ struct PersonalRoot: View {
                             paperPreview = finish
                         } label: {
                             HStack {
-                                PersonalPaper(theme: theme, finish: finish)
-                                    .frame(width: 82, height: 56).clipShape(RoundedRectangle(cornerRadius: 6))
+                                JournalPaperSample(day: day, page: store.displayPage(day), theme: theme,
+                                                   finish: finish, store: store)
+                                    .frame(width: 112, height: 76)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .strokeBorder(browseInk.opacity(0.07), lineWidth: 0.5)
+                                            .allowsHitTesting(false)
+                                    }
                                 Text(finish.rawValue)
                                 Spacer()
                                 if (paperPreview ?? store.displayPage(day).finish) == finish { MomentIcon("checkmark", size: 18) }
@@ -2710,6 +2717,12 @@ struct PersonalRoot: View {
                         ForEach(PaperTheme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    let sampleDay = orderedDays.first
+                    JournalPaperSample(day: sampleDay, page: sampleDay.map { store.displayPage($0) } ?? PersonalPage(),
+                                       theme: theme, finish: store.notebook.defaultFinish ?? .fine, store: store)
+                        .frame(height: 116)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel("Theme preview")
                 }
                 Section("Default paper") {
                     Picker("Paper", selection: Binding(
