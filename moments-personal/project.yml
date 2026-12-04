@@ -15,12 +15,10 @@ targets:
     platform: iOS
     sources:
       - path: App
-        excludes:
-          - MomentIcons.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.moments.personal
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Moments
         INFOPLIST_KEY_NSCameraUsageDescription: Take a photo for your private journal.

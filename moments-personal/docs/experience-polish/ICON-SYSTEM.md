@@ -49,3 +49,7 @@ Open [lightweight demo](iconly-preview.html) locally in the checkout. Native ass
 
 
 **2026-12-04 P0 launch recovery:** design retained, runtime application temporarily disabled/reverted while investigating device signal 11. Do not re-enable before isolated validation and successful over-install launch. No data change.
+
+
+## Active brand and icon system (2026-12-04)
+User authorized completion without waiting for CI. Adopt the existing continuous lowercase m monogram with interrupted final stroke and dot, in warm ivory #FFF8EF on muted rose #A96877. The dot is a small captured moment. [Exact vector artwork](brand-app-icon.svg) and an opaque RGB 1024×1024 PNG are committed. iOS supplies the desktop corner mask; no transparency, gradients or text. AppIcon is explicitly present in the same catalog as the approved Curved/Broken glyphs. The XcodeGen setting explicitly selects AppIcon, resolving the earlier missing-set configuration. Keep the established route AnyView boundaries and no data changes. MomentIcon loads bundled template images through UIImage with system fallback; selected destinations use the matching Bold asset, and ordinary glyphs inherit current theme tint. Existing native menu labels intentionally remain SF Symbols; no new SDK or SVG runtime parser. Asset name tests cover all bundled names. Static PNG generation verified by decoding all pixel bytes; Xcode asset compilation and native aesthetic acceptance are for the user's device pass, not claimed here.

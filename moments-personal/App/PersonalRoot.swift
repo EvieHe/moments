@@ -154,7 +154,7 @@ struct PersonalRoot: View {
         Group {
             if privacyEnabled && !unlocked {
                 VStack(spacing: 20) {
-                    Image(systemName: "lock").font(.system(size: 37, weight: .light))
+                    MomentIcon("brand", size: 54).foregroundStyle(theme.ink)
                     Text("Moments").font(.system(.largeTitle, design: .serif))
                     Button("Unlock") { authenticate(enable: nil) }
                         .buttonStyle(.borderedProminent).disabled(authenticationBusy)
@@ -918,7 +918,7 @@ struct PersonalRoot: View {
 
     private var librarySearchRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            MomentIcon("magnifyingglass", size: 20).foregroundStyle(.secondary)
             TextField("Search name or date", text: $libraryQuery)
                 .textFieldStyle(.plain)
                 .focused($librarySearchFocused)
@@ -984,7 +984,7 @@ struct PersonalRoot: View {
                                             }
                                         }
                                         .overlay(alignment: .topTrailing) {
-                                            if librarySelection.contains(item.id) { Image(systemName: "checkmark.circle.fill").padding(3) }
+                                            if librarySelection.contains(item.id) { MomentIcon("checkmark.circle.fill", size: 19).padding(3) }
                                         }
                                     Text(item.created.formatted(.dateTime.month(.abbreviated).day().locale(PersonalDay.displayLocale)))
                                         .font(.system(size: 10)).foregroundStyle(.secondary)
@@ -1108,7 +1108,7 @@ struct PersonalRoot: View {
                     } else {
                         HStack(spacing: 0) {
                             Button { store.beginHistory(); editing = true } label: {
-                                Image(systemName: "pencil").frame(width: 44, height: 44)
+                                MomentIcon("pencil", size: 20).frame(width: 44, height: 44)
                             }.accessibilityLabel("Edit journal")
                             Menu {
                                 Button("Export image") { exportJournal(day, pdf: false) }
@@ -2036,7 +2036,7 @@ struct PersonalRoot: View {
                     Menu {
                         Button("Take photo") { beginTrayCapture(camera: true) }
                         Button("Photo library") { beginTrayCapture(camera: false) }
-                    } label: { Image(systemName: "plus") }.accessibilityLabel("Create sticker")
+                    } label: { MomentIcon("plus", size: 21) }.accessibilityLabel("Create sticker")
                 }
             }
         }
@@ -2069,7 +2069,7 @@ struct PersonalRoot: View {
                                     .frame(width: 82, height: 56).clipShape(RoundedRectangle(cornerRadius: 6))
                                 Text(finish.rawValue)
                                 Spacer()
-                                if (paperPreview ?? store.displayPage(day).finish) == finish { Image(systemName: "checkmark") }
+                                if (paperPreview ?? store.displayPage(day).finish) == finish { MomentIcon("checkmark", size: 18) }
                             }
                         }.buttonStyle(.plain)
                             .accessibilityIdentifier("paper-\(finish.rawValue)")
@@ -2170,7 +2170,7 @@ struct PersonalRoot: View {
                                 catch { storageMessage = error.localizedDescription }
                             }.disabled(store.hasVisibleContent(day))
                             Spacer()
-                            Button(role: .destructive) { permanentlyDeleteDay = day } label: { Image(systemName: "trash") }
+                            Button(role: .destructive) { permanentlyDeleteDay = day } label: { MomentIcon("trash", size: 20) }
                                 .buttonStyle(.borderless).accessibilityLabel("Permanently delete \(day)")
                         }
                         if store.hasVisibleContent(day) {

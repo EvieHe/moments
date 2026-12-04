@@ -251,3 +251,7 @@
 
 ### E-20261204-19 — visual regression guard and CI evidence
 - Preserve original 49pt cross-date capture cells, scaled marks and target hit region; use larger 61pt rows only for ordinary browsing. This prevents a visual density change from unnecessarily increasing the active target calendar's height. No change to gesture ownership or persistence. Prior visual SHA 8c62f7c [run 47250258260](https://github.com/EvieHe/moments/actions/runs/47250258260) failed before first job step (job 144763872644, ~1s, empty steps). No compilation/test outcome, Q11 remains BLOCKED. Current cumulative SHA requires CI and native review. No row closed.
+
+
+### E-20261204-20 — approved brand and full icon assets
+- V01/V03/V04/V07/V08/Q10/Q11: choose existing continuous m mark as desktop brand, opaque 1024px RGB PNG in AppIcon.appiconset and exact SVG source. Restore approved Curved/Broken and selected glyphs via small UIImage-based MomentIcon with SF fallback; cover custom product controls and keep native menu glyphs native. Configure actual AppIcon instead of an empty name, leave the fixed root type boundaries, bundle ID, local store and capture unchanged. Added catalog-name regression test. PNG encoding checked against decoded original pixels. User owns native installation/visual acceptance; no software or device PASS asserted from static generation. No whole row closed.

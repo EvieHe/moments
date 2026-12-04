@@ -18,3 +18,6 @@ Content first: no decorative enclosing tiles around cutouts in Calendar, Timelin
 Compare blank, mixed, text-only, photo-only, draft and long/signed journal at 320/375/390/430pt, three themes. Check no enclosing frame in browse even when an authored layer uses card, no duplicated date, cover occupies most of usable area, equal nav centers and independent plus, search/filter/selection paths. Existing twenty cover returns and three persisted cold relaunches remain required. Verify current SHA via native CI and actual screenshots; no visual PASS from static code. Physical over-install, continuous extraction and cross-date gesture still require device. Preserve prior accepted flows and data.
 
 **Interaction protection:** the cross-day capture calendar retains the original compact 49pt date cells and reduced artwork size, while regular browsing uses 61pt rows. Do not enlarge the live destination grid at the expense of reachability during a held gesture.
+
+
+**Brand implementation update:** [ICON-SYSTEM.md](ICON-SYSTEM.md) supersedes the temporary icon fallback provision. Use the approved Curved/Broken catalog with an actual AppIcon and a small UIImage-based view. Native system menu controls remain native. Brand and theme are independent; AppIcon rose/ivory is fixed, UI glyphs are tinted by the selected theme.
