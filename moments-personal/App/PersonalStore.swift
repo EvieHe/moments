@@ -392,6 +392,7 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
     var name: String?
     var lastUsed: Date?
     var collectionID: UUID? = nil
+    var sourceFraming: StickerSourceFraming? = nil
 }
 
 struct StickerCollection: Identifiable, Codable, Equatable {
@@ -1083,6 +1084,14 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    func saveStickerSourceFraming(_ key: String, framing: StickerSourceFraming) throws {
+        guard framing.valid else { throw PersonalStorageError.invalid }
+        try write(record: false) {
+            guard $0.stickers[key]?.sourcePhoto != nil else { throw PersonalStorageError.invalid }
+            $0.stickers[key]?.sourceFraming = framing == .initial ? nil : framing
+        }
+    }
+
     func renameSticker(_ key: String, name: String) throws {
         try write {
             guard $0.stickers[key] != nil else { throw PersonalStorageError.invalid }
@@ -1279,7 +1288,7 @@ final class PersonalStore: ObservableObject {
         guard value.pages.keys.allSatisfy({ PersonalDay.date($0) != nil }),
               value.drafts.keys.allSatisfy({ PersonalDay.date($0) != nil }),
               (value.deletedPages ?? [:]).keys.allSatisfy({ PersonalDay.date($0) != nil }),
-              value.stickers.allSatisfy({ $0.key == $0.value.id }),
+              value.stickers.allSatisfy({ $0.key == $0.value.id && ($0.value.sourceFraming?.valid ?? true) && ($0.value.sourceFraming == nil || $0.value.sourcePhoto != nil) }),
               referencedKeys(value).allSatisfy({ $0.count == 64 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } })
         else { throw PersonalStorageError.invalid }
         for page in pages {

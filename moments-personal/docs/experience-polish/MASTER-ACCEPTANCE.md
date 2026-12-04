@@ -350,3 +350,7 @@ Cover activation uses explicit tap recognition, with accessibility activation; n
 
 ### Consolidated user-path tracker
 [UX-REPAIR-TRACKER.md](UX-REPAIR-TRACKER.md) tracks the original 37 tasks plus calendar swipe regression, distinguishing source changes, partial scope, device verification and product decision. No unsupported PASS claims.
+
+
+### Approved sticker share card revision
+Reference: user-approved warm beige sticker hero over a secondary photo, directly touching without white line/gap/interior corner. Width 84% of available screen (max 400pt, height constrained), hero height 0.78×width, photo height 9/16×width, outer radius 0.115×width. Solid #D6B38A, white contour and restrained shadow, dark material backdrop; no controls/text inside composite artwork. Compact three-dot pager; retain Save/Share, close and existing menu outside artwork. Drag/pinch original with aspect-fill and normalized clamped framing, one atomic save when all recognizers end. Single tap opens full original. Optional backwards-compatible sticker metadata included in existing backups; original photo bytes and journal placement untouched. Shared artwork view for preview and export; transparent PNG unchanged. Added geometry, persistence and gesture regression cases. Native visual acceptance remains open.

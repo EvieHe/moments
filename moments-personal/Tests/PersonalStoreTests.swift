@@ -16,6 +16,30 @@ final class PersonalStoreTests: XCTestCase {
         return try XCTUnwrap(image.pngData())
     }
 
+    func testStickerFramingPersistsWithoutMutatingSourceOrJournal() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let day = PersonalDay.today
+        let source = try png(.brown)
+        let placement = try store.place(png(.red), original: source, day: day, at: .center)
+        let key = placement.layer.sticker
+        let before = store.page(day)
+        let framing = StickerSourceFraming(zoom: 1.8, x: -0.35, y: 0.6)
+        try store.saveStickerSourceFraming(key, framing: framing)
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.notebook.stickers[key]?.sourceFraming, framing)
+        XCTAssertEqual(reopened.page(day), before)
+        XCTAssertEqual(reopened.bytes(PersonalStore.digest(source)), source)
+        XCTAssertThrowsError(try reopened.saveStickerSourceFraming(key, framing: .init(zoom: 4)))
+        XCTAssertEqual(reopened.notebook.stickers[key]?.sourceFraming, framing)
+        let target = directory()
+        defer { try? FileManager.default.removeItem(at: target) }
+        let restored = PersonalStore(root: target)
+        try restored.restore(reopened.backup())
+        XCTAssertEqual(restored.notebook.stickers[key]?.sourceFraming, framing)
+    }
+
     func testDraftSameDayPhotosAndTwoPrecisePlacementsSurviveRestart() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

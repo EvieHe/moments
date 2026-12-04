@@ -53,3 +53,7 @@ Counts: 25 source changes, 2 partial, 10 existing-path verification, 1 product d
 - Share/data: transparent alpha, composite and card, PNG/PDF preview, alternate-date restore, corrupt/canceled backup, device lock.
 
 Do not mark a path as passed without actual evidence. Preserve the approved calendar, navigation, editor gestures, local data, and share defaults. No global UI restyle in this sweep.
+
+
+### Follow-up design revision (P1-19 / P1-20 / P1-21)
+Approved warm two-part share artwork and persistent source-photo framing supersede the previous ivory composite preview; source/format controls remain outside exported content. Native acceptance remains open.

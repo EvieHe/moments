@@ -453,6 +453,29 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal() throws {
+        let run = UUID().uuidString
+        let app = app(run: run, backup: try stickerBackup(includeSource: true))
+        openLibrary(app, section: "Stickers")
+        let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        sticker.tap()
+        let source = app.buttons["sticker-view-original"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 30)))
+        XCTAssertTrue(app.buttons["sticker-format-Original + Sticker"].isSelected)
+        XCTAssertFalse(app.navigationBars["Original photo"].exists)
+        XCTAssertTrue(app.buttons["sticker-share"].isEnabled)
+        app.buttons["sticker-close"].tap()
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        sticker.tap()
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        captureScreenshot(app, name: "Sticker-composite-reopened")
+        app.buttons["sticker-close"].tap()
+    }
+
+    @MainActor
     func testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
         openLibrary(app, section: "Stickers")

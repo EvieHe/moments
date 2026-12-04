@@ -2498,6 +2498,8 @@ struct PersonalRoot: View {
             original: sticker.sourcePhoto.flatMap { store.image($0) },
             name: current.name,
             created: sticker.created,
+            initialFraming: current.sourceFraming ?? .initial,
+            saveFraming: { try store.saveStickerSourceFraming(sticker.id, framing: $0) },
             close: { detail = nil }
         ) {
             Menu {
@@ -2562,8 +2564,14 @@ struct PersonalRoot: View {
         } message: {
             Text("Existing journal placements will stay on their pages.")
         }
-        .presentationDetents([.fraction(0.80), .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.hidden)
+        .presentationBackground {
+            Rectangle().fill(.ultraThinMaterial)
+                .environment(\.colorScheme, .dark)
+                .overlay(Color(red: 0.12, green: 0.10, blue: 0.08).opacity(0.43))
+                .ignoresSafeArea()
+        }
     }
 
     private var panelMotion: Animation? {
