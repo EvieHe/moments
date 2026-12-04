@@ -85,6 +85,37 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testSwipeAcrossJournalCoversDoesNotEnterEditor() throws {
+        let fixture = try mixedJournalBackup()
+        var backup = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture.data) as? [String: Any])
+        var notebook = try XCTUnwrap(backup["notebook"] as? [String: Any])
+        var pages = try XCTUnwrap(notebook["pages"] as? [String: Any])
+        let page = try XCTUnwrap(pages[fixture.day])
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        let previous = formatter.string(from: Calendar.current.date(byAdding: .day, value: -1, to: Date())!)
+        pages[previous] = page
+        notebook["pages"] = pages
+        backup["notebook"] = notebook
+        let app = app(run: UUID().uuidString, backup: try JSONSerialization.data(withJSONObject: backup))
+        openLibrary(app, section: "Journals")
+        let first = app.buttons["cover-\(fixture.day)"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.swipeLeft()
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        let second = app.buttons["cover-\(previous)"]
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        XCTAssertTrue(second.isHittable)
+        second.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        app.buttons["journal-back"].tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        XCTAssertTrue(second.isHittable)
+    }
+
+    @MainActor
     func testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try photoBackup())

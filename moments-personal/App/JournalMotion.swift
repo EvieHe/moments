@@ -56,13 +56,15 @@ struct CalendarSwipeState: Equatable {
     }
 }
 
-/// Preserve the Button's accessibility activation, but use a tap recognizer
-/// rather than a press/release action for ordinary date cells.
+/// Use a tap recognizer rather than a press/release action for ordinary
+/// date cells and journal covers. Native scrolling retains gesture ownership.
 struct CalendarTapOnlyStyle: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
             .onTapGesture { configuration.trigger() }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { configuration.trigger() }
     }
 }
 

@@ -1090,7 +1090,7 @@ struct PersonalRoot: View {
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CalendarTapOnlyStyle())
         .accessibilityLabel(PersonalDay.label(day) + ", " + pageTitle(day))
         .accessibilityIdentifier("cover-\(day)")
         .personalRegion(.cover(day))
@@ -1099,7 +1099,8 @@ struct PersonalRoot: View {
     private func libraryOptions(includeSettings: Bool, inTray: Bool = false) -> some View {
         let recent = inTray ? trayRecentOnly : recentOnly
         let query = inTray ? trayQuery : libraryQuery
-        let groupID = inTray ? trayCollectionID : collectionID
+        let requestedID = inTray ? trayCollectionID : collectionID
+        let groupID = store.collections.contains { $0.id == requestedID } ? requestedID : nil
         return Menu {
             if !inTray {
                 Button("New collection") { collectionEditID = nil; collectionName = ""; collectionNameOpen = true }
@@ -2943,6 +2944,7 @@ struct PersonalRoot: View {
     }
 
     private func openCover(_ day: String) {
+        guard capture.route == .home, tab == .library, !showStickers, store.hasVisibleContent(day) else { return }
         let source = capture.frames[.cover(day)]
         let viewport = capture.frames[.coverViewport]
         let origin: CoverOrigin?
@@ -2950,9 +2952,10 @@ struct PersonalRoot: View {
             origin = CoverOrigin(day: day, rect: source, viewport: viewport)
         } else { origin = nil }
         open(day)
+        // Browsing identity is independent of the optional cover animation.
+        currentCover = day
         if let origin {
             coverOrigin = origin
-            currentCover = day
             startCoverFlight(origin, opening: true)
         }
     }
@@ -3231,6 +3234,8 @@ struct PersonalRoot: View {
                 librarySelection.removeAll(); selectingLibrary = false
                 collectionID = nil; trayCollectionID = nil
                 libraryQuery = ""; trayQuery = ""; recentOnly = false; trayRecentOnly = false
+                librarySearchVisible = false; traySearchVisible = false
+                librarySearchFocused = false; traySearchFocused = false
                 libraryAnchor = nil; trayAnchor = nil; currentCover = nil; timelineAnchor = nil
                 searchText = ""; searchAnchor = nil; returnToSearch = false
                 calendarScrollMemory.forget()

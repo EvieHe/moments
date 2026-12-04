@@ -41,3 +41,5 @@ Style panels share neutral surface and actual artwork renderer. No inset decorat
 Theme and paper selectors retain their existing controls and options. Preview selected theme with latest journal content, and each paper finish with the current journal; empty journals show a type/ink sample only. Preview is read-only.
 
 Recovery conflicts: select a vacant date explicitly; existing journal and recovered composition both remain. Never merge or overwrite automatically. Backup explains scope and replacement, filenames use export date, legacy JSON stays available under Other backup options.
+
+Cover browse identity no longer depends on flight eligibility; explicit taps open a cover, scrolling remains native. Selected category fallback and search visibility reset are consistent after notebook restore.
