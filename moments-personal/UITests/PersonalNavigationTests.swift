@@ -453,6 +453,42 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext() throws {
+        let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
+        openLibrary(app, section: "Stickers")
+        let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        let before = sticker.frame
+        sticker.tap()
+        let composite = app.buttons["sticker-format-Original + Sticker"]
+        let png = app.buttons["sticker-format-PNG"]
+        let card = app.buttons["sticker-format-Card"]
+        XCTAssertTrue(composite.waitForExistence(timeout: 5))
+        XCTAssertTrue(composite.isSelected)
+        let hero = app.descendants(matching: .any)["sticker-format-swipe-area"].firstMatch
+        XCTAssertTrue(hero.waitForExistence(timeout: 5))
+        func drag(_ dx: CGFloat) {
+            let start = hero.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: dx, dy: 0)))
+        }
+        func waitSelected(_ item: XCUIElement) {
+            expectation(for: NSPredicate { _, _ in item.isSelected }, evaluatedWith: item)
+            waitForExpectations(timeout: 5)
+        }
+        drag(-110); waitSelected(png)
+        drag(-110); waitSelected(card)
+        drag(-110); XCTAssertTrue(card.isSelected)
+        drag(110); waitSelected(png)
+        drag(110); waitSelected(composite)
+        XCTAssertTrue(app.buttons["sticker-view-original"].exists)
+        // Tap outside the artwork, not a native sheet dismissal gesture.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.5)).tap()
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        XCTAssertFalse(composite.exists)
+        XCTAssertEqual(sticker.frame.midY, before.midY, accuracy: 3)
+    }
+
+    @MainActor
     func testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal() throws {
         let run = UUID().uuidString
         let app = app(run: run, backup: try stickerBackup(includeSource: true))

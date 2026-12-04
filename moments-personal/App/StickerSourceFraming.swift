@@ -55,3 +55,31 @@ enum StickerShareLayout {
         canvasWidth * (composite ? compositeHeightRatio : 1)
     }
 }
+
+
+/// Pure paging decisions. Horizontal intent, distance and velocity are
+/// evaluated in the hero region only. Adjacent formats are never skipped.
+enum StickerPagerMotion {
+    static func horizontal(_ translation: CGSize) -> Bool {
+        abs(translation.width) > abs(translation.height) * 1.35
+    }
+
+    static func offset(translation: CGSize, index: Int, count: Int, width: CGFloat) -> CGFloat {
+        guard count > 1, width > 0, horizontal(translation) else { return 0 }
+        let x = min(width, max(-width, translation.width))
+        if (index == 0 && x > 0) || (index == count - 1 && x < 0) {
+            return x * 0.18
+        }
+        return x
+    }
+
+    static func destination(translation: CGSize, predicted: CGSize,
+                            index: Int, count: Int, width: CGFloat) -> Int {
+        guard count > 1, width > 0, horizontal(translation) else { return index }
+        let x = translation.width
+        let fast = abs(x) >= 18 && abs(predicted.width) >= width * 0.35 &&
+            (x < 0) == (predicted.width < 0) && horizontal(predicted)
+        guard abs(x) >= width * 0.22 || fast else { return index }
+        return min(count - 1, max(0, index + (x < 0 ? 1 : -1)))
+    }
+}

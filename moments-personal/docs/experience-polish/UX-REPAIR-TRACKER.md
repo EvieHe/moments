@@ -57,3 +57,7 @@ Do not mark a path as passed without actual evidence. Preserve the approved cale
 
 ### Follow-up design revision (P1-19 / P1-20 / P1-21)
 Approved warm two-part share artwork and persistent source-photo framing supersede the previous ivory composite preview; source/format controls remain outside exported content. Native acceptance remains open.
+
+
+### Sticker modal follow-up
+Removed detail sheet in favor of root overlay with blurred live library, and replaced end-only switch with genuine horizontal translation/snap. Photo gestures are isolated from hero paging. Native device acceptance remains open.

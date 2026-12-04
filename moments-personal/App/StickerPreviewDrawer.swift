@@ -11,7 +11,7 @@ private enum StickerExportFormat: String, CaseIterable, Identifiable {
 }
 
 @MainActor
-struct StickerPreviewDrawer<Options: View>: View {
+struct StickerPreviewModal<Options: View>: View {
     let image: UIImage?
     let original: UIImage?
     let name: String?
@@ -31,6 +31,7 @@ struct StickerPreviewDrawer<Options: View>: View {
     @State private var interacting = false
     @State private var framingFailed = false
     @State private var discardPrompt = false
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.23))) private var pageDrag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var formats: [StickerExportFormat] {
@@ -47,7 +48,13 @@ struct StickerPreviewDrawer<Options: View>: View {
         GeometryReader { geometry in
             let width = min(400, geometry.size.width * StickerShareLayout.widthFraction,
                             max(1, (geometry.size.height - (framingFailed ? 246 : feedback == nil ? 188 : 212)) / StickerShareLayout.compositeHeightRatio))
-            VStack(spacing: 0) {
+            ZStack {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .ignoresSafeArea()
+                    .onTapGesture { requestClose() }
+                    .accessibilityHidden(true)
+                VStack(spacing: 0) {
                 HStack {
                     Button(action: requestClose) {
                         Image(systemName: "xmark")
@@ -62,8 +69,7 @@ struct StickerPreviewDrawer<Options: View>: View {
                 Spacer(minLength: 8)
                 if let image {
                     VStack(spacing: 0) {
-                        preview(image, width: width)
-                            .frame(width: width, height: width * StickerShareLayout.compositeHeightRatio)
+                        previewPager(image, width: width)
                         pager
                             .padding(.top, 12)
                         if let feedback {
@@ -92,15 +98,16 @@ struct StickerPreviewDrawer<Options: View>: View {
                 }
                 Spacer(minLength: 16)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
+        .accessibilityAction(.escape) { requestClose() }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .onAppear { framing = initialFraming; persisted = initialFraming }
         .onChange(of: initialFraming) { _, value in
             if !interacting && !framingFailed { framing = value; persisted = value }
         }
-        .interactiveDismissDisabled(saving || interacting || framingFailed)
         .alert("Framing not saved", isPresented: $discardPrompt) {
             Button("Discard changes", role: .destructive) { close() }
             Button("Keep editing", role: .cancel) {}
@@ -132,35 +139,90 @@ struct StickerPreviewDrawer<Options: View>: View {
 
     private func select(_ choice: StickerExportFormat) {
         guard !interacting, !saving, !framingFailed else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.17)) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.23)) {
             format = choice
             feedback = nil
         }
     }
 
-    private func swipe(_ value: DragGesture.Value) {
-        guard abs(value.translation.width) > 45,
-              abs(value.translation.width) > abs(value.translation.height) * 1.4,
-              let index = formats.firstIndex(of: currentFormat) else { return }
-        let target = index + (value.translation.width < 0 ? 1 : -1)
+    private var pageIndex: Int { formats.firstIndex(of: currentFormat) ?? 0 }
+
+    /// Keep adjacent artwork mounted. The track translates continuously,
+    /// then snaps to the selected index. The fixed controls never move.
+    private func previewPager(_ image: UIImage, width: CGFloat) -> some View {
+        let height = width * StickerShareLayout.compositeHeightRatio
+        let spacing: CGFloat = 14
+        let stride = width + spacing
+        return HStack(spacing: spacing) {
+            ForEach(formats) { choice in
+                let selected = choice == currentFormat
+                preview(image, choice: choice, width: width)
+                    .frame(width: width, height: height)
+                    .overlay(alignment: .top) {
+                        if selected {
+                            // Only the hero owns page gestures on a composite.
+                            // The source photo's pan/pinch region is untouched.
+                            Color.clear
+                                .frame(width: width, height: choice == .composite ? width * StickerShareLayout.topRatio : height)
+                                .contentShape(Rectangle())
+                                .gesture(pageGesture(width: width))
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Share format preview")
+                                .accessibilityValue(choice.rawValue)
+                                .accessibilityHint("Swipe to change format.")
+                                .accessibilityIdentifier("sticker-format-swipe-area")
+                                .accessibilityAdjustableAction { direction in
+                                    switch direction {
+                                    case .increment: movePage(1)
+                                    case .decrement: movePage(-1)
+                                    @unknown default: break
+                                    }
+                                }
+                        }
+                    }
+                    .allowsHitTesting(selected)
+                    .accessibilityHidden(!selected)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .offset(x: -CGFloat(pageIndex) * stride + pageDrag)
+        .frame(width: width, height: height, alignment: .leading)
+        .clipped()
+    }
+
+    private func pageGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 10)
+            .updating($pageDrag) { value, state, transaction in
+                guard !interacting, !saving, !framingFailed else { return }
+                transaction.animation = nil
+                state = reduceMotion ? 0 : StickerPagerMotion.offset(translation: value.translation,
+                    index: pageIndex, count: formats.count, width: width)
+            }
+            .onEnded { value in
+                guard !interacting, !saving, !framingFailed else { return }
+                let next = StickerPagerMotion.destination(translation: value.translation,
+                    predicted: value.predictedEndTranslation, index: pageIndex, count: formats.count, width: width)
+                if next != pageIndex { select(formats[next]) }
+            }
+    }
+
+    private func movePage(_ step: Int) {
+        let target = pageIndex + step
         if formats.indices.contains(target) { select(formats[target]) }
     }
 
     @ViewBuilder
-    private func preview(_ image: UIImage, width: CGFloat) -> some View {
-        if currentFormat == .transparent {
+    private func preview(_ image: UIImage, choice: StickerExportFormat, width: CGFloat) -> some View {
+        if choice == .transparent {
             Image(uiImage: image).resizable().scaledToFit()
                 .padding(width * 0.22)
                 .frame(width: width, height: width)
                 .accessibilityLabel("Transparent sticker preview")
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 20).onEnded(swipe))
         } else {
-            let source = currentFormat == .composite ? original : nil
+            let source = choice == .composite ? original : nil
             StickerShareArtwork(image: image, original: source, caption: caption,
                                 framing: framing, width: width,
-                                editSource: source == nil ? nil : sourceControls(width: width),
-                                onSwipe: swipe)
+                                editSource: source != nil && choice == currentFormat ? sourceControls(width: width) : nil)
         }
     }
 
@@ -269,7 +331,6 @@ struct StickerShareArtwork: View {
     let framing: StickerSourceFraming
     let width: CGFloat
     var editSource: AnyView? = nil
-    var onSwipe: ((DragGesture.Value) -> Void)? = nil
 
     private var heroHeight: CGFloat { width * (original == nil ? 1 : StickerShareLayout.topRatio) }
 
@@ -290,8 +351,6 @@ struct StickerShareArtwork: View {
                 }
             }
             .frame(width: width, height: heroHeight)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 20).onEnded { onSwipe?($0) }, including: onSwipe == nil ? .none : .all)
             if let original {
                 let size = CGSize(width: width, height: width * StickerShareLayout.photoRatio)
                 let rect = framing.imageFrame(in: size, image: original.size)
@@ -310,7 +369,7 @@ struct StickerShareArtwork: View {
 }
 
 /// Pan and pinch are owned by the photograph, not the format pager or the
-/// sheet. Each recognizer reports incremental changes; save once when the
+/// modal. Each recognizer reports incremental changes; save once when the
 /// last active recognizer ends. A genuine tap still opens the full original.
 private struct StickerPhotoTouchSurface: UIViewRepresentable {
     let framing: StickerSourceFraming

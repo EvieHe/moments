@@ -5,6 +5,24 @@ import SwiftUI
 
 @MainActor
 final class StickerSourceFramingTests: XCTestCase {
+    func testStickerPagerTracksDragAndSnapsOnePageOnly() {
+        let width: CGFloat = 320
+        let left = CGSize(width: -90, height: 4)
+        XCTAssertEqual(StickerPagerMotion.offset(translation: left, index: 0, count: 3, width: width), -90)
+        XCTAssertEqual(StickerPagerMotion.destination(translation: left, predicted: left, index: 0, count: 3, width: width), 1)
+        let short = CGSize(width: -24, height: 3)
+        XCTAssertEqual(StickerPagerMotion.destination(translation: short, predicted: short, index: 1, count: 3, width: width), 1)
+        XCTAssertEqual(StickerPagerMotion.destination(translation: short, predicted: CGSize(width: -180, height: 4), index: 1, count: 3, width: width), 2)
+        let diagonal = CGSize(width: -100, height: 110)
+        XCTAssertEqual(StickerPagerMotion.offset(translation: diagonal, index: 1, count: 3, width: width), 0)
+        XCTAssertEqual(StickerPagerMotion.destination(translation: diagonal, predicted: diagonal, index: 1, count: 3, width: width), 1)
+        let right = CGSize(width: 200, height: 0)
+        XCTAssertEqual(StickerPagerMotion.offset(translation: right, index: 0, count: 3, width: width), 36, accuracy: 0.001)
+        XCTAssertEqual(StickerPagerMotion.destination(translation: right, predicted: right, index: 0, count: 3, width: width), 0)
+        XCTAssertEqual(StickerPagerMotion.destination(translation: left, predicted: left, index: 2, count: 3, width: width), 2)
+        XCTAssertEqual(StickerPagerMotion.destination(translation: right, predicted: right, index: 1, count: 2, width: width), 0)
+    }
+
     func testPortraitAndLandscapeCoverWindowAtAllZoomAndPanLimits() {
         let window = CGSize(width: 320, height: 180)
         for image in [CGSize(width: 400, height: 600), CGSize(width: 600, height: 400), CGSize(width: 600, height: 200)] {

@@ -192,7 +192,7 @@ struct PersonalRoot: View {
                 .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(ivory.ignoresSafeArea())
                 .tint(theme.ink)
-            } else { confirmations }
+            } else { AnyView(stickerModalHost) }
         }
         .disabled(archiveBusy)
         .overlay {
@@ -218,6 +218,32 @@ struct PersonalRoot: View {
                 if capture.held != nil { capture.cancel() }
                 unlocked = false
             }
+        }
+    }
+
+    /// Keep the library mounted under one root overlay; no system sheet
+    /// or second popup shell owns the sticker detail.
+    private var stickerModalHost: some View {
+        let shown = detail != nil
+        return ZStack {
+            AnyView(confirmations)
+                .blur(radius: shown ? 12 : 0, opaque: true)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: shown)
+                .allowsHitTesting(!shown)
+                .accessibilityHidden(shown)
+            ZStack {
+                if let sticker = detail {
+                    Color(red: 0.12, green: 0.10, blue: 0.08).opacity(0.66)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                    AnyView(stickerDetail(sticker))
+                        .id(sticker.id)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
+                }
+            }
+            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.26), value: detail?.id)
         }
     }
 
@@ -321,7 +347,7 @@ struct PersonalRoot: View {
         .coordinateSpace(name: "personalCapture")
         .background {
             CaptureTouchHost(canBegin: { point in
-                !savingDrop && pendingDrop == nil && capture.canBegin(point)
+                detail == nil && !savingDrop && pendingDrop == nil && capture.canBegin(point)
             }, touch: capture.touch)
         }
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
@@ -479,7 +505,6 @@ struct PersonalRoot: View {
         }
         .sheet(isPresented: $paperChooser, onDismiss: { paperPreview = nil }) { paperChooserView }
         .sheet(isPresented: $transferOpen) { transferView }
-        .sheet(item: $detail) { stickerDetail($0) }
         .sheet(isPresented: Binding(
             get: { collectionAddID != nil },
             set: { if !$0 { collectionAddID = nil } }
@@ -2493,7 +2518,7 @@ struct PersonalRoot: View {
 
     private func stickerDetail(_ sticker: PersonalSticker) -> some View {
         let current = store.notebook.stickers[sticker.id] ?? sticker
-        return StickerPreviewDrawer(
+        return StickerPreviewModal(
             image: store.image(sticker.id),
             original: sticker.sourcePhoto.flatMap { store.image($0) },
             name: current.name,
@@ -2568,14 +2593,6 @@ struct PersonalRoot: View {
             }
         } message: {
             Text("Existing journal placements will stay on their pages.")
-        }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
-        .presentationBackground {
-            Rectangle().fill(.ultraThinMaterial)
-                .environment(\.colorScheme, .dark)
-                .overlay(Color(red: 0.12, green: 0.10, blue: 0.08).opacity(0.43))
-                .ignoresSafeArea()
         }
     }
 
