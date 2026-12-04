@@ -298,3 +298,7 @@ Reused existing horizontal collection tabs in the sticker tray, keeping independ
 
 ### UX second batch — collection entry, original viewing, cross-date affordance
 P1-16: empty named collection offers Add stickers, existing collection menu offers the same entry; multiselect moves only on explicit confirmation when already filed elsewhere. Existing media and journal placements untouched. P1-20: View original opens the existing reading-photo component inside the sticker drawer; explicit Extract more stickers retains the prior capture path. P0-03: existing held-only Other dates header gets a restrained capsule without changing top hit region, hover duration or drag state machine. P0-03 remains device acceptance pending. Added named collection entry regression. No schema change.
+
+
+### UX-P1-19 / P1-20 — adaptive drawer artwork and direct source viewing
+Keep continuous ivory background and generous whitespace. Subject fitting responds to wide/tall aspect ratio, with subtle alpha-contour contact shadow; preview and export share artwork geometry. Tapping actual source image opens the existing reading viewer; no extra visible control or export overlay. Regression fixture covers read-only source preview, returning to the same drawer, then back to library. Device acceptance pending.

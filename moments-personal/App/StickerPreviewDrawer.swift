@@ -41,21 +41,12 @@ struct StickerPreviewDrawer<Options: View>: View {
             .padding(.horizontal, 16)
             ScrollView {
                 if let image {
-                    StickerShareArtwork(image: image, original: original, caption: caption)
+                    StickerShareArtwork(image: image, original: original, caption: caption,
+                                        viewOriginal: { originalOpen = true })
                         .aspectRatio(0.8, contentMode: .fit)
                         .frame(maxWidth: 320)
                         .padding(.horizontal, 24)
                         .frame(maxWidth: .infinity)
-                    if original != nil {
-                        Button { originalOpen = true } label: {
-                            Label("View original", systemImage: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(ink.opacity(0.75))
-                                .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("sticker-view-original")
-                    }
                 } else {
                     ContentUnavailableView("Sticker unavailable", systemImage: "photo")
                 }
@@ -145,15 +136,20 @@ private struct StickerShareArtwork: View {
     let image: UIImage
     let original: UIImage?
     let caption: String
+    var viewOriginal: (() -> Void)? = nil
 
     var body: some View {
         GeometryReader { geometry in
             let topHeight = geometry.size.height * (original == nil ? 1 : 0.56)
+            let aspect = image.size.width / max(1, image.size.height)
+            let subjectWidth = geometry.size.width * (aspect > 1.4 ? 0.64 : 0.52)
+            let subjectHeight = min(200, topHeight * (aspect < 0.75 ? 0.64 : 0.55))
             VStack(spacing: 0) {
                 VStack(spacing: 8) {
                     PersonalCutout(image: image, edge: .white, width: 2, hasShadow: false)
-                        .frame(width: geometry.size.width * 0.44,
-                               height: min(160, topHeight * 0.54))
+                        .compositingGroup()
+                        .shadow(color: .black.opacity(0.10), radius: 1.5, x: 0, y: 1)
+                        .frame(width: subjectWidth, height: subjectHeight)
                     Text(caption)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255))
@@ -165,9 +161,17 @@ private struct StickerShareArtwork: View {
                 .frame(height: topHeight)
                 .background(Color(red: 254.0/255, green: 253.0/255, blue: 250.0/255))
                 if let original {
-                    Image(uiImage: original).resizable().scaledToFit()
+                    let photo = Image(uiImage: original).resizable().scaledToFit()
                         .frame(width: geometry.size.width, height: geometry.size.height - topHeight)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
+                    if let viewOriginal {
+                        Button(action: viewOriginal) { photo.contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("View original photo")
+                            .accessibilityIdentifier("sticker-view-original")
+                    } else {
+                        photo
+                    }
                 }
             }
         }

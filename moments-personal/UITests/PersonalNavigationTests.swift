@@ -316,6 +316,25 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing() throws {
+        let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
+        openLibrary(app, section: "Stickers")
+        let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        sticker.tap()
+        let original = app.buttons["sticker-view-original"]
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
+        if !original.isHittable { app.swipeUp() }
+        original.tap()
+        XCTAssertTrue(app.navigationBars["Original photo"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Keep photo"].exists)
+        app.navigationBars["Original photo"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["sticker-save"].waitForExistence(timeout: 5))
+        app.buttons["sticker-close"].tap()
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
         openLibrary(app, section: "Stickers")
@@ -770,7 +789,7 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func stickerBackup(collectionID: UUID? = nil) throws -> Data {
+    private func stickerBackup(collectionID: UUID? = nil, includeSource: Bool = false) throws -> Data {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 28, height: 22)).image { context in
             UIColor.brown.setFill()
             context.cgContext.fillEllipse(in: CGRect(x: 2, y: 2, width: 24, height: 18))
@@ -780,6 +799,19 @@ final class PersonalNavigationTests: XCTestCase {
         var sticker: [String: Any] = [
             "id": key, "day": "2024-10-05", "created": 1000
         ]
+        var media = [key: bytes.base64EncodedString()]
+        if includeSource {
+            let source = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 100)).image { context in
+                UIColor.lightGray.setFill()
+                context.cgContext.fill(CGRect(x: 0, y: 0, width: 160, height: 100))
+                UIColor.brown.setFill()
+                context.cgContext.fillEllipse(in: CGRect(x: 40, y: 20, width: 80, height: 60))
+            }
+            let data = try XCTUnwrap(source.pngData())
+            let sourceKey = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            sticker["sourcePhoto"] = sourceKey
+            media[sourceKey] = data.base64EncodedString()
+        }
         if let collectionID { sticker["collectionID"] = collectionID.uuidString }
         var notebook: [String: Any] = [
             "pages": [:], "drafts": [:], "theme": "Coffee", "stickers": [key: sticker]
@@ -788,7 +820,7 @@ final class PersonalNavigationTests: XCTestCase {
             notebook["stickerCollections"] = [["id": collectionID.uuidString, "name": "Cafe"]]
         }
         return try JSONSerialization.data(withJSONObject: [
-            "version": 1, "notebook": notebook, "media": [key: bytes.base64EncodedString()]
+            "version": 1, "notebook": notebook, "media": media
         ])
     }
 }
