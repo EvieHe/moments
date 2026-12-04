@@ -294,3 +294,7 @@ User-reported regression. Ordinary date cells use explicit tap-only primitive bu
 
 ### UX-P0-06 — collection reuse in editor
 Reused existing horizontal collection tabs in the sticker tray, keeping independent category, query, recent filter, focus and scroll state. Tray tap, hold-to-drag, batch add and create flows unchanged. Main library keeps collection management. Clear filters is available on no-match states, and All/Recently used no longer silently resets the selected category. Added regression fixture for a named collection with independent home/tray recent states. Static source implementation; device acceptance by user.
+
+
+### UX second batch — collection entry, original viewing, cross-date affordance
+P1-16: empty named collection offers Add stickers, existing collection menu offers the same entry; multiselect moves only on explicit confirmation when already filed elsewhere. Existing media and journal placements untouched. P1-20: View original opens the existing reading-photo component inside the sticker drawer; explicit Extract more stickers retains the prior capture path. P0-03: existing held-only Other dates header gets a restrained capsule without changing top hit region, hover duration or drag state machine. P0-03 remains device acceptance pending. Added named collection entry regression. No schema change.

@@ -58,6 +58,7 @@ struct PersonalRoot: View {
     @State private var collectionEditID: UUID?
     @State private var collectionNameOpen = false
     @State private var collectionDeleteOpen = false
+    @State private var collectionAddID: UUID?
     @State private var timelineAnchor: String?
     @State private var timelineLoaded = false
     @AppStorage("momentsPrivacyLock") private var privacyEnabled = false
@@ -457,6 +458,20 @@ struct PersonalRoot: View {
         .sheet(isPresented: $paperChooser, onDismiss: { paperPreview = nil }) { paperChooserView }
         .sheet(isPresented: $transferOpen) { transferView }
         .sheet(item: $detail) { stickerDetail($0) }
+        .sheet(isPresented: Binding(
+            get: { collectionAddID != nil },
+            set: { if !$0 { collectionAddID = nil } }
+        )) {
+            if let id = collectionAddID, let group = store.collections.first(where: { $0.id == id }) {
+                CollectionAddSheet(store: store, group: group) {
+                    collectionAddID = nil
+                    libraryAnchor = nil
+                    libraryQuery = ""
+                    recentOnly = false
+                    librarySearchFocused = false
+                }
+            }
+        }
          .sheet(isPresented: $subjectMenu) { subjects }
         .sheet(isPresented: $objectStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route {
@@ -1033,6 +1048,7 @@ struct PersonalRoot: View {
             if !inTray {
                 Button("New collection") { collectionEditID = nil; collectionName = ""; collectionNameOpen = true }
                 if let id = collectionID, let group = store.collections.first(where: { $0.id == id }) {
+                    Button("Add stickers") { collectionAddID = id }
                     Button("Rename collection") { collectionEditID = id; collectionName = group.name; collectionNameOpen = true }
                     Button("Delete collection", role: .destructive) { collectionDeleteOpen = true }
                 }
@@ -1134,7 +1150,15 @@ struct PersonalRoot: View {
             Button("Save") {
                 perform {
                     if let id = collectionEditID { try store.renameCollection(id, name: collectionName) }
-                    else { collectionID = try store.createCollection(name: collectionName) }
+                    else {
+                        collectionID = try store.createCollection(name: collectionName)
+                        libraryQuery = ""
+                        recentOnly = false
+                        libraryAnchor = nil
+                        librarySearchFocused = false
+                        selectingLibrary = false
+                        librarySelection.removeAll()
+                    }
                 }
             }
         }
@@ -1193,7 +1217,20 @@ struct PersonalRoot: View {
             if !inTray || !store.collections.isEmpty { AnyView(collectionTabs(inTray: inTray)) }
             if inTray ? traySearchVisible : librarySearchVisible { AnyView(librarySearchRow(inTray: inTray)) }
             if items.isEmpty {
-                if store.notebook.stickers.isEmpty {
+                if !inTray, let id = activeCollection, !recent, query.isEmpty {
+                    VStack(spacing: 14) {
+                        Text("No stickers yet").font(.callout).foregroundStyle(.secondary)
+                        if !store.notebook.stickers.isEmpty {
+                            Button("Add stickers") { collectionAddID = id }
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(browseInk)
+                                .padding(.horizontal, 22).frame(minHeight: 44)
+                                .background(browseTile, in: Capsule())
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("collection-add")
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if store.notebook.stickers.isEmpty {
                     if capture.route == .home { empty("No stickers yet", icon: "square.grid.2x2") }
                     else {
                         VStack(spacing: 14) {
@@ -1343,7 +1380,8 @@ struct PersonalRoot: View {
             Group {
             if activePaper {
             bar(capture.held != nil && !capture.selectingPlacement
-                ? "↑ Other dates" : PersonalDay.label(day), back: {
+                ? "↑ Other dates" : PersonalDay.label(day),
+                emphasize: capture.held != nil && !capture.selectingPlacement, back: {
                 if capture.held != nil { capture.cancel() }
                 else { leavePaper(day) }
             }) {
@@ -2183,12 +2221,15 @@ struct PersonalRoot: View {
     }
 
     private func bar<Accessory: View>(_ text: String, backLabel: String = "Back",
-                                     backID: String = "journal-back", back: @escaping () -> Void,
+                                     backID: String = "journal-back", emphasize: Bool = false, back: @escaping () -> Void,
                                      @ViewBuilder accessory: () -> Accessory) -> some View {
         HStack(spacing: 10) {
             tool("chevron.left", backLabel, action: back).accessibilityIdentifier(backID)
             Spacer(minLength: 0)
             Text(text).font(.callout.weight(.semibold))
+                .padding(.horizontal, emphasize ? 14 : 0)
+                .padding(.vertical, emphasize ? 8 : 0)
+                .background(emphasize ? browseTile : Color.clear, in: Capsule())
             Spacer(minLength: 0)
             accessory()
                 .frame(minWidth: 44, minHeight: 44)
@@ -2233,7 +2274,7 @@ struct PersonalRoot: View {
                     Button("View source journal") { detail = nil; open(sticker.day) }
                 }
                 if let key = sticker.sourcePhoto {
-                    Button("Open original photo") {
+                    Button("Extract more stickers") {
                         if let data = store.bytes(key) { detail = nil; openPhoto(data, day: sticker.day) }
                     }
                 }

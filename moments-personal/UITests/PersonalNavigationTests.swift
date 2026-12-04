@@ -316,6 +316,30 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory() throws {
+        let app = app(run: UUID().uuidString, backup: try stickerBackup())
+        openLibrary(app, section: "Stickers")
+        app.buttons["library-options"].tap()
+        app.buttons["New collection"].tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Cafe")
+        app.alerts.buttons["Save"].tap()
+        let add = app.buttons["collection-add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let candidate = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "collection-add-item-")).firstMatch
+        XCTAssertTrue(candidate.waitForExistence(timeout: 5))
+        candidate.tap()
+        app.buttons["collection-add-confirm"].tap()
+        let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        XCTAssertFalse(add.exists)
+        app.buttons["library-category-all"].tap()
+        XCTAssertTrue(sticker.exists)
+    }
+
+    @MainActor
     func testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter() throws {
         let id = UUID()
         let app = app(run: UUID().uuidString, backup: try stickerBackup(collectionID: id))

@@ -14,3 +14,6 @@ Browse dates activate on taps only, not drag release. Horizontal drag state trac
 
 ### Collection reuse
 The editor tray shares the collection-chip rendering with the library but owns its own selected category, search and recent filter. The main library is the management surface; the tray is a placement surface. Existing direct tap and continuous drag retained. Recent and All in collection are scope-local filters; no-match filters can be cleared.
+
+### Collection and source browsing refinements
+Empty collection → Add stickers → select → commit. Existing filed stickers show their source collection and require explicit move confirmation; Cancel writes nothing. The sticker drawer's View original action is read-only and returns to the drawer; Extract more stickers is the separate existing capture route. While holding a sticker, Other dates receives a soft neutral capsule; existing top geometry and target logic preserved.

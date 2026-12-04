@@ -14,6 +14,7 @@ struct StickerPreviewDrawer<Options: View>: View {
     @ViewBuilder let options: () -> Options
 
     @State private var shared: JournalSharedFile?
+    @State private var originalOpen = false
     @State private var saving = false
     @State private var feedback: String?
     private let ink = Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255)
@@ -45,6 +46,16 @@ struct StickerPreviewDrawer<Options: View>: View {
                         .frame(maxWidth: 320)
                         .padding(.horizontal, 24)
                         .frame(maxWidth: .infinity)
+                    if original != nil {
+                        Button { originalOpen = true } label: {
+                            Label("View original", systemImage: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(ink.opacity(0.75))
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("sticker-view-original")
+                    }
                 } else {
                     ContentUnavailableView("Sticker unavailable", systemImage: "photo")
                 }
@@ -72,6 +83,11 @@ struct StickerPreviewDrawer<Options: View>: View {
         .foregroundStyle(ink)
         .background(ivory.ignoresSafeArea())
         .sheet(item: $shared) { JournalShareSheet(url: $0.url) }
+        .sheet(isPresented: $originalOpen) {
+            if let original {
+                JournalReadingPhotoView(photo: JournalReadingPhoto(id: "sticker-original", image: original))
+            }
+        }
     }
 
     private func renderedPNG() throws -> Data {
