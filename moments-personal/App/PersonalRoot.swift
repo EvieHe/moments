@@ -1700,9 +1700,14 @@ struct PersonalRoot: View {
             }
         }
         .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
-        .onChange(of: selection) { _, next in
+        .onChange(of: selection) { previous, next in
+            if let proposal = editorSession.inspectorProposal, proposal.id != next {
+                if !commitEditorProposal(day) {
+                    selection = previous
+                    return
+                }
+            }
             if editorSession.editorInspector != .layers || next == nil { editorSession.editorInspector = nil }
-            editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false
         }
         .onChange(of: editing) { _, active in
             if !active { editorSession.reset() }
@@ -2190,7 +2195,11 @@ struct PersonalRoot: View {
             .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto))
             .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : (layer.content ?? "Text"))
             .accessibilityAddTraits(layer.isText ? [] : .isButton)
-            .accessibilityAction { if editing && finishInline(day) { selection = chosen ? nil : layer.id } }
+            .accessibilityAction {
+                if editing && editorSession.cropOriginal == nil && commitEditorProposal(day) && finishInline(day) {
+                    selection = chosen ? nil : layer.id
+                }
+            }
             .accessibilityAction(named: Text("Edit text on paper")) {
                 if editing && layer.isText && layer.locked != true {
                     if layer.isPrimary && commitEditorProposal(day) && finishInline(day) { selection = nil; typing = true }

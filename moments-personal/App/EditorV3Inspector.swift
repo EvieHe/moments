@@ -62,6 +62,7 @@ struct EditorV3TextInputStyle: ViewModifier {
         content
             .font(layer.noteFont(size:layer.noteSize*layer.displayScale*unit))
             .foregroundStyle(showArtwork ? Color.clear : layer.noteColor)
+            .underline(layer.underlined == true, pattern: .solid)
             .tracking((layer.letterSpacing ?? 0)*layer.displayScale*unit)
             .lineSpacing((layer.lineSpacing ?? 0)*layer.displayScale*unit)
             .multilineTextAlignment(layer.noteTextAlignment)
