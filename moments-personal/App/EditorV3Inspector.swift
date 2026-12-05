@@ -105,6 +105,7 @@ struct EditorV3Panel<Content: View>: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(title).font(.system(size: 13, weight: .semibold))
+                    .accessibilityIdentifier("editor-inspector-" + title)
                 Spacer()
                 Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
@@ -116,8 +117,7 @@ struct EditorV3Panel<Content: View>: View {
         }
         .padding(.horizontal, 12).padding(.bottom, 8)
         .foregroundStyle(surface.theme.ink)
-        .background { surface.chrome(corner: 20) }
-        .accessibilityIdentifier("editor-inspector-" + title)
+        .background { surface.chrome(corner: 20).allowsHitTesting(false) }
     }
 }
 

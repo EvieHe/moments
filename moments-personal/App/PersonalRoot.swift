@@ -262,20 +262,15 @@ struct PersonalRoot: View {
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                        .transition(.opacity)
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     AnyView(stickerDetail(sticker))
                         .id(sticker.id)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
+                        .transition(.asymmetric(insertion: reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity), removal: .identity))
                 }
             }
             .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.26), value: detail?.id)
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
-        }
-        .background(alignment: .topLeading) {
-            Color.clear.frame(width: 1, height: 1)
-                .accessibilityHidden(true).allowsHitTesting(false)
-                .sheet(isPresented: $bookCreation) { createBookSheet }
         }
     }
 
@@ -966,20 +961,33 @@ struct PersonalRoot: View {
 
     private var notebookBanners: some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            Text("Notebooks").font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(browseInk).padding(.horizontal, 6).padding(.bottom, 2)
+            HStack(spacing: 8) {
+                Text("Notebooks").font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(browseInk)
+                Spacer()
+                Button {
+                    newBookName = ""
+                    newBookFinish = store.notebook.defaultFinish ?? .fine
+                    bookCreation = true
+                } label: {
+                    HStack(spacing: 5) {
+                        MomentIcon("plus", size: 16)
+                        Text("New notebook").font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(browseInk)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+                    .background(browseTile, in: Capsule())
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("notebook-create")
+                .sheet(isPresented: $bookCreation) { createBookSheet }
+            }
+            .padding(.horizontal, 6)
             ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) { ref in
                 notebookBanner(ref)
             }
-            Button {
-                newBookName = ""; newBookFinish = store.notebook.defaultFinish ?? .fine; bookCreation = true
-            } label: {
-                VStack(spacing: 5) {
-                    MomentIcon("plus", size: 23)
-                    Text("New notebook").font(.system(size: 13, weight: .medium))
-                }.foregroundStyle(browseInk.opacity(0.76))
-                    .frame(maxWidth: .infinity, minHeight: 64).contentShape(Rectangle())
-            }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityIdentifier("notebook-create")
         }
     }
 

@@ -566,6 +566,8 @@ final class PersonalNavigationTests: XCTestCase {
             sticker.exists && sticker.isHittable && !app.buttons["sticker-close"].exists
         }, object: sticker)
         XCTAssertEqual(XCTWaiter.wait(for: [restoredHit], timeout: 8), .completed)
+        XCTAssertFalse(app.buttons["sticker-close"].exists, "Detail must dismiss before re-opening")
+        guard sticker.isHittable else { XCTFail("Library interaction must recover after close"); return }
         sticker.tap()
         XCTAssertTrue(source.waitForExistence(timeout: 5))
         XCTAssertEqual(source.value as? String, saved)
@@ -837,6 +839,7 @@ final class PersonalNavigationTests: XCTestCase {
         tapEditorTool(app, "Paper finish")
         let rough = app.buttons["paper-Rough paper"]
         let fine = app.buttons["paper-Fine paper"]
+        XCTAssertTrue(app.staticTexts["editor-inspector-Paper"].waitForExistence(timeout: 5), "Paper inspector must open")
         XCTAssertTrue(rough.waitForExistence(timeout: 5))
         XCTAssertTrue(fine.isSelected)
         rough.tap()
