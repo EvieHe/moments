@@ -766,8 +766,8 @@ struct PersonalRoot: View {
         return VStack(spacing: 0) {
             if target {
                 bar("Place in journal", back: { capture.cancel() }) { EmptyView() }
-                Text(capture.selectingPlacement ? "Choose a date, then tap the paper." :
-                     "Hold over a date, or tap it with another finger.")
+                Text(capture.selectingPlacement ? "Choose a page, then tap the paper." :
+                     "Hold over a date or page, or tap it with another finger.")
                     .font(.caption).foregroundStyle(.secondary).padding(.bottom, 8)
             }
             ScrollView {

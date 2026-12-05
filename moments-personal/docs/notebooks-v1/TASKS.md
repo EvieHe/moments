@@ -3,9 +3,11 @@
 - [x] Shared page identity and storage source changes; daily date index retained, new pages persist under typed UUID keys.
 - [x] Shared editor, capture target and object transfer source integration; export title routing.
 - [x] Journal home banners and stickers-only navigation.
-- [x] Book browser (horizontal pager, 1–4 density, page jump, create, rename, duplicate, reorder, copy, recoverable delete).
+- [x] Book browser source (horizontal pager, 1–4 density, page jump, create, rename, duplicate, reorder, copy/move, recoverable delete).
 - [x] Backup reference coverage via shared page dictionaries, custom ownership validation and source regression cases.
-- [ ] Full-page move between books (object-level transfer implemented; whole page copy implemented).
-- [ ] Exact pinch focal-point anchoring and visual polish under device input; current browser retains selected scroll anchor.
-- [ ] Update obsolete Timeline / Library-Journals UI tests to new routes; add UI acceptance fixtures.
-- [ ] Run native regression, review merge with upstream Editor V3, and device visual acceptance. No acceptance claims yet.
+- [x] Visible thumbnail focal-point selection for pinch density; device scroll restoration still needs validation.
+- [x] Adapted known obsolete Timeline / Library-Journals UI routes and added custom book UI regression.
+- [x] Executed exact Git blobs for NotebookIdentity.swift (025eea234cbf683976342c581ba1f6d9cb2b0b1b) and NotebookDensity.swift (f0d7891038e79ebf24f36c936d421a41161e00fb) in isolated Swift harness: 3,839 assertions passed for ID parsing/roundtrip, encoding, density bounds and focus selection. Uses lightweight PersonalDay/PaperFinish dependencies; not a full app test.
+- [ ] Full iOS build, native XCTest, runtime visual/gesture and performance acceptance; no claims of native acceptance.
+- [ ] Review merge with upstream Editor V3; preserve newer fixes.
+- [ ] Long-press and two-finger target interactions, scroll position, copy/move and restore UX need device validation.

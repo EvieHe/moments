@@ -90,7 +90,7 @@ struct JournalCoverPreview: View {
                                     store: store)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 8)
-                Text(PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))) ?? store.pageLabel(day))
+                Text(store.notebook.pageNames?[day] ?? PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))) ?? store.pageLabel(day))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
