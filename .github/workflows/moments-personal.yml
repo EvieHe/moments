@@ -1,7 +1,7 @@
 name: Moments Personal iOS
 on:
   push:
-    branches: ['feat/moments-personal']
+    branches: ['feat/moments-personal', 'feat/notebooks-architecture']
     paths:
       - 'moments-personal/**'
       - '.github/workflows/moments-personal.yml'
