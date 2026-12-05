@@ -24,13 +24,14 @@ jobs:
         working-directory: moments-personal
     steps:
       - uses: actions/checkout@v4
-      - name: Generate project and plan complete UI coverage
+      - name: Generate project and plan complete XCTest coverage
         run: |
           set -euo pipefail
-          brew install xcodegen
+          command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
           mkdir -p "$RUNNER_TEMP/ci-inputs"
           python3 scripts/ci-ui-shards.py plan UITests "$RUNNER_TEMP/ci-inputs/ui-shards.json"
+          python3 scripts/ci-ui-shards.py plan-unit Tests "$RUNNER_TEMP/ci-inputs/unit-tests.json"
           xcodebuild -version > "$RUNNER_TEMP/ci-inputs/xcode-version.txt"
           uname -m > "$RUNNER_TEMP/ci-inputs/architecture.txt"
       - name: Build app and both test bundles without booting a simulator

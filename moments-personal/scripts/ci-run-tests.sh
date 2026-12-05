@@ -28,7 +28,7 @@ xcodebuild test-without-building -xctestrun "${RUNS[0]}" \
   -resultBundlePath "$RESULT" "${FLAGS[@]}" 2>&1 | tee "$LOG"
 test -d "$RESULT"
 if [[ "$MOMENTS_CI_SUITE" == unit ]]; then
-  grep -Eq "Executed [1-9][0-9]* tests, with 0 failures" "$LOG"
+  python3 scripts/ci-ui-shards.py verify-unit "$INPUTS/unit-tests.json" "$LOG"
 else
   python3 scripts/ci-ui-shards.py verify "$INPUTS/ui-shards.json" "$INDEX" "$LOG"
 fi
