@@ -104,6 +104,19 @@ def main():
             print(test)
     elif command == "verify":
         verify(read_plan(sys.argv[2])[int(sys.argv[3])], Path(sys.argv[4]).read_text(encoding="utf-8", errors="replace"), UI_TARGET)
+    elif command == "plan-focus":
+        available = discover(sys.argv[2], UI_TARGET)
+        selected = [line.strip() for line in Path(sys.argv[3]).read_text(encoding="utf-8").splitlines()
+                    if line.strip() and not line.lstrip().startswith("#")]
+        if not selected or len(set(selected)) != len(selected) or not set(selected).issubset(available):
+            raise SystemExit("Invalid explicit focused test selection")
+        Path(sys.argv[4]).write_text(json.dumps(selected, indent=2) + "\n", encoding="utf-8")
+        print(f"Focused plan: {len(selected)} of {len(available)} UI tests; not full regression.")
+    elif command == "verify-focus":
+        selected = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+        if not selected or len(set(selected)) != len(selected) or any(not t.startswith(UI_TARGET + "/") for t in selected):
+            raise SystemExit("Invalid focused test plan")
+        verify(selected, Path(sys.argv[3]).read_text(encoding="utf-8", errors="replace"), UI_TARGET)
     elif command == "plan-unit":
         tests = discover(sys.argv[2], UNIT_TARGET)
         Path(sys.argv[3]).write_text(json.dumps(tests, indent=2) + "\n", encoding="utf-8")

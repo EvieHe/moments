@@ -15,7 +15,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  focused:
+    name: Focused iteration (not full regression)
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feat/notebooks-architecture' && contains(github.event.head_commit.message, '[ci-focus]') }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: moments-personal
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project and validate explicit test selection
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          python3 scripts/ci-ui-shards.py plan-focus UITests scripts/ci-focus-tests.txt "$RUNNER_TEMP/focused-tests.json"
+      - name: Build once and test selected UI paths
+        run: bash scripts/ci-run-focus.sh
+      - name: Focused result (not a release gate)
+        if: always() && !cancelled()
+        run: |
+          echo 'Focused iteration only; manual full workflow or unmarked push required before delivery.' >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f "$RUNNER_TEMP/MomentsPersonal-focused.log" ]]; then
+            grep -E 'error:|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|Test Case.*failed' "$RUNNER_TEMP/MomentsPersonal-focused.log" | tail -80 >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+      - name: Attach focused diagnostic log
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-focused-log
+          path: ${{ runner.temp }}/MomentsPersonal-focused.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Attach focused results
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-focused-xcresult
+          path: ${{ runner.temp }}/MomentsPersonal-focused.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
   build:
+    if: ${{ !(github.event_name == 'push' && github.ref_name == 'feat/notebooks-architecture' && contains(github.event.head_commit.message, '[ci-focus]')) }}
     name: Native build (once)
     runs-on: macos-latest
     timeout-minutes: 20

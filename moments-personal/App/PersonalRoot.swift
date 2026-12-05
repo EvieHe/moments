@@ -940,8 +940,7 @@ struct PersonalRoot: View {
     }
 
     private var notebookBanners: some View {
-        // Keep the presentation host mounted when either entry is tapped.
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Notebooks").font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(browseInk)

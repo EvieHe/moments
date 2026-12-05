@@ -971,7 +971,10 @@ final class PersonalNavigationTests: XCTestCase {
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap(); search.typeText("1")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Page 1")).firstMatch.tap()
+        let firstPage = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "notebook-jump-", "Page 1")).firstMatch
+        XCTAssertTrue(firstPage.waitForExistence(timeout: 5))
+        XCTAssertTrue(firstPage.isHittable)
+        firstPage.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.waitForExistence(timeout: 5))
         app.terminate()
         let reopened = self.app(run: run)
@@ -992,10 +995,23 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertTrue(journal.waitForExistence(timeout: 5))
             journal.tap()
             let diary = app.buttons["notebook-diary"]
-            for _ in 0..<4 where !diary.isHittable { app.swipeUp() }
-            XCTAssertTrue(diary.waitForExistence(timeout: 5))
-            XCTAssertTrue(diary.isHittable)
+            let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
+            XCTAssertTrue(browse.waitForExistence(timeout: 5))
+            func visible() -> Bool {
+                guard diary.exists, diary.isHittable else { return false }
+                let frame = diary.frame
+                return !frame.isEmpty && browse.frame.insetBy(dx: -1, dy: -1).contains(frame)
+                    && frame.maxY <= app.buttons["write-today"].frame.minY
+            }
+            for _ in 0..<6 where !visible() {
+                let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+            }
+            XCTAssertTrue(visible(), "Diary row must be fully visible above navigation")
+            guard visible() else { return }
             diary.tap()
+            XCTAssertTrue(app.buttons["notebook-page-jump"].waitForExistence(timeout: 5)
+                          || app.buttons["Back to journal"].exists, "Diary browser must open")
         } else {
             let library = app.buttons["tab-Stickers"]
             XCTAssertTrue(library.waitForExistence(timeout: 5))
