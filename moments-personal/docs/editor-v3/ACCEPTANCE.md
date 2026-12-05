@@ -56,3 +56,7 @@ Executed 3,313 portable Swift assertions using the exact repository geometry blo
 Commits 918e852, 875afa3 and 1408e0d resolve the narrow aspect crop storage floor, crop pan/zoom, replacement focal point and shape preservation, stable inline note baseline and isolated transient editor session. The shared text field modifier now uses the public SwiftUI underline View modifier, retaining the existing native focus and direct tap path; inactive primary text uses the same artwork as export without hiding the accessible field. Selection and accessibility actions commit pending style or retain the proposal on failure. No replacement of the capture/gesture state machine.
 
 **Actual executable verification:** PASS 8,205 assertions, using the exact repository blobs for geometry `d2e6aebca5821c12aea9bab35761e76810d12dc4` and test `e9cb3175dc1f0a0cbc57a7db2011666adb1e9797`, compiled and run via Swift CLI. Includes 100:1/1:100 ratio crops, serialization, pan/pinch, old corner minimum, preset fallback and replacement aspect. XCTest cases for photo replacement/undo and narrow crop persistence are added but not executed here. The geometry checks are not native UI verification. Native keyboard underline behavior, small-screen layout, visual parity, capture/undo/export path remain acceptance gates; no all-pass assertion. Editor session extraction intentionally keeps primary/secondary focus and existing capture ownership separate.
+
+
+## V3.1 用户真机反馈（2026-12-05）
+新增 [V31-01–08 设计和验收门槛](EXPERIENCE-V31.md)，全部 N；原 A01–A15 继续开放，不因旧几何测试通过而关闭。新版横滑工具栏和文字虚线框取代冲突的旧设计约定。尚未修改业务代码。

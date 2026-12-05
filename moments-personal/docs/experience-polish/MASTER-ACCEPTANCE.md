@@ -363,3 +363,7 @@ Follow-up verification: selected solid hero color #DFB17E is sampled to approxim
 Root overlay replaces sticker-specific system sheet entirely; existing library remains mounted, blurred (12pt), darkened, inaccessible and noninteractive; global capture recognizer declines touches during detail. Independent backdrop opacity and 94%→100% card transition in 260ms; Reduce Motion uses opacity only. Tap outside or close invokes same framing/save guard. Other sheets (full original and system share) retain their explicit actions. A clipped, translating three-format track follows the hero drag and snaps to one adjacent page, with distance/velocity threshold and rubber-band ends. Composite photo keeps exclusive original pan/pinch/tap and commit behavior; no swipe gesture on the photo. Pager dots and action buttons remain fixed. Same artwork/geometry/colors/export/persisted framing, no schema change. Added paging decision and swipe/backdrop regression cases; native visual and gesture acceptance pending.
 
 Pager hit region is explicitly bounded to the visible viewport so offscreen cards cannot capture outside-dismiss touches. Root blur only uses opaque compositing while the sticker modal is shown.
+
+
+## Editor V3.1 用户反馈增量（2026-12-05）
+[V31-01–08 设计及验收台账](../editor-v3/EXPERIENCE-V31.md)，关联 F04/F05/F08/F09/F18、C09–C12、V02–V04 与 V3 A01–A15。新增需求全部 N，不关闭任何原有行。文档优先、设计对照后实施。最新基线 CI 47464708761 failure。
