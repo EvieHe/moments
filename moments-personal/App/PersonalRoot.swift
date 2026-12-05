@@ -272,6 +272,7 @@ struct PersonalRoot: View {
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
         }
+        .sheet(isPresented: $bookCreation) { createBookSheet }
     }
 
     private func authenticate(enable: Bool?) {
@@ -961,33 +962,21 @@ struct PersonalRoot: View {
 
     private var notebookBanners: some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text("Notebooks").font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(browseInk)
-                Spacer()
-                Button {
-                    newBookName = ""
-                    newBookFinish = store.notebook.defaultFinish ?? .fine
-                    bookCreation = true
-                } label: {
-                    HStack(spacing: 5) {
-                        MomentIcon("plus", size: 16)
-                        Text("New notebook").font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundStyle(browseInk)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .background(browseTile, in: Capsule())
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("notebook-create")
-                .sheet(isPresented: $bookCreation) { createBookSheet }
-            }
-            .padding(.horizontal, 6)
+            Text("Notebooks").font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(browseInk).padding(.horizontal, 6).padding(.bottom, 2)
             ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) { ref in
                 notebookBanner(ref)
             }
+            Button {
+                newBookName = ""; newBookFinish = store.notebook.defaultFinish ?? .fine; bookCreation = true
+            } label: {
+                VStack(spacing: 5) {
+                    MomentIcon("plus", size: 23)
+                    Text("New notebook").font(.system(size: 13, weight: .medium))
+                }.foregroundStyle(browseInk.opacity(0.76))
+                    .frame(maxWidth: .infinity, minHeight: 64).contentShape(Rectangle())
+            }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityIdentifier("notebook-create")
+                .padding(.bottom, 32)
         }
     }
 

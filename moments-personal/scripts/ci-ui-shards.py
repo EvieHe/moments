@@ -60,13 +60,13 @@ def discover(directory, target):
         raise SystemExit(f"{target} discovery empty or duplicate")
     return sorted(tests)
 
-def partition(tests):
-    if len(tests) < SHARDS:
+def partition(tests, count=SHARDS):
+    if len(tests) < count:
         raise SystemExit("Fewer UI tests than shards")
-    shards = [[] for _ in range(SHARDS)]
-    loads = [0] * SHARDS
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
     for test in sorted(tests, key=lambda t: (-WEIGHTS.get(t.rsplit("/", 1)[-1], 30), t)):
-        index = min(range(SHARDS), key=lambda i: (loads[i], i))
+        index = min(range(count), key=lambda i: (loads[i], i))
         shards[index].append(test)
         loads[index] += WEIGHTS.get(test.rsplit("/", 1)[-1], 30)
     assert sorted(test for shard in shards for test in shard) == sorted(tests)
@@ -75,7 +75,7 @@ def partition(tests):
 
 def read_plan(path):
     shards = json.loads(Path(path).read_text(encoding="utf-8"))
-    if len(shards) != SHARDS or not all(shards):
+    if not isinstance(shards, list) or not 1 <= len(shards) <= SHARDS or not all(isinstance(s, list) and s for s in shards):
         raise SystemExit("Invalid shard plan")
     all_tests = [test for shard in shards for test in shard]
     if len(set(all_tests)) != len(all_tests):
@@ -99,6 +99,22 @@ def main():
         shards, loads = partition(discover(sys.argv[2], UI_TARGET))
         Path(sys.argv[3]).write_text(json.dumps(shards, indent=2) + "\n", encoding="utf-8")
         print(f"Complete UI plan: {sum(map(len, shards))} tests, shard sizes {list(map(len, shards))}, estimated seconds {loads}")
+    elif command == "plan-focus":
+        all_tests = discover(sys.argv[2], UI_TARGET)
+        requested = [name.strip() for name in sys.argv[4].split(",") if name.strip()]
+        if not requested or len(set(requested)) != len(requested):
+            raise SystemExit("Focus requires explicit, unique UI method names")
+        selected = []
+        for name in requested:
+            matches = [test for test in all_tests if test.rsplit("/", 1)[-1] == name or test == name]
+            if len(matches) != 1:
+                raise SystemExit(f"Unknown or ambiguous focus test: {name}")
+            selected.extend(matches)
+        if len(set(selected)) != len(selected):
+            raise SystemExit("Duplicate resolved focus methods")
+        shards, loads = partition(selected, min(SHARDS, len(selected)))
+        Path(sys.argv[3]).write_text(json.dumps(shards, indent=2) + "\n", encoding="utf-8")
+        print(f"FOCUSED ONLY: {len(selected)}/{len(all_tests)} UI methods, sizes {list(map(len, shards))}, estimated seconds {loads}")
     elif command == "list":
         for test in read_plan(sys.argv[2])[int(sys.argv[3])]:
             print(test)

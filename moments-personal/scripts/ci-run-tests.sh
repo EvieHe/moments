@@ -21,7 +21,9 @@ case "$MOMENTS_CI_SUITE" in
     ;;
   *) echo "Invalid test suite"; exit 2 ;;
 esac
+echo "Simulator boot wait begins $(date -u +%FT%TZ)"
 xcrun simctl bootstatus "$MOMENTS_CI_UDID" -b
+echo "Simulator ready $(date -u +%FT%TZ)"
 xcodebuild test-without-building -xctestrun "${RUNS[0]}" \
   -destination "platform=iOS Simulator,id=$MOMENTS_CI_UDID" \
   -parallel-testing-enabled NO \
