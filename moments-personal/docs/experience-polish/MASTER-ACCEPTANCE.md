@@ -398,3 +398,7 @@ Merged code commit 27093d9d18fe37c8bfeb13cb4ca0649771fed3d9 has both parents. Ex
 
 ### Source preview P01–P04 implementation
 Baseline CI [47472595870](https://github.com/EvieHe/moments/actions/runs/47472595870): compiled, 98/98 units pass, 31 UI cases / 16 failed assertions, 26m03s; packaging skipped. P01–P03 source implementation plus store regression fixture, P04 pending; see SOURCE-PHOTO-V21.md. Native new build and real-device visual/gesture acceptance pending. No skipped tests.
+
+
+## CI latency optimization
+See [CI iteration latency](../editor-v3/CI-ITERATION.md). Baseline measured; split a single shared native build from complete unit + three disjoint UI test shards. Latest-only per branch cancellation. Preserve full test coverage and final verified simulator artifact. No product acceptance status changes; hosted validation pending.
