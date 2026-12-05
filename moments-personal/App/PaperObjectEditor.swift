@@ -44,7 +44,9 @@ struct PaperObjectArt: View {
             if let image {
                 PaperPhotoArt(image: image, crop: layer.effectivePhotoCrop, style: layer.photoFrame ?? .original,
                               shape: layer.displayPhotoShape, cornerFraction: layer.cornerFraction,
-                              paddingScale: unit * layer.displayScale)
+                              paddingScale: unit * layer.displayScale,
+                              borderWidth: layer.photoBorderWidth ?? 0,
+                              borderColor: layer.photoBorderColor?.color ?? .white)
                     .brightness(layer.photoBrightness ?? 0)
                     .saturation(layer.photoSaturation ?? 1)
                     .opacity(layer.displayOpacity)
@@ -73,6 +75,8 @@ struct PaperPhotoArt: View {
     var shape: JournalPhotoShape = .original
     var cornerFraction: Double? = nil
     var paddingScale: CGFloat = 1
+    var borderWidth: Double = 0
+    var borderColor: Color = .white
     var body: some View {
         GeometryReader { geometry in
             let inset: CGFloat = (style == .white || style == .polaroid ? 5 : 0) * paddingScale
@@ -90,6 +94,13 @@ struct PaperPhotoArt: View {
                     .clipped()
                     .clipShape(JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0))
                     .offset(x: inset, y: inset)
+            }
+            .overlay {
+                if borderWidth > 0 {
+                    JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0)
+                        .stroke(borderColor, lineWidth: 2 * min(12, max(0, borderWidth)) * paddingScale)
+                        .allowsHitTesting(false)
+                }
             }
             .clipShape(JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0))
         }.shadow(color: style == .original ? .clear : .black.opacity(0.12), radius: 2, y: 2)

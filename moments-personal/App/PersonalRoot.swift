@@ -2267,6 +2267,8 @@ struct PersonalRoot: View {
                 ?? (typing ? page.items.first(where: \.isPrimary) ?? emptyNote() : nil)
                 ?? page.items.first(where: { $0.id == selection })
             let surface = EditorV3Surface(theme: theme, finish: paperPreview ?? page.finish)
+            let hasSource = inlineText == nil && (capture.source != nil || page.items.contains { $0.isPhoto || $0.sourcePhoto != nil })
+            let slots = max(4, Int((max(0, boardViewport.width) - 30 - (hasSource ? 44 : 0)) / 44))
             VStack(spacing: 8) {
                 if let section = editorInspector {
                     if section == .paper {
@@ -2320,17 +2322,29 @@ struct PersonalRoot: View {
                             }
                             editorSectionButton(.font, icon: "textformat", label: "Font", day: day)
                             editorSectionButton(.color, icon: "paintpalette", label: "Color", day: day)
-                            let compact = boardViewport.width < 360 || capture.source != nil || (!page.photos.isEmpty || page.items.contains { $0.sourcePhoto != nil })
-                            if !compact || typing || inlineText != nil {
-                                editorSectionButton(.style, icon: "bold.italic.underline", label: "Style", day: day)
+                            if typing || inlineText != nil {
+                                if slots >= 5 {
+                                    editorSectionButton(.style, icon: "bold", label: "Style", day: day)
+                                    editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
+                                } else {
+                                    Menu {
+                                        Button("Style") { editorInspector = .style; inspectorReveal = UUID() }
+                                        Button("Layout") { editorInspector = .layout; inspectorReveal = UUID() }
+                                    } label: { EditorV3DockGlyph(icon:"ellipsis",title:"More",active:false,ink:theme.ink) }
+                                    .frame(maxWidth:.infinity)
+                                }
+                            } else if slots >= 6 {
+                                editorSectionButton(.style, icon: "bold", label: "Style", day: day)
                                 editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
                             }
                         } else if layer.isSticker {
                             editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
                             editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
                             editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
-                            editorDockButton("plus.square.on.square", "Copy", "Duplicate") {
-                                perform { let copy = try store.duplicateLayer(layer, day: day); selection = copy.id }
+                            if slots >= 5 {
+                                editorDockButton("plus.square.on.square", "Copy", "Duplicate") {
+                                    perform { let copy = try store.duplicateLayer(layer, day: day); selection = copy.id }
+                                }
                             }
                         } else {
                             editorDockButton("crop", "Crop", "Crop photo") {
@@ -2338,7 +2352,7 @@ struct PersonalRoot: View {
                             }
                             editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
                             editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
-                            editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day)
+                            if slots >= 5 { editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day) }
                         }
                         if inlineText != nil || typing {
                             editorDockButton("checkmark", "Done", "Done editing text") {
@@ -2352,8 +2366,16 @@ struct PersonalRoot: View {
                         editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
                         editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
                         editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
-                        editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
-                        editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
+                        if slots >= 5 {
+                            editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
+                            editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
+                        } else {
+                            Menu {
+                                Button("Paper") { editorInspector = .paper }
+                                Button("Choose from stickers") { typing = false; palette = true }
+                            } label: { EditorV3DockGlyph(icon:"ellipsis",title:"More",active:false,ink:theme.ink) }
+                            .frame(maxWidth:.infinity)
+                        }
                     }
             if !capture.selectingPlacement && inlineText == nil {
                 if let source = capture.source {
@@ -2475,6 +2497,9 @@ struct PersonalRoot: View {
     private func editorCropSurface(_ layer: PersonalLayer, image: UIImage, board: PaperBoardGeometry) -> some View {
         let logical = layer.logicalSize(aspect: image.size.width/max(1,image.size.height))
         let stamp = CGSize(width:logical.width*board.unit,height:logical.height*board.unit)
+        let padding = layer.photoPadding
+        let scale = layer.displayScale * board.unit
+        let contentSize = CGSize(width:max(1,stamp.width-2*padding.side*scale),height:max(1,stamp.height-(padding.side+padding.bottom)*scale))
         let gesture = DragGesture(minimumDistance: 3, coordinateSpace: .named("personalCapture"))
             .simultaneously(with: MagnifyGesture())
             .updating($cropGestureActive) { _, state, transaction in state = true; transaction.animation = nil }
@@ -2484,10 +2509,13 @@ struct PersonalRoot: View {
                 let c = start.normalizedCrop
                 let initial = CGRect(x:c.x,y:c.y,width:c.width,height:c.height)
                 let size = start.logicalSize()
+                let pad = start.photoPadding
+                let photoWidth = max(1,(size.width-2*pad.side*start.displayScale)*board.unit)
+                let photoHeight = max(1,(size.height-(pad.side+pad.bottom)*start.displayScale)*board.unit)
                 let angle = start.angle * .pi/180
                 let delta = value.first?.translation ?? .zero
-                let dx = (delta.width*cos(angle)+delta.height*sin(angle))/max(1,size.width*board.unit)
-                let dy = (-delta.width*sin(angle)+delta.height*cos(angle))/max(1,size.height*board.unit)
+                let dx = (delta.width*cos(angle)+delta.height*sin(angle))/photoWidth
+                let dy = (-delta.width*sin(angle)+delta.height*cos(angle))/photoHeight
                 let magnification = value.second?.magnification ?? 1
                 var next = start
                 let rect = EditorV3Geometry.reframe(initial, dx:Double(-dx), dy:Double(-dy), zoom:Double(magnification))
@@ -2495,11 +2523,15 @@ struct PersonalRoot: View {
                 cropDraft = next
             }
             .onEnded { _ in cropGestureStart = nil }
-        return PaperObjectArt(layer: layer, image: image, unit: board.unit)
-            .frame(width:stamp.width,height:stamp.height)
+        return EditorV3CropArtwork(layer:layer,image:image,size:contentSize)
+            .frame(width:contentSize.width,height:contentSize.height)
+            .padding(.top,padding.side*scale)
+            .frame(width:stamp.width,height:stamp.height,alignment:.top)
             .overlay {
                 JournalPhotoMask(shape: layer.displayPhotoShape, fraction: layer.cornerFraction)
-                    .stroke(theme.ink, lineWidth:1.4)
+                    .stroke(theme.ink, lineWidth:1.2)
+                    .frame(width:contentSize.width,height:contentSize.height)
+                    .position(x:stamp.width/2,y:padding.side*scale+contentSize.height/2)
                     .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
@@ -2514,16 +2546,18 @@ struct PersonalRoot: View {
                             Circle().fill(.white).overlay(Circle().strokeBorder(theme.ink))
                                 .frame(width:8,height:8).frame(width:44,height:44)
                                 .contentShape(Rectangle())
-                                .position(x:left ? 0 : proxy.size.width,y:top ? 0 : proxy.size.height)
+                                .position(x:left ? padding.side*scale : proxy.size.width-padding.side*scale,
+                                          y:top ? padding.side*scale : padding.side*scale+contentSize.height)
                                 .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.named("personalCapture"))
                                     .onChanged { value in
                                         if cropGestureStart == nil { cropGestureStart = cropDraft }
                                         guard let start = cropGestureStart else { return }
                                         let a = start.angle * .pi/180
                                         let logical = start.logicalSize()
+                                        let pad = start.photoPadding
                                         let c = start.normalizedCrop
-                                        let dx = (value.translation.width*cos(a)+value.translation.height*sin(a))/max(1,logical.width*board.unit)
-                                        let dy = (-value.translation.width*sin(a)+value.translation.height*cos(a))/max(1,logical.height*board.unit)
+                                        let dx = (value.translation.width*cos(a)+value.translation.height*sin(a))/max(1,(logical.width-2*pad.side*start.displayScale)*board.unit)
+                                        let dy = (-value.translation.width*sin(a)+value.translation.height*cos(a))/max(1,(logical.height-(pad.side+pad.bottom)*start.displayScale)*board.unit)
                                         var next = start
                                         next.crop = c.resizing(corner,dx:Double(dx)*c.width,dy:Double(dy)*c.height)
                                         cropDraft = next
@@ -2576,7 +2610,10 @@ struct PersonalRoot: View {
                         Button("Layout options") { editorInspector = .layout; inspectorReveal = UUID() }
                         Button("Fit text") { var next = layer; next.autoTextWidth = true; commitEditorStyle(layer.anchoredLayout(next), day: day) }
                     }
-                    if layer.isPhoto { Button("Replace photo") { replacementID = layer.id; pickerDay = day; gallery = true } }
+                    if layer.isPhoto {
+                        Button("Adjust photo") { editorInspector = .adjust; inspectorReveal = UUID() }
+                        Button("Replace photo") { replacementID = layer.id; pickerDay = day; gallery = true }
+                    }
                     Button("Precise transform and advanced style") {
                         editorInspector = nil
                         if layer.isSticker { stickerStyle = true }

@@ -162,6 +162,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var flippedY: Bool?
     var photoBrightness: Double?
     var photoSaturation: Double?
+    var photoBorderWidth: Double?
+    var photoBorderColor: JournalRGB?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -1383,7 +1385,9 @@ final class PersonalStore: ObservableObject {
                       item.photoBrightness.map({ $0.isFinite && (-0.25...0.25).contains($0) }) ?? true,
                       item.photoSaturation.map({ $0.isFinite && (0...2).contains($0) }) ?? true,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
-                      item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true
+                      item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
+                      item.photoBorderWidth.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
+                      item.photoBorderColor?.valid ?? true
                 else { throw PersonalStorageError.invalid }
             }
         }

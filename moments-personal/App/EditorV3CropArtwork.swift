@@ -1,0 +1,45 @@
+import SwiftUI
+import UIKit
+
+/// Only in Crop mode. Render the same original crop as the final artwork,
+/// with a bounded, muted extension of real source pixels outside the mask.
+struct EditorV3CropArtwork: View {
+    let layer: PersonalLayer
+    let image: UIImage
+    let size: CGSize
+    var body: some View {
+        let crop = layer.effectivePhotoCrop
+        let mask = JournalPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction)
+        let w = size.width/max(0.00001,crop.width)
+        let h = size.height/max(0.00001,crop.height)
+        let expanded = CGSize(width:size.width+64,height:size.height+64)
+        ZStack {
+            Image(uiImage:image).resizable()
+                .frame(width:w,height:h)
+                .position(x:32-crop.minX*w+w/2,y:32-crop.minY*h+h/2)
+                .frame(width:expanded.width,height:expanded.height)
+                .clipped()
+                .overlay {
+                    Path { path in
+                        path.addRect(CGRect(origin:.zero,size:expanded))
+                        path.addPath(mask.path(in:CGRect(x:32,y:32,width:size.width,height:size.height)))
+                    }.fill(.black.opacity(0.46),style:FillStyle(eoFill:true))
+                }
+                .mask {
+                    // Do not draw dark rectangles where original pixels do not exist.
+                    Rectangle()
+                        .frame(width:w,height:h)
+                        .position(x:32-crop.minX*w+w/2,y:32-crop.minY*h+h/2)
+                        .frame(width:expanded.width,height:expanded.height)
+                        .clipped()
+                }
+                .allowsHitTesting(false)
+            Image(uiImage:image).resizable()
+                .frame(width:w,height:h)
+                .position(x:-crop.minX*w+w/2,y:-crop.minY*h+h/2)
+                .frame(width:size.width,height:size.height)
+                .clipped()
+                .clipShape(mask)
+        }.frame(width:size.width,height:size.height)
+    }
+}

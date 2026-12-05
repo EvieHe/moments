@@ -67,7 +67,6 @@ struct EditorV3DockGlyph: View {
         }
         .foregroundStyle(ink)
         .frame(minWidth: 44, minHeight: 49)
-        .padding(.horizontal, 2)
         .background(active ? ink.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 13))
         .contentShape(Rectangle())
     }
@@ -85,7 +84,7 @@ struct EditorV3Panel<Content: View>: View {
                 Spacer()
                 Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
-                        .frame(width: 44, height: 32)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Close " + title)
             }
@@ -109,6 +108,10 @@ struct EditorV3Inspector: View {
     let finish: () -> Bool
     @State private var subtab = 0
     @State private var pendingShape: JournalPhotoShape?
+    @State private var customColor: Color = .white
+    @State private var customColorAction: ((JournalRGB) -> Void)?
+    @State private var customColorTitle = "Custom color"
+    @State private var customColorOpen = false
     @AppStorage("moments.editor.recent-colors") private var recentColorData = Data()
     private let colors: [JournalRGB] = [
         .init(r:0.18,g:0.17,b:0.16), .init(r:0.47,g:0.30,b:0.22),
@@ -163,12 +166,24 @@ struct EditorV3Inspector: View {
                 }.buttonStyle(.plain).accessibilityLabel("Color \(index+1)")
                     .accessibilityAddTraits(selected == color ? .isSelected : [])
             }
-            ColorPicker("Custom color", selection: Binding(get: { selected?.color ?? ink }, set: { color in
-                if let rgb = JournalRGB(color: color) { remember(rgb); onColor(rgb) }
-            }), supportsOpacity: false).labelsHidden().frame(width:44,height:44)
+            editorColorButton("Custom color", selected:selected ?? JournalRGB(color:ink) ?? JournalRGB(r:0.18,g:0.17,b:0.16)) { rgb in
+                remember(rgb); onColor(rgb)
+            }
         }
         }.scrollIndicators(.hidden)
     }
+    private func editorColorButton(_ title: String, selected: JournalRGB, action: @escaping (JournalRGB) -> Void) -> some View {
+        Button {
+            customColor = selected.color
+            customColorAction = action
+            customColorTitle = title
+            customColorOpen = true
+        } label: {
+            Circle().fill(selected.color).overlay(Circle().strokeBorder(ink.opacity(0.35),lineWidth:1))
+                .frame(width:26,height:26).frame(width:44,height:44)
+        }.buttonStyle(.plain).accessibilityLabel(title)
+    }
+
     private func sample(_ value: PersonalLayer, label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
@@ -264,9 +279,9 @@ struct EditorV3Inspector: View {
                 }.scrollIndicators(.hidden)
                 HStack {
                     knob("Width",value:layer.displayEdgeWidth,range:1...6,step:0.25) { $0.edgeWidth = $1 }
-                    ColorPicker("Edge color",selection:Binding(get:{layer.customEdge?.color ?? .white},set:{ color in
-                        if let rgb=JournalRGB(color:color) { set { $0.customEdge=rgb; $0.edge = .white } }
-                    }),supportsOpacity:false).labelsHidden().frame(width:44)
+                    editorColorButton("Edge color", selected:layer.customEdge ?? JournalRGB(r:1,g:1,b:1)) { rgb in
+                        set { $0.customEdge=rgb; $0.edge = .white }
+                    }
                 }
             case .effect:
                 HStack {
@@ -276,9 +291,9 @@ struct EditorV3Inspector: View {
                 }
                 HStack {
                     knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity = $1 }
-                    ColorPicker("Paper backing",selection:Binding(get:{layer.backing?.color ?? .white},set:{ color in
-                        if let rgb=JournalRGB(color:color) { set { $0.backing=rgb } }
-                    }),supportsOpacity:false).labelsHidden().frame(width:44)
+                    editorColorButton("Paper backing", selected:layer.backing ?? JournalRGB(r:1,g:1,b:1)) { rgb in
+                        set { $0.backing=rgb }
+                    }
                     Button { set { $0.backing=nil } } label: { Image(systemName:"nosign").frame(width:44,height:44) }.buttonStyle(.plain).accessibilityLabel("Remove backing")
                 }
             case .flip:
@@ -311,6 +326,12 @@ struct EditorV3Inspector: View {
                         }
                     }
                 }.scrollIndicators(.hidden)
+                HStack(spacing: 4) {
+                    knob("Border",value:layer.photoBorderWidth ?? 0,range:0...12,step:0.5) { $0.photoBorderWidth = $1 }
+                    editorColorButton("Border color", selected:layer.photoBorderColor ?? JournalRGB(r:1,g:1,b:1)) { rgb in
+                        set { $0.photoBorderColor = rgb; if ($0.photoBorderWidth ?? 0) == 0 { $0.photoBorderWidth = 2 } }
+                    }
+                }
             case .adjust:
                 HStack {
                     chip("Light",selected:subtab == 0) { subtab=0 }
@@ -332,6 +353,25 @@ struct EditorV3Inspector: View {
                 }
             case .paper: EmptyView()
             }
+        }
+        .sheet(isPresented:$customColorOpen,onDismiss:{ customColorAction = nil }) {
+            VStack(spacing:12) {
+                HStack {
+                    Button("Cancel") { customColorOpen = false }
+                    Spacer()
+                    Text(customColorTitle).font(.system(size:14,weight:.semibold))
+                    Spacer()
+                    Button("Apply") {
+                        if let rgb = JournalRGB(color:customColor) { customColorAction?(rgb) }
+                        customColorOpen = false
+                    }.fontWeight(.semibold)
+                }.frame(minHeight:44)
+                ColorPicker("Color",selection:$customColor,supportsOpacity:false)
+                    .frame(minHeight:44)
+                RoundedRectangle(cornerRadius:12).fill(customColor).frame(height:55)
+            }.padding(20)
+                .presentationDetents([.height(220)])
+                .presentationDragIndicator(.visible)
         }
         .confirmationDialog("Use a white frame with this shape?",isPresented:Binding(get:{pendingShape != nil},set:{if !$0 { pendingShape=nil }})) {
             Button("Use white frame") { if let shape=pendingShape { set { $0.photoShape=shape; $0.photoFrame = .white } }; pendingShape=nil }

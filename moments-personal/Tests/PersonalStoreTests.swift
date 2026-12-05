@@ -687,6 +687,7 @@ final class PersonalStoreTests: XCTestCase {
         var shaped=original
         shaped.photoShape = .star; shaped.cornerFraction=0.33
         shaped.photoSaturation=0.5; shaped.objectOpacity=0.8
+        shaped.photoBorderWidth=4.5; shaped.photoBorderColor=JournalRGB(r:0.2,g:0.4,b:0.6)
         try store.update(shaped,day:day)
         XCTAssertEqual(store.displayPage(day).items.first,shaped)
         try store.undoEdit()
