@@ -116,9 +116,9 @@ struct PersonalCutout: View {
     private var tint: Color {
         if let customTint { return customTint }
         switch style {
-        case .cream: Color(red: 0.95, green: 0.89, blue: 0.78)
-        case .ink: Color(red: 0.36, green: 0.29, blue: 0.23)
-        default: .white
+        case .cream: return Color(red: 0.95, green: 0.89, blue: 0.78)
+        case .ink: return Color(red: 0.36, green: 0.29, blue: 0.23)
+        default: return Color.white
         }
     }
     var body: some View {
