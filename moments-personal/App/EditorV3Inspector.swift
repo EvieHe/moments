@@ -264,37 +264,37 @@ struct EditorV3Inspector: View {
         VStack(spacing: 3) {
             switch section {
             case .font:
-                ScrollView(.horizontal) {
-                    HStack(spacing:4) {
-                        ForEach(JournalDeviceFonts.preferredChinese,id:\.self) { name in
-                            Button { chooseDeviceFont(name) } label: {
-                                VStack(spacing:1) {
-                                    Text("时光").font(.custom(name,size:22))
-                                    Text(name.components(separatedBy:"-").first ?? name).font(.system(size:9)).lineLimit(1)
-                                }.frame(width:64).frame(minHeight:44)
-                                    .background(layer.fontPostScriptName == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
-                            }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(layer.fontPostScriptName == name ? .isSelected : [])
+                HStack(spacing:4) {
+                    ScrollView(.horizontal) {
+                        HStack(spacing:4) {
+                            ForEach(JournalDeviceFonts.preferredChinese,id:\.self) { name in
+                                Button { chooseDeviceFont(name) } label: {
+                                    VStack(spacing:1) {
+                                        Text("时光").font(.custom(name,size:22))
+                                        Text(name.components(separatedBy:"-").first ?? name).font(.system(size:9)).lineLimit(1)
+                                    }.frame(width:64).frame(minHeight:44)
+                                        .background(layer.fontPostScriptName == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
+                                }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(layer.fontPostScriptName == name ? .isSelected : [])
+                            }
+                            ForEach(NoteTypeface.allCases,id:\.self) { face in
+                                Button { set { $0.typeface=face; $0.fontPostScriptName=nil } } label: {
+                                    VStack(spacing:1) {
+                                        Text("Aa").font(Font(JournalTextMetrics.font(size:22,typeface:face,bold:false)))
+                                        Text(face.rawValue).font(.system(size:9)).lineLimit(1)
+                                    }.frame(width:52).frame(minHeight:44)
+                                        .background(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
+                                }.buttonStyle(.plain).accessibilityLabel(face.rawValue)
+                                    .accessibilityAddTraits(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? .isSelected : [])
+                            }
                         }
-                    }
-                }.scrollIndicators(.hidden)
-                HStack(spacing: 3) {
-                    ForEach(NoteTypeface.allCases,id: \.self) { face in
-                        Button { set { $0.typeface = face; $0.fontPostScriptName = nil } } label: {
-                            VStack(spacing: 1) {
-                                Text("Aa").font(Font(JournalTextMetrics.font(size:22,typeface:face,bold:false)))
-                                Text(face.rawValue).font(.system(size:9)).lineLimit(1).minimumScaleFactor(0.7)
-                            }.frame(maxWidth:.infinity,minHeight:44)
-                                .background(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
-                        }.buttonStyle(.plain).accessibilityLabel(face.rawValue)
-                            .accessibilityAddTraits(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? .isSelected : [])
-                    }
+                    }.scrollIndicators(.hidden)
+                    Button { showDeviceFonts=true } label: {
+                        VStack(spacing:2) {
+                            Image(systemName:"textformat")
+                            Text("All fonts").font(.system(size:9))
+                        }.frame(width:54).frame(minHeight:44)
+                    }.buttonStyle(.plain).accessibilityIdentifier("editor-device-fonts")
                 }
-                Button { showDeviceFonts = true } label: {
-                    HStack {
-                        Text(layer.fontPostScriptName ?? "Device fonts · 中文字体").lineLimit(1)
-                        Spacer(); Image(systemName: "chevron.right")
-                    }.font(.caption).frame(minHeight:44)
-                }.buttonStyle(.plain).accessibilityIdentifier("editor-device-fonts")
                 HStack {
                     Button { set { $0.fontSize = max(11,layer.noteSize-1) } } label: { Image(systemName:"minus").frame(width:44,height:44) }
                     Spacer()

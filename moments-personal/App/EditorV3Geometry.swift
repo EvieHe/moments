@@ -163,7 +163,7 @@ extension EditorV3Geometry {
         return (next, display)
     }
     static func focusedCrop(_ source: PhotoCrop, dx: Double, dy: Double, zoom: Double, anchor: CGPoint) -> PhotoCrop {
-        guard source.valid, anchor.x.isFinite, anchor.y.isFinite else { return source }
+        guard source.valid, anchor.x.isFinite, anchor.y.isFinite, dx.isFinite, dy.isFinite, zoom.isFinite, zoom > 0 else { return source }
         let centered = reframe(source.rect,dx:0,dy:0,zoom:zoom,minimum:minimumCropDimension)
         let ax = min(1,max(0,anchor.x)), ay = min(1,max(0,anchor.y))
         let x = min(1-centered.width,max(0,source.x+(source.width-centered.width)*ax-dx*source.width))
@@ -215,5 +215,31 @@ struct JournalDecoration: Codable, Equatable {
         case .star: value.width=54; value.height=54
         }
         return value
+    }
+}
+
+extension EditorV3Geometry {
+    /// Fit the saved crop into a stable square editing surface, not the
+    /// potentially tiny uncropped image or the changing paper extent.
+    static func cropDisplayWindow(_ source: PhotoCrop, sourceAspect: Double) -> PhotoCrop {
+        guard source.valid, sourceAspect.isFinite, sourceAspect > 0 else { return source }
+        let ratio = sourceAspect * source.width / source.height
+        let w = max(minimumCropDimension, min(0.88, 0.88 * ratio))
+        let h = max(minimumCropDimension, min(0.88, 0.88 / ratio))
+        return PhotoCrop(x:(1-w)/2,y:(1-h)/2,width:w,height:h)
+    }
+    /// Resize and rotate a curve about its stationary opposite endpoint.
+    static func curveEndpoint(center: CGPoint, length: Double, angle: Double, movingStart: Bool,
+                              translation: CGSize, minLength: Double, maxLength: Double)
+        -> (center: CGPoint, length: Double, angle: Double) {
+        let a = angle * .pi / 180
+        let ux = cos(a), uy = sin(a), sign = movingStart ? -1.0 : 1.0
+        let fixed = CGPoint(x:center.x-sign*ux*length/2,y:center.y-sign*uy*length/2)
+        let vx = ux*length + sign*translation.width, vy = uy*length + sign*translation.height
+        let distance = hypot(vx,vy)
+        let direction = distance > 1e-8 ? atan2(vy,vx) : a
+        let newLength = max(minLength,min(maxLength,distance))
+        return (CGPoint(x:fixed.x+sign*cos(direction)*newLength/2,y:fixed.y+sign*sin(direction)*newLength/2),
+                newLength,direction*180 / .pi)
     }
 }

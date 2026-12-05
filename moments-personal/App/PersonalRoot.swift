@@ -1607,7 +1607,10 @@ struct PersonalRoot: View {
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
                     let width = max(100, geometry.size.width - 50)
-                    let extent = PaperBoardGeometry.extent(page.items, reserve: paperViewDay == day ? boardReserve : nil)
+                    let extentItems = page.items.map { item in
+                        editorSession.cropOriginal?.id == item.id ? (editorSession.cropOriginal ?? item) : item
+                    }
+                    let extent = PaperBoardGeometry.extent(extentItems, reserve: paperViewDay == day ? boardReserve : nil)
                     let board = PaperBoardGeometry(extent: extent, unit: width / 340 * displayedPaperZoom)
                     paperContent(day, page: page, board: board, baseWidth: width)
                         .onAppear { boardViewport = geometry.size }
@@ -2280,10 +2283,42 @@ struct PersonalRoot: View {
         changeSticker(revised, previous: layer, day: day)
     }
 
+    private func curveEndpointHandles(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
+        ForEach([true,false],id:\.self) { movingStart in
+            Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink,lineWidth:1))
+                .frame(width:8,height:8).frame(width:44,height:44).contentShape(Rectangle())
+                .position(x:movingStart ? 0 : size.width,y:size.height/2)
+                .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.named("personalCapture"))
+                    .updating($objectHandleActive) { _,state,transaction in state=true; transaction.animation=nil }
+                    .onChanged { value in
+                        if widthOriginal == nil { widthOriginal=layer }
+                        guard let original=widthOriginal, original.id == layer.id, var decor=original.decoration else { return }
+                        let unit=max(0.01,board.unit), scale=original.displayScale
+                        let result=EditorV3Geometry.curveEndpoint(center:CGPoint(x:original.at.x*340,y:original.at.y*340),
+                            length:decor.width*scale,angle:original.angle,movingStart:movingStart,
+                            translation:CGSize(width:value.translation.width/unit,height:value.translation.height/unit),
+                            minLength:12*scale,maxLength:680*scale)
+                        var next=original
+                        decor.width=result.length/scale
+                        next.decoration=decor; next.angle=result.angle
+                        next.at.x=PaperBoardGeometry.clamp(result.center.x/340)
+                        next.at.y=PaperBoardGeometry.clamp(result.center.y/340)
+                        widthProposal=next
+                    }.onEnded { _ in
+                        guard let original=widthOriginal,let next=widthProposal else { resetTransform(); return }
+                        resetTransform(); _=changeSticker(next,previous:original,day:day)
+                    })
+                .accessibilityLabel(movingStart ? "Curve start" : "Curve end")
+        }
+    }
+
     private func transformHandles(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint, board: PaperBoardGeometry) -> some View {
         GeometryReader { proxy in
             let root = capture.frames[.paper(day)]?.origin ?? .zero
             let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
+            if layer.decoration?.kind == .curve {
+                curveEndpointHandles(layer,day:day,size:proxy.size,board:board)
+            } else {
             ForEach((layer.isText && (proxy.size.width < 88 || proxy.size.height < 60)) ? [3] : [0,1,2,3], id: \.self) { corner in
                 Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink, lineWidth: 1))
                     .frame(width: 7, height: 7).frame(width: 44, height: 44)
@@ -2322,6 +2357,7 @@ struct PersonalRoot: View {
                             } else { commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board) }
                         })
                     .accessibilityHidden(true)
+            }
             }
             if layer.isText {
                 Capsule().fill(theme.tint).overlay(Capsule().strokeBorder(theme.ink, lineWidth: 1))
@@ -2558,7 +2594,7 @@ struct PersonalRoot: View {
             if adjusted.valid { draft.crop = adjusted }
         }
         editorSession.cropDraft = draft
-        editorSession.cropDisplayWindow = draft.normalizedCrop
+        editorSession.cropDisplayWindow = EditorV3Geometry.cropDisplayWindow(draft.normalizedCrop,sourceAspect:draft.photoAspect ?? 1)
         editorSession.cropGestureStart = nil
         editorSession.cropGestureWindow = nil
         editorSession.inspectorReveal = UUID()
@@ -2593,7 +2629,7 @@ struct PersonalRoot: View {
                                 if let target = EditorV3Geometry.presetWindow(rect, sourceAspect: next.photoAspect ?? 1, targetAspect: item.1) {
                                     next.crop = PhotoCrop(x:target.minX,y:target.minY,width:target.width,height:target.height)
                                     editorSession.cropDraft = next
-                                    editorSession.cropDisplayWindow = next.normalizedCrop
+                                    editorSession.cropDisplayWindow = EditorV3Geometry.cropDisplayWindow(next.normalizedCrop,sourceAspect:next.photoAspect ?? 1)
                                 } else { show("This ratio is unavailable for the original photo.") }
                             }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                         }
@@ -2607,7 +2643,7 @@ struct PersonalRoot: View {
                                 if c.valid { next.crop = c }
                             }
                             editorSession.cropDraft = next
-                            editorSession.cropDisplayWindow = next.normalizedCrop
+                            editorSession.cropDisplayWindow = EditorV3Geometry.cropDisplayWindow(next.normalizedCrop,sourceAspect:next.photoAspect ?? 1)
                         }
                     }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                 }.buttonStyle(.plain)
@@ -2627,9 +2663,9 @@ struct PersonalRoot: View {
     private func editorCropSurface(_ layer: PersonalLayer, image: UIImage, board: PaperBoardGeometry) -> some View {
         let original = editorSession.cropOriginal ?? layer
         let source = layer.normalizedCrop
-        let window = editorSession.cropDisplayWindow ?? source
+        let window = editorSession.cropDisplayWindow ?? EditorV3Geometry.cropDisplayWindow(source,sourceAspect:layer.photoAspect ?? image.size.width/max(1,image.size.height))
         let available = max(90, min(boardViewport.width - 36, boardViewport.height - 150))
-        let full = PersonalCapture.fit(image.size, max: available)
+        let full = CGSize(width:available,height:available)
         let frame = CGRect(x:window.x*full.width,y:window.y*full.height,
                            width:window.width*full.width,height:window.height*full.height)
         let angle = original.angle * .pi / 180

@@ -104,4 +104,23 @@ for kind in JournalDecorationKind.allCases {
     check(value.valid,"V31 valid vector preset")
     check(try JSONDecoder().decode(JournalDecoration.self,from:JSONEncoder().encode(value))==value,"V31 vector round trip")
 }
+for aspect in [0.01,0.1,1.0,10,100] {
+    for crop in [PhotoCrop(x:0,y:0,width:1,height:1),PhotoCrop(x:0.4,y:0.4,width:0.1,height:0.2)] {
+        let window=EditorV3Geometry.cropDisplayWindow(crop,sourceAspect:aspect)
+        check(window.valid,"V31 editing crop fit")
+        check(close(window.width/window.height,aspect*crop.width/crop.height),"V31 editing crop aspect")
+        check(close(max(window.width,window.height),0.88),"V31 usable display extent")
+    }
+}
+for angle in [-135.0,-30,0,45,170] { for movingStart in [false,true] {
+    for delta in [CGSize(width:10,height:20),CGSize(width:-200,height:30),.zero] {
+        let center=CGPoint(x:170,y:220), length=120.0, sign=movingStart ? -1.0 : 1.0
+        let result=EditorV3Geometry.curveEndpoint(center:center,length:length,angle:angle,movingStart:movingStart,translation:delta,minLength:12,maxLength:680)
+        let a=angle * .pi/180, b=result.angle * .pi/180
+        check(close(center.x-sign*cos(a)*length/2,result.center.x-sign*cos(b)*result.length/2),"V31 fixed curve endpoint x")
+        check(close(center.y-sign*sin(a)*length/2,result.center.y-sign*sin(b)*result.length/2),"V31 fixed curve endpoint y")
+        check(result.length>=12 && result.length<=680,"V31 curve length bounds")
+        if delta == .zero { check(close(result.length,length),"V31 unchanged curve length") }
+    }
+} }
 print("PASS \(count) assertions")
