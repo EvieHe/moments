@@ -269,8 +269,14 @@ struct PersonalRoot: View {
                 }
             }
             .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.26), value: detail?.id)
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
         }
-        .sheet(isPresented: $bookCreation) { createBookSheet }
+        .background(alignment: .topLeading) {
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityHidden(true).allowsHitTesting(false)
+                .sheet(isPresented: $bookCreation) { createBookSheet }
+        }
     }
 
     private func authenticate(enable: Bool?) {
@@ -767,6 +773,7 @@ struct PersonalRoot: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 6)
         .background(ivory.ignoresSafeArea(edges: .bottom))
+        .accessibilityIdentifier("root-navigation")
     }
 
     private func navigationItem(_ item: Tab) -> some View {
@@ -891,6 +898,7 @@ struct PersonalRoot: View {
                     }
                 }
             }
+            .clipped()
             .accessibilityIdentifier(target ? "capture-target-scroll" : "calendar-browse-scroll")
             .background {
                 if target { Color.clear.personalRegion(.targetsViewport) }
@@ -972,7 +980,7 @@ struct PersonalRoot: View {
                     Text("New notebook").font(.system(size: 13, weight: .medium))
                 }.foregroundStyle(browseInk.opacity(0.76))
                     .frame(maxWidth: .infinity, minHeight: 64).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("notebook-create")
+            }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityIdentifier("notebook-create")
         }
     }
 
@@ -2843,9 +2851,9 @@ struct PersonalRoot: View {
                                 editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
                                 editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
                                 editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
+                                editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                                 editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
                                 editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
-                                editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                             }
                         }
                         .padding(.horizontal, 4)
@@ -4095,6 +4103,7 @@ struct PersonalRoot: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(.regularMaterial, in: Capsule())
             .padding(.bottom, capture.route == .home ? 70 : 64)
+            .allowsHitTesting(retry != nil || undoAction != nil)
         }
     }
 

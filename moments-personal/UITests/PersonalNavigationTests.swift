@@ -21,16 +21,21 @@ final class PersonalNavigationTests: XCTestCase {
             let end = dock.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))
             start.press(forDuration: 0.05, thenDragTo: end)
         }
+        func fullyVisible() -> Bool {
+            guard button.exists, button.isHittable else { return false }
+            let frame = button.frame
+            return !frame.isEmpty && dock.frame.insetBy(dx: -1, dy: -1).contains(frame)
+        }
         for _ in 0..<12 {
-            if button.isHittable { button.tap(); return }
+            if fullyVisible() { button.tap(); return }
             drag(from: 0.82, to: 0.20)
         }
         for _ in 0..<12 {
-            if button.isHittable { button.tap(); return }
+            if fullyVisible() { button.tap(); return }
             drag(from: 0.20, to: 0.82)
         }
-        XCTAssertTrue(button.isHittable, "Tool must remain reachable: \(label)")
-        if button.isHittable { button.tap() }
+        XCTAssertTrue(fullyVisible(), "Tool must remain fully reachable: \(label)")
+        if fullyVisible() { button.tap() }
     }
 
     @MainActor
@@ -316,6 +321,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("Unfinished memory")
+        // Wait for actual text delivery, not Done or a forced save. The app
+        // persists synchronously in the input binding; terminate while editing.
+        let complete = NSPredicate(format: "value == %@", "Unfinished memory")
+        let typed = XCTNSPredicateExpectation(predicate: complete, object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 8), .completed)
         first.terminate()
 
         let reopened = app(run: run)
@@ -552,7 +562,10 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Original photo"].exists)
         XCTAssertTrue(app.buttons["sticker-share"].isEnabled)
         app.buttons["sticker-close"].tap()
-        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        let restoredHit = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            sticker.exists && sticker.isHittable && !app.buttons["sticker-close"].exists
+        }, object: sticker)
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredHit], timeout: 8), .completed)
         sticker.tap()
         XCTAssertTrue(source.waitForExistence(timeout: 5))
         XCTAssertEqual(source.value as? String, saved)
@@ -965,9 +978,15 @@ final class PersonalNavigationTests: XCTestCase {
         let create = app.buttons["notebook-create"]
         let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 5))
-        for _ in 0..<6 where !create.isHittable { browse.swipeUp() }
+        func createVisible() -> Bool {
+            guard create.exists, create.isHittable else { return false }
+            let frame = create.frame
+            let navTop = app.buttons["write-today"].frame.minY
+            return !frame.isEmpty && browse.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.maxY <= navTop
+        }
+        for _ in 0..<6 where !createVisible() { browse.swipeUp() }
         XCTAssertTrue(create.waitForExistence(timeout: 5))
-        XCTAssertTrue(create.isHittable)
+        XCTAssertTrue(createVisible(), "Create notebook must be fully visible above the tab bar")
         create.tap()
         let name = app.textFields["notebook-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
