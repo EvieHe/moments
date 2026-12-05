@@ -251,7 +251,7 @@ final class PersonalCapture: ObservableObject {
     }
 
     func selectDate(_ day: String) {
-        guard route == .targets, held != nil, day <= PersonalDay.today else { return }
+        guard route == .targets, held != nil, PageRef.targetSyntax(day) else { return }
         stopHover()
         entryPoint = finger
         canExit = false
@@ -474,7 +474,7 @@ final class PersonalCapture: ObservableObject {
     private func updateTarget(at point: CGPoint) {
         guard route == .targets, !selectingPlacement else { return }
         let nearest = frames.compactMap { region, frame -> (String, CGFloat)? in
-            guard case .dates(let day) = region, day <= PersonalDay.today, frame.contains(point) else { return nil }
+            guard case .dates(let day) = region, PageRef.targetSyntax(day), frame.contains(point) else { return nil }
             return (day, hypot(point.x - frame.midX, point.y - frame.midY))
         }.min { $0.1 < $1.1 }?.0
         guard nearest != target else { return }

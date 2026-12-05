@@ -7,15 +7,18 @@ struct JournalPaperHeader: View {
     let theme: PaperTheme
     let finish: PaperFinish
     var blank = false
+    var pageTitle: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
+            Text(pageTitle.map { $0.uppercased() } ?? (day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased()))
                 .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
-            InkTitle(text: blank ? "Write here" :
-                (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
-                finish: finish)
-                .accessibilityAddTraits(.isHeader)
+            if pageTitle == nil || blank {
+                InkTitle(text: blank ? "Write here" :
+                    (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
+                    finish: finish)
+                    .accessibilityAddTraits(.isHeader)
+            }
         }
     }
 }
@@ -87,7 +90,7 @@ struct JournalCoverPreview: View {
                                     store: store)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 8)
-                Text(PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))) ?? day)
+                Text(PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))) ?? store.pageLabel(day))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -154,7 +157,7 @@ struct JournalPaperSample: View {
             HStack(spacing: compact ? 4 : 12) {
                 VStack(alignment: .leading, spacing: compact ? 4 : 8) {
                     if let day {
-                        Text(PersonalDay.label(day))
+                        Text(store.pageLabel(day))
                             .font(.system(size: compact ? 9 : 15, weight: .semibold))
                             .lineLimit(1)
                     } else {

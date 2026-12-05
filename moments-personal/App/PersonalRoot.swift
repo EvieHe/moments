@@ -442,6 +442,7 @@ struct PersonalRoot: View {
             inlineText = nil
             inlineFocused = false
             if case .paper(let day) = next {
+                if PageRef.isCustom(day) || activeBook != nil { activeBook = store.bookRef(day); currentCover = day }
                 if paperViewDay != day { paperZoom = 1; paperViewDay = day; boardReserve = nil }
                 if capture.held != nil { editing = true; store.beginHistory() }
             } else if next == .home {
@@ -458,6 +459,9 @@ struct PersonalRoot: View {
             }
             typing = false
             if next == .targets {
+                targetBookID = capture.origin.flatMap { key -> UUID? in
+                    if case .notebook(let id, _)? = PageRef(key: key) { return id }; return nil
+                }
                 if case .paper(let day) = previous {
                     targetMonth = PersonalDay.date(day) ?? .now
                 } else if let day = capture.origin {
@@ -1490,7 +1494,7 @@ struct PersonalRoot: View {
             (!recent || item.lastUsed != nil) &&
             (query.isEmpty || (item.name ?? "").localizedCaseInsensitiveContains(query) ||
              item.day.localizedCaseInsensitiveContains(query) ||
-             PersonalDay.label(item.day).localizedCaseInsensitiveContains(query))
+             store.pageLabel(item.day).localizedCaseInsensitiveContains(query))
         }.sorted { recent ? ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) : $0.created > $1.created }
         return VStack(spacing: 8) {
             if !inTray || !store.collections.isEmpty { AnyView(collectionTabs(inTray: inTray)) }
@@ -1557,7 +1561,7 @@ struct PersonalRoot: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Sticker from \(PersonalDay.label(item.day))")
+                            .accessibilityLabel("Sticker from \(store.pageLabel(item.day))")
                             .accessibilityIdentifier("material-\(item.id)")
                             .accessibilityAddTraits(librarySelection.contains(item.id) ? .isSelected : [])
                             .modifier(ConditionalRegion(region: inTray && !selectingLibrary ? .material(item.id) : nil))
@@ -1933,8 +1937,8 @@ struct PersonalRoot: View {
                 guard let image = store.image(key) else { throw PersonalStorageError.invalid }
                 images[key] = image
             }
-            let image = try JournalExport.render(day: day, page: page, theme: theme, images: images)
-            journalExportPreview = JournalExportPreview(day: day, image: image, pdf: pdf)
+            let image = try JournalExport.render(day: day, page: page, theme: theme, images: images, pageTitle: PageRef.isCustom(day) ? store.pageLabel(day) : nil)
+            journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image: image, pdf: pdf)
         }
     }
 
@@ -1979,7 +1983,7 @@ struct PersonalRoot: View {
         ScrollView([.vertical, .horizontal]) {
             VStack(alignment: .leading, spacing: 12) {
                 JournalPaperHeader(day: day, theme: theme, finish: paperPreview ?? page.finish,
-                                   blank: editing && !page.hasContent)
+                                   blank: editing && !page.hasContent, pageTitle: PageRef.isCustom(day) ? store.pageLabel(day) : nil)
                 if capture.selectingPlacement {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
                 }
@@ -2905,8 +2909,8 @@ struct PersonalRoot: View {
                             if let data = store.bytes(source) { openPhoto(data, day: day) }
                         }
                     }
-                    Button("Copy to another day") { transferMoving = false; transferDate = .now; transferOpen = true }
-                    Button("Move to another day") { transferMoving = true; transferDate = .now; transferOpen = true }
+                    Button("Copy to another page") { transferMoving = false; transferDate = .now; transferBookPage = nil; transferOpen = true }
+                    Button("Move to another page") { transferMoving = true; transferDate = .now; transferBookPage = nil; transferOpen = true }
                 } label: { EditorV3DockGlyph(icon: "ellipsis", title: "More", active: false, ink: theme.ink) }
                 .accessibilityLabel("More sticker actions")
 
@@ -3030,8 +3034,8 @@ struct PersonalRoot: View {
                             if let data = store.bytes(source) { openPhoto(data, day: day) }
                         }
                     }
-                    Button("Copy to another day") { transferMoving = false; transferDate = .now; transferOpen = true }
-                    Button("Move to another day") { transferMoving = true; transferDate = .now; transferOpen = true }
+                    Button("Copy to another page") { transferMoving = false; transferDate = .now; transferBookPage = nil; transferOpen = true }
+                    Button("Move to another page") { transferMoving = true; transferDate = .now; transferBookPage = nil; transferOpen = true }
                 } label: { MomentIcon("ellipsis", size: 20).frame(width: 44, height: 44) }
                 .accessibilityLabel("More sticker actions")
             } else if capture.selectingPlacement {
@@ -3436,7 +3440,21 @@ struct PersonalRoot: View {
                 VStack(spacing: 12) {
                     DatePicker("Destination", selection: $transferDate, in: ...Date(), displayedComponents: .date)
                         .datePickerStyle(.graphical)
-                    let target = PersonalDay.key(transferDate)
+                    if !store.books.isEmpty {
+                        Menu {
+                            Button("Diary date") { transferBookPage = nil }
+                            ForEach(store.books) { book in
+                                Menu(book.name) {
+                                    ForEach(store.pageKeys(.custom(book.id)), id: \.self) { key in
+                                        Button(store.pageLabel(key)) { transferBookPage = key }
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(transferBookPage.map { store.bookName(store.bookRef($0)) + " · " + store.pageLabel($0) } ?? "Diary date", systemImage: "book.closed")
+                        }.frame(minHeight: 44)
+                    }
+                    let target = transferBookPage ?? PersonalDay.key(transferDate)
                     let page = store.displayPage(target)
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
@@ -3471,7 +3489,7 @@ struct PersonalRoot: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Apply") {
                             guard case .paper(let day) = capture.route, let id = selection else { return }
-                            let target = PersonalDay.key(transferDate)
+                            let target = transferBookPage ?? PersonalDay.key(transferDate)
                             perform {
                                 let moving = transferMoving
                                 try store.transferLayer(id, from: day, to: target, moving: moving)
@@ -3480,13 +3498,13 @@ struct PersonalRoot: View {
                                 // Both pages are covered by the same existing
                                 // history snapshot, not two independent writes.
                                 if store.historyActive && store.canUndoEdit {
-                                    show(moving ? "Moved to \(target)." : "Copied to \(target).",
+                                    show(moving ? "Moved to \(store.pageLabel(target))." : "Copied to \(store.pageLabel(target)).",
                                          undo: { try store.undoEdit() })
                                 } else {
-                                    show(moving ? "Moved to \(target)." : "Copied to \(target).")
+                                    show(moving ? "Moved to \(store.pageLabel(target))." : "Copied to \(store.pageLabel(target)).")
                                 }
                             }
-                        }.disabled({ if case .paper(let day) = capture.route { return day == PersonalDay.key(transferDate) }; return true }())
+                        }.disabled({ if case .paper(let day) = capture.route { return day == (transferBookPage ?? PersonalDay.key(transferDate)) }; return true }())
                     }
                 }
         }.presentationDetents([.medium, .large])
@@ -3538,7 +3556,9 @@ struct PersonalRoot: View {
                     if let storageMessage { Text(storageMessage).font(.caption).foregroundStyle(.secondary) }
                 }
                 Section("Recently deleted") {
-                    let days = (store.notebook.deletedPages ?? [:]).keys.sorted(by: >)
+                    let days = (store.notebook.deletedPages ?? [:]).keys.filter { key in
+                        !store.archivedBooks.contains { store.bookRef(key) == .custom($0.id) }
+                    }.sorted(by: >)
                     if days.isEmpty && store.archivedBooks.isEmpty { Text("No deleted journals").foregroundStyle(.secondary) }
                     ForEach(store.archivedBooks) { book in
                         Button("Restore " + book.name) { perform { try store.archiveBook(book.id, archived: false) } }

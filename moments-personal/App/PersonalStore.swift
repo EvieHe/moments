@@ -52,7 +52,7 @@ enum PersonalDay {
     }
 
     static func label(_ key: String) -> String {
-        date(key)?.formatted(.dateTime.month(.abbreviated).day().locale(displayLocale)) ?? key
+        date(key)?.formatted(.dateTime.month(.abbreviated).day().locale(displayLocale)) ?? (key.hasPrefix("book:") ? "Page" : key)
     }
 
     static var today: String { key(.now) }
@@ -543,7 +543,7 @@ final class PersonalStore: ObservableObject {
             let source = try original.map { try Self.stageImmutable($0, in: directory) }
             return (media, source)
         }.value
-        guard pendingPlacement == nil else { throw PersonalStorageError.unavailable }
+        guard pendingPlacement == nil, Self.canEdit(day, in: notebook) else { throw PersonalStorageError.unavailable }
         return try recordPending(PendingPlacement(id: id, day: day, point: point, media: staged.0,
                                                   original: staged.1, reuse: false))
     }
@@ -586,7 +586,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func commitPending(_ value: PendingPlacement) throws -> Placement {
-        guard pendingPlacement == value, bytes(value.media) != nil else { throw PersonalStorageError.invalid }
+        guard pendingPlacement == value, Self.canEdit(value.day, in: notebook), bytes(value.media) != nil else { throw PersonalStorageError.invalid }
         let result: Placement
         if let existing = page(value.day).layers.first(where: { $0.id == value.id }) {
             guard existing.sticker == value.media else { throw PersonalStorageError.invalid }
@@ -1225,7 +1225,7 @@ final class PersonalStore: ObservableObject {
             page.items.removeAll { $0.id == placement.layer.id }
             try Self.save(page, day: placement.day, in: &$0)
             if placement.automaticallyCollected,
-               !$0.pages.values.contains(where: { $0.layers.contains { $0.sticker == placement.layer.sticker } }) {
+               !(Array($0.pages.values) + Array(($0.deletedPages ?? [:]).values)).contains(where: { $0.layers.contains { $0.sticker == placement.layer.sticker } }) {
                 $0.stickers[placement.layer.sticker] = nil
             }
         }
@@ -1462,7 +1462,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func transferLayer(_ id: UUID, from: String, to: String, moving: Bool) throws {
-        guard from != to else { throw PersonalStorageError.invalid }
+        guard from != to, canOpen(from), canOpen(to) else { throw PersonalStorageError.invalid }
         try write {
             var source = Self.openPage(from, in: $0)
             var target = Self.openPage(to, in: $0)
