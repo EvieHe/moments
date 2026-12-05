@@ -15,16 +15,17 @@ struct NotebookJumpView: View {
     @State private var query = ""
 
     var body: some View {
+        let labels = store.browserLabels(keys)
         NavigationStack {
             List {
                 ForEach(Array(keys.enumerated()).filter { pair in
                     let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                    return q.isEmpty || String(pair.offset + 1) == q || store.pageLabel(pair.element).localizedCaseInsensitiveContains(q)
+                    return q.isEmpty || String(pair.offset + 1) == q || (labels[pair.element] ?? "").localizedCaseInsensitiveContains(q)
                 }, id: \.element) { index, key in
                     Button { select(key) } label: {
                         HStack(spacing: 12) {
                             Text(String(format: "%02d", index + 1)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            Text(store.pageLabel(key)).lineLimit(2)
+                            Text(labels[key] ?? "Page").lineLimit(2)
                             Spacer()
                             if key == current { MomentIcon("checkmark", size: 15) }
                         }.frame(minHeight: 44)

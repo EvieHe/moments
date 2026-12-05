@@ -13,3 +13,5 @@ Do not label source review as native acceptance.
 
 ## Evidence checkpoint
 The source implementation and four added store/density test methods plus custom book UI test are committed; native acceptance remains open for N01–N10. Isolated Swift identity/density modules passed 3,839 assertions; this proves those pure algorithms, not native persistence or SwiftUI behavior. Whole-book deletion is recoverable archival; permanent whole-book purge is not exposed in V1. Retain original legacy diary date ordering (most recent first).
+
+Integration requirement: custom book Done returns to selected cover, direct daily Done keeps reading mode; search opens the same editor then restores search and Journal root, library-origin custom pages return to the collection. After deletion/move, preserve nearest remaining page, not first page. These are source changes and require native acceptance.

@@ -11,3 +11,6 @@
 - [ ] Full iOS build, native XCTest, runtime visual/gesture and performance acceptance; no claims of native acceptance.
 - [ ] Review merge with upstream Editor V3; preserve newer fixes.
 - [ ] Long-press and two-finger target interactions, scroll position, copy/move and restore UX need device validation.
+
+## Integration checkpoint
+Merged upstream `8389966` via `bcf51fe` (two parents). Preserved all 8 changed upstream files; 79 non-overlapping change runs across shared root/store/tests, reconstructed upstream patches exactly before applying. Follow-up: custom book Done returns to selected cover, search returns to its original root, library-origin custom pages keep collection return context, page removal/move selects nearest surviving page, banner prioritizes later custom pages, bulk page jump labels computed once, and empty diary visits do not write a last-page anchor. New regression cases committed; native acceptance remains open.

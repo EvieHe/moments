@@ -939,12 +939,12 @@ final class PersonalNavigationTests: XCTestCase {
         let field = app.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("Espresso")
-        app.buttons["journal-back"].tap()
+        app.buttons["journal-done"].tap()
         let add = app.buttons["notebook-new-page"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
-        XCTAssertTrue(app.buttons["journal-back"].waitForExistence(timeout: 5))
-        app.buttons["journal-back"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        app.buttons["journal-done"].tap()
         app.buttons["Page layout"].tap()
         app.buttons["3 columns"].tap()
         let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "notebook-grid-"))

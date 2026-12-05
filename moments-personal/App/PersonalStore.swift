@@ -728,6 +728,16 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// Resolve browser labels once for bulk search rather than computing the
+    /// full live page order for each result row.
+    func browserLabels(_ keys: [String]) -> [String: String] {
+        Dictionary(keys.enumerated().map { index, key in
+            let named = notebook.pageNames?[key]
+            let fallback = PageRef.isCustom(key) ? "Page \(index + 1)" : PersonalDay.label(key)
+            return (key, named.flatMap { $0.isEmpty ? nil : $0 } ?? fallback)
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     func pageLabel(_ key: String) -> String {
         if let name = notebook.pageNames?[key], !name.isEmpty { return name }
         if PageRef.isCustom(key) {
@@ -752,6 +762,14 @@ final class PersonalStore: ObservableObject {
 
     func rememberPage(_ key: String) throws {
         guard canOpen(key) else { return }
+        // Browsing must not add an empty diary day or rewrite the manifest
+        // when the persisted anchor already points at the same page.
+        if PageRef.isCustom(key) {
+            if case .notebook(let id, let page)? = PageRef(key: key),
+               notebook.books?.first(where: { $0.id == id })?.lastPage == page { return }
+        } else {
+            guard hasVisibleContent(key), notebook.diaryLastPage != key else { return }
+        }
         try write(record: false) {
             if case .notebook(let id, let page)? = PageRef(key: key),
                let index = $0.books?.firstIndex(where: { $0.id == id }) {
@@ -844,6 +862,7 @@ final class PersonalStore: ObservableObject {
         try write(record: false) {
             guard let i = $0.books?.firstIndex(where: { $0.id == id && !$0.archived }) else { throw PersonalStorageError.invalid }
             $0.books?[i].name = String(title.prefix(80))
+            $0.books?[i].updated = .now
         }
     }
 
@@ -854,6 +873,10 @@ final class PersonalStore: ObservableObject {
             var names = $0.pageNames ?? [:]
             names[key] = title.isEmpty ? nil : String(title.prefix(100))
             $0.pageNames = names
+            if case .notebook(let id, _)? = PageRef(key: key),
+               let index = $0.books?.firstIndex(where: { $0.id == id }) {
+                $0.books?[index].updated = .now
+            }
         }
     }
 

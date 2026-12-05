@@ -430,7 +430,9 @@ struct PersonalRoot: View {
             inlineText = nil
             inlineFocused = false
             if case .paper(let day) = next {
-                if PageRef.isCustom(day) || activeBook != nil { activeBook = store.bookRef(day); currentCover = day }
+                if !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
+                    activeBook = store.bookRef(day); currentCover = day
+                }
                 if paperViewDay != day { paperZoom = 1; paperViewDay = day; boardReserve = nil }
                 if capture.held != nil { editing = true; store.beginHistory() }
             } else if next == .home {
@@ -438,6 +440,9 @@ struct PersonalRoot: View {
                 photoBrowseDay = nil; photoBrowseKey = nil
                 if returnToSearch {
                     returnToSearch = false
+                    activeBook = nil
+                    currentCover = nil
+                    tab = .time
                     Task { @MainActor in
                         await Task.yield()
                         guard capture.route == .home else { return }
@@ -626,10 +631,13 @@ struct PersonalRoot: View {
             ), presenting: deleteDay) { day in
                 Button("Delete journal", role: .destructive) {
                     perform {
+                        let previousIndex = bookKeys.firstIndex(of: day) ?? 0
                         try store.deletePage(day)
                         store.endHistory()
                         if capture.route != .home { capture.reset() }
-                        if currentCover == day { currentCover = bookKeys.first }
+                        if currentCover == day {
+                            currentCover = bookKeys.isEmpty ? nil : bookKeys[min(previousIndex, bookKeys.count - 1)]
+                        }
                         deleteDay = nil
                         show("Journal deleted. Restore in Settings → Recently deleted.")
                     }
@@ -747,6 +755,11 @@ struct PersonalRoot: View {
                 Text(date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "en_US"))))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(browseInk.opacity(0.6))
+            } else if PageRef.isCustom(day) {
+                Text(store.bookName(store.bookRef(day)))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(browseInk.opacity(0.6))
+                    .lineLimit(1)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -905,8 +918,9 @@ struct PersonalRoot: View {
 
     private func notebookBanner(_ ref: NotebookRef) -> some View {
         let keys = store.pageKeys(ref)
-        let art = notebookArt(keys)
-        let note = art.isEmpty ? keys.lazy.map { store.displayPage($0).allText }.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } : nil
+        let previewKeys = ref == .diary ? keys : Array(keys.reversed())
+        let art = notebookArt(previewKeys)
+        let note = art.isEmpty ? previewKeys.lazy.map { store.displayPage($0).allText }.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } : nil
         return Button { enterBook(ref) } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1086,6 +1100,7 @@ struct PersonalRoot: View {
 
     private func enterBook(_ ref: NotebookRef) {
         calendarScrollMemory.remember()
+        tab = .time
         activeBook = ref
         currentCover = store.lastPage(ref)
         bookDensity = 1
@@ -1152,8 +1167,10 @@ struct PersonalRoot: View {
             guard currentCover == key else { return }
             perform { try store.rememberPage(key) }
         }
-        .onChange(of: bookKeys) { _, keys in
-            if currentCover.map({ !keys.contains($0) }) ?? true { currentCover = keys.first }
+        .onChange(of: bookKeys) { previous, keys in
+            if let currentCover, keys.contains(currentCover) { return }
+            let index = currentCover.flatMap { previous.firstIndex(of: $0) } ?? 0
+            currentCover = keys.isEmpty ? nil : keys[min(index, keys.count - 1)]
         }
     }
 
@@ -1219,7 +1236,9 @@ struct PersonalRoot: View {
         if let ref = activeBook, ref != .diary {
             Button("Duplicate page") { perform { currentCover = try store.appendBookPage(ref, copying: key); bookDensity = 1 } }
             Button("Move earlier") { perform { try store.reorderPage(key, delta: -1) } }
+                .disabled(bookKeys.first == key)
             Button("Move later") { perform { try store.reorderPage(key, delta: 1) } }
+                .disabled(bookKeys.last == key)
         }
         if !store.books.isEmpty { Button("Copy to notebook") { movingWholePage = false; copyPageKey = key } }
         if PageRef.isCustom(key), store.books.contains(where: { NotebookRef.custom($0.id) != store.bookRef(key) }) {
@@ -1272,8 +1291,11 @@ struct PersonalRoot: View {
                     guard let key = copyPageKey else { return }
                     perform {
                         if movingWholePage {
+                            let previousIndex = bookKeys.firstIndex(of: key) ?? 0
                             _ = try store.moveBookPage(key, to: book.id)
-                            currentCover = bookKeys.first
+                            if currentCover == key {
+                                currentCover = bookKeys.isEmpty ? nil : bookKeys[min(previousIndex, bookKeys.count - 1)]
+                            }
                         } else { _ = try store.appendBookPage(.custom(book.id), copying: key) }
                         copyPageKey = nil; show(movingWholePage ? "Page moved." : "Page copied.")
                     }
@@ -3563,7 +3585,7 @@ struct PersonalRoot: View {
                     }
                     ForEach(days, id: \.self) { day in
                         HStack {
-                            Button("Restore " + store.pageLabel(day)) {
+                            Button("Restore " + (PageRef.isCustom(day) ? store.bookName(store.bookRef(day)) + " · " : "") + store.pageLabel(day)) {
                                 recoveryMessage = nil
                                 if !PageRef.isCustom(day) && store.hasVisibleContent(day) {
                                     restoreDeletedDate = PersonalDay.date(day) ?? .now
@@ -3772,7 +3794,7 @@ struct PersonalRoot: View {
     private func open(_ day: String, edit: Bool = true) {
         guard store.canOpen(day) else { show("This page is unavailable."); return }
         if capture.route == .home && tab == .time && activeBook == nil { calendarScrollMemory.remember() }
-        if PageRef.isCustom(day) || activeBook != nil {
+        if !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
             activeBook = store.bookRef(day); currentCover = day
             perform { try store.rememberPage(day) }
         }
@@ -3796,6 +3818,10 @@ struct PersonalRoot: View {
         perform {
             try store.finish(day)
             store.endHistory()
+            if activeBook != nil, store.pageKeys(store.bookRef(day)).contains(day) {
+                try store.rememberPage(day)
+                currentCover = day
+            }
             let origin = coverOrigin
             coverOrigin = nil
             if let origin, origin.day == day, activeBook != nil, !reduceMotion, store.canOpen(day) {
@@ -3815,6 +3841,12 @@ struct PersonalRoot: View {
 
     private func finishPaper(_ day: String) {
         if editorSession.cropOriginal != nil { _ = commitEditorCrop(day); return }
+        // Custom book pages return to their selected cover. Keep the existing
+        // daily reading-mode Done behavior and direct library/search routes.
+        if PageRef.isCustom(day), activeBook != nil, !returnToSearch {
+            leavePaper(day)
+            return
+        }
         guard commitEditorProposal(day), finishInline(day) else { return }
         perform {
             try store.finish(day)

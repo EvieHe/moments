@@ -97,6 +97,24 @@ final class PersonalStoreTests: XCTestCase {
                                                 viewport: CGRect(x: 0, y: 0, width: 200, height: 300)), "b")
     }
 
+    func testBookNavigationLabelsAndEmptyDiaryAnchor() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        try store.rememberPage(PersonalDay.today)
+        XCTAssertNil(store.notebook.diaryLastPage)
+        let first = try store.createBook(name: "Travel", finish: .fine)
+        let second = try store.appendBookPage(store.bookRef(first))
+        try store.renamePage(second, name: "Mountains")
+        try store.reorderPage(second, delta: -1)
+        let keys = store.pageKeys(store.bookRef(first))
+        XCTAssertEqual(keys, [second, first])
+        XCTAssertEqual(store.browserLabels(keys), [second: "Mountains", first: "Page 2"])
+        try store.rememberPage(first)
+        XCTAssertEqual(PersonalStore(root: root).lastPage(store.bookRef(first)), first)
+        XCTAssertTrue(store.visibleDays.isEmpty)
+    }
+
     func testCustomBlankPageAndPendingPlacementSurviveRestart() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
