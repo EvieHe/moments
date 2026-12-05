@@ -18,11 +18,15 @@ struct EditorV3Session {
     var cropOriginal: PersonalLayer?
     var cropDraft: PersonalLayer?
     var cropGestureStart: PersonalLayer?
+    var cropDisplayWindow: PhotoCrop?
+    var cropGestureWindow: PhotoCrop?
 
     mutating func cancelCrop() {
         cropOriginal = nil
         cropDraft = nil
         cropGestureStart = nil
+        cropDisplayWindow = nil
+        cropGestureWindow = nil
     }
     mutating func reset() {
         self = Self()
@@ -344,9 +348,9 @@ struct EditorV3Inspector: View {
                 ScrollView(.horizontal) {
                     HStack(spacing:3) {
                         ForEach(JournalPhotoShape.allCases,id: \.self) { shape in
-                            let candidate = { var v=layer; v.photoShape=shape; if !shape.isRectangular && v.photoFrame == .polaroid { v.photoFrame = .white }; return v }()
+                            let candidate = { var v=layer; v.photoShape=shape; if !shape.isRectangular && v.photoFrame?.requiresRectangle == true { v.photoFrame = .white }; return v }()
                             sample(candidate,label:shape.rawValue,selected:layer.displayPhotoShape == shape) {
-                                if !shape.isRectangular && layer.photoFrame == .polaroid { pendingShape=shape }
+                                if !shape.isRectangular && layer.photoFrame?.requiresRectangle == true { pendingShape=shape }
                                 else { _ = change(candidate) }
                             }
                         }
@@ -358,10 +362,10 @@ struct EditorV3Inspector: View {
             case .frame:
                 ScrollView(.horizontal) {
                     HStack(spacing:5) {
-                        ForEach(PhotoFrameStyle.allCases,id: \.self) { frame in
+                        ForEach(PhotoFrameStyle.selectable,id: \.self) { frame in
                             let candidate = { var v=layer; v.photoFrame=frame; return v }()
                             sample(candidate,label:frame.rawValue,selected:(layer.photoFrame ?? .original) == frame) { _ = change(candidate) }
-                                .disabled(frame == .polaroid && !layer.displayPhotoShape.isRectangular)
+                                .disabled(frame.requiresRectangle && !layer.displayPhotoShape.isRectangular)
                         }
                     }
                 }.scrollIndicators(.hidden)
@@ -416,7 +420,7 @@ struct EditorV3Inspector: View {
         .confirmationDialog("Use a white frame with this shape?",isPresented:Binding(get:{pendingShape != nil},set:{if !$0 { pendingShape=nil }})) {
             Button("Use white frame") { if let shape=pendingShape { set { $0.photoShape=shape; $0.photoFrame = .white } }; pendingShape=nil }
             Button("Cancel",role:.cancel) { pendingShape=nil }
-        } message: { Text("Polaroid frames need a rectangular photo.") }
+        } message: { Text("This frame needs a rectangular photo.") }
     }
     private var recentFonts: [String] { (try? JSONDecoder().decode([String].self, from: recentFontData)) ?? [] }
     private var deviceFontPicker: some View {

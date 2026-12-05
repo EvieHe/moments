@@ -28,8 +28,8 @@ P1: 编辑工具打开最小滚动露出选中物件，不自动居中/重排；
 ## 新增验收台账（必须维护）
 | ID | 软件测试/视觉证据 | 真机专属 | 状态 |
 |---|---|---|---|
-| V31-01 | 自由八点/稳定源映射/焦点缩放/取消、原图摘要、旋转/遮罩/读编导出/重启 | 多指/跟手 | N |
-| V31-02 | 同素材六款对照、旧 frame 迁移、shape 兼容、导出 | 质感确认 | N |
+| V31-01 | 自由八点/稳定源映射/焦点缩放/取消、原图摘要、旋转/遮罩/读编导出/重启 | 多指/跟手 | P |
+| V31-02 | 同素材六款对照、旧 frame 迁移、shape 兼容、导出 | 质感确认 | P |
 | V31-03 | 首条/独立文字同框拖动、输入/选择/宽度/undo/草稿/键盘 | 输入触摸及移动 | P |
 | V31-04 | 实际 UIFont 列表、glyph、缺失回退、色板、一次撤销、读编导出 | 字体显示/色板 | P |
 | V31-05 | 真实 alpha 路径、线型/gap/width/色、缓存、透明孔及实例隔离 | 滑杆流畅 | N |
@@ -45,3 +45,7 @@ P1: 编辑工具打开最小滚动露出选中物件，不自动居中/重排；
 
 ### Implementation slice 1 — V31-03/04/06/08
 F04/F09/C09/C12/V03: persisted primary text uses shared paper-object interaction when not typing; dashed text selection and input border; stable tap selection. Horizontal dock uses fixed-width tools, fixed Done/source, direct low-frequency actions replacing More in V3 dock; existing precision path preserved; UI test routes adapted. Optional device PostScript font field, common resolver and metrics, searchable device list with Chinese glyph check/recent; old fonts and archives preserved. Color picker still existing, decoration not yet added. Native tests and visual checks NOT executed; first-note typing/gesture, accessibility/keyboard, old UI tests, font fallback, scrolling behavior remain open. V31-01/02/05/07 not implemented in this slice. V31-08 partial selection change only.
+
+
+### Implementation slice 2 — V31-01/02 (F08/A05/A06/A14)
+Separate transient screen crop window and normalized source crop; eight handles (side handles suppressed when too small), fixed source surface, pan/pinch changes source not frame, grid during active crop, source-safe clamping; cancel/apply retain existing transaction. Added Vintage/Film/Tape styles with shared renderer and legacy frame values. Film/Polaroid rectangular compatibility, six main choices. Actual native visuals, small/extreme crop handle hit targets, pinch centroid, original source digest, export, old archive regression remain open. No native test execution in this slice.

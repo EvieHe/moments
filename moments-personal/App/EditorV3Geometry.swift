@@ -116,3 +116,58 @@ struct PhotoCrop: Codable, Equatable {
     }
 }
 
+
+// V31-01: separate the visible crop frame from the source pixels. Both
+// windows use normalized coordinates, but only the source window is saved.
+extension PhotoCrop {
+    enum Handle: CaseIterable {
+        case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
+        var xSide: Int {
+            switch self { case .topLeft, .bottomLeft, .left: -1
+            case .topRight, .bottomRight, .right: 1
+            default: 0 }
+        }
+        var ySide: Int {
+            switch self { case .topLeft, .topRight, .top: -1
+            case .bottomLeft, .bottomRight, .bottom: 1
+            default: 0 }
+        }
+    }
+    func resized(_ handle: Handle, dx: Double, dy: Double, minimum: Double = 0.02) -> PhotoCrop {
+        guard valid, dx.isFinite, dy.isFinite, minimum.isFinite else { return self }
+        let mw = min(width, max(EditorV3Geometry.minimumCropDimension, minimum))
+        let mh = min(height, max(EditorV3Geometry.minimumCropDimension, minimum))
+        let l = handle.xSide == -1 ? min(x + width - mw, max(0, x + dx)) : x
+        let r = handle.xSide == 1 ? max(x + mw, min(1, x + width + dx)) : x + width
+        let t = handle.ySide == -1 ? min(y + height - mh, max(0, y + dy)) : y
+        let b = handle.ySide == 1 ? max(y + mh, min(1, y + height + dy)) : y + height
+        return PhotoCrop(x:l,y:t,width:r-l,height:b-t)
+    }
+    var rect: CGRect { CGRect(x:x,y:y,width:width,height:height) }
+}
+
+extension EditorV3Geometry {
+    /// Map a crop-frame handle movement back into source coordinates. Freeze
+    /// both windows at gesture start; preserve their affine mapping exactly.
+    static func resizeCrop(source: PhotoCrop, window: PhotoCrop, handle: PhotoCrop.Handle,
+                           dx: Double, dy: Double) -> (source: PhotoCrop, window: PhotoCrop) {
+        guard source.valid, window.valid, dx.isFinite, dy.isFinite else { return (source, window) }
+        let proposed = window.resized(handle, dx:dx,dy:dy)
+        let sx = source.width / window.width, sy = source.height / window.height
+        let sourceDX = (handle.xSide < 0 ? proposed.x-window.x : proposed.x+proposed.width-window.x-window.width)*sx
+        let sourceDY = (handle.ySide < 0 ? proposed.y-window.y : proposed.y+proposed.height-window.y-window.height)*sy
+        let next = source.resized(handle,dx:sourceDX,dy:sourceDY,minimum:minimumCropDimension)
+        let display = PhotoCrop(x:window.x+(next.x-source.x)/sx,y:window.y+(next.y-source.y)/sy,
+                                width:next.width/sx,height:next.height/sy)
+        guard display.valid, next.valid else { return (source, window) }
+        return (next, display)
+    }
+    static func focusedCrop(_ source: PhotoCrop, dx: Double, dy: Double, zoom: Double, anchor: CGPoint) -> PhotoCrop {
+        guard source.valid, anchor.x.isFinite, anchor.y.isFinite else { return source }
+        let centered = reframe(source.rect,dx:0,dy:0,zoom:zoom,minimum:minimumCropDimension)
+        let ax = min(1,max(0,anchor.x)), ay = min(1,max(0,anchor.y))
+        let x = min(1-centered.width,max(0,source.x+(source.width-centered.width)*ax-dx*source.width))
+        let y = min(1-centered.height,max(0,source.y+(source.height-centered.height)*ay-dy*source.height))
+        return PhotoCrop(x:x,y:y,width:centered.width,height:centered.height)
+    }
+}

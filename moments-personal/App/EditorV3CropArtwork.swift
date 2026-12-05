@@ -43,3 +43,33 @@ struct EditorV3CropArtwork: View {
         }.frame(width:size.width,height:size.height)
     }
 }
+
+/// Fixed editing surface, independent of the final photo's layout size.
+/// Derive the complete source transform from the two crop windows.
+struct EditorV31CropArtwork: View {
+    let image: UIImage
+    let source: PhotoCrop
+    let window: PhotoCrop
+    let size: CGSize
+    let shape: JournalPhotoShape
+    let fraction: Double?
+    var body: some View {
+        let mask = JournalPhotoMask(shape:shape,fraction:fraction)
+        let frame = CGRect(x:window.x*size.width,y:window.y*size.height,
+                           width:window.width*size.width,height:window.height*size.height)
+        let w = frame.width/max(0.00001,source.width), h = frame.height/max(0.00001,source.height)
+        let x = frame.minX-source.x*w, y = frame.minY-source.y*h
+        ZStack(alignment:.topLeading) {
+            Image(uiImage:image).resizable().frame(width:w,height:h)
+                .position(x:x+w/2,y:y+h/2)
+                .opacity(0.42)
+            Image(uiImage:image).resizable().frame(width:w,height:h)
+                .position(x:x+w/2,y:y+h/2)
+                .frame(width:size.width,height:size.height)
+                .mask {
+                    mask.frame(width:frame.width,height:frame.height)
+                        .position(x:frame.midX,y:frame.midY)
+                }
+        }.frame(width:size.width,height:size.height).clipped()
+    }
+}

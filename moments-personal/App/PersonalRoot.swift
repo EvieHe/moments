@@ -2452,7 +2452,9 @@ struct PersonalRoot: View {
             if adjusted.valid { draft.crop = adjusted }
         }
         editorSession.cropDraft = draft
+        editorSession.cropDisplayWindow = draft.normalizedCrop
         editorSession.cropGestureStart = nil
+        editorSession.cropGestureWindow = nil
         editorSession.inspectorReveal = UUID()
     }
 
@@ -2476,7 +2478,8 @@ struct PersonalRoot: View {
             EditorV3Panel(title: "Crop", surface: surface, close: { cancelEditorCrop() }) {
                 HStack(spacing: 3) {
                     if layer.displayPhotoShape.isRectangular && layer.displayPhotoShape == .original {
-                        ForEach([("1:1", 1.0), ("4:3", 4.0/3), ("3:4", 3.0/4)], id: \.0) { item in
+                        Text("Free").font(.caption.weight(.semibold)).frame(minHeight:44)
+                        ForEach([("1:1", 1.0), ("4:3", 4.0/3), ("3:4", 3.0/4), ("16:9", 16.0/9)], id: \.0) { item in
                             Button(item.0) {
                                 guard var next = editorSession.cropDraft else { return }
                                 let c = next.normalizedCrop
@@ -2484,6 +2487,7 @@ struct PersonalRoot: View {
                                 if let target = EditorV3Geometry.presetWindow(rect, sourceAspect: next.photoAspect ?? 1, targetAspect: item.1) {
                                     next.crop = PhotoCrop(x:target.minX,y:target.minY,width:target.width,height:target.height)
                                     editorSession.cropDraft = next
+                                    editorSession.cropDisplayWindow = next.normalizedCrop
                                 } else { show("This ratio is unavailable for the original photo.") }
                             }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                         }
@@ -2497,6 +2501,7 @@ struct PersonalRoot: View {
                                 if c.valid { next.crop = c }
                             }
                             editorSession.cropDraft = next
+                            editorSession.cropDisplayWindow = next.normalizedCrop
                         }
                     }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                 }.buttonStyle(.plain)
@@ -2514,86 +2519,88 @@ struct PersonalRoot: View {
     }
 
     private func editorCropSurface(_ layer: PersonalLayer, image: UIImage, board: PaperBoardGeometry) -> some View {
-        let logical = layer.logicalSize(aspect: image.size.width/max(1,image.size.height))
-        let stamp = CGSize(width:logical.width*board.unit,height:logical.height*board.unit)
-        let padding = layer.photoPadding
-        let scale = layer.displayScale * board.unit
-        let contentSize = CGSize(width:max(1,stamp.width-2*padding.side*scale),height:max(1,stamp.height-(padding.side+padding.bottom)*scale))
-        let gesture = DragGesture(minimumDistance: 3, coordinateSpace: .named("personalCapture"))
+        let original = editorSession.cropOriginal ?? layer
+        let source = layer.normalizedCrop
+        let window = editorSession.cropDisplayWindow ?? source
+        let available = max(90, min(boardViewport.width - 36, boardViewport.height - 150))
+        let full = PersonalCapture.fit(image.size, max: available)
+        let frame = CGRect(x:window.x*full.width,y:window.y*full.height,
+                           width:window.width*full.width,height:window.height*full.height)
+        let angle = original.angle * .pi / 180
+        let pan = DragGesture(minimumDistance:3,coordinateSpace:.named("personalCapture"))
             .simultaneously(with: MagnifyGesture())
             .updating($cropGestureActive) { _, state, transaction in state = true; transaction.animation = nil }
             .onChanged { value in
                 if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
                 guard let start = editorSession.cropGestureStart else { return }
-                let c = start.normalizedCrop
-                let initial = CGRect(x:c.x,y:c.y,width:c.width,height:c.height)
-                let size = start.logicalSize()
-                let pad = start.photoPadding
-                let photoWidth = max(1,(size.width-2*pad.side*start.displayScale)*board.unit)
-                let photoHeight = max(1,(size.height-(pad.side+pad.bottom)*start.displayScale)*board.unit)
-                let angle = start.angle * .pi/180
                 let delta = value.first?.translation ?? .zero
-                let dx = (delta.width*cos(angle)+delta.height*sin(angle))/photoWidth
-                let dy = (-delta.width*sin(angle)+delta.height*cos(angle))/photoHeight
-                let magnification = value.second?.magnification ?? 1
+                let dx = (delta.width*cos(angle)+delta.height*sin(angle))/max(1,frame.width)
+                let dy = (-delta.width*sin(angle)+delta.height*cos(angle))/max(1,frame.height)
+                let focus = value.second?.startAnchor ?? .center
                 var next = start
-                let rect = EditorV3Geometry.reframe(initial, dx:Double(-dx), dy:Double(-dy), zoom:Double(magnification),
-                    minimum:min(0.1,min(initial.width,initial.height)/3))
-                next.crop = PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
+                next.crop = EditorV3Geometry.focusedCrop(start.normalizedCrop,dx:dx,dy:dy,
+                    zoom:value.second?.magnification ?? 1,anchor:CGPoint(x:focus.x,y:focus.y))
                 editorSession.cropDraft = next
+            }.onEnded { _ in editorSession.cropGestureStart = nil }
+        return ZStack(alignment:.topLeading) {
+            EditorV31CropArtwork(image:image,source:source,window:window,size:full,
+                shape:layer.displayPhotoShape,fraction:layer.cornerFraction)
+                .allowsHitTesting(false)
+            Rectangle().fill(.clear).contentShape(Rectangle())
+                .frame(width:frame.width,height:frame.height)
+                .position(x:frame.midX,y:frame.midY)
+                .gesture(pan)
+            JournalPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction)
+                .stroke(.white,lineWidth:1)
+                .frame(width:frame.width,height:frame.height)
+                .position(x:frame.midX,y:frame.midY)
+                .allowsHitTesting(false)
+            if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original {
+                Path { path in
+                    for f in [1.0/3,2.0/3] {
+                        let x=frame.minX+frame.width*f, y=frame.minY+frame.height*f
+                        path.move(to:CGPoint(x:x,y:frame.minY)); path.addLine(to:CGPoint(x:x,y:frame.maxY))
+                        path.move(to:CGPoint(x:frame.minX,y:y)); path.addLine(to:CGPoint(x:frame.maxX,y:y))
+                    }
+                }.stroke(.white.opacity(0.6),lineWidth:0.5).allowsHitTesting(false)
             }
-            .onEnded { _ in editorSession.cropGestureStart = nil }
-        return EditorV3CropArtwork(layer:layer,image:image,size:contentSize)
-            .frame(width:contentSize.width,height:contentSize.height)
-            .padding(.top,padding.side*scale)
-            .frame(width:stamp.width,height:stamp.height,alignment:.top)
-            .overlay {
-                JournalPhotoMask(shape: layer.displayPhotoShape, fraction: layer.cornerFraction)
-                    .stroke(theme.ink, lineWidth:1.2)
-                    .frame(width:contentSize.width,height:contentSize.height)
-                    .position(x:stamp.width/2,y:padding.side*scale+contentSize.height/2)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(Rectangle())
-            .gesture(gesture)
-            .overlay {
-                if layer.displayPhotoShape == .original {
-                    GeometryReader { proxy in
-                        ForEach(0..<4,id: \.self) { index in
-                            let corner = PhotoCrop.Corner.allCases[index]
-                            let left = corner == .topLeft || corner == .bottomLeft
-                            let top = corner == .topLeft || corner == .topRight
-                            Circle().fill(.white).overlay(Circle().strokeBorder(theme.ink))
-                                .frame(width:8,height:8).frame(width:44,height:44)
-                                .contentShape(Rectangle())
-                                .position(x:left ? padding.side*scale : proxy.size.width-padding.side*scale,
-                                          y:top ? padding.side*scale : padding.side*scale+contentSize.height)
-                                .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.named("personalCapture"))
-                                    .onChanged { value in
-                                        if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
-                                        guard let start = editorSession.cropGestureStart else { return }
-                                        let a = start.angle * .pi/180
-                                        let logical = start.logicalSize()
-                                        let pad = start.photoPadding
-                                        let c = start.normalizedCrop
-                                        let dx = (value.translation.width*cos(a)+value.translation.height*sin(a))/max(1,(logical.width-2*pad.side*start.displayScale)*board.unit)
-                                        let dy = (-value.translation.width*sin(a)+value.translation.height*cos(a))/max(1,(logical.height-(pad.side+pad.bottom)*start.displayScale)*board.unit)
-                                        var next = start
-                                        next.crop = c.resizing(corner,dx:Double(dx)*c.width,dy:Double(dy)*c.height)
-                                        editorSession.cropDraft = next
-                                    }.onEnded { _ in editorSession.cropGestureStart = nil })
-                                .accessibilityHidden(true)
-                        }
+            if layer.displayPhotoShape == .original {
+                ForEach(PhotoCrop.Handle.allCases,id:\.self) { handle in
+                    let x = handle.xSide < 0 ? frame.minX : handle.xSide > 0 ? frame.maxX : frame.midX
+                    let y = handle.ySide < 0 ? frame.minY : handle.ySide > 0 ? frame.maxY : frame.midY
+                    if (handle.xSide != 0 && handle.ySide != 0) || (handle.xSide == 0 ? frame.width >= 68 : frame.height >= 68) {
+                        RoundedRectangle(cornerRadius:2).fill(.white)
+                            .frame(width:handle.xSide == 0 ? 16 : 5,height:handle.ySide == 0 ? 16 : 5)
+                            .shadow(color:.black.opacity(0.45),radius:1)
+                            .frame(width:32,height:32).contentShape(Rectangle())
+                            .position(x:x,y:y)
+                            .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.named("personalCapture"))
+                                .onChanged { value in
+                                    if editorSession.cropGestureStart == nil {
+                                        editorSession.cropGestureStart = editorSession.cropDraft
+                                        editorSession.cropGestureWindow = editorSession.cropDisplayWindow
+                                    }
+                                    guard let start = editorSession.cropGestureStart, let initial = editorSession.cropGestureWindow else { return }
+                                    let dx = (value.translation.width*cos(angle)+value.translation.height*sin(angle))/max(1,full.width)
+                                    let dy = (-value.translation.width*sin(angle)+value.translation.height*cos(angle))/max(1,full.height)
+                                    let result = EditorV3Geometry.resizeCrop(source:start.normalizedCrop,window:initial,handle:handle,dx:dx,dy:dy)
+                                    var next = start; next.crop = result.source
+                                    editorSession.cropDraft = next
+                                    editorSession.cropDisplayWindow = result.window
+                                }.onEnded { _ in editorSession.cropGestureStart = nil; editorSession.cropGestureWindow = nil })
+                            .accessibilityLabel("Crop handle \(String(describing:handle))")
                     }
                 }
             }
-            .rotationEffect(.degrees(layer.angle))
-            .position(board.local(layer.at))
-            .accessibilityLabel("Crop photo on paper")
-            .accessibilityIdentifier("editor-crop-surface")
-            .onChange(of:cropGestureActive) { was, active in
-                if was && !active { editorSession.cropGestureStart = nil }
-            }
+        }
+        .frame(width:full.width,height:full.height)
+        .rotationEffect(.degrees(original.angle))
+        .position(board.local(original.at))
+        .accessibilityLabel("Crop photo on paper")
+        .accessibilityIdentifier("editor-crop-surface")
+        .onChange(of:cropGestureActive) { was, active in
+            if was && !active { editorSession.cropGestureStart = nil; editorSession.cropGestureWindow = nil }
+        }
     }
 
     private func editorLayerStrip(_ day: String, page: PersonalPage, selected: PersonalLayer) -> some View {

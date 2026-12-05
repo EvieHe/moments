@@ -79,7 +79,21 @@ enum StickerEdge: String, CaseIterable, Codable, Identifiable {
 }
 
 enum PaperObjectKind: String, Codable { case sticker, photo, text }
-enum PhotoFrameStyle: String, Codable, CaseIterable { case original = "Original", white = "White edge", polaroid = "Polaroid", rounded = "Rounded" }
+enum PhotoFrameStyle: String, Codable, CaseIterable {
+    case original = "Original", white = "White edge", polaroid = "Polaroid", rounded = "Rounded"
+    case vintage = "Vintage", film = "Film", tape = "Tape"
+    static var selectable: [Self] { [.original,.white,.polaroid,.vintage,.film,.tape] }
+    var requiresRectangle: Bool { self == .polaroid || self == .film }
+    var padding: (side: CGFloat, bottom: CGFloat) {
+        switch self {
+        case .white: (5,5)
+        case .polaroid: (5,22)
+        case .vintage: (9,9)
+        case .film: (13,13)
+        default: (0,0)
+        }
+    }
+}
 enum NoteTypeface: String, Codable, CaseIterable { case system = "Sans", serif = "Serif", mono = "Mono", handwritten = "Handwritten" }
 enum NoteInk: String, Codable, CaseIterable { case black = "Black", coffee = "Coffee", moss = "Moss", rose = "Rose" }
 enum NoteAlignment: String, Codable, CaseIterable { case leading = "Left", center = "Center", trailing = "Right" }
@@ -165,11 +179,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
 
     var photoPadding: (side: CGFloat, bottom: CGFloat) {
-        switch photoFrame ?? .original {
-        case .white: (5, 5)
-        case .polaroid: (5, 22)
-        default: (0, 0)
-        }
+        (photoFrame ?? .original).padding
     }
 
     // Coordinates use a fixed 340-point basis; extending the paper does not

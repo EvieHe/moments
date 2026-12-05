@@ -81,14 +81,14 @@ struct PaperPhotoArt: View {
     var saturation: Double = 1
     var body: some View {
         GeometryReader { geometry in
-            let inset: CGFloat = (style == .white || style == .polaroid ? 5 : 0) * paddingScale
-            let foot: CGFloat = style == .polaroid ? 22 * paddingScale : inset
+            let inset = style.padding.side * paddingScale
+            let foot = style.padding.bottom * paddingScale
             let width = max(1, geometry.size.width - inset * 2)
             let height = max(1, geometry.size.height - inset - foot)
             let fullWidth = width / max(0.00001, crop.width)
             let fullHeight = height / max(0.00001, crop.height)
             ZStack(alignment: .topLeading) {
-                if inset > 0 { Color.white }
+                if inset > 0 { framePaper }
                 Image(uiImage: image).resizable()
                     .brightness(brightness).saturation(saturation)
                     .frame(width: fullWidth, height: fullHeight)
@@ -99,6 +99,16 @@ struct PaperPhotoArt: View {
                     .offset(x: inset, y: inset)
             }
             .overlay {
+                if style == .vintage {
+                    Rectangle().strokeBorder(Color(red:0.53,green:0.43,blue:0.31).opacity(0.65),lineWidth:0.6*paddingScale)
+                        .padding(3*paddingScale).allowsHitTesting(false)
+                } else if style == .film {
+                    HStack {
+                        filmHoles(height:geometry.size.height)
+                        Spacer(minLength:0)
+                        filmHoles(height:geometry.size.height)
+                    }.padding(.horizontal,3*paddingScale).allowsHitTesting(false)
+                }
                 if borderWidth > 0 {
                     JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0)
                         .stroke(borderColor, lineWidth: 2 * min(12, max(0, borderWidth)) * paddingScale)
@@ -106,7 +116,34 @@ struct PaperPhotoArt: View {
                 }
             }
             .clipShape(JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0))
+        }.overlay(alignment:.top) {
+            if style == .tape {
+                Rectangle().fill(Color(red:0.79,green:0.71,blue:0.53).opacity(0.78))
+                    .frame(width:58*paddingScale,height:15*paddingScale)
+                    .rotationEffect(.degrees(-4))
+                    .offset(y:-5*paddingScale)
+                    .allowsHitTesting(false)
+            }
         }.shadow(color: style == .original ? .clear : .black.opacity(0.12), radius: 2, y: 2)
+    }
+    private var framePaper: Color {
+        switch style {
+        case .vintage: Color(red:0.91,green:0.85,blue:0.73)
+        case .film: Color(red:0.17,green:0.16,blue:0.15)
+        default: .white
+        }
+    }
+    private func filmHoles(height:CGFloat) -> some View {
+        let count = max(1,min(40,Int(height/max(1,12*paddingScale))))
+        return VStack(spacing:0) {
+            ForEach(0..<count,id:\.self) { _ in
+                Spacer(minLength:0)
+                RoundedRectangle(cornerRadius:1*paddingScale)
+                    .fill(Color.white.opacity(0.85))
+                    .frame(width:5*paddingScale,height:6*paddingScale)
+            }
+            Spacer(minLength:0)
+        }
     }
 }
 
@@ -179,7 +216,7 @@ struct PaperObjectEditor: View {
                         PhotoCropHandles(image: image, crop: Binding(get: { layer.normalizedCrop }, set: { layer.crop = $0 }))
                             .frame(height: 200)
                         Picker("Frame", selection: Binding(get: { layer.photoFrame ?? .original }, set: { layer.photoFrame = $0 })) {
-                            ForEach(PhotoFrameStyle.allCases.filter { $0 != .polaroid || layer.displayPhotoShape.isRectangular }, id: \.self) { Text($0.rawValue).tag($0) }
+                            ForEach(PhotoFrameStyle.allCases.filter { !$0.requiresRectangle || layer.displayPhotoShape.isRectangular }, id: \.self) { Text($0.rawValue).tag($0) }
                         }.accessibilityIdentifier("photo-frame")
                         Text("Crop width")
                         Slider(value: Binding(get: { layer.normalizedCrop.width }, set: { value in
