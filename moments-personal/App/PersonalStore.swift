@@ -248,6 +248,16 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         return next
     }
 
+    func applyingStickerAppearance(_ source: PersonalLayer) -> PersonalLayer {
+        guard isSticker, source.isSticker, locked != true else { return self }
+        var next = self
+        next.edge = source.edge; next.whiteEdge = source.whiteEdge
+        next.edgeWidth = source.edgeWidth; next.customEdge = source.customEdge
+        next.shadow = source.shadow; next.raisedShadow = source.raisedShadow
+        next.backing = source.backing; next.objectOpacity = source.objectOpacity
+        return next
+    }
+
     var displayScale: Double { min(2.5, max(0.25, scale ?? 1)) }
     var displayEdge: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     var displayEdgeWidth: Double { min(6, max(1, edgeWidth ?? 2)) }
@@ -749,10 +759,24 @@ final class PersonalStore: ObservableObject {
         publishHistory()
     }
 
-    func draft(_ text: String, day: String) throws {
+    func draft(_ text: String, day: String, template: PersonalLayer? = nil) throws {
         guard day <= PersonalDay.today, PersonalDay.date(day) != nil else { throw PersonalStorageError.invalid }
         guard text != self.text(day) else { return }
-        try write(draftDay: day) { $0.drafts[day] = text }
+        try write(draftDay: day) {
+            if let template, template.isPrimary, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               !Self.openPage(day, in: $0).items.contains(where: \.isPrimary) {
+                var page = Self.openPage(day, in: $0)
+                page.text = text
+                if let index = page.items.firstIndex(where: \.isPrimary) {
+                    var item = template.reflowingText(text)
+                    item.id = page.items[index].id
+                    page.items[index] = item
+                    try Self.save(page, day: day, in: &$0)
+                    return
+                }
+            }
+            $0.drafts[day] = text
+        }
     }
 
     func finish(_ day: String) throws {

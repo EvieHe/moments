@@ -57,7 +57,7 @@ struct PaperObjectArt: View {
                 .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
                 .foregroundStyle(layer.noteColor)
                 .lineSpacing((layer.lineSpacing ?? 0) * layer.displayScale * unit)
-                .background(layer.highlight?.color ?? .clear)
+                .background(layer.highlight?.color.opacity(0.35) ?? .clear)
                 .multilineTextAlignment(layer.noteTextAlignment)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: layer.noteTextAlignment == .leading ? .leading : layer.noteTextAlignment == .trailing ? .trailing : .center)

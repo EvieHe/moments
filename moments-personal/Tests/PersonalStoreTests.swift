@@ -628,6 +628,31 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(revised.reflowingWidth(1000).noteWidth, 320)
     }
 
+    func testV3InitialPrimaryStylePersistsAndStickerStyleDoesNotCopyIdentity() throws {
+        let root=directory(); defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root), day=PersonalDay.today
+        var template=PersonalLayer(sticker:"",at:LayerPoint(x:0.25,y:0.15),kind:.text)
+        template.primaryNote=true; template.autoTextWidth=true; template.typeface = .serif
+        template.customInk=JournalRGB(r:0.2,g:0.4,b:0.6)
+        try store.draft("Hi",day:day,template:template)
+        try store.draft("Hi again",day:day)
+        try store.finish(day)
+        let note=try XCTUnwrap(PersonalStore(root:root).displayPage(day).items.first)
+        XCTAssertEqual(note.typeface,.serif)
+        XCTAssertEqual(note.customInk,template.customInk)
+        XCTAssertEqual(note.content,"Hi again")
+        let target=PersonalLayer(sticker:"target",at:.center)
+        var style=PersonalLayer(sticker:"source",at:LayerPoint(x:0.1,y:0.1))
+        style.edge = .cream; style.objectOpacity=0.5; style.angle=23
+        let copy=target.applyingStickerAppearance(style)
+        XCTAssertEqual(copy.id,target.id)
+        XCTAssertEqual(copy.sticker,target.sticker)
+        XCTAssertEqual(copy.at,target.at)
+        XCTAssertEqual(copy.angle,target.angle)
+        XCTAssertEqual(copy.edge,.cream)
+        XCTAssertEqual(copy.objectOpacity,0.5)
+    }
+
     func testV3AutoTextWidthAndLegacyWidthPreserveAnchor() throws {
         var layer = PersonalLayer(sticker:"",at:.center,kind:.text)
         layer.content = "Hi"

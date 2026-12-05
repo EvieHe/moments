@@ -41,6 +41,8 @@ struct PersonalRoot: View {
     @State private var inspectorProposal: PersonalLayer?
     @State private var inspectorFailed = false
     @State private var inspectorReveal = UUID()
+    @State private var primaryStyleTemplate: PersonalLayer?
+    @State private var copiedStickerStyle: PersonalLayer?
     @State private var cropOriginal: PersonalLayer?
     @State private var cropDraft: PersonalLayer?
     @State private var cropGestureStart: PersonalLayer?
@@ -422,6 +424,7 @@ struct PersonalRoot: View {
             stylePreview = nil
             editorInspector = nil; inspectorProposal = nil; inspectorFailed = false
             cancelEditorCrop()
+            primaryStyleTemplate = nil
             inlineText = nil
             inlineFocused = false
             if case .paper(let day) = next {
@@ -538,7 +541,7 @@ struct PersonalRoot: View {
                         stylePreview = nil
                         objectStyle = false
                         return true
-                    } cancel: { stylePreview = nil; objectStyle = false } preview: { stylePreview = $0 }
+                    } cancel: { stylePreview = nil; objectStyle = false } preview: { stylePreview = layer.isText ? layer.anchoredLayout($0) : $0 }
                     .presentationDetents([.large, .medium], selection: $objectStyleDetent)
                     .presentationDragIndicator(.visible)
                 }
@@ -1575,11 +1578,11 @@ struct PersonalRoot: View {
                             tool("arrow.uturn.backward", "Undo edit") {
                                 guard finishInline(day) else { return }
                                 perform { try store.undoEdit(); selection = nil; show("Undone.") }
-                            }.disabled(!store.canUndoEdit && inlineText == nil)
+                            }.disabled(cropOriginal != nil || inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
                             tool("arrow.uturn.forward", "Redo edit") {
                                 guard finishInline(day) else { return }
                                 perform { try store.redoEdit(); selection = nil; show("Redone.") }
-                            }.disabled(!store.canRedoEdit || inlineText != nil)
+                            }.disabled(cropOriginal != nil || inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
                             Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
                                 .frame(minHeight: 44).accessibilityIdentifier("journal-done")
                         }
@@ -1923,6 +1926,8 @@ struct PersonalRoot: View {
     }
 
     private func emptyNote() -> PersonalLayer {
+        if let draft = inspectorProposal, draft.isPrimary { return draft }
+        if let primaryStyleTemplate { return primaryStyleTemplate }
         var note = PersonalLayer(sticker: "", at: LayerPoint(x: 0.5, y: 38.0 / 340))
         note.kind = .text; note.primaryNote = true; note.content = ""; note.autoTextWidth = true
         let size = note.logicalSize()
@@ -1935,11 +1940,16 @@ struct PersonalRoot: View {
         let logical = layer.logicalSize()
         return TextField("Write here", text: Binding(
             get: { store.text(day) },
-            set: { value in perform { try store.draft(value, day: day) } }
+            set: { value in
+                perform {
+                    let empty = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    if empty && !(layer.content ?? "").isEmpty { primaryStyleTemplate = layer.reflowingText("") }
+                    try store.draft(value, day: day, template: primaryStyleTemplate)
+                    if !empty { primaryStyleTemplate = nil }
+                }
+            }
         ), axis: .vertical)
-        .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
-        .foregroundStyle(layer.noteColor)
-        .multilineTextAlignment(layer.noteTextAlignment)
+        .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:typing, ink:theme.ink))
         .textFieldStyle(.plain)
         .focused($typing)
         .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
@@ -2019,9 +2029,7 @@ struct PersonalRoot: View {
                 catch { show(error.localizedDescription) }
             }
         ), axis: .vertical)
-            .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
-            .foregroundStyle(layer.noteColor)
-            .multilineTextAlignment(layer.noteTextAlignment)
+            .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:true, ink:theme.ink))
             .textFieldStyle(.plain)
             .focused($inlineFocused)
             .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
@@ -2256,7 +2264,7 @@ struct PersonalRoot: View {
             editorCropToolbar(day, layer: draft, finish: page.finish)
         } else {
             let selected = inlineText.flatMap { draft in page.items.first(where: { $0.id == draft.id }) }
-                ?? (typing ? page.items.first(where: \.isPrimary) : nil)
+                ?? (typing ? page.items.first(where: \.isPrimary) ?? emptyNote() : nil)
                 ?? page.items.first(where: { $0.id == selection })
             let surface = EditorV3Surface(theme: theme, finish: paperPreview ?? page.finish)
             VStack(spacing: 8) {
@@ -2320,7 +2328,7 @@ struct PersonalRoot: View {
                         } else if layer.isSticker {
                             editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
                             editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
-                            editorSectionButton(.flip, icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", label: "Flip", day: day)
+                            editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
                             editorDockButton("plus.square.on.square", "Copy", "Duplicate") {
                                 perform { let copy = try store.duplicateLayer(layer, day: day); selection = copy.id }
                             }
@@ -2334,7 +2342,7 @@ struct PersonalRoot: View {
                         }
                         if inlineText != nil || typing {
                             editorDockButton("checkmark", "Done", "Done editing text") {
-                                if finishInline(day) { typing = false; editorInspector = nil }
+                                if commitEditorProposal(day), finishInline(day) { typing = false; editorInspector = nil }
                             }
                         } else {
                             editorObjectMenu(layer, day: day, page: page)
@@ -2384,6 +2392,7 @@ struct PersonalRoot: View {
                 .padding(.horizontal, 3)
                 .background { surface.chrome(corner: 24) }
                 .foregroundStyle(theme.ink)
+                .disabled(inspectorFailed)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 7)
@@ -2439,7 +2448,15 @@ struct PersonalRoot: View {
                         }
                     }
                     Button("Reset") {
-                        if var next = cropDraft { next.crop = nil; cropDraft = next }
+                        if var next = cropDraft {
+                            next.crop = nil
+                            if next.displayPhotoShape.squareAspect {
+                                let w = next.effectivePhotoCrop
+                                let c = PhotoCrop(x:w.minX,y:w.minY,width:w.width,height:w.height)
+                                if c.valid { next.crop = c }
+                            }
+                            cropDraft = next
+                        }
                     }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                 }.buttonStyle(.plain)
             }
@@ -2547,6 +2564,11 @@ struct PersonalRoot: View {
     private func editorObjectMenu(_ layer: PersonalLayer, day: String, page: PersonalPage) -> some View {
         Menu {
                     if layer.isSticker {
+                        Button("Copy style") { copiedStickerStyle = layer }
+                        if let style = copiedStickerStyle {
+                            Button("Paste style") { _ = commitEditorStyle(layer.applyingStickerAppearance(style), day: day) }
+                                .disabled(layer.locked == true)
+                        }
                         Button("Rotate sticker") { var next = layer; next.angle = (next.angle + 15).truncatingRemainder(dividingBy: 360); _ = commitEditorStyle(next, day: day) }
                     }
                     if layer.isText {
@@ -2608,7 +2630,7 @@ struct PersonalRoot: View {
         if commitEditorProposal(day) { editorInspector = nil }
     }
     private func stageEditorStyle(_ value: PersonalLayer, day: String) {
-        let previous = store.displayPage(day).items.first(where: { $0.id == value.id }) ?? inlineText ?? value
+        let previous = store.displayPage(day).items.first(where: { $0.id == value.id }) ?? inlineText ?? primaryStyleTemplate ?? value
         inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
         inspectorFailed = false
     }
@@ -2620,7 +2642,13 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitEditorStyle(_ value: PersonalLayer, day: String) -> Bool {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
-        let next = value.isText && previous != nil ? previous!.anchoredLayout(value) : value
+        let baseline = previous ?? (value.isPrimary ? primaryStyleTemplate : nil)
+        let next = value.isText ? (baseline?.anchoredLayout(value) ?? value) : value
+        if next.isPrimary && typing && previous == nil {
+            primaryStyleTemplate = next
+            inspectorProposal = nil; inspectorFailed = false
+            return true
+        }
         do {
             store.closeDraftGroup()
             if inlineText?.id == next.id {

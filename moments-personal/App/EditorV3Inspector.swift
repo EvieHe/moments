@@ -13,11 +13,43 @@ struct EditorV3Surface {
     var paper: Color {
         finish == .fine ? Color(red: 0.985, green: 0.973, blue: 0.946) : theme.tint
     }
-    @ViewBuilder func chrome(corner: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: corner, style: .continuous)
+    func chrome(corner: CGFloat) -> some View { EditorV3Chrome(surface:self,corner:corner) }
+}
+
+private struct EditorV3Chrome: View {
+    let surface: EditorV3Surface
+    let corner: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    var body: some View {
+        RoundedRectangle(cornerRadius:corner,style:.continuous)
             .fill(.thinMaterial)
-            .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).fill(paper.opacity(0.91)) }
-            .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).fill(theme.ink.opacity(0.075)) }
+            .overlay { RoundedRectangle(cornerRadius:corner,style:.continuous).fill(surface.paper.opacity(solid ? 1 : 0.91)) }
+            .overlay { RoundedRectangle(cornerRadius:corner,style:.continuous).fill(surface.theme.ink.opacity(0.075)) }
+    }
+}
+
+/// Primary and independent note fields retain their storage/focus bindings but
+/// use a single typography and selection presentation.
+struct EditorV3TextInputStyle: ViewModifier {
+    let layer: PersonalLayer
+    let unit: CGFloat
+    let active: Bool
+    let ink: Color
+    func body(content: Content) -> some View {
+        content
+            .font(layer.noteFont(size:layer.noteSize*layer.displayScale*unit))
+            .foregroundStyle(layer.noteColor)
+            .tracking((layer.letterSpacing ?? 0)*layer.displayScale*unit)
+            .lineSpacing((layer.lineSpacing ?? 0)*layer.displayScale*unit)
+            .multilineTextAlignment(layer.noteTextAlignment)
+            .background(layer.highlight?.color.opacity(0.35) ?? .clear)
+            .background(layer.textBackground?.color ?? .clear)
+            .overlay {
+                if active {
+                    RoundedRectangle(cornerRadius:2).strokeBorder(ink.opacity(0.6),lineWidth:0.8)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
 
@@ -77,11 +109,23 @@ struct EditorV3Inspector: View {
     let finish: () -> Bool
     @State private var subtab = 0
     @State private var pendingShape: JournalPhotoShape?
+    @AppStorage("moments.editor.recent-colors") private var recentColorData = Data()
     private let colors: [JournalRGB] = [
         .init(r:0.18,g:0.17,b:0.16), .init(r:0.47,g:0.30,b:0.22),
         .init(r:0.30,g:0.41,b:0.29), .init(r:0.56,g:0.36,b:0.48),
         .init(r:0.72,g:0.53,b:0.25), .init(r:0.21,g:0.38,b:0.52)
     ]
+    private var paletteColors: [JournalRGB] {
+        let recent = (try? JSONDecoder().decode([JournalRGB].self,from:recentColorData)) ?? []
+        return Array((recent.filter { $0.valid && !colors.contains($0) } + colors).prefix(10))
+    }
+    private func remember(_ color: JournalRGB) {
+        var recent = (try? JSONDecoder().decode([JournalRGB].self,from:recentColorData)) ?? []
+        recent.removeAll { $0 == color }
+        recent.insert(color,at:0)
+        recentColorData = (try? JSONEncoder().encode(Array(recent.prefix(4)))) ?? Data()
+    }
+
     private func set(_ update: (inout PersonalLayer) -> Void) {
         var next = layer; update(&next); _ = change(next)
     }
@@ -110,9 +154,9 @@ struct EditorV3Inspector: View {
                 Button { onColor(nil) } label: { Image(systemName: "nosign").frame(width: 44,height: 44) }
                     .buttonStyle(.plain).accessibilityLabel("None")
             }
-            ForEach(colors.indices, id: \.self) { index in
-                let color = colors[index]
-                Button { onColor(color) } label: {
+            ForEach(paletteColors.indices, id: \.self) { index in
+                let color = paletteColors[index]
+                Button { remember(color); onColor(color) } label: {
                     Circle().fill(color.color).frame(width: 25,height: 25)
                         .overlay { if selected == color { Circle().strokeBorder(.white,lineWidth:2).padding(2) } }
                          .frame(width:44,height:44)
@@ -120,7 +164,7 @@ struct EditorV3Inspector: View {
                     .accessibilityAddTraits(selected == color ? .isSelected : [])
             }
             ColorPicker("Custom color", selection: Binding(get: { selected?.color ?? ink }, set: { color in
-                if let rgb = JournalRGB(color: color) { onColor(rgb) }
+                if let rgb = JournalRGB(color: color) { remember(rgb); onColor(rgb) }
             }), supportsOpacity: false).labelsHidden().frame(width:44,height:44)
         }
         }.scrollIndicators(.hidden)
@@ -166,10 +210,17 @@ struct EditorV3Inspector: View {
                     Text("\(Int(layer.noteSize)) pt").font(.caption.monospacedDigit())
                     Spacer()
                     Button { set { $0.fontSize = min(36,layer.noteSize+1) } } label: { Image(systemName:"plus").frame(width:44,height:44) }
+                    Menu {
+                        Button("Title") { set { $0.typeface = .serif; $0.fontSize = 28; $0.bold = true; $0.italic = false } }
+                        Button("Body") { set { $0.typeface = .system; $0.fontSize = 16; $0.bold = false; $0.italic = false } }
+                        Button("Caption") { set { $0.typeface = .system; $0.fontSize = 12; $0.bold = false; $0.italic = false } }
+                        Button("Handwritten") { set { $0.typeface = .handwritten; $0.fontSize = 20; $0.bold = false; $0.italic = false } }
+                    } label: { Text("Preset").font(.caption).frame(minWidth:44,minHeight:44) }
+                    .accessibilityLabel("Text preset")
                     chip("B",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
                 }.buttonStyle(.plain)
             case .color:
-                swatches(selected:layer.customInk) { color in set { $0.customInk = color } }
+                swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor), onColor:{ color in set { $0.customInk = color } })
             case .style:
                 HStack {
                     chip("Bold",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
@@ -265,11 +316,20 @@ struct EditorV3Inspector: View {
                     chip("Light",selected:subtab == 0) { subtab=0 }
                     chip("Color",selected:subtab == 1) { subtab=1 }
                     chip("Opacity",selected:subtab == 2) { subtab=2 }
+                    chip("Filter",selected:subtab == 3) { subtab=3 }
                     chip("Shadow",selected:layer.shadow == true) { set { $0.shadow = !($0.shadow ?? false) } }
                 }
                 if subtab == 0 { knob("Light",value:layer.photoBrightness ?? 0,range:-0.25...0.25) { $0.photoBrightness=$1 } }
                 else if subtab == 1 { knob("Color",value:layer.photoSaturation ?? 1,range:0...2) { $0.photoSaturation=$1 } }
-                else { knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity=$1 } }
+                else if subtab == 2 { knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity=$1 } }
+                else {
+                    HStack(spacing:4) {
+                        ForEach([("Original",0.0,1.0),("Soft",0.08,0.75),("Vivid",0.02,1.35),("Mono",0.0,0.0)],id: \.0) { preset in
+                            let candidate = { var next=layer; next.photoBrightness=preset.1; next.photoSaturation=preset.2; return next }()
+                            sample(candidate,label:preset.0,selected:abs((layer.photoBrightness ?? 0)-preset.1)<0.005 && abs((layer.photoSaturation ?? 1)-preset.2)<0.005) { _ = change(candidate) }
+                        }
+                    }
+                }
             case .paper: EmptyView()
             }
         }

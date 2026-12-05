@@ -55,3 +55,6 @@ Initial implementation: unified contextual dock and shared inspectors on actual 
 
 
 Follow-up implementation: Crop now has a dedicated paper state with pan/pinch, rectangle handles, common aspect presets, reset, cancel/commit. Current shape crop is normalized without stretching; a legacy advanced crop entry remains for precise numerical controls. Small selection handles are compact; rotation precision retained in More, not the default object frame. Panel style/layout reduced to two rows, and option swatches retain 44pt targets. Regression cases track these new paths.
+
+
+Final feature follow-up: shared input appearance for primary/secondary notes; pre-input style template stays transient until actual text exists, preserving first-note draft durability. Text presets, recent local colors, quick photo filter combinations and instance-only sticker style copy/paste use existing persisted attributes. Reduce Transparency uses solid paper surface. Native text caret/underline parity, precise panel height and gesture response still require iOS verification.
