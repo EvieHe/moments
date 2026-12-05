@@ -14,13 +14,13 @@ Tap once: snapshot source ID + capture.origin page ID; generate one transparent 
 ## P03 Multi-photo Add all
 Existing multiple PhotosPicker items currently go straight into keepPhotos. Instead after multi-select present a small action chooser with selected count and thumbnail strip, two explicit actions: Add stickers (default emphasis) and Keep photos (existing behavior). One action triggers batch all-foreground extraction per image, not a separate confirmation for each source. Bind destination at launch, no accidental today fallback. Sequential bounded decode/extraction with cancellation, progress (photo x/y; detected counts when known), no repeated taps or concurrent route mutation. Partial recognition (zero subjects in some images): report skipped count; if none, no changes. Processing/storage error: atomic manifest rollback; media staging cleanup/retry safe. Repeated sources and existing library assets dedup, no duplicate within same import operation; journal placements independent. Auto-place into free space with deterministic layout, don't overwrite or reorder previous objects; preserve undo grouping and originals.
 
-## Acceptance additions (all N)
+## Acceptance gates (P = implemented or partial; native verification pending)
 | ID | Gate | Status |
 | --- | --- | --- |
-| P01 | actual paper blurred and visible, no black screen, real-photo screenshots across themes/widths; 3 action hierarchy; native long-press, crossing edge, source return, accessibility and reduced transparency | N |
-| P02 | 1/2/>8 detected instances separate; current date/custom page; all in library; dedup metadata; no raw image; cancel/zero/failure/retry; undo; original recovery; native UI | N |
-| P03 | multi-picker routes to explicit choice; multiple sources/mixed recognition; photo route preserved; bounded resources, cancel, transaction, dedup, layout, undo and relaunch; native UI | N |
-| P04 | Regression: existing single lift continuous tracking/hover/return, notebook targets, camera/replace/raw photo import, library-only import, V31 editor, backups, calendar/timeline, CI | N |
+| P01 | actual paper blurred and visible, no black screen, real-photo screenshots across themes/widths; 3 action hierarchy; native long-press, crossing edge, source return, accessibility and reduced transparency | P |
+| P02 | 1/2/>8 detected instances separate; current date/custom page; all in library; dedup metadata; no raw image; cancel/zero/failure/retry; undo; original recovery; native UI | P |
+| P03 | multi-picker routes to explicit choice; multiple sources/mixed recognition; photo route preserved; bounded resources, cancel, transaction, dedup, layout, undo and relaunch; native UI | P |
+| P04 | Regression: existing single lift continuous tracking/hover/return, notebook targets, camera/replace/raw photo import, library-only import, V31 editor, backups, calendar/timeline, CI | P |
 
 Do not claim code complete from this proposal. No change to source capture code in this document commit. Existing native CI is being validated separately; do not cancel its running job. Reuse shared atomic batch capability across P02/P03, add tests before closing gates. Visual target is the journal showing through frosted material, not a dark gallery or three unrelated text buttons.
 
@@ -29,3 +29,9 @@ Do not claim code complete from this proposal. No change to source capture code 
 Baseline run 47472595870: native compile passed; 98 unit tests passed; 31 UI tests ran with 16 failed assertions across 10 tests. Runtime 26m03s, UI 969.832s, sequential. Packaging skipped. P01–P03 implementation: real mounted paper blur/tint, unified icon dock, multiple-picker choice, disk-backed all-instance extraction and atomic store commit with grouped history/library retention. Added store regression fixture. All P01–P04 remain P (source implemented, native/visual and real Vision acceptance pending); no claim of final completion. Use actual new CI log, don't weaken existing assertions. Batch count reflects uncapped Vision observation; direct individual choose retains fast eight-subject interactive cache.
 
 Concurrent CI repair commit 0e00295f15b1c23c2b9964db41b7f60fe8d82af4 was retained by applying its exact PersonalRoot patch to the feature code after verifying that patch reconstructs the latest source. No force update. UI acceptance remains pending.
+
+## Source audit against P01–P04
+- P01: PersonalRoot mountedPaper blur 16pt, opacity only for Reduce Transparency, theme wash, dark ink dock, source geometry/region and existing window gesture retained. Added UI screenshot/dock/return test. Actual screenshot and native gesture acceptance pending.
+- P02: JournalLiftResult reports uncapped observation count; JournalSubjectLiftService.extractAll iterates allInstances without prefix; only interactive cache retains prefix(8). PersonalStore.placeExtractedBatch stages disk media before a single manifest transaction, dedups per operation, retains existing metadata, groups placement history without undoing new collection. Regression fixture covers failure/duplicate/custom page/undo/redo/relaunch. Real Vision 1/2/>8 and cancellation-device tests pending.
+- P03: PhotosPicker multi-selection is routed to explicit chooser; serial background extraction, progress/cancel, original photo branch preserved, exact destination captured. No multi-picker end-to-end test or actual device run yet; pending.
+- P04: Retained latest UI regression fixes and workflow; no tests disabled. Feature source commit fe6c59019bddae92137d3a87d89640fe5e7ec79d, native run https://github.com/EvieHe/moments/actions/runs/47475690150 . No native new-code success yet. Local environment lacks Xcode and cannot resolve github.com for direct checkout. Source audit is not device acceptance.
