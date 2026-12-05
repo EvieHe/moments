@@ -264,6 +264,7 @@ struct PersonalRoot: View {
             }
             .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.26), value: detail?.id)
         }
+        .sheet(isPresented: $bookCreation) { createBookSheet }
     }
 
     private func authenticate(enable: Bool?) {
@@ -540,7 +541,6 @@ struct PersonalRoot: View {
 
     private var notebookPresentation: some View {
         AnyView(photoPresentation)
-        .sheet(isPresented: $bookCreation) { createBookSheet }
         .sheet(isPresented: $bookJump) { bookJumpSheet }
         .sheet(isPresented: Binding(get: { copyPageKey != nil }, set: { if !$0 { copyPageKey = nil } })) { copyPageSheet }
         .alert("Rename notebook", isPresented: $bookRename) {
@@ -866,6 +866,7 @@ struct PersonalRoot: View {
                     }
                 }
             }
+            .accessibilityIdentifier(target ? "capture-target-scroll" : "calendar-browse-scroll")
             .background {
                 if target { Color.clear.personalRegion(.targetsViewport) }
             }
@@ -1432,6 +1433,7 @@ struct PersonalRoot: View {
         return Menu {
             if !inTray {
                 Button("New collection") { collectionEditID = nil; collectionName = ""; collectionNameOpen = true }
+                    .accessibilityIdentifier("library-menu-new-collection")
                 if let id = collectionID, let group = store.collections.first(where: { $0.id == id }) {
                     Button("Add stickers") { collectionAddID = id }
                     Button("Rename collection") { collectionEditID = id; collectionName = group.name; collectionNameOpen = true }
@@ -1523,7 +1525,7 @@ struct PersonalRoot: View {
                         Image(systemName: "plus").font(.system(size: 16, weight: .semibold, design: .rounded))
                             .frame(width: 44, height: 46)
                             .background(browseTile, in: Capsule())
-                    }.buttonStyle(.plain).accessibilityLabel("New collection")
+                    }.buttonStyle(.plain).accessibilityLabel("New collection").accessibilityIdentifier("library-new-collection")
                 }
             }
             .padding(.horizontal, 20)
@@ -1936,7 +1938,7 @@ struct PersonalRoot: View {
                                 guard request == editorSession.inspectorReveal, capture.route == .paper(day),
                                       capture.held == nil, transformOwner == nil,
                                       let id = selection ?? (typing ? page.items.first(where: \.isPrimary)?.id : nil),
-                                      let layer = store.displayPage(day).items.first(where: { $0.id == id }),
+                                      let layer = inlineText.flatMap({ $0.id == id ? $0 : nil }) ?? store.displayPage(day).items.first(where: { $0.id == id }),
                                       let paper = capture.frames[.paper(day)], let viewport = capture.frames[.viewport] else { return }
                                 let center = board.local(layer.at)
                                 let bounds = layer.rotatedSize(layer.logicalSize())
@@ -2040,7 +2042,7 @@ struct PersonalRoot: View {
                 routeMotionDirection = value.translation.width < 0 ? 1 : -1
                 let next = index + routeMotionDirection
                 if pages.indices.contains(next) { open(pages[next], edit: false) }
-            })
+            }, including: editing ? .none : .all)
     }
 
     private func exportJournal(_ day: String, pdf: Bool) {
@@ -2123,7 +2125,7 @@ struct PersonalRoot: View {
         .defaultScrollAnchor(.topLeading)
         .scrollBounceBehavior(.always)
         .scrollDisabled(transformOwner != nil || objectHandleActive || widthProposal != nil || cropGestureActive || paperMagnification != 1 || capture.held != nil)
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(inlineText != nil || typing ? .never : .interactively)
         .task(id: day) {
             // Visible paper items load independently first. Only a bounded
             // number of neighboring medium previews is warmed.
@@ -2139,7 +2141,7 @@ struct PersonalRoot: View {
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if editorSession.cropOriginal == nil && commitEditorProposal(day) && finishInline(day) { typing = false; selection = nil; editorSession.editorInspector = nil }
+                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { selection = nil; editorSession.editorInspector = nil }
                     }
                     .gesture(MagnifyGesture()
                         .updating($paperMagnification) { value, state, transaction in
@@ -2305,7 +2307,7 @@ struct PersonalRoot: View {
         inlineDraft = ""
         selection = note.id
         inlineText = note
-        revealPaperEnd = UUID()
+        editorSession.inspectorReveal = UUID()
     }
 
     private func beginInline(_ layer: PersonalLayer, day: String) {
@@ -2824,6 +2826,8 @@ struct PersonalRoot: View {
                         .padding(.horizontal, 4)
                     }
                     .scrollIndicators(.hidden)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                     .accessibilityIdentifier("editor-scroll-dock")
                     .id(selected?.id)
                     if isTyping, let layer = selected {
@@ -3095,8 +3099,8 @@ struct PersonalRoot: View {
     }
 
     private func editorDockButton(_ icon: String, _ title: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { EditorV3DockGlyph(icon: icon, title: title, active: false, ink: theme.ink) }
-            .buttonStyle(.plain).frame(width: 58).frame(minHeight: 44).accessibilityLabel(label)
+        Button(action: action) { EditorV3DockGlyph(icon: icon, title: title, active: false, ink: theme.ink).frame(width: 58, height: 48).contentShape(Rectangle()) }
+            .buttonStyle(.plain).accessibilityLabel(label)
     }
     private func editorSectionButton(_ section: EditorV3Section, icon: String, label: String, day: String) -> some View {
         Button {
@@ -3106,8 +3110,8 @@ struct PersonalRoot: View {
                 editorSession.editorInspector = section
                 editorSession.inspectorReveal = UUID()
             }
-        } label: { EditorV3DockGlyph(icon: icon, title: label, active: editorSession.editorInspector == section, ink: theme.ink) }
-            .buttonStyle(.plain).frame(width: 58).frame(minHeight: 44)
+        } label: { EditorV3DockGlyph(icon: icon, title: label, active: editorSession.editorInspector == section, ink: theme.ink).frame(width: 58, height: 48).contentShape(Rectangle()) }
+            .buttonStyle(.plain)
             .accessibilityLabel(section == .paper ? "Paper finish" : label)
             .accessibilityAddTraits(editorSession.editorInspector == section ? .isSelected : [])
             .accessibilityIdentifier("editor-tool-" + section.rawValue)

@@ -15,13 +15,19 @@ final class PersonalNavigationTests: XCTestCase {
     private func tapEditorTool(_ app: XCUIApplication, _ label: String) {
         let button = app.buttons[label].firstMatch
         let dock = app.scrollViews["editor-scroll-dock"].firstMatch
-        for _ in 0..<12 {
-            if button.isHittable { button.tap(); return }
-            dock.swipeLeft()
+        XCTAssertTrue(dock.waitForExistence(timeout: 5))
+        func drag(from: CGFloat, to: CGFloat) {
+            let start = dock.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+            let end = dock.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: end)
         }
         for _ in 0..<12 {
             if button.isHittable { button.tap(); return }
-            dock.swipeRight()
+            drag(from: 0.82, to: 0.20)
+        }
+        for _ in 0..<12 {
+            if button.isHittable { button.tap(); return }
+            drag(from: 0.20, to: 0.82)
         }
         XCTAssertTrue(button.isHittable, "Tool must remain reachable: \(label)")
         if button.isHittable { button.tap() }
@@ -560,7 +566,7 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
         openLibrary(app, section: "Stickers")
         app.buttons["library-options"].tap()
-        app.buttons["New collection"].tap()
+        app.buttons["library-menu-new-collection"].tap()
         let name = app.alerts.textFields.firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.typeText("Cafe")
@@ -745,7 +751,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("Coffee")
         app.alerts.buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["Coffee"].waitForExistence(timeout: 5))
+        let renamed = app.staticTexts["sticker-detail-name"]
+        XCTAssertTrue(renamed.waitForExistence(timeout: 5))
+        XCTAssertEqual(renamed.label, "Coffee")
         app.buttons["sticker-close"].tap()
         let options = app.buttons["library-options"]
         XCTAssertTrue(options.waitForExistence(timeout: 5))
@@ -795,8 +803,7 @@ final class PersonalNavigationTests: XCTestCase {
         field.tap(); field.typeText("Paper test")
         app.buttons["journal-done"].tap()
         app.buttons["Edit journal"].tap()
-        let tool = app.buttons["Paper finish"]
-        tool.tap()
+        tapEditorTool(app, "Paper finish")
         let rough = app.buttons["paper-Rough paper"]
         let fine = app.buttons["paper-Fine paper"]
         XCTAssertTrue(rough.waitForExistence(timeout: 5))
@@ -806,7 +813,7 @@ final class PersonalNavigationTests: XCTestCase {
         captureScreenshot(app, name: "Paper-live-preview")
         app.buttons["Close Paper"].tap()
         app.buttons["Undo edit"].tap()
-        tool.tap()
+        tapEditorTool(app, "Paper finish")
         XCTAssertTrue(fine.waitForExistence(timeout:5))
         XCTAssertTrue(fine.isSelected)
         app.buttons["Close Paper"].tap()
@@ -937,9 +944,13 @@ final class PersonalNavigationTests: XCTestCase {
     func testCustomNotebookCreatePageBrowseAndReopen() {
         let run = UUID().uuidString
         let app = app(run: run)
+        continueAfterFailure = false
         let create = app.buttons["notebook-create"]
-        for _ in 0..<4 where !create.isHittable { app.swipeUp() }
+        let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 5))
+        for _ in 0..<6 where !create.isHittable { browse.swipeUp() }
         XCTAssertTrue(create.waitForExistence(timeout: 5))
+        XCTAssertTrue(create.isHittable)
         create.tap()
         let name = app.textFields["notebook-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))

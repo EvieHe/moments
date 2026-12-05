@@ -10,3 +10,7 @@ Merged code commit 27093d9d18fe37c8bfeb13cb4ca0649771fed3d9 has both parents. Ex
 
 ## Hosted macOS CI restored
 Repository visibility changed to public with owner approval. Run 47470411893 attempt 2 successfully initialized macOS, checked out code and generated Xcode project. Native compile failed at PersonalRoot.swift:2980 due to MagnifyGesture magnification CGFloat? being inferred as Double? in focusedCrop. Explicit conversion to Double at the call boundary; preserve crop behavior. Next run required; native acceptance remains pending.
+
+
+## Native UI regression pass 1
+Run 47472595870 at 4c0a334 compiled natively and passed 98/98 unit tests. 31 UI tests ran; 10 test methods failed with 16 assertions. No simulator app artifact because the test job failed. Corrected provisional text tap/background handling and reveal, disabled reading-only ancestor drag in editor, enlarged dock button hit regions, date tap movement discrimination, viewport-fixed sticker format swipe surface, visible sticker name after rename, notebook creation sheet presentation and unique collection IDs. Updated UI tests to drive the horizontal dock and unambiguously select real actions, retaining behavior assertions. All fixes pending new native CI; no UI PASS claimed.

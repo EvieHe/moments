@@ -59,12 +59,29 @@ struct CalendarSwipeState: Equatable {
 /// Use a tap recognizer rather than a press/release action for ordinary
 /// date cells and journal covers. Native scrolling retains gesture ownership.
 struct CalendarTapOnlyStyle: PrimitiveButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .contentShape(Rectangle())
-            .onTapGesture { configuration.trigger() }
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { configuration.trigger() }
+    var strictMovement = false
+
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if strictMovement {
+            // A short horizontal movement is still a drag, not a date tap.
+            // Observe the full touch without preventing the parent grid swipe
+            // or the native vertical scroll recognizer from participating.
+            configuration.label
+                .contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                    .onEnded { value in
+                        guard hypot(value.translation.width, value.translation.height) < 8 else { return }
+                        configuration.trigger()
+                    })
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { configuration.trigger() }
+        } else {
+            configuration.label
+                .contentShape(Rectangle())
+                .onTapGesture { configuration.trigger() }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { configuration.trigger() }
+        }
     }
 }
 
@@ -74,7 +91,7 @@ struct CalendarDateActivation: ViewModifier {
         if target {
             content.buttonStyle(.plain)
         } else {
-            content.buttonStyle(CalendarTapOnlyStyle())
+            content.buttonStyle(CalendarTapOnlyStyle(strictMovement: true))
         }
     }
 }
