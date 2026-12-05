@@ -1886,7 +1886,9 @@ struct PersonalRoot: View {
 
     private func emptyNote() -> PersonalLayer {
         var note = PersonalLayer(sticker: "", at: LayerPoint(x: 0.5, y: 38.0 / 340))
-        note.kind = .text; note.primaryNote = true; note.content = ""
+        note.kind = .text; note.primaryNote = true; note.content = ""; note.autoTextWidth = true
+        let size = note.logicalSize()
+        note.at = LayerPoint(x: (30 + size.width/2)/340, y: (18 + size.height/2)/340)
         return note
     }
 
@@ -1929,7 +1931,9 @@ struct PersonalRoot: View {
         var note = PersonalLayer(sticker: "", at: .center, kind: .text)
         note.primaryNote = false
         note.content = ""
+        note.autoTextWidth = true
         note.at = page.nextPosition(size: note.logicalSize(), topIfEmpty: true)
+        note.at.x = (30 + note.logicalSize().width/2)/340
         inlineIndex = page.items.count
         inlineDraft = ""
         selection = note.id
@@ -2088,8 +2092,8 @@ struct PersonalRoot: View {
             .contentShape(Rectangle())
             .overlay {
                 if chosen {
-                    RoundedRectangle(cornerRadius: 5).strokeBorder(theme.ink.opacity(0.65),
-                        style: StrokeStyle(lineWidth: 1, dash: [3, 2])).allowsHitTesting(false)
+                    RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
+                        lineWidth: 0.85).allowsHitTesting(false)
                     if layer.locked != true {
                         transformHandles(layer, day: day, size: size, aspect: aspect, center: center, board: board)
                     }
@@ -2152,8 +2156,8 @@ struct PersonalRoot: View {
             let root = capture.frames[.paper(day)]?.origin ?? .zero
             let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
             ForEach(0..<4, id: \.self) { corner in
-                Circle().fill(.white).overlay(Circle().strokeBorder(theme.ink, lineWidth: 1))
-                    .frame(width: 9, height: 9).frame(width: 44, height: 44)
+                Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink, lineWidth: 1))
+                    .frame(width: 7, height: 7).frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                     .position(x: corner.isMultiple(of: 2) ? 0 : proxy.size.width, y: corner < 2 ? 0 : proxy.size.height)
                     .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("personalCapture"))
@@ -2165,8 +2169,8 @@ struct PersonalRoot: View {
                     .accessibilityHidden(true)
             }
             if layer.isText {
-                Capsule().fill(.white).overlay(Capsule().strokeBorder(theme.ink, lineWidth: 1))
-                    .frame(width: 6, height: 19).frame(width: 32, height: 30)
+                Capsule().fill(theme.tint).overlay(Capsule().strokeBorder(theme.ink, lineWidth: 1))
+                    .frame(width: 5, height: 15).frame(width: 32, height: 30)
                     .contentShape(Rectangle())
                     .position(x: proxy.size.width, y: proxy.size.height / 2)
                     .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("personalCapture"))

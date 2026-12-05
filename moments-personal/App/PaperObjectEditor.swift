@@ -3,10 +3,11 @@ import UIKit
 
 extension PersonalLayer {
     func noteFont(size: CGFloat) -> Font {
-        Font(JournalTextMetrics.font(size: size, typeface: typeface ?? .system, bold: bold == true))
+        Font(JournalTextMetrics.font(size: size, typeface: typeface ?? .system, bold: bold == true, italic: italic == true))
     }
 
     var noteColor: Color {
+        if let customInk { return customInk.color }
         switch ink ?? .black {
         case .black: Color(red: 0.18, green: 0.17, blue: 0.16)
         case .coffee: PaperTheme.coffee.ink
@@ -35,15 +36,26 @@ struct PaperObjectArt: View {
             if let image {
                 PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
                                width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
+                    .scaleEffect(x: layer.flippedX == true ? -1 : 1, y: layer.flippedY == true ? -1 : 1)
+                    .opacity(layer.displayOpacity)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .photo:
             if let image {
-                PaperPhotoArt(image: image, crop: layer.normalizedCrop, style: layer.photoFrame ?? .original, paddingScale: unit * layer.displayScale)
+                PaperPhotoArt(image: image, crop: layer.effectivePhotoCrop, style: layer.photoFrame ?? .original,
+                              shape: layer.displayPhotoShape, cornerFraction: layer.cornerFraction,
+                              paddingScale: unit * layer.displayScale)
+                    .brightness(layer.photoBrightness ?? 0)
+                    .saturation(layer.photoSaturation ?? 1)
+                    .opacity(layer.displayOpacity)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .text:
             Text(layer.content ?? "")
+                .underline(layer.underlined == true)
+                .tracking((layer.letterSpacing ?? 0) * layer.displayScale * unit)
                 .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
                 .foregroundStyle(layer.noteColor)
+                .lineSpacing((layer.lineSpacing ?? 0) * layer.displayScale * unit)
+                .background(layer.highlight?.color ?? .clear)
                 .multilineTextAlignment(layer.noteTextAlignment)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: layer.noteTextAlignment == .leading ? .leading : layer.noteTextAlignment == .trailing ? .trailing : .center)
@@ -53,8 +65,10 @@ struct PaperObjectArt: View {
 
 struct PaperPhotoArt: View {
     let image: UIImage
-    let crop: PhotoCrop
+    let crop: CGRect
     let style: PhotoFrameStyle
+    var shape: JournalPhotoShape = .original
+    var cornerFraction: Double? = nil
     var paddingScale: CGFloat = 1
     var body: some View {
         GeometryReader { geometry in
@@ -62,18 +76,19 @@ struct PaperPhotoArt: View {
             let foot: CGFloat = style == .polaroid ? 22 * paddingScale : inset
             let width = max(1, geometry.size.width - inset * 2)
             let height = max(1, geometry.size.height - inset - foot)
-            let fullWidth = width / max(0.1, crop.width)
-            let fullHeight = height / max(0.1, crop.height)
+            let fullWidth = width / max(0.00001, crop.width)
+            let fullHeight = height / max(0.00001, crop.height)
             ZStack(alignment: .topLeading) {
                 if inset > 0 { Color.white }
                 Image(uiImage: image).resizable()
                     .frame(width: fullWidth, height: fullHeight)
-                    .offset(x: -crop.x * fullWidth, y: -crop.y * fullHeight)
+                    .offset(x: -crop.minX * fullWidth, y: -crop.minY * fullHeight)
                     .frame(width: width, height: height, alignment: .topLeading)
                     .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: style == .rounded ? 12 : 0))
+                    .clipShape(JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0))
                     .offset(x: inset, y: inset)
             }
+            .clipShape(JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0))
         }.shadow(color: style == .original ? .clear : .black.opacity(0.12), radius: 2, y: 2)
     }
 }

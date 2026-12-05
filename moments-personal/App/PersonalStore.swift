@@ -80,7 +80,7 @@ enum StickerEdge: String, CaseIterable, Codable, Identifiable {
 
 enum PaperObjectKind: String, Codable { case sticker, photo, text }
 enum PhotoFrameStyle: String, Codable, CaseIterable { case original = "Original", white = "White edge", polaroid = "Polaroid", rounded = "Rounded" }
-enum NoteTypeface: String, Codable, CaseIterable { case system = "Sans", serif = "Serif", mono = "Mono" }
+enum NoteTypeface: String, Codable, CaseIterable { case system = "Sans", serif = "Serif", mono = "Mono", handwritten = "Handwritten" }
 enum NoteInk: String, Codable, CaseIterable { case black = "Black", coffee = "Coffee", moss = "Moss", rose = "Rose" }
 enum NoteAlignment: String, Codable, CaseIterable { case leading = "Left", center = "Center", trailing = "Right" }
 
@@ -143,16 +143,48 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var ink: NoteInk?
     var alignment: NoteAlignment?
     var bold: Bool?
+    // Nil deliberately preserves legacy fixed-width text and original art.
+    var autoTextWidth: Bool?
+    var italic: Bool?
+    var underlined: Bool?
+    var customInk: JournalRGB?
+    var highlight: JournalRGB?
+    var letterSpacing: Double?
+    var lineSpacing: Double?
+    var photoShape: JournalPhotoShape?
+    var cornerFraction: Double?
+    var objectOpacity: Double?
+    var flippedX: Bool?
+    var flippedY: Bool?
+    var photoBrightness: Double?
+    var photoSaturation: Double?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
     var isPrimary: Bool { objectKind == .text && primaryNote == true }
     var isText: Bool { objectKind == .text }
     var isPhoto: Bool { objectKind == .photo }
-    var noteWidth: Double { min(320, max(70, textWidth ?? 280)) }
+    var noteWidth: Double {
+        if autoTextWidth == true {
+            return JournalTextMetrics.width(text: content ?? "", size: noteSize,
+                typeface: typeface ?? .system, bold: bold == true, italic: italic == true,
+                spacing: letterSpacing ?? 0)
+        }
+        return min(320, max(36, textWidth ?? 280))
+    }
+    var displayPhotoShape: JournalPhotoShape { photoShape ?? .original }
+    var displayOpacity: Double { min(1, max(0.15, objectOpacity ?? 1)) }
+    var effectivePhotoCrop: CGRect {
+        let c = normalizedCrop
+        if displayPhotoShape.squareAspect {
+            return EditorV3Geometry.squareWindow(x: c.x, y: c.y, width: c.width, height: c.height, aspect: photoAspect ?? 1)
+        }
+        return CGRect(x: c.x, y: c.y, width: c.width, height: c.height)
+    }
     var noteSize: Double { min(36, max(11, fontSize ?? 16)) }
     var normalizedCrop: PhotoCrop { crop ?? PhotoCrop() }
     var logicalAspect: Double {
+        if displayPhotoShape.squareAspect { return 1 }
         let crop = normalizedCrop
         return min(100, max(0.01, (photoAspect ?? 1) * crop.width / max(0.1, crop.height)))
     }
@@ -181,7 +213,9 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
                           height: (height + pad.side + pad.bottom) * displayScale)
         case .text:
             let height = JournalTextMetrics.height(text: content ?? "", width: noteWidth, size: noteSize,
-                                                  typeface: typeface ?? .system, bold: bold == true)
+                                                  typeface: typeface ?? .system, bold: bold == true,
+                                                  italic: italic == true, spacing: letterSpacing ?? 0,
+                                                  lineSpacing: lineSpacing ?? 0)
             return CGSize(width: noteWidth * displayScale, height: height * displayScale)
         }
     }
@@ -191,22 +225,22 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     func reflowingText(_ value: String) -> PersonalLayer {
         var next = self
         next.content = value
-        let dy = Double(next.logicalSize().height - logicalSize().height) / 680
-        let radians = angle * .pi / 180
-        next.at.x = PaperBoardGeometry.clamp(at.x - dy * sin(radians))
-        next.at.y = PaperBoardGeometry.clamp(at.y + dy * cos(radians))
-        return next
+        return anchoredLayout(next)
     }
 
     func reflowingWidth(_ width: Double) -> PersonalLayer {
         var next = self
-        next.textWidth = min(320, max(70, width))
-        let before = logicalSize(), after = next.logicalSize()
-        let dx = Double(after.width - before.width) / 2
-        let dy = Double(after.height - before.height) / 2
-        let radians = angle * .pi / 180
-        next.at.x = PaperBoardGeometry.clamp(at.x + (dx * cos(radians) - dy * sin(radians)) / 340)
-        next.at.y = PaperBoardGeometry.clamp(at.y + (dx * sin(radians) + dy * cos(radians)) / 340)
+        next.textWidth = min(320, max(36, width))
+        next.autoTextWidth = false
+        return anchoredLayout(next)
+    }
+
+    func anchoredLayout(_ value: PersonalLayer) -> PersonalLayer {
+        var next = value
+        let center = EditorV3Geometry.anchoredCenter(x: at.x, y: at.y, angle: angle,
+            before: logicalSize(), after: next.logicalSize())
+        next.at.x = PaperBoardGeometry.clamp(center.x)
+        next.at.y = PaperBoardGeometry.clamp(center.y)
         return next
     }
 
@@ -245,6 +279,12 @@ struct PersonalPage: Codable, Equatable {
             // Maintain original sticker order/relative placement. Place the
             // legacy note above that region and old photos beneath it.
             text = oldText
+            // Preserve the original v1 note geometry when decoding.
+            if let index = items.firstIndex(where: \.isPrimary) {
+                items[index].autoTextWidth = nil
+                let size = items[index].logicalSize()
+                items[index].at = LayerPoint(x: 0.5, y: (18 + size.height/2)/340)
+            }
             var offset: Double = 0
             if let note = items.first {
                 let center: Double = note.at.y * 340.0
@@ -279,7 +319,10 @@ struct PersonalPage: Codable, Equatable {
                 item.kind = .text
                 item.primaryNote = true
                 item.content = newValue
-                item.at = nextPosition(size: item.logicalSize(), topIfEmpty: true)
+                item.autoTextWidth = true
+                let size = item.logicalSize()
+                item.at = nextPosition(size: size, topIfEmpty: true)
+                item.at.x = (30 + size.width/2)/340
                 items.append(item)
             }
         }
@@ -909,6 +952,7 @@ final class PersonalStore: ObservableObject {
         var object = PersonalLayer(sticker: "", at: .center)
         object.kind = .text
         object.content = text
+        object.autoTextWidth = true
         return try addTextObject(object, day: day)
     }
 
@@ -1302,8 +1346,15 @@ final class PersonalStore: ObservableObject {
                       item.crop?.valid ?? true,
                       item.photoAspect.map({ $0.isFinite && $0 > 0 }) ?? true,
                       item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,
-                      item.textWidth.map({ $0.isFinite && (70...320).contains($0) }) ?? true,
-                      item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true
+                      item.textWidth.map({ $0.isFinite && (36...320).contains($0) }) ?? true,
+                      item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true,
+                      item.cornerFraction.map({ $0.isFinite && (0...0.5).contains($0) }) ?? true,
+                      item.objectOpacity.map({ $0.isFinite && (0.15...1).contains($0) }) ?? true,
+                      item.letterSpacing.map({ $0.isFinite && (0...5).contains($0) }) ?? true,
+                      item.lineSpacing.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
+                      item.photoBrightness.map({ $0.isFinite && (-0.25...0.25).contains($0) }) ?? true,
+                      item.photoSaturation.map({ $0.isFinite && (0...2).contains($0) }) ?? true,
+                      item.customInk?.valid ?? true, item.highlight?.valid ?? true
                 else { throw PersonalStorageError.invalid }
             }
         }

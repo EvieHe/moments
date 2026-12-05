@@ -45,3 +45,7 @@ Use safe-area/keyboard-aware reserved bottom inset (dock + inspector + keyboard 
 
 ## Design validation
 Prototype must use prior authentic example assets and show idle, text selected/typing, sticker selected, photo selected/crop, shape options and theme variations. It must allow interaction rather than just a screenshot; prototype is not a native build. Final native screenshots compare to approved prototype at 320/375/390/430pt and three themes/finishes. Check toolbar reachability, no clipped content, actual font rendering, selection geometry, no overlap, gesture isolation, persistence, undo and export parity. Do not assert acceptance without evidence.
+
+
+## Implementation refinement: second-level menu
+One compact inspector above the dock, with shared title, close, content row and selected state. Real canvas is preview. Discrete controls commit via existing command/history; sliders stage transient changes and commit on release. Existing detailed editor retained under More for precision and full crop until equivalence is verified. Do not mark V3 complete merely because the first implementation slice is merged.
