@@ -73,12 +73,7 @@ struct EditorV3TextInputStyle: ViewModifier {
             .multilineTextAlignment(layer.noteTextAlignment)
             .background(showArtwork ? Color.clear : layer.highlight?.color.opacity(0.35) ?? .clear)
             .background(showArtwork ? Color.clear : layer.textBackground?.color ?? .clear)
-            .overlay {
-                if active {
-                    RoundedRectangle(cornerRadius:2).strokeBorder(ink.opacity(0.72),style:StrokeStyle(lineWidth:0.85,dash:[4,3]))
-                        .allowsHitTesting(false)
-                }
-            }
+
     }
 }
 
@@ -135,6 +130,7 @@ struct EditorV3Inspector: View {
     let change: (PersonalLayer) -> Bool
     let preview: (PersonalLayer) -> Void
     let finish: () -> Bool
+    let discard: () -> Void
     @State private var subtab = 0
     @State private var fontSearch = ""
     @State private var fontFilter = "Chinese"
@@ -143,7 +139,10 @@ struct EditorV3Inspector: View {
     @State private var sliderTracking = false
     @State private var pendingShape: JournalPhotoShape?
     @State private var customColor: Color = .white
-    @State private var customColorAction: ((JournalRGB) -> Void)?
+    @State private var customColorMutation: ((inout PersonalLayer, JournalRGB) -> Void)?
+    @State private var customColorBaseline: PersonalLayer?
+    @State private var customColorApplied = false
+    @State private var customHex = ""
     @State private var customColorTitle = "Custom color"
     @State private var customColorOpen = false
     @AppStorage("moments.editor.recent-colors") private var recentColorData = Data()
@@ -188,40 +187,60 @@ struct EditorV3Inspector: View {
                 .background(selected ? ink.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
-    private func swatches(selected: JournalRGB?, onColor: @escaping (JournalRGB?) -> Void, allowNone: Bool = false) -> some View {
+    private func swatches(selected: JournalRGB?, allowNone: Bool = false,
+                          update: @escaping (inout PersonalLayer,JournalRGB?) -> Void) -> some View {
         ScrollView(.horizontal) {
-        HStack(spacing: 0) {
-            if allowNone {
-                Button { onColor(nil) } label: { Image(systemName: "nosign").frame(width: 44,height: 44) }
-                    .buttonStyle(.plain).accessibilityLabel("None")
+            HStack(spacing:0) {
+                if allowNone {
+                    Button { set { value in update(&value,nil) } } label: { Image(systemName:"nosign").frame(width:44,height:44) }
+                        .buttonStyle(.plain).accessibilityLabel("None")
+                }
+                ForEach(paletteColors.indices,id:\.self) { index in
+                    let color=paletteColors[index]
+                    Button { remember(color); set { value in update(&value,color) } } label: {
+                        Circle().fill(color.color).frame(width:25,height:25)
+                            .overlay { if selected == color { Circle().strokeBorder(.white,lineWidth:2).padding(2) } }
+                            .frame(width:44,height:44)
+                    }.buttonStyle(.plain).accessibilityLabel("Color \(index+1)")
+                        .accessibilityAddTraits(selected == color ? .isSelected : [])
+                }
+                editorColorButton("Custom color",selected:selected ?? JournalRGB(color:ink) ?? JournalRGB(r:0.18,g:0.17,b:0.16)) { value,rgb in
+                    update(&value,rgb)
+                }
             }
-            ForEach(paletteColors.indices, id: \.self) { index in
-                let color = paletteColors[index]
-                Button { remember(color); onColor(color) } label: {
-                    Circle().fill(color.color).frame(width: 25,height: 25)
-                        .overlay { if selected == color { Circle().strokeBorder(.white,lineWidth:2).padding(2) } }
-                         .frame(width:44,height:44)
-                }.buttonStyle(.plain).accessibilityLabel("Color \(index+1)")
-                    .accessibilityAddTraits(selected == color ? .isSelected : [])
-            }
-            editorColorButton("Custom color", selected:selected ?? JournalRGB(color:ink) ?? JournalRGB(r:0.18,g:0.17,b:0.16)) { rgb in
-                remember(rgb); onColor(rgb)
-            }
-        }
         }.scrollIndicators(.hidden)
     }
-    private func editorColorButton(_ title: String, selected: JournalRGB, action: @escaping (JournalRGB) -> Void) -> some View {
+    private func editorColorButton(_ title:String,selected:JournalRGB,
+                                   update:@escaping (inout PersonalLayer,JournalRGB) -> Void) -> some View {
         Button {
-            customColor = selected.color
-            customColorAction = action
-            customColorTitle = title
-            customColorOpen = true
+            guard finish() else { return }
+            customColorBaseline=layer
+            customColorMutation=update
+            customColorApplied=false
+            customColor=selected.color
+            customHex=hex(selected)
+            customColorTitle=title
+            customColorOpen=true
         } label: {
-            Circle().fill(selected.color).overlay(Circle().strokeBorder(ink.opacity(0.35),lineWidth:1))
-                .frame(width:26,height:26).frame(width:44,height:44)
+            Circle().strokeBorder(AngularGradient(colors:[.red,.orange,.yellow,.green,.cyan,.blue,.purple,.red],center:.center),lineWidth:3)
+                .frame(width:28,height:28)
+                .overlay { Circle().fill(selected.color).padding(6) }
+                .frame(width:44,height:44)
         }.buttonStyle(.plain).accessibilityLabel(title)
     }
-
+    private func stageColor(_ color:JournalRGB) {
+        guard var next=customColorBaseline,let mutate=customColorMutation else { return }
+        mutate(&next,color)
+        preview(next)
+    }
+    private func hex(_ value:JournalRGB) -> String {
+        String(format:"#%02X%02X%02X",Int((value.r*255).rounded()),Int((value.g*255).rounded()),Int((value.b*255).rounded()))
+    }
+    private func parseHex(_ value:String) -> JournalRGB? {
+        let digits=value.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:"#",with:"")
+        guard digits.count == 6, let number=UInt32(digits,radix:16) else { return nil }
+        return JournalRGB(r:Double((number>>16)&255)/255,g:Double((number>>8)&255)/255,b:Double(number&255)/255)
+    }
     private func sample(_ value: PersonalLayer, label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
@@ -245,6 +264,19 @@ struct EditorV3Inspector: View {
         VStack(spacing: 3) {
             switch section {
             case .font:
+                ScrollView(.horizontal) {
+                    HStack(spacing:4) {
+                        ForEach(JournalDeviceFonts.preferredChinese,id:\.self) { name in
+                            Button { chooseDeviceFont(name) } label: {
+                                VStack(spacing:1) {
+                                    Text("时光").font(.custom(name,size:22))
+                                    Text(name.components(separatedBy:"-").first ?? name).font(.system(size:9)).lineLimit(1)
+                                }.frame(width:64).frame(minHeight:44)
+                                    .background(layer.fontPostScriptName == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
+                            }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(layer.fontPostScriptName == name ? .isSelected : [])
+                        }
+                    }
+                }.scrollIndicators(.hidden)
                 HStack(spacing: 3) {
                     ForEach(NoteTypeface.allCases,id: \.self) { face in
                         Button { set { $0.typeface = face; $0.fontPostScriptName = nil } } label: {
@@ -280,9 +312,9 @@ struct EditorV3Inspector: View {
                 }.buttonStyle(.plain)
             case .color:
                 if layer.isDecoration {
-                    swatches(selected:layer.decoration?.color,onColor:{ color in if let color { set { $0.decoration?.color=color } } })
+                    swatches(selected:layer.decoration?.color) { value,color in if let color { value.decoration?.color=color } }
                 } else {
-                swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor), onColor:{ color in set { $0.customInk = color } })
+                swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor)) { value,color in value.customInk=color }
                 }
             case .style:
                 HStack {
@@ -296,9 +328,9 @@ struct EditorV3Inspector: View {
                         Button("Background") { subtab = 1 }
                     } label: { Image(systemName: subtab == 0 ? "highlighter" : "rectangle.fill").frame(width:44,height:44) }
                     .accessibilityLabel(subtab == 0 ? "Highlight color" : "Text background color")
-                    swatches(selected:subtab == 0 ? layer.highlight : layer.textBackground, onColor:{ color in
-                    set { if subtab == 0 { $0.highlight = color } else { $0.textBackground = color } }
-                },allowNone:true)
+                    swatches(selected:subtab == 0 ? layer.highlight : layer.textBackground,allowNone:true) { value,color in
+                        if subtab == 0 { value.highlight=color } else { value.textBackground=color }
+                    }
                 }
             case .layout:
                 HStack {
@@ -335,8 +367,9 @@ struct EditorV3Inspector: View {
                 }
                 HStack {
                     knob("Width",value:layer.displayEdgeWidth,range:1...6,step:0.25) { $0.edgeWidth = $1 }
-                    editorColorButton("Edge color", selected:layer.customEdge ?? JournalRGB(r:1,g:1,b:1)) { rgb in
-                        set { $0.customEdge=rgb; $0.edge = .white }
+                    editorColorButton("Edge color", selected:layer.customEdge ?? JournalRGB(r:1,g:1,b:1)) { value,rgb in
+                        value.customEdge=rgb
+                        if value.outlinePattern == nil { value.edge = .white }
                     }
                 }
             case .effect:
@@ -347,9 +380,7 @@ struct EditorV3Inspector: View {
                 }
                 HStack {
                     knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity = $1 }
-                    editorColorButton("Paper backing", selected:layer.backing ?? JournalRGB(r:1,g:1,b:1)) { rgb in
-                        set { $0.backing=rgb }
-                    }
+                    editorColorButton("Paper backing", selected:layer.backing ?? JournalRGB(r:1,g:1,b:1)) { value,rgb in value.backing=rgb }
                     Button { set { $0.backing=nil } } label: { Image(systemName:"nosign").frame(width:44,height:44) }.buttonStyle(.plain).accessibilityLabel("Remove backing")
                 }
             case .flip:
@@ -384,8 +415,9 @@ struct EditorV3Inspector: View {
                 }.scrollIndicators(.hidden)
                 HStack(spacing: 4) {
                     knob("Border",value:layer.photoBorderWidth ?? 0,range:0...12,step:0.5) { $0.photoBorderWidth = $1 }
-                    editorColorButton("Border color", selected:layer.photoBorderColor ?? JournalRGB(r:1,g:1,b:1)) { rgb in
-                        set { $0.photoBorderColor = rgb; if ($0.photoBorderWidth ?? 0) == 0 { $0.photoBorderWidth = 2 } }
+                    editorColorButton("Border color", selected:layer.photoBorderColor ?? JournalRGB(r:1,g:1,b:1)) { value,rgb in
+                        value.photoBorderColor=rgb
+                        if (value.photoBorderWidth ?? 0) == 0 { value.photoBorderWidth=2 }
                     }
                 }
             case .adjust:
@@ -449,29 +481,55 @@ struct EditorV3Inspector: View {
             }
         }
         .sheet(isPresented:$showDeviceFonts) { deviceFontPicker }
-        .sheet(isPresented:$customColorOpen,onDismiss:{ customColorAction = nil }) {
+        .sheet(isPresented:$customColorOpen,onDismiss:{
+            if !customColorApplied { discard() }
+            customColorBaseline=nil; customColorMutation=nil
+        }) {
             VStack(spacing:12) {
                 HStack {
-                    Button("Cancel") { customColorOpen = false }
+                    Button("Cancel") { customColorOpen=false }
                     Spacer()
                     Text(customColorTitle).font(.system(size:14,weight:.semibold))
                     Spacer()
                     Button("Apply") {
-                        if let rgb = JournalRGB(color:customColor) { customColorAction?(rgb) }
-                        customColorOpen = false
+                        if let rgb=JournalRGB(color:customColor) {
+                            stageColor(rgb)
+                            if finish() {
+                                remember(rgb); customColorApplied=true; customColorOpen=false
+                            }
+                        }
                     }.fontWeight(.semibold)
                 }.frame(minHeight:44)
                 ColorPicker("Color",selection:$customColor,supportsOpacity:false)
                     .frame(minHeight:44)
-                RoundedRectangle(cornerRadius:12).fill(customColor).frame(height:55)
+                    .onChange(of:customColor) { _,color in
+                        if let rgb=JournalRGB(color:color) {
+                            stageColor(rgb); customHex=hex(rgb)
+                        }
+                    }
+                HStack {
+                    Text("HEX").font(.caption)
+                    TextField("#RRGGBB",text:$customHex)
+                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        .font(.system(.body,design:.monospaced))
+                        .onSubmit { if let rgb=parseHex(customHex) { customColor=rgb.color; stageColor(rgb) } }
+                    Button("Set") { if let rgb=parseHex(customHex) { customColor=rgb.color; stageColor(rgb) } }
+                        .disabled(parseHex(customHex) == nil)
+                }.frame(minHeight:44)
+                RoundedRectangle(cornerRadius:10).fill(customColor).frame(height:42)
             }.padding(20)
-                .presentationDetents([.height(220)])
+                .presentationDetents([.height(270),.large])
                 .presentationDragIndicator(.visible)
         }
         .confirmationDialog("Use a white frame with this shape?",isPresented:Binding(get:{pendingShape != nil},set:{if !$0 { pendingShape=nil }})) {
             Button("Use white frame") { if let shape=pendingShape { set { $0.photoShape=shape; $0.photoFrame = .white } }; pendingShape=nil }
             Button("Cancel",role:.cancel) { pendingShape=nil }
         } message: { Text("This frame needs a rectangular photo.") }
+    }
+    private func chooseDeviceFont(_ name:String) {
+        set { $0.fontPostScriptName=name }
+        let recent=Array(([name]+recentFonts.filter{$0 != name}).prefix(16))
+        recentFontData=(try? JSONEncoder().encode(recent)) ?? Data()
     }
     private var recentFonts: [String] { (try? JSONDecoder().decode([String].self, from: recentFontData)) ?? [] }
     private var deviceFontPicker: some View {
@@ -485,9 +543,7 @@ struct EditorV3Inspector: View {
                 let filtered = names.filter { fontSearch.isEmpty || $0.localizedCaseInsensitiveContains(fontSearch) }
                 List(filtered,id:\.self) { name in
                     Button {
-                        set { $0.fontPostScriptName = name }
-                        let recent = Array(([name] + recentFonts.filter { $0 != name }).prefix(16))
-                        recentFontData = (try? JSONEncoder().encode(recent)) ?? Data()
+                        chooseDeviceFont(name)
                         showDeviceFonts = false
                     } label: {
                         HStack {

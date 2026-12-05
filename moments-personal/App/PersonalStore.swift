@@ -457,6 +457,14 @@ struct PersonalNotebook: Codable, Equatable {
     var defaultFinish: PaperFinish?
     var timeTimeline: Bool?
     var stickerCollections: [StickerCollection]? = nil
+    var requiresV31Reader: Bool {
+        (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains { page in
+            page.items.contains { item in
+                item.isDecoration || item.fontPostScriptName != nil || item.outlinePattern != nil ||
+                item.photoFrame == .vintage || item.photoFrame == .film || item.photoFrame == .tape
+            }
+        }
+    }
 }
 
 struct PersonalBackup: Codable {
@@ -1367,7 +1375,7 @@ final class PersonalStore: ObservableObject {
             guard let data = bytes(key) else { throw PersonalStorageError.invalid }
             return (key, data)
         })
-        let backup = try JSONEncoder().encode(PersonalBackup(version:3, notebook: notebook, media: media))
+        let backup = try JSONEncoder().encode(PersonalBackup(version:notebook.requiresV31Reader ? 3 : 2, notebook:notebook, media:media))
         guard backup.count <= Self.backupLimit else { throw PersonalStorageError.backupTooLarge }
         return backup
     }

@@ -51,6 +51,7 @@ struct PersonalRoot: View {
     @State private var paperPinchAnchor: LayerPoint?
     @State private var boardFitting = false
     @GestureState private var objectGestureActive = false
+    @GestureState private var objectHandleActive = false
     @State private var objectAnchor: CGPoint?
     @State private var objectDrag = CGSize.zero
     @State private var widthProposal: PersonalLayer?
@@ -1641,9 +1642,14 @@ struct PersonalRoot: View {
                                       let paper = capture.frames[.paper(day)], let viewport = capture.frames[.viewport] else { return }
                                 let center = board.local(layer.at)
                                 let bounds = layer.rotatedSize(layer.logicalSize())
-                                let rect = CGRect(x: paper.minX + center.x - bounds.width*board.unit/2,
-                                    y: paper.minY + center.y - bounds.height*board.unit/2,
-                                    width: bounds.width*board.unit, height: bounds.height*board.unit)
+                                let revealSize: CGSize
+                                if editorSession.cropOriginal?.id == id {
+                                    let available=max(90,min(boardViewport.width-36,boardViewport.height-150))
+                                    revealSize=CGSize(width:available,height:available)
+                                } else { revealSize=CGSize(width:bounds.width*board.unit,height:bounds.height*board.unit) }
+                                let rect = CGRect(x: paper.minX + center.x - revealSize.width/2,
+                                    y: paper.minY + center.y - revealSize.height/2,
+                                    width: revealSize.width, height: revealSize.height)
                                 boardScroll.reveal(rect: rect, within: viewport)
                             }
                         }
@@ -1817,7 +1823,7 @@ struct PersonalRoot: View {
         }
         .defaultScrollAnchor(.topLeading)
         .scrollBounceBehavior(.always)
-        .scrollDisabled(transformOwner != nil || widthProposal != nil || cropGestureActive || paperMagnification != 1 || capture.held != nil)
+        .scrollDisabled(transformOwner != nil || objectHandleActive || widthProposal != nil || cropGestureActive || paperMagnification != 1 || capture.held != nil)
         .scrollDismissesKeyboard(.interactively)
         .task(id: day) {
             // Visible paper items load independently first. Only a bounded
@@ -1959,6 +1965,7 @@ struct PersonalRoot: View {
         .textFieldStyle(.plain)
         .focused($typing)
         .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+        .overlay { if typing { inputTextChrome(layer,day:day,board:board) } }
         .overlay(alignment:.top) {
             if showArtwork {
                 PaperObjectArt(layer:layer,image:nil,unit:unit)
@@ -1967,7 +1974,7 @@ struct PersonalRoot: View {
             }
         }
         .rotationEffect(.degrees(layer.angle))
-        .position(board.local(layer.at))
+        .position(x:board.local(layer.at).x + (transformOwner == layer.id ? move.width : 0),y:board.local(layer.at).y + (transformOwner == layer.id ? move.height : 0))
         .accessibilityIdentifier("journal-text")
         .contextMenu {
             if !(layer.content ?? "").isEmpty {
@@ -2050,10 +2057,52 @@ struct PersonalRoot: View {
             .textFieldStyle(.plain)
             .focused($inlineFocused)
             .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+            .overlay { inputTextChrome(layer,day:day,board:board) }
             .rotationEffect(.degrees(layer.angle))
-            .position(board.local(layer.at))
+            .position(x:board.local(layer.at).x + (transformOwner == layer.id ? move.width : 0),y:board.local(layer.at).y + (transformOwner == layer.id ? move.height : 0))
             .accessibilityIdentifier("inline-object-text")
             .onAppear { inlineFocused = true }
+    }
+
+    private func inputTextChrome(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry) -> some View {
+        GeometryReader { geo in
+            RoundedRectangle(cornerRadius:2)
+                .strokeBorder(theme.ink.opacity(0.72),style:StrokeStyle(lineWidth:0.85,dash:[4,3]))
+                .allowsHitTesting(false)
+            if !(layer.content ?? "").isEmpty && layer.locked != true {
+                ForEach([0,1],id:\.self) { side in
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .frame(width:16,height:geo.size.height)
+                        .position(x:side == 0 ? -8 : geo.size.width+8,y:geo.size.height/2)
+                        .highPriorityGesture(DragGesture(minimumDistance:5,coordinateSpace:.named("personalCapture"))
+                            .updating($objectGestureActive) { _,state,transaction in state=true; transaction.animation=nil }
+                            .onChanged { value in
+                                guard capture.held == nil, editorSession.cropOriginal == nil,
+                                      editorSession.inspectorProposal == nil,
+                                      transformOwner == nil || transformOwner == layer.id else { return }
+                                transformOwner=layer.id; move=value.translation
+                            }
+                            .onEnded { _ in
+                                guard transformOwner == layer.id else { return }
+                                let translation=move
+                                resetTransform()
+                                guard commitEditorProposal(day),finishInline(day) else { return }
+                                perform {
+                                    try store.finish(day)
+                                    guard var latest=store.displayPage(day).items.first(where:{$0.id == layer.id}) else { return }
+                                    let old=latest, center=board.local(latest.at)
+                                    latest.at=board.logical(CGPoint(x:center.x+translation.width,y:center.y+translation.height))
+                                    if changeSticker(latest,previous:old,day:day) { typing=false; selection=layer.id }
+                                }
+                            })
+                        .accessibilityHidden(true)
+                }
+            }
+        }.onChange(of:objectGestureActive) { before,active in
+            if before && !active && transformOwner == layer.id {
+                Task { @MainActor in await Task.yield(); if !objectGestureActive && transformOwner == layer.id { resetTransform() } }
+            }
+        }
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
@@ -2192,6 +2241,11 @@ struct PersonalRoot: View {
                     if !objectGestureActive && transformOwner == layer.id { resetTransform() }
                 }
             }
+            .onChange(of:objectHandleActive) { was,active in
+                if was && !active && chosen {
+                    Task { @MainActor in await Task.yield(); if !objectHandleActive && transformOwner == nil { resetTransform() } }
+                }
+            }
             .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto))
             .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : layer.isDecoration ? "Decoration \(layer.decoration?.kind.rawValue ?? "")" : (layer.content ?? "Text"))
             .accessibilityIdentifier(layer.isPrimary ? "journal-text" : "paper-object-\(layer.id.uuidString)")
@@ -2236,6 +2290,7 @@ struct PersonalRoot: View {
                     .contentShape(Rectangle())
                     .position(x: corner.isMultiple(of: 2) ? 0 : proxy.size.width, y: corner < 2 ? 0 : proxy.size.height)
                     .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("personalCapture"))
+                        .updating($objectHandleActive) { _,state,transaction in state=true; transaction.animation=nil }
                         .onChanged { value in
                             let initial = max(1, hypot(value.startLocation.x - anchor.x, value.startLocation.y - anchor.y))
                             let current = hypot(value.location.x - anchor.x, value.location.y - anchor.y)
@@ -2274,6 +2329,7 @@ struct PersonalRoot: View {
                     .contentShape(Rectangle())
                     .position(x: proxy.size.width, y: proxy.size.height / 2)
                     .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("personalCapture"))
+                        .updating($objectHandleActive) { _,state,transaction in state=true; transaction.animation=nil }
                         .onChanged { value in
                             if widthOriginal == nil { widthOriginal = layer }
                             guard let original = widthOriginal, original.id == layer.id, transformOwner == nil else { return }
@@ -2366,7 +2422,8 @@ struct PersonalRoot: View {
                             EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
                                 change: { commitEditorStyle($0, day: day) },
                                 preview: { stageEditorStyle($0, day: day) },
-                                finish: { commitEditorProposal(day) })
+                                finish: { commitEditorProposal(day) },
+                                discard: { editorSession.inspectorProposal=nil; editorSession.inspectorFailed=false })
                             if editorSession.inspectorFailed {
                                 HStack {
                                     Button("Retry") { commitEditorProposal(day) }
@@ -2624,6 +2681,7 @@ struct PersonalRoot: View {
                             .frame(width:32,height:32).contentShape(Rectangle())
                             .position(x:x,y:y)
                             .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.named("personalCapture"))
+                                .updating($cropGestureActive) { _,state,transaction in state=true; transaction.animation=nil }
                                 .onChanged { value in
                                     if editorSession.cropGestureStart == nil {
                                         editorSession.cropGestureStart = editorSession.cropDraft
@@ -3971,6 +4029,7 @@ private struct StickerStyleEditor: View {
                             Button {
                                 layer.edge = edge
                                 layer.whiteEdge = edge == .white
+                                layer.outlinePattern = nil; layer.outlineGap = nil; layer.customEdge = nil
                             } label: {
                                 VStack(spacing: 4) {
                                     PersonalCutout(image: image, edge: edge, width: 2, hasShadow: false)

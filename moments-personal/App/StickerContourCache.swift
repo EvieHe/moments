@@ -25,6 +25,7 @@ final class StickerContourCache {
 
     init() {
         contourCache.countLimit = 96
+        contourCache.totalCostLimit = 32 * 1024 * 1024
         cache.countLimit = 128
         cache.totalCostLimit = 24 * 1024 * 1024
     }
@@ -93,7 +94,7 @@ final class StickerContourCache {
             guard let observation=request.results?.first else { return nil }
             var transform=CGAffineTransform(a:size.width,b:0,c:0,d:-size.height,tx:0,ty:size.height)
             guard let path=observation.normalizedPath.copy(using:&transform) else { return nil }
-            contourCache.setObject(ContourEntry(source:image,path:path),forKey:key)
+            contourCache.setObject(ContourEntry(source:image,path:path),forKey:key,cost:(image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)+4096)
             return path
         } catch { return nil }
     }

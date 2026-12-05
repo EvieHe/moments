@@ -77,4 +77,14 @@ enum JournalDeviceFonts {
         var glyphs = Array(repeating: CGGlyph(0), count: chars.count)
         return CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count) && glyphs.allSatisfy { $0 != 0 }
     })
+    static var preferredChinese: [String] {
+        let prefixes=["PingFangSC-Regular","STSong","Songti","Kaiti","STKaiti","Yuanti","HiraginoSansGB","Heiti"]
+        var result:[String]=[]
+        for prefix in prefixes {
+            if let name=names.first(where:{$0.hasPrefix(prefix) && chinese.contains($0)}),!result.contains(name) { result.append(name) }
+        }
+        if result.count < 4 { result += names.filter{chinese.contains($0) && !result.contains($0)}.prefix(4-result.count) }
+        return Array(result.prefix(6))
+    }
+
 }
