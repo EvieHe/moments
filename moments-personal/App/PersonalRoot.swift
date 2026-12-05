@@ -1705,7 +1705,7 @@ struct PersonalRoot: View {
             editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false
         }
         .onChange(of: editing) { _, active in
-            if !active { editorSession.editorInspector = nil; editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false }
+            if !active { editorSession.reset() }
         }
         .offset(x: reduceMotion ? 0 : edgeBackProgress)
         .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .named("personalCapture"))
@@ -1878,7 +1878,7 @@ struct PersonalRoot: View {
                     // Keep the TextField at a stable structural identity when
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
-                    if selection == primary.id && !typing && page.items.contains(where: \.isPrimary) {
+                    if (primary.locked == true || selection == primary.id) && !typing && page.items.contains(where: \.isPrimary) {
                         paperLayer(primary, image: nil, day: day, size: size, board: board)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     } else {
@@ -1922,7 +1922,7 @@ struct PersonalRoot: View {
 
     private func emptyNote() -> PersonalLayer {
         if let draft = editorSession.inspectorProposal, draft.isPrimary { return draft }
-        if let editorSession.primaryStyleTemplate { return editorSession.primaryStyleTemplate }
+        if let template = editorSession.primaryStyleTemplate { return template }
         return blankPrimaryNote()
     }
 
@@ -2165,7 +2165,7 @@ struct PersonalRoot: View {
             .position(x: center.x + translation.width, y: center.y + translation.height)
             .onTapGesture(count: 2) {
                 if layer.isText {
-                    if editing && layer.isPrimary && finishInline(day) { selection = nil; typing = true }
+                    if editing && layer.isPrimary && layer.locked != true && commitEditorProposal(day) && finishInline(day) { selection = nil; typing = true }
                     else if editing { beginInline(layer, day: day) }
                 }
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
@@ -2192,7 +2192,10 @@ struct PersonalRoot: View {
             .accessibilityAddTraits(layer.isText ? [] : .isButton)
             .accessibilityAction { if editing && finishInline(day) { selection = chosen ? nil : layer.id } }
             .accessibilityAction(named: Text("Edit text on paper")) {
-                if editing && layer.isText && !layer.isPrimary { beginInline(layer, day: day) }
+                if editing && layer.isText && layer.locked != true {
+                    if layer.isPrimary && commitEditorProposal(day) && finishInline(day) { selection = nil; typing = true }
+                    else if !layer.isPrimary { beginInline(layer, day: day) }
+                }
             }
     }
 

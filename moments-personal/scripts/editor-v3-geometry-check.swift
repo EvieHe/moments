@@ -73,10 +73,11 @@ check(PhotoCrop(x:recovered.minX,y:recovered.minY,width:recovered.width,height:r
 for oldAspect in [0.01,0.5,1,2,100] {
     for newAspect in [0.01,0.5,1,2,100] {
         let prior=CGRect(x:0.15,y:0.22,width:0.45,height:0.55)
-        let target=oldAspect*prior.width/prior.height
+        let target=min(100,max(0.01,oldAspect*prior.width/prior.height))
         let window=EditorV3Geometry.replacementWindow(prior,sourceAspect:newAspect,targetAspect:target)!
         check(PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height).valid,"replacement crop valid")
         check(close(newAspect*window.width/window.height,target),"replacement keeps visible ratio")
     }
 }
+check(EditorV3Geometry.replacementWindow(CGRect(x:0,y:0,width:1,height:1),sourceAspect:100000,targetAspect:1) == nil,"unrepresentable replacement is rejected")
 print("PASS \(count) assertions")

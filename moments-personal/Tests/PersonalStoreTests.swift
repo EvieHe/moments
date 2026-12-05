@@ -724,7 +724,7 @@ final class PersonalStoreTests: XCTestCase {
         let before=try XCTUnwrap(store.keepPhotos([image(CGSize(width:240,height:120))],day:day).first)
         var photo=before
         photo.crop=PhotoCrop(x:0.2,y:0.1,width:0.6,height:0.7)
-        photo.angle=18; photo.photoBorderWidth=3
+        photo.angle=18; photo.photoBorderWidth=3; photo.photoFrame = .white
         try store.update(photo,day:day)
         store.beginHistory()
         let newData=image(CGSize(width:100,height:300))
@@ -734,6 +734,7 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(replaced.at,photo.at)
         XCTAssertEqual(replaced.angle,photo.angle)
         XCTAssertEqual(replaced.photoBorderWidth,photo.photoBorderWidth)
+        XCTAssertEqual(replaced.photoFrame,photo.photoFrame)
         XCTAssertEqual(replaced.logicalAspect,photo.logicalAspect,accuracy:0.00001)
         XCTAssertEqual(store.bytes(replaced.sticker),newData)
         try store.undoEdit()
