@@ -104,6 +104,7 @@ struct EditorV3Inspector: View {
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func swatches(selected: JournalRGB?, onColor: @escaping (JournalRGB?) -> Void, allowNone: Bool = false) -> some View {
+        ScrollView(.horizontal) {
         HStack(spacing: 0) {
             if allowNone {
                 Button { onColor(nil) } label: { Image(systemName: "nosign").frame(width: 44,height: 44) }
@@ -114,7 +115,7 @@ struct EditorV3Inspector: View {
                 Button { onColor(color) } label: {
                     Circle().fill(color.color).frame(width: 25,height: 25)
                         .overlay { if selected == color { Circle().strokeBorder(.white,lineWidth:2).padding(2) } }
-                        .frame(maxWidth: .infinity,minHeight:44)
+                         .frame(width:44,height:44)
                 }.buttonStyle(.plain).accessibilityLabel("Color \(index+1)")
                     .accessibilityAddTraits(selected == color ? .isSelected : [])
             }
@@ -122,6 +123,7 @@ struct EditorV3Inspector: View {
                 if let rgb = JournalRGB(color: color) { onColor(rgb) }
             }), supportsOpacity: false).labelsHidden().frame(width:44,height:44)
         }
+        }.scrollIndicators(.hidden)
     }
     private func sample(_ value: PersonalLayer, label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -139,6 +141,7 @@ struct EditorV3Inspector: View {
             .frame(minWidth:48)
             .background(selected ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
         }.buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("editor-sample-" + label)
     }
 
     var body: some View {
@@ -154,6 +157,7 @@ struct EditorV3Inspector: View {
                             }.frame(maxWidth:.infinity,minHeight:44)
                                 .background((layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
                         }.buttonStyle(.plain).accessibilityLabel(face.rawValue)
+                            .accessibilityAddTraits((layer.typeface ?? .system) == face ? .isSelected : [])
                     }
                 }
                 HStack {
@@ -172,13 +176,16 @@ struct EditorV3Inspector: View {
                     chip("Italic",selected:layer.italic == true) { set { $0.italic = !($0.italic ?? false) } }
                     chip("Underline",selected:layer.underlined == true) { set { $0.underlined = !($0.underlined ?? false) } }
                 }
-                HStack(spacing:5) {
-                    chip("Highlight",selected:subtab == 0) { subtab = 0 }
-                    chip("Background",selected:subtab == 1) { subtab = 1 }
-                }
-                swatches(selected:subtab == 0 ? layer.highlight : layer.textBackground, onColor:{ color in
+                HStack(spacing:2) {
+                    Menu {
+                        Button("Highlight") { subtab = 0 }
+                        Button("Background") { subtab = 1 }
+                    } label: { Image(systemName: subtab == 0 ? "highlighter" : "rectangle.fill").frame(width:44,height:44) }
+                    .accessibilityLabel(subtab == 0 ? "Highlight color" : "Text background color")
+                    swatches(selected:subtab == 0 ? layer.highlight : layer.textBackground, onColor:{ color in
                     set { if subtab == 0 { $0.highlight = color } else { $0.textBackground = color } }
                 },allowNone:true)
+                }
             case .layout:
                 HStack {
                     ForEach(NoteAlignment.allCases,id: \.self) { align in
@@ -186,12 +193,15 @@ struct EditorV3Inspector: View {
                     }
                     chip("Fit text",selected:layer.autoTextWidth == true) { set { $0.autoTextWidth = true } }
                 }
-                HStack {
-                    chip("Spacing",selected:subtab == 0) { subtab = 0 }
-                    chip("Lines",selected:subtab == 1) { subtab = 1 }
+                HStack(spacing:4) {
+                    Menu {
+                        Button("Letter spacing") { subtab=0 }
+                        Button("Line spacing") { subtab=1 }
+                    } label: { Image(systemName:"line.3.horizontal.decrease").frame(width:44,height:44) }
+                    .accessibilityLabel("Spacing options")
+                    if subtab == 0 { knob("Letters",value:layer.letterSpacing ?? 0,range:0...5,step:0.25) { $0.letterSpacing = $1 } }
+                    else { knob("Lines",value:layer.lineSpacing ?? 0,range:0...12,step:1) { $0.lineSpacing = $1 } }
                 }
-                if subtab == 0 { knob("Letters",value:layer.letterSpacing ?? 0,range:0...5,step:0.25) { $0.letterSpacing = $1 } }
-                else { knob("Lines",value:layer.lineSpacing ?? 0,range:0...12,step:1) { $0.lineSpacing = $1 } }
             case .outline:
                 ScrollView(.horizontal) {
                     HStack(spacing:4) {

@@ -8,7 +8,7 @@ extension PersonalLayer {
 
     var noteColor: Color {
         if let customInk { return customInk.color }
-        switch ink ?? .black {
+        return switch ink ?? .black {
         case .black: Color(red: 0.18, green: 0.17, blue: 0.16)
         case .coffee: PaperTheme.coffee.ink
         case .moss: PaperTheme.moss.ink
@@ -159,7 +159,7 @@ struct PaperObjectEditor: View {
                         Text("Font size · \(Int(layer.noteSize))")
                         Slider(value: Binding(get: { layer.noteSize }, set: { layer.fontSize = $0 }), in: 11...36, step: 1)
                         Text("Text width · \(Int(layer.noteWidth))")
-                        Slider(value: Binding(get: { layer.noteWidth }, set: { layer.textWidth = $0 }), in: 70...320)
+                        Slider(value: Binding(get: { layer.noteWidth }, set: { layer.textWidth = $0; layer.autoTextWidth = false }), in: 36...320)
                     } else if let image {
                         JournalObjectStylePreview(layer: layer, image: image)
                         PhotoCropHandles(image: image, crop: Binding(get: { layer.normalizedCrop }, set: { layer.crop = $0 }))

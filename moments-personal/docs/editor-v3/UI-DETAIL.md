@@ -52,3 +52,6 @@ One compact inspector above the dock, with shared title, close, content row and 
 
 
 Initial implementation: unified contextual dock and shared inspectors on actual paper; all existing advanced style/crop controls remain in More while on-paper crop equivalence is developed. Photo Shape has the requested masks and corner slider; Polaroid-to-nonrectangular conversion requires confirmation. Compact chrome follows actual fine/theme paper. Source thumbnail and held-placement toolbar preserved. Native acceptance not yet performed.
+
+
+Follow-up implementation: Crop now has a dedicated paper state with pan/pinch, rectangle handles, common aspect presets, reset, cancel/commit. Current shape crop is normalized without stretching; a legacy advanced crop entry remains for precise numerical controls. Small selection handles are compact; rotation precision retained in More, not the default object frame. Panel style/layout reduced to two rows, and option swatches retain 44pt targets. Regression cases track these new paths.

@@ -624,8 +624,57 @@ final class PersonalStoreTests: XCTestCase {
                        longer.at.x * 340 - longer.logicalSize().width / 2, accuracy: 0.001)
         XCTAssertEqual(revised.at.y * 340 - revised.logicalSize().height / 2,
                        longer.at.y * 340 - longer.logicalSize().height / 2, accuracy: 0.001)
-        XCTAssertEqual(revised.reflowingWidth(-10).noteWidth, 70)
+        XCTAssertEqual(revised.reflowingWidth(-10).noteWidth, 36)
         XCTAssertEqual(revised.reflowingWidth(1000).noteWidth, 320)
+    }
+
+    func testV3AutoTextWidthAndLegacyWidthPreserveAnchor() throws {
+        var layer = PersonalLayer(sticker:"",at:.center,kind:.text)
+        layer.content = "Hi"
+        XCTAssertEqual(layer.noteWidth,280)
+        layer.autoTextWidth = true
+        XCTAssertLessThan(layer.noteWidth,80)
+        layer.angle = 41
+        let next = layer.reflowingText(String(repeating:"中文 W 🙂 ",count:80))
+        XCTAssertEqual(next.noteWidth,280)
+        func corner(_ item:PersonalLayer) -> CGPoint {
+            let size=item.logicalSize()
+            let a=item.angle * .pi/180
+            return CGPoint(x:item.at.x*340-size.width/2*cos(a)+size.height/2*sin(a),
+                           y:item.at.y*340-size.width/2*sin(a)-size.height/2*cos(a))
+        }
+        XCTAssertEqual(corner(layer).x,corner(next).x,accuracy:0.001)
+        XCTAssertEqual(corner(layer).y,corner(next).y,accuracy:0.001)
+        let manual=next.reflowingWidth(125)
+        XCTAssertEqual(manual.autoTextWidth,false)
+        XCTAssertEqual(manual.reflowingText("x").noteWidth,125)
+        XCTAssertLessThan(next.reflowingText("x").noteWidth,80)
+        let decoded=try JSONDecoder().decode(PersonalLayer.self,from:JSONEncoder().encode(manual))
+        XCTAssertEqual(decoded,manual)
+    }
+
+    func testV3PhotoShapeAndStyleSurviveUndoRestartAndBackup() throws {
+        let root=directory(); defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root), day=PersonalDay.today
+        let data=try png(.red)
+        let original=try XCTUnwrap(store.keepPhotos([data],day:day).first)
+        store.beginHistory()
+        var shaped=original
+        shaped.photoShape = .star; shaped.cornerFraction=0.33
+        shaped.photoSaturation=0.5; shaped.objectOpacity=0.8
+        try store.update(shaped,day:day)
+        XCTAssertEqual(store.displayPage(day).items.first,shaped)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items.first,original)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day).items.first,shaped)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.displayPage(day).items.first,shaped)
+        XCTAssertEqual(reopened.bytes(original.sticker),data)
+        let target=directory(); defer { try? FileManager.default.removeItem(at:target) }
+        let restored=PersonalStore(root:target)
+        try restored.restore(reopened.backup())
+        XCTAssertEqual(restored.displayPage(day).items.first,shaped)
     }
 
     func testDirectCropGeometryClampsAndKeepsOppositeCorner() throws {

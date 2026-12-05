@@ -23,6 +23,25 @@ enum EditorV3Geometry {
         return CGPoint(x: x + (dx*cos(radians)-dy*sin(radians))/340,
                        y: y + (dx*sin(radians)+dy*cos(radians))/340)
     }
+    static func ratioWindow(_ rect: CGRect, sourceAspect: Double, targetAspect: Double) -> CGRect? {
+        guard sourceAspect.isFinite, targetAspect.isFinite, sourceAspect > 0, targetAspect > 0 else { return nil }
+        let ratio = sourceAspect / targetAspect
+        let w = min(rect.width, rect.height/ratio)
+        let h = w*ratio
+        guard w >= 0.1-1e-9, h >= 0.1-1e-9 else { return nil }
+        return CGRect(x:rect.midX-w/2,y:rect.midY-h/2,width:max(0.1,w),height:max(0.1,h))
+    }
+    static func reframe(_ rect: CGRect, dx: Double, dy: Double, zoom: Double) -> CGRect {
+        guard [dx,dy,zoom].allSatisfy(\.isFinite), zoom > 0,
+              rect.width >= 0.1-1e-9, rect.height >= 0.1-1e-9 else { return rect }
+        let minZoom = max(rect.width,rect.height)
+        let maxZoom = min(rect.width,rect.height)/0.1
+        let factor = min(maxZoom,max(minZoom,zoom))
+        let w = min(1,max(0.1,rect.width/factor)), h = min(1,max(0.1,rect.height/factor))
+        let x = min(1-w,max(0,rect.midX-w/2+dx*rect.width))
+        let y = min(1-h,max(0,rect.midY-h/2+dy*rect.height))
+        return CGRect(x:x,y:y,width:w,height:h)
+    }
     static func radius(_ fraction: Double, size: CGSize) -> CGFloat {
         CGFloat(min(0.5, max(0, fraction))) * min(size.width,size.height)
     }
