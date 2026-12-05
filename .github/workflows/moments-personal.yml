@@ -216,6 +216,40 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  device-build:
+    name: Device SDK build (unsigned arm64)
+    if: github.event_name == 'push' || inputs.mode != 'fast'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: moments-personal
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Compile iPhoneOS Debug for arm64 without signing
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
+            -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-device-build" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build \
+            2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-device-build.log"
+          test -d "$RUNNER_TEMP/MomentsPersonal-device-build/Build/Products/Debug-iphoneos/MomentsPersonal.app"
+      - name: Attach device compile log
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-device-build-log
+          path: ${{ runner.temp }}/MomentsPersonal-device-build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   tests:
     name: Test (${{ matrix.suite }})
     needs: build
@@ -285,8 +319,8 @@ jobs:
 
   verified-simulator:
     name: Full regression gate and verified simulator app
-    needs: [fast, build, tests]
-    if: needs.fast.result == 'success' && needs.build.outputs.mode == 'full' && needs.tests.result == 'success'
+    needs: [fast, build, device-build, tests]
+    if: needs.fast.result == 'success' && needs.device-build.result == 'success' && needs.build.outputs.mode == 'full' && needs.tests.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -12,3 +12,6 @@ Ordinary feature pushes use Linux incremental fast checks only; distinguish FAST
 
 ## Required quality gate (supersedes fast-only default above)
 Every normal in-scope push must compile iOS and pass automatically selected native regressions; all native units plus affected UI, full on shared/unknown or missing proven baseline. Baseline is a prior actual successful required native/full gate, not previous push or diagnostic. `[ci:focus]` adds tests; `[ci:build]` cannot bypass a push gate; manual fast/build/focus are explicitly diagnostic. Use `[ci:full]` or manual full for delivery. The 120s target applies to early developer feedback, never to reducing quality coverage. A source change is not done until corresponding native/visual acceptance evidence exists; keep open failures in the ledger. Do not skip tests to meet a timing goal. No scheduled task.
+
+## Device SDK gate
+Every native workflow also compiles Debug iPhoneOS arm64 (unsigned) in parallel. Require device compilation for a trusted baseline and verified release; distinguish signed install and actual device testing. Preserve signing and personal data.

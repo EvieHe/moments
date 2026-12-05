@@ -114,6 +114,8 @@ def api(path):
         return json.load(response)
 
 def qualifies(jobs):
+    if not any(j.get('name') == 'Device SDK build (unsigned arm64)' and j.get('conclusion') == 'success' for j in jobs):
+        return False
     # A compile-only or manual focused diagnostic can never become a baseline.
     for job in jobs:
         if job.get("conclusion") != "success":
@@ -166,9 +168,11 @@ def main():
     self_check()
     if len(sys.argv) == 2 and sys.argv[1] == "--self-check":
         assert not qualifies([{"name":"Native build (once)","conclusion":"success","steps":[{"name":"Run diagnostic selected UI regression","conclusion":"success"}]}])
-        assert qualifies([{"name":"Native build (once)","conclusion":"success","steps":[{"name":"Run required affected native regression","conclusion":"success"}]}])
+        affected = {"name":"Native build (once)","conclusion":"success","steps":[{"name":"Run required affected native regression","conclusion":"success"}]}
+        assert not qualifies([affected])
+        assert qualifies([affected, {"name":"Device SDK build (unsigned arm64)","conclusion":"success"}])
         assert not qualifies([{"name":"Native build (once)","conclusion":"failure","steps":[{"name":"Run required affected native regression","conclusion":"success"}]}])
-        say("Baseline evidence: 3 additional checks passed.")
+        say("Baseline evidence: 4 additional checks passed.")
         return
     output = Path(sys.argv[1])
     inventory = shards.discover(ROOT/P/"UITests",shards.UI_TARGET)

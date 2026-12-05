@@ -2536,11 +2536,12 @@ struct PersonalRoot: View {
                     if objectAnchor == nil {
                         let local = CGPoint(x: (pinch.startAnchor.x - 0.5) * stamp.width,
                                             y: (pinch.startAnchor.y - 0.5) * stamp.height)
-                        let angle = layer.angle * .pi / 180
+                        let angle: CGFloat = CGFloat(layer.angle * Double.pi / 180)
                         objectAnchor = CGPoint(x: center.x + local.x * cos(angle) - local.y * sin(angle),
                                                y: center.y + local.x * sin(angle) + local.y * cos(angle))
                     }
-                    liveScale = min(2.5 / layer.displayScale, max(0.25 / layer.displayScale, pinch.magnification))
+                    let baseScale = CGFloat(layer.displayScale)
+                    liveScale = min(2.5 / baseScale, max(0.25 / baseScale, pinch.magnification))
                 }
                 if let rotation = value.second { liveRotation = rotation }
                 let raw = objectDrag
@@ -2565,7 +2566,7 @@ struct PersonalRoot: View {
                 guard layer.locked != true, transformOwner == layer.id else { return }
                 commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board)
             }
-        return PaperObjectArt(layer: layer, image: image, unit: unit)
+        let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
             .overlay {
@@ -2577,10 +2578,14 @@ struct PersonalRoot: View {
                     }
                 }
             }
-            .scaleEffect((chosen ? liveScale : 1) * (landingID == layer.id && transformOwner == nil ? landingScale : 1))
-            .rotationEffect(.degrees(layer.angle + (chosen ? liveRotation.degrees : 0)))
-            .position(x: center.x + translation.width, y: center.y + translation.height)
-            .onTapGesture(count: 2) {
+            )
+        let objectScale: CGFloat = chosen ? liveScale : 1
+        let landing: CGFloat = landingID == layer.id && transformOwner == nil ? landingScale : 1
+        let angle: Double = layer.angle + (chosen ? liveRotation.degrees : 0)
+        let positioned = AnyView(artwork.scaleEffect(objectScale * landing)
+            .rotationEffect(.degrees(angle))
+            .position(x: center.x + translation.width, y: center.y + translation.height))
+        let tapped = AnyView(positioned.onTapGesture(count: 2) {
                 if layer.isText {
                     if editing && layer.isPrimary && layer.locked != true && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
                     else if editing { beginInline(layer, day: day) }
@@ -2595,8 +2600,8 @@ struct PersonalRoot: View {
                     typing = false; selection = layer.id
                 }
             }
-            .gesture(transform, including: editing && layer.locked != true ? .all : .subviews)
-            .onChange(of: objectGestureActive) { wasActive, active in
+            .gesture(transform, including: editing && layer.locked != true ? .all : .subviews))
+        let observed = AnyView(tapped.onChange(of: objectGestureActive) { wasActive, active in
                 guard wasActive, !active, transformOwner == layer.id else { return }
                 // onEnded commits synchronously; interruption has no commit.
                 Task { @MainActor in
@@ -2609,12 +2614,12 @@ struct PersonalRoot: View {
                     Task { @MainActor in await Task.yield(); if !objectHandleActive && transformOwner == nil { resetTransform() } }
                 }
             }
-            .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto))
-            .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : layer.isDecoration ? "Decoration \(layer.decoration?.kind.rawValue ?? "")" : (layer.content ?? "Text"))
+            .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto)))
+        let accessible = AnyView(observed.accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : layer.isDecoration ? "Decoration \(layer.decoration?.kind.rawValue ?? "")" : (layer.content ?? "Text"))
             .accessibilityIdentifier(layer.isPrimary ? "journal-text" : "paper-object-\(layer.id.uuidString)")
             .accessibilityValue(layer.isText ? (layer.content ?? "") : "")
-            .accessibilityAddTraits(layer.isText ? [] : .isButton)
-            .accessibilityAction {
+            .accessibilityAddTraits(layer.isText ? [] : .isButton))
+        return accessible.accessibilityAction {
                 if editing && editorSession.cropOriginal == nil && commitEditorProposal(day) && finishInline(day) {
                     typing = false; selection = layer.id
                 }
@@ -2674,75 +2679,110 @@ struct PersonalRoot: View {
 
     private func transformHandles(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint, board: PaperBoardGeometry) -> some View {
         GeometryReader { proxy in
-            let root = capture.frames[.paper(day)]?.origin ?? .zero
+            let root: CGPoint = capture.frames[.paper(day)]?.origin ?? .zero
             let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
+            let handleSize = proxy.size
+            let corners: [Int] = layer.isText && (handleSize.width < 88 || handleSize.height < 60) ? [3] : [0, 1, 2, 3]
             if layer.decoration?.kind == .curve {
-                curveEndpointHandles(layer,day:day,size:proxy.size,board:board)
+                curveEndpointHandles(layer, day: day, size: handleSize, board: board)
             } else {
-            ForEach((layer.isText && (proxy.size.width < 88 || proxy.size.height < 60)) ? [3] : [0,1,2,3], id: \.self) { corner in
-                Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink, lineWidth: 1))
-                    .frame(width: 7, height: 7).frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-                    .position(x: corner.isMultiple(of: 2) ? 0 : proxy.size.width, y: corner < 2 ? 0 : proxy.size.height)
-                    .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("personalCapture"))
-                        .updating($objectHandleActive) { _,state,transaction in state=true; transaction.animation=nil }
-                        .onChanged { value in
-                            let initial = max(1, hypot(value.startLocation.x - anchor.x, value.startLocation.y - anchor.y))
-                            let current = hypot(value.location.x - anchor.x, value.location.y - anchor.y)
-                            if layer.isDecoration, var decor=(widthOriginal ?? layer).decoration {
-                                let original=widthOriginal ?? layer
-                                let angle=original.angle * .pi / 180
-                                let dx=value.translation.width*cos(angle)+value.translation.height*sin(angle)
-                                let dy = -value.translation.width*sin(angle)+value.translation.height*cos(angle)
-                                let factor=max(0.01,board.unit*layer.displayScale)
-                                let sx=corner.isMultiple(of:2) ? -1.0 : 1.0
-                                let sy=corner < 2 ? -1.0 : 1.0
-                                decor.width=min(680,max(12,decor.width+sx*dx/factor))
-                                decor.height=min(680,max(12,decor.height+sy*dy/factor))
-                                var next=original; next.decoration=decor
-                                if let prior=original.decoration {
-                                    let dx=(decor.width-prior.width)*sx*original.displayScale/2
-                                    let dy=(decor.height-prior.height)*sy*original.displayScale/2
-                                    next.at.x=PaperBoardGeometry.clamp(original.at.x+(dx*cos(angle)-dy*sin(angle))/340)
-                                    next.at.y=PaperBoardGeometry.clamp(original.at.y+(dx*sin(angle)+dy*cos(angle))/340)
-                                }
-                                if widthOriginal == nil { widthOriginal=original }
-                                widthProposal=next
-                            } else {
-                                liveScale = min(2.5 / layer.displayScale, max(0.25 / layer.displayScale, current / initial))
-                            }
-                        }.onEnded { _ in
-                            if layer.isDecoration, let original=widthOriginal, let next=widthProposal {
-                                resetTransform(); _=changeSticker(next,previous:original,day:day)
-                            } else { commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board) }
-                        })
-                    .accessibilityHidden(true)
-            }
+                ForEach(corners, id: \.self) { corner in
+                    objectCornerHandle(layer, day: day, corner: corner, handleSize: handleSize,
+                                       anchor: anchor, size: size, aspect: aspect, center: center, board: board)
+                }
             }
             if layer.isText {
-                Capsule().fill(theme.tint).overlay(Capsule().strokeBorder(theme.ink, lineWidth: 1))
-                    .frame(width: 5, height: 15).frame(width: 32, height: 30)
-                    .contentShape(Rectangle())
-                    .position(x: proxy.size.width, y: proxy.size.height / 2)
-                    .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("personalCapture"))
-                        .updating($objectHandleActive) { _,state,transaction in state=true; transaction.animation=nil }
-                        .onChanged { value in
-                            if widthOriginal == nil { widthOriginal = layer }
-                            guard let original = widthOriginal, original.id == layer.id, transformOwner == nil else { return }
-                            let angle = original.angle * .pi / 180
-                            let local = value.translation.width * cos(angle) + value.translation.height * sin(angle)
-                            let unit = board.unit * original.displayScale
-                            widthProposal = original.reflowingWidth(original.noteWidth + local / max(0.01, unit))
-                        }
-                        .onEnded { _ in
-                            guard let original = widthOriginal, let revised = widthProposal else { resetTransform(); return }
-                            resetTransform()
-                            changeSticker(revised, previous: original, day: day)
-                        })
-                    .accessibilityHidden(true)
+                textWidthHandle(layer, day: day, handleSize: handleSize, board: board)
             }
-
         }
+    }
+
+    private func objectCornerHandle(_ layer: PersonalLayer, day: String, corner: Int,
+                                    handleSize: CGSize, anchor: CGPoint, size: CGSize,
+                                    aspect: Double, center: CGPoint, board: PaperBoardGeometry) -> some View {
+        let x: CGFloat = corner.isMultiple(of: 2) ? 0 : handleSize.width
+        let y: CGFloat = corner < 2 ? 0 : handleSize.height
+        let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("personalCapture"))
+            .updating($objectHandleActive) { _, state, transaction in
+                state = true; transaction.animation = nil
+            }
+            .onChanged { value in
+                updateObjectCorner(layer, corner: corner, anchor: anchor, board: board, value: value)
+            }
+            .onEnded { _ in
+                if layer.isDecoration, let original = widthOriginal, let next = widthProposal {
+                    resetTransform(); _ = changeSticker(next, previous: original, day: day)
+                } else {
+                    commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board)
+                }
+            }
+        let artwork = AnyView(Circle().fill(theme.tint)
+            .overlay(Circle().strokeBorder(theme.ink, lineWidth: 1))
+            .frame(width: 7, height: 7).frame(width: 44, height: 44)
+            .contentShape(Rectangle()).position(x: x, y: y))
+        return artwork.highPriorityGesture(gesture).accessibilityHidden(true)
+    }
+
+    private func updateObjectCorner(_ layer: PersonalLayer, corner: Int, anchor: CGPoint,
+                                    board: PaperBoardGeometry, value: DragGesture.Value) {
+        let initial: CGFloat = max(1, hypot(value.startLocation.x - anchor.x, value.startLocation.y - anchor.y))
+        let current: CGFloat = hypot(value.location.x - anchor.x, value.location.y - anchor.y)
+        let original = widthOriginal ?? layer
+        if layer.isDecoration, var decor = original.decoration {
+            let angle: Double = original.angle * Double.pi / 180
+            let tx = Double(value.translation.width)
+            let ty = Double(value.translation.height)
+            let dx: Double = tx * cos(angle) + ty * sin(angle)
+            let dy: Double = -tx * sin(angle) + ty * cos(angle)
+            let factor: Double = max(0.01, Double(board.unit) * layer.displayScale)
+            let sx: Double = corner.isMultiple(of: 2) ? -1 : 1
+            let sy: Double = corner < 2 ? -1 : 1
+            decor.width = min(680, max(12, decor.width + sx * dx / factor))
+            decor.height = min(680, max(12, decor.height + sy * dy / factor))
+            var next = original
+            next.decoration = decor
+            if let prior = original.decoration {
+                let shiftX: Double = (decor.width - prior.width) * sx * original.displayScale / 2
+                let shiftY: Double = (decor.height - prior.height) * sy * original.displayScale / 2
+                let rotatedX: Double = shiftX * cos(angle) - shiftY * sin(angle)
+                let rotatedY: Double = shiftX * sin(angle) + shiftY * cos(angle)
+                next.at.x = PaperBoardGeometry.clamp(original.at.x + rotatedX / 340)
+                next.at.y = PaperBoardGeometry.clamp(original.at.y + rotatedY / 340)
+            }
+            if widthOriginal == nil { widthOriginal = original }
+            widthProposal = next
+        } else {
+            let baseScale = CGFloat(layer.displayScale)
+            liveScale = min(2.5 / baseScale, max(0.25 / baseScale, current / initial))
+        }
+    }
+
+    private func textWidthHandle(_ layer: PersonalLayer, day: String, handleSize: CGSize,
+                                 board: PaperBoardGeometry) -> some View {
+        let gesture = DragGesture(minimumDistance: 2, coordinateSpace: .named("personalCapture"))
+            .updating($objectHandleActive) { _, state, transaction in
+                state = true; transaction.animation = nil
+            }
+            .onChanged { value in
+                if widthOriginal == nil { widthOriginal = layer }
+                guard let original = widthOriginal, original.id == layer.id, transformOwner == nil else { return }
+                let angle: Double = original.angle * Double.pi / 180
+                let tx = Double(value.translation.width)
+                let ty = Double(value.translation.height)
+                let local: Double = tx * cos(angle) + ty * sin(angle)
+                let unit: Double = Double(board.unit) * original.displayScale
+                widthProposal = original.reflowingWidth(original.noteWidth + local / max(0.01, unit))
+            }
+            .onEnded { _ in
+                guard let original = widthOriginal, let revised = widthProposal else { resetTransform(); return }
+                resetTransform()
+                changeSticker(revised, previous: original, day: day)
+            }
+        let artwork = AnyView(Capsule().fill(theme.tint)
+            .overlay(Capsule().strokeBorder(theme.ink, lineWidth: 1))
+            .frame(width: 5, height: 15).frame(width: 32, height: 30)
+            .contentShape(Rectangle()).position(x: handleSize.width, y: handleSize.height / 2))
+        return artwork.highPriorityGesture(gesture).accessibilityHidden(true)
     }
 
     @discardableResult
@@ -3025,87 +3065,127 @@ struct PersonalRoot: View {
     private func editorCropSurface(_ layer: PersonalLayer, image: UIImage, board: PaperBoardGeometry) -> some View {
         let original = editorSession.cropOriginal ?? layer
         let source = layer.normalizedCrop
-        let window = editorSession.cropDisplayWindow ?? EditorV3Geometry.cropDisplayWindow(source,sourceAspect:layer.photoAspect ?? image.size.width/max(1,image.size.height))
-        let available = max(90, min(boardViewport.width - 36, boardViewport.height - 150))
-        let full = CGSize(width:available,height:available)
-        let frame = CGRect(x:window.x*full.width,y:window.y*full.height,
-                           width:window.width*full.width,height:window.height*full.height)
-        let angle = original.angle * .pi / 180
-        let pan = DragGesture(minimumDistance:3,coordinateSpace:.named("personalCapture"))
-            .simultaneously(with: MagnifyGesture())
-            .updating($cropGestureActive) { _, state, transaction in state = true; transaction.animation = nil }
-            .onChanged { value in
-                if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
-                guard let start = editorSession.cropGestureStart else { return }
-                let delta = value.first?.translation ?? .zero
-                let dx = (delta.width*cos(angle)+delta.height*sin(angle))/max(1,frame.width)
-                let dy = (-delta.width*sin(angle)+delta.height*cos(angle))/max(1,frame.height)
-                let focus = value.second?.startAnchor ?? .center
-                var next = start
-                next.crop = EditorV3Geometry.focusedCrop(start.normalizedCrop,dx:dx,dy:dy,
-                    zoom:Double(value.second?.magnification ?? 1),anchor:CGPoint(x:focus.x,y:focus.y))
-                editorSession.cropDraft = next
-            }.onEnded { _ in editorSession.cropGestureStart = nil }
-        return ZStack(alignment:.topLeading) {
-            EditorV31CropArtwork(image:image,source:source,window:window,size:full,
-                shape:layer.displayPhotoShape,fraction:layer.cornerFraction)
-                .allowsHitTesting(false)
-            Rectangle().fill(.clear).contentShape(Rectangle())
-                .frame(width:frame.width,height:frame.height)
-                .position(x:frame.midX,y:frame.midY)
-                .gesture(pan)
-            JournalPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction)
-                .stroke(.white,lineWidth:1)
-                .frame(width:frame.width,height:frame.height)
-                .position(x:frame.midX,y:frame.midY)
-                .allowsHitTesting(false)
+        let imageAspect: Double = Double(image.size.width / max(1, image.size.height))
+        let sourceAspect: Double = layer.photoAspect ?? imageAspect
+        let window = editorSession.cropDisplayWindow ?? EditorV3Geometry.cropDisplayWindow(source, sourceAspect: sourceAspect)
+        let available: CGFloat = max(90, min(boardViewport.width - 36, boardViewport.height - 150))
+        let full = CGSize(width: available, height: available)
+        let frame = CGRect(x: CGFloat(window.x) * full.width, y: CGFloat(window.y) * full.height,
+                           width: CGFloat(window.width) * full.width, height: CGFloat(window.height) * full.height)
+        let angle: Double = original.angle * Double.pi / 180
+        let artwork = AnyView(EditorV31CropArtwork(image: image, source: source, window: window, size: full,
+            shape: layer.displayPhotoShape, fraction: layer.cornerFraction).allowsHitTesting(false))
+        let panSurface = AnyView(cropPanSurface(frame: frame, angle: angle))
+        let outline = AnyView(JournalPhotoMask(shape: layer.displayPhotoShape, fraction: layer.cornerFraction)
+            .stroke(.white, lineWidth: 1).frame(width: frame.width, height: frame.height)
+            .position(x: frame.midX, y: frame.midY).allowsHitTesting(false))
+        let content = AnyView(ZStack(alignment: .topLeading) {
+            artwork
+            panSurface
+            outline
             if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original {
-                Path { path in
-                    for f in [1.0/3,2.0/3] {
-                        let x=frame.minX+frame.width*f, y=frame.minY+frame.height*f
-                        path.move(to:CGPoint(x:x,y:frame.minY)); path.addLine(to:CGPoint(x:x,y:frame.maxY))
-                        path.move(to:CGPoint(x:frame.minX,y:y)); path.addLine(to:CGPoint(x:frame.maxX,y:y))
-                    }
-                }.stroke(.white.opacity(0.6),lineWidth:0.5).allowsHitTesting(false)
+                cropGuideGrid(frame: frame)
             }
             if layer.displayPhotoShape == .original {
-                ForEach(PhotoCrop.Handle.allCases,id:\.self) { handle in
-                    let x = handle.xSide < 0 ? frame.minX : handle.xSide > 0 ? frame.maxX : frame.midX
-                    let y = handle.ySide < 0 ? frame.minY : handle.ySide > 0 ? frame.maxY : frame.midY
-                    if (handle.xSide != 0 && handle.ySide != 0) || (handle.xSide == 0 ? frame.width >= 68 : frame.height >= 68) {
-                        RoundedRectangle(cornerRadius:2).fill(.white)
-                            .frame(width:handle.xSide == 0 ? 16 : 5,height:handle.ySide == 0 ? 16 : 5)
-                            .shadow(color:.black.opacity(0.45),radius:1)
-                            .frame(width:32,height:32).contentShape(Rectangle())
-                            .position(x:x,y:y)
-                            .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.named("personalCapture"))
-                                .updating($cropGestureActive) { _,state,transaction in state=true; transaction.animation=nil }
-                                .onChanged { value in
-                                    if editorSession.cropGestureStart == nil {
-                                        editorSession.cropGestureStart = editorSession.cropDraft
-                                        editorSession.cropGestureWindow = editorSession.cropDisplayWindow
-                                    }
-                                    guard let start = editorSession.cropGestureStart, let initial = editorSession.cropGestureWindow else { return }
-                                    let dx = (value.translation.width*cos(angle)+value.translation.height*sin(angle))/max(1,full.width)
-                                    let dy = (-value.translation.width*sin(angle)+value.translation.height*cos(angle))/max(1,full.height)
-                                    let result = EditorV3Geometry.resizeCrop(source:start.normalizedCrop,window:initial,handle:handle,dx:dx,dy:dy)
-                                    var next = start; next.crop = result.source
-                                    editorSession.cropDraft = next
-                                    editorSession.cropDisplayWindow = result.window
-                                }.onEnded { _ in editorSession.cropGestureStart = nil; editorSession.cropGestureWindow = nil })
-                            .accessibilityLabel("Crop handle \(String(describing:handle))")
-                    }
-                }
+                cropResizeHandles(frame: frame, full: full, angle: angle)
+            }
+        })
+        return content.frame(width: full.width, height: full.height)
+            .rotationEffect(.degrees(original.angle))
+            .position(board.local(original.at))
+            .accessibilityLabel("Crop photo on paper")
+            .accessibilityIdentifier("editor-crop-surface")
+            .onChange(of: cropGestureActive) { was, active in
+                if was && !active { editorSession.cropGestureStart = nil; editorSession.cropGestureWindow = nil }
+            }
+    }
+
+    private func cropPanSurface(frame: CGRect, angle: Double) -> some View {
+        let pan = DragGesture(minimumDistance: 3, coordinateSpace: .named("personalCapture"))
+            .simultaneously(with: MagnifyGesture())
+            .updating($cropGestureActive) { _, state, transaction in
+                state = true; transaction.animation = nil
+            }
+            .onChanged { value in
+                let delta: CGSize = value.first?.translation ?? .zero
+                let focus: UnitPoint = value.second?.startAnchor ?? .center
+                let zoom: Double = Double(value.second?.magnification ?? 1)
+                updateCropPan(delta: delta, focus: focus, zoom: zoom, frame: frame, angle: angle)
+            }
+            .onEnded { _ in editorSession.cropGestureStart = nil }
+        let surface = AnyView(Rectangle().fill(.clear).contentShape(Rectangle())
+            .frame(width: frame.width, height: frame.height).position(x: frame.midX, y: frame.midY))
+        return surface.gesture(pan)
+    }
+
+    private func updateCropPan(delta: CGSize, focus: UnitPoint, zoom: Double, frame: CGRect, angle: Double) {
+        if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
+        guard let start = editorSession.cropGestureStart else { return }
+        let tx = Double(delta.width), ty = Double(delta.height)
+        let dx: Double = (tx * cos(angle) + ty * sin(angle)) / max(1, Double(frame.width))
+        let dy: Double = (-tx * sin(angle) + ty * cos(angle)) / max(1, Double(frame.height))
+        var next = start
+        next.crop = EditorV3Geometry.focusedCrop(start.normalizedCrop, dx: dx, dy: dy, zoom: zoom,
+                                                 anchor: CGPoint(x: focus.x, y: focus.y))
+        editorSession.cropDraft = next
+    }
+
+    private func cropGuideGrid(frame: CGRect) -> some View {
+        Path { path in
+            let fractions: [CGFloat] = [1.0 / 3, 2.0 / 3]
+            for fraction in fractions {
+                let x: CGFloat = frame.minX + frame.width * fraction
+                let y: CGFloat = frame.minY + frame.height * fraction
+                path.move(to: CGPoint(x: x, y: frame.minY))
+                path.addLine(to: CGPoint(x: x, y: frame.maxY))
+                path.move(to: CGPoint(x: frame.minX, y: y))
+                path.addLine(to: CGPoint(x: frame.maxX, y: y))
+            }
+        }.stroke(.white.opacity(0.6), lineWidth: 0.5).allowsHitTesting(false)
+    }
+
+    private func cropResizeHandles(frame: CGRect, full: CGSize, angle: Double) -> some View {
+        ForEach(PhotoCrop.Handle.allCases, id: \.self) { handle in
+            if (handle.xSide != 0 && handle.ySide != 0) || (handle.xSide == 0 ? frame.width >= 68 : frame.height >= 68) {
+                cropResizeHandle(handle, frame: frame, full: full, angle: angle)
             }
         }
-        .frame(width:full.width,height:full.height)
-        .rotationEffect(.degrees(original.angle))
-        .position(board.local(original.at))
-        .accessibilityLabel("Crop photo on paper")
-        .accessibilityIdentifier("editor-crop-surface")
-        .onChange(of:cropGestureActive) { was, active in
-            if was && !active { editorSession.cropGestureStart = nil; editorSession.cropGestureWindow = nil }
+    }
+
+    private func cropResizeHandle(_ handle: PhotoCrop.Handle, frame: CGRect, full: CGSize, angle: Double) -> some View {
+        let x: CGFloat = handle.xSide < 0 ? frame.minX : handle.xSide > 0 ? frame.maxX : frame.midX
+        let y: CGFloat = handle.ySide < 0 ? frame.minY : handle.ySide > 0 ? frame.maxY : frame.midY
+        let width: CGFloat = handle.xSide == 0 ? 16 : 5
+        let height: CGFloat = handle.ySide == 0 ? 16 : 5
+        let gesture = DragGesture(minimumDistance: 2, coordinateSpace: .named("personalCapture"))
+            .updating($cropGestureActive) { _, state, transaction in
+                state = true; transaction.animation = nil
+            }
+            .onChanged { value in
+                updateCropResize(handle, delta: value.translation, full: full, angle: angle)
+            }
+            .onEnded { _ in editorSession.cropGestureStart = nil; editorSession.cropGestureWindow = nil }
+        let artwork = AnyView(RoundedRectangle(cornerRadius: 2).fill(.white)
+            .frame(width: width, height: height).shadow(color: .black.opacity(0.45), radius: 1)
+            .frame(width: 32, height: 32).contentShape(Rectangle()).position(x: x, y: y))
+        return artwork.highPriorityGesture(gesture)
+            .accessibilityLabel("Crop handle " + String(describing: handle))
+    }
+
+    private func updateCropResize(_ handle: PhotoCrop.Handle, delta: CGSize, full: CGSize, angle: Double) {
+        if editorSession.cropGestureStart == nil {
+            editorSession.cropGestureStart = editorSession.cropDraft
+            editorSession.cropGestureWindow = editorSession.cropDisplayWindow
         }
+        guard let start = editorSession.cropGestureStart, let initial = editorSession.cropGestureWindow else { return }
+        let tx = Double(delta.width), ty = Double(delta.height)
+        let dx: Double = (tx * cos(angle) + ty * sin(angle)) / max(1, Double(full.width))
+        let dy: Double = (-tx * sin(angle) + ty * cos(angle)) / max(1, Double(full.height))
+        let result = EditorV3Geometry.resizeCrop(source: start.normalizedCrop, window: initial, handle: handle, dx: dx, dy: dy)
+        var next = start
+        next.crop = result.source
+        editorSession.cropDraft = next
+        editorSession.cropDisplayWindow = result.window
     }
 
     private func editorLayerStrip(_ day: String, page: PersonalPage, selected: PersonalLayer) -> some View {
