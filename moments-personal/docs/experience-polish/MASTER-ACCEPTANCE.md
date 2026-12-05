@@ -390,3 +390,7 @@ Text input draws dashed boundary at final shared logical frame and includes edge
 
 ## Post-merge verification
 Merged code commit 27093d9d18fe37c8bfeb13cb4ca0649771fed3d9 has both parents. Executed Swift 6.2.1 on Linux after the merge, verifying local source/test files with Git blob SHA against the merged snapshot: V31 geometry 9,247 assertions PASS (1edf3052d71b3d41aab75a328e089924b6700970 / 32b6be626844efd09184e58900b98fae1defb8b8); notebook density 20,683 assertions PASS (a1d54c463ddf59db1db5a85129d56958dd80501d / bc4d14d2346765ae5cf0a071bc046423294461ca). Total 29,930 assertions, no native UI claim. GitHub Actions run [47470411893](https://github.com/EvieHe/moments/actions/runs/47470411893) completed failure, job 145517352025 steps null and no log URL; log download returned 404 BlobNotFound, no evidence of Xcode invocation. The cover numeric and actor isolation source fix is present. Native compilation is blocked in this environment (Linux, no Xcode); on macOS run `bash moments-personal/scripts/verify-notebooks-native.sh --build-only`, then `--all` for full validation. All existing acceptance statuses remain unchanged.
+
+
+## Source preview / batch lift V2.1 (2026-12-05)
+[Source photo and batch lift proposal](../sticker-v2/SOURCE-PHOTO-V21.md) P01–P04; all N. User requests current page AND library for single/multi photo extraction, real blurred paper backdrop, unified visual controls. Both inspected branches still use opaque preview; prior B2 only documented. No business code changed; native CI remains separate.

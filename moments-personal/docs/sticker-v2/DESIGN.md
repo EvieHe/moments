@@ -24,3 +24,7 @@ Home Stickers only, not journal tray, calendar or paper. Default 4 columns, supp
 
 ## Gates
 S01 all instances including >8 processed separately, duplicate metadata preserved, original key shared. S02 zero/failure/retry no partial manifest, no journal creation. S03 one-click from preview and direct import. S04 photo backdrop visual comparison, hints, contrast and native source flight. S05 pinch density, anchor, bounds, 44pt targets and touch isolation. S06 category/search/restart persistence. S07 prior calendar/journal/share/continuous lift paths unchanged. Document native acceptance separately from portable logic checks; no unsupported claims of device verification.
+
+
+## 2026-12-05 source preview and batch-placement revision
+See [SOURCE-PHOTO-V21.md](SOURCE-PHOTO-V21.md), P01–P04. Journal source Add all now means place every detected subject into the exact current journal page and save to All stickers; multi-image picker also supports this operation. Library-only import remains separate and does not create journal pages. B2's translucent real-paper backdrop is still pending implementation. Proposed dock hierarchy: Choose / Add all / Keep photo. Do not treat old B1 no-auto-place as applicable to journal route.
