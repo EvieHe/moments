@@ -12,7 +12,7 @@ for crop in crops {
         check(close(w.midX,crop.midX) && close(w.midY,crop.midY),"square center")
         for ratio in [0.75,1,4.0/3,16.0/9] {
             if let v=EditorV3Geometry.ratioWindow(crop,sourceAspect:aspect,targetAspect:ratio) {
-                check(v.width>=0.1-1e-8 && v.height>=0.1-1e-8,"crop minimum")
+                check(v.width>=EditorV3Geometry.minimumCropDimension-1e-10 && v.height>=EditorV3Geometry.minimumCropDimension-1e-10,"crop minimum")
                 check(close(aspect*v.width/v.height,ratio),"requested ratio")
                 check(v.minX>=crop.minX-1e-8 && v.maxX<=crop.maxX+1e-8 && v.minY>=crop.minY-1e-8 && v.maxY<=crop.maxY+1e-8,"ratio containment")
             }
@@ -45,4 +45,39 @@ for width in [320.0, 375, 390, 430] {
         check(Double((slots+1)*44+30+(source ? 44 : 0))>width,"dock capacity maximal")
     }
 }
+for aspect in [0.01,0.02,0.05,0.1,10.0,20,50,100] {
+    for ratio in [0.75,1,4.0/3,16.0/9] {
+        let initial = EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),sourceAspect:aspect,targetAspect:ratio)!
+        let crop = PhotoCrop(x:initial.minX,y:initial.minY,width:initial.width,height:initial.height)
+        check(crop.valid,"extreme crop persists")
+        check(close(aspect*initial.width/initial.height,ratio),"extreme ratio")
+        let roundtrip=try JSONDecoder().decode(PhotoCrop.self,from:JSONEncoder().encode(crop))
+        check(roundtrip==crop,"extreme crop serialization")
+        for dx in [-2.0,0,2] { for dy in [-2.0,0,2] { for zoom in [0.1,0.5,1,2,10] {
+            let v=EditorV3Geometry.reframe(initial,dx:dx,dy:dy,zoom:zoom,minimum:min(0.1,min(initial.width,initial.height)/3))
+            check(PhotoCrop(x:v.minX,y:v.minY,width:v.width,height:v.height).valid,"extreme crop pan/pinch persists")
+            check(close(aspect*v.width/v.height,ratio),"extreme aspect remains exact")
+            check(v.minX>=0 && v.minY>=0 && v.maxX<=1+1e-8 && v.maxY<=1+1e-8,"extreme crop bounds")
+        } } }
+        for corner in PhotoCrop.Corner.allCases {
+            let resized=crop.resizing(corner,dx:0.4,dy:-0.4)
+            check(resized.valid,"legacy handle accommodates narrow crop")
+        }
+    }
+}
+let small=CGRect(x:0.999,y:0.4,width:0.0002,height:0.1)
+check(EditorV3Geometry.ratioWindow(small,sourceAspect:0.01,targetAspect:1) == nil,"preset fallback necessary")
+let recovered=EditorV3Geometry.presetWindow(small,sourceAspect:0.01,targetAspect:1)!
+check(close(0.01*recovered.width/recovered.height,1),"preset fallback preserves ratio")
+check(PhotoCrop(x:recovered.minX,y:recovered.minY,width:recovered.width,height:recovered.height).valid,"preset fallback persists")
+for oldAspect in [0.01,0.5,1,2,100] {
+    for newAspect in [0.01,0.5,1,2,100] {
+        let prior=CGRect(x:0.15,y:0.22,width:0.45,height:0.55)
+        let target=min(100,max(0.01,oldAspect*prior.width/prior.height))
+        let window=EditorV3Geometry.replacementWindow(prior,sourceAspect:newAspect,targetAspect:target)!
+        check(PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height).valid,"replacement crop valid")
+        check(close(newAspect*window.width/window.height,target),"replacement keeps visible ratio")
+    }
+}
+check(EditorV3Geometry.replacementWindow(CGRect(x:0,y:0,width:1,height:1),sourceAspect:100000,targetAspect:1) == nil,"unrepresentable replacement is rejected")
 print("PASS \(count) assertions")

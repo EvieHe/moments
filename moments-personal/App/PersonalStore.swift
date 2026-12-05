@@ -84,38 +84,6 @@ enum NoteTypeface: String, Codable, CaseIterable { case system = "Sans", serif =
 enum NoteInk: String, Codable, CaseIterable { case black = "Black", coffee = "Coffee", moss = "Moss", rose = "Rose" }
 enum NoteAlignment: String, Codable, CaseIterable { case leading = "Left", center = "Center", trailing = "Right" }
 
-struct PhotoCrop: Codable, Equatable {
-    var x: Double = 0
-    var y: Double = 0
-    var width: Double = 1
-    var height: Double = 1
-    enum Corner: CaseIterable { case topLeft, topRight, bottomLeft, bottomRight }
-
-    func resizing(_ corner: Corner, dx: Double, dy: Double) -> PhotoCrop {
-        guard valid, dx.isFinite, dy.isFinite else { return self }
-        let left = corner == .topLeft || corner == .bottomLeft
-        let top = corner == .topLeft || corner == .topRight
-        let x1 = left ? max(0, min(x + width - 0.1, x + dx)) : x
-        let x2 = left ? x + width : min(1, max(x + 0.1, x + width + dx))
-        let y1 = top ? max(0, min(y + height - 0.1, y + dy)) : y
-        let y2 = top ? y + height : min(1, max(y + 0.1, y + height + dy))
-        // Round minimum-size boundary to avoid binary rounding below 0.1.
-        return PhotoCrop(x: x1, y: y1, width: max(0.1, x2 - x1), height: max(0.1, y2 - y1))
-    }
-
-    func translated(dx: Double, dy: Double) -> PhotoCrop {
-        guard valid, dx.isFinite, dy.isFinite else { return self }
-        return PhotoCrop(x: min(max(0, x + dx), max(0, 1 - width)),
-                         y: min(max(0, y + dy), max(0, 1 - height)),
-                         width: width, height: height)
-    }
-
-    var valid: Bool {
-        [x, y, width, height].allSatisfy(\.isFinite) &&
-        x >= 0 && y >= 0 && width >= 0.1 && height >= 0.1 &&
-        x + width <= 1.000001 && y + height <= 1.000001
-    }
-}
 
 struct PersonalLayer: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -192,7 +160,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var logicalAspect: Double {
         if displayPhotoShape.squareAspect { return 1 }
         let crop = normalizedCrop
-        return min(100, max(0.01, (photoAspect ?? 1) * crop.width / max(0.1, crop.height)))
+        return min(100, max(0.01, (photoAspect ?? 1) * crop.width / max(EditorV3Geometry.minimumCropDimension, crop.height)))
     }
 
     var photoPadding: (side: CGFloat, bottom: CGFloat) {
@@ -1215,9 +1183,23 @@ final class PersonalStore: ObservableObject {
         try write {
             var page = Self.openPage(day, in: $0)
             guard let i = page.items.firstIndex(where: { $0.id == objectID && $0.isPhoto }) else { throw PersonalStorageError.invalid }
-            page.items[i].sticker = key
-            page.items[i].photoAspect = Double(image.size.width / image.size.height)
-            page.items[i].crop = nil
+            let original = page.items[i]
+            let aspect = Double(image.size.width / image.size.height)
+            var replacement = original
+            replacement.sticker = key
+            replacement.photoAspect = aspect
+            let prior = original.effectivePhotoCrop
+            let target = original.logicalAspect
+            if original.crop == nil && original.displayPhotoShape == .original && abs(aspect-target) < 0.00001 {
+                replacement.crop = nil
+            } else if let rect = EditorV3Geometry.replacementWindow(prior,sourceAspect:aspect,targetAspect:target) {
+                replacement.crop = PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
+            } else {
+                // A source beyond the normalized safety floor has no exact
+                // representable crop. Keep the original placement instead.
+                throw PersonalStorageError.invalid
+            }
+            page.items[i] = replacement
             try Self.save(page, day: day, in: &$0)
         }
     }
