@@ -14,3 +14,6 @@
 
 ## Integration checkpoint
 Merged upstream `8389966` via `bcf51fe` (two parents). Preserved all 8 changed upstream files; 79 non-overlapping change runs across shared root/store/tests, reconstructed upstream patches exactly before applying. Follow-up: custom book Done returns to selected cover, search returns to its original root, library-origin custom pages keep collection return context, page removal/move selects nearest surviving page, banner prioritizes later custom pages, bulk page jump labels computed once, and empty diary visits do not write a last-page anchor. New regression cases committed; native acceptance remains open.
+
+## Native CI checkpoint
+Workflow now includes feat/notebooks-architecture (source/CI head 42c0dabc23cdbadb08b95b7a0da02d8c78bcccd8). First run [47464541382](https://github.com/EvieHe/moments/actions/runs/47464541382) reported failure, no steps, log retrieval returned BlobNotFound, no artifacts; precise root cause unavailable. Retry was accepted; observed status completed, conclusion failure. No native build or test pass claimed. Local environment is Linux, not Xcode. Do not mark N01–N10 accepted before native evidence.
