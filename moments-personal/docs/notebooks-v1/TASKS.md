@@ -17,3 +17,6 @@ Merged upstream `8389966` via `bcf51fe` (two parents). Preserved all 8 changed u
 
 ## Native CI checkpoint
 Workflow now includes feat/notebooks-architecture (source/CI head 42c0dabc23cdbadb08b95b7a0da02d8c78bcccd8). First run [47464541382](https://github.com/EvieHe/moments/actions/runs/47464541382) reported failure, no steps, log retrieval returned BlobNotFound, no artifacts; precise root cause unavailable. Retry was accepted; observed status completed, conclusion failure. No native build or test pass claimed. Local environment is Linux, not Xcode. Do not mark N01–N10 accepted before native evidence.
+
+## Continuous cross-book placement
+Source now supports one-finger dwell on a collapsed notebook to expand it, then dwell on a page; same held overlay, no reset. Target list auto-scrolls vertically at its edges, clips hit testing to viewport, suppresses dwell while scrolling and checks live page ownership before opening. Added controller regression tests (not executed natively). Native CI retry still failed without retrievable logs or artifacts.

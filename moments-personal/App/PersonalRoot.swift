@@ -47,6 +47,7 @@ struct PersonalRoot: View {
     @State private var boardViewport: CGSize = .zero
     @State private var fitRequest = UUID()
     @StateObject private var boardScroll = PaperBoardScroll()
+    @StateObject private var targetListScroll = PaperBoardScroll()
     @GestureState private var paperMagnification: CGFloat = 1
     @State private var paperPinchAnchor: LayerPoint?
     @State private var boardFitting = false
@@ -388,12 +389,27 @@ struct PersonalRoot: View {
             capture.materialImage = { store.image($0) }
             capture.onMaterialLift = { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { palette = false } }
             capture.onMaterialCancel = { palette = true }
+            capture.canTargetPage = { store.canOpen($0) }
+            capture.onExpandTargetBook = { id in
+                guard store.books.contains(where: { $0.id == id }) else { return }
+                targetBookID = id
+            }
             capture.onHeldPointer = { point in
-                guard let point, let viewport = capture.frames[.viewport], capture.held != nil else {
-                    boardScroll.stopHeldPan(); return
+                if capture.route == .targets {
+                    boardScroll.stopHeldPan()
+                    guard let point, let viewport = capture.frames[.targetsViewport], capture.held != nil else {
+                        targetListScroll.stopHeldPan(); return
+                    }
+                    let velocity = NotebookTargetGeometry.scrollVelocity(point: point, viewport: viewport)
+                    targetListScroll.updateHeldPointer(CGPoint(x: 0, y: velocity))
+                } else {
+                    targetListScroll.stopHeldPan()
+                    guard let point, let viewport = capture.frames[.viewport], capture.held != nil else {
+                        boardScroll.stopHeldPan(); return
+                    }
+                    let exclusions = [capture.frames[.top], capture.frames[.sourceThumbnail]].compactMap { $0 }
+                    boardScroll.updateHeldPointer(PaperBoardGeometry.edgeVelocity(point: point, viewport: viewport, excluded: exclusions))
                 }
-                let exclusions = [capture.frames[.top], capture.frames[.sourceThumbnail]].compactMap { $0 }
-                boardScroll.updateHeldPointer(PaperBoardGeometry.edgeVelocity(point: point, viewport: viewport, excluded: exclusions))
             }
             recoverPendingDrop()
         }
@@ -452,9 +468,14 @@ struct PersonalRoot: View {
             }
             typing = false
             if next == .targets {
-                targetBookID = capture.origin.flatMap { key -> UUID? in
+                let sourcePage: String? = {
+                    if case .paper(let day) = previous { return day }
+                    return capture.origin
+                }()
+                targetBookID = sourcePage.flatMap { key -> UUID? in
                     if case .notebook(let id, _)? = PageRef(key: key) { return id }; return nil
                 }
+                capture.setExpandedTargetBook(targetBookID)
                 if case .paper(let day) = previous {
                     targetMonth = PersonalDay.date(day) ?? .now
                 } else if let day = capture.origin {
@@ -470,6 +491,7 @@ struct PersonalRoot: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
+                targetListScroll.stopHeldPan()
                 boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
                 if case .paper(let day) = capture.route { _ = finishInline(day) }
@@ -831,11 +853,17 @@ struct PersonalRoot: View {
                 }
                 .padding(.horizontal, target ? 20 : 14).padding(.vertical, 10)
                 .background {
-                    if !target {
+                    if target {
+                        CaptureScrollProbe { scroll in targetListScroll.connect(scroll) }
+                    } else {
                         CaptureScrollProbe { scroll in calendarScrollMemory.connect(scroll) }
                     }
                 }
             }
+            .background {
+                if target { Color.clear.personalRegion(.targetsViewport) }
+            }
+            .onDisappear { if target { targetListScroll.stopHeldPan() } }
             .onAppear { if !target { calendarScrollMemory.resume() } }
             .onChange(of: month) { _, _ in
                 if !target { calendarScrollMemory.forget() }
@@ -970,13 +998,23 @@ struct PersonalRoot: View {
                 ForEach(store.books) { book in
                     Button {
                         targetBookID = targetBookID == book.id ? nil : book.id
+                        capture.setExpandedTargetBook(targetBookID)
                     } label: {
                         HStack {
                             Text(book.name).font(.system(size: 15, weight: .semibold))
                             Spacer()
                             MomentIcon("chevron.right", size: 16)
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                                .rotationEffect(.degrees(targetBookID == book.id ? 90 : 0))
+                        }.frame(minHeight: 44)
+                            .background(capture.hoveredBook == book.id ? theme.tint.opacity(0.65) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 11))
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .bottom) {
+                                if capture.hoveredBook == book.id {
+                                    HoverProgress(tint: theme.ink, duration: PersonalCapture.hoverDuration, reduceMotion: reduceMotion).id(book.id)
+                                }
+                            }
+                    }.buttonStyle(.plain).personalRegion(.notebookTarget(book.id))
                     if targetBookID == book.id {
                         ForEach(store.pageKeys(.custom(book.id)), id: \.self) { key in
                             Button { capture.selectDate(key) } label: {
@@ -985,8 +1023,14 @@ struct PersonalRoot: View {
                                     Spacer()
                                     if capture.target == key { MomentIcon("checkmark", size: 16) }
                                 }.padding(.horizontal, 12).frame(minHeight: 44)
-                                    .background(browseTile, in: RoundedRectangle(cornerRadius: 12))
+                                    .background(capture.target == key ? theme.tint.opacity(0.65) : browseTile,
+                                                in: RoundedRectangle(cornerRadius: 12))
                                     .contentShape(Rectangle())
+                                    .overlay(alignment: .bottom) {
+                                        if capture.target == key {
+                                            HoverProgress(tint: theme.ink, duration: PersonalCapture.hoverDuration, reduceMotion: reduceMotion).id(key)
+                                        }
+                                    }
                             }.buttonStyle(.plain).personalRegion(.dates(key))
                         }
                     }

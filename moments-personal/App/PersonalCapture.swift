@@ -3,6 +3,7 @@ import UIKit
 
 enum PersonalRegion: Hashable {
     case photo, paper(String), paperBasis(String), dates(String), material(String), trayViewport, top, viewport, sourceThumbnail, cover(String), coverViewport
+    case notebookTarget(UUID), targetsViewport
 }
 
 struct PersonalFrames: PreferenceKey {
@@ -126,7 +127,7 @@ final class PersonalCapture: ObservableObject {
             guard !rect.isNull, !rect.isEmpty, rect.width.isFinite, rect.height.isFinite else { return false }
             switch (route, region) {
             case (.home, .cover), (.home, .coverViewport),
-                 (.photo, .photo), (.targets, .dates), (.paper, .top), (.paper, .viewport),
+                 (.photo, .photo), (.targets, .dates), (.targets, .notebookTarget), (.targets, .targetsViewport), (.paper, .top), (.paper, .viewport),
                  (.paper, .sourceThumbnail), (.paper, .trayViewport), (.paper, .material): return true
             case (.paper(let day), .paper(let reportedDay)), (.paper(let day), .paperBasis(let reportedDay)): return day == reportedDay
             default: return false
@@ -149,6 +150,10 @@ final class PersonalCapture: ObservableObject {
     @Published var held: Held? { didSet { refreshPresentation() } }
     private(set) var finger = CGPoint.zero
     @Published var target: String?
+    @Published private(set) var hoveredBook: UUID?
+    var expandedTargetBook: UUID?
+    var onExpandTargetBook: (UUID) -> Void = { _ in }
+    var canTargetPage: (String) -> Bool = { PageRef.targetSyntax($0) }
     @Published var origin: String?
     @Published var selectingPlacement = false { didSet { refreshPresentation() } }
     @Published private(set) var matching = false
@@ -251,7 +256,7 @@ final class PersonalCapture: ObservableObject {
     }
 
     func selectDate(_ day: String) {
-        guard route == .targets, held != nil, PageRef.targetSyntax(day) else { return }
+        guard route == .targets, held != nil, PageRef.targetSyntax(day), canTargetPage(day) else { return }
         stopHover()
         entryPoint = finger
         canExit = false
@@ -376,6 +381,8 @@ final class PersonalCapture: ObservableObject {
         if case .paper = route, tracking, held != nil, !selectingPlacement, !returningToSource,
            canvas != nil, entryPoint.map({ hypot($0.x - finger.x, $0.y - finger.y) > 8 }) ?? true {
             onHeldPointer(finger)
+        } else if route == .targets, tracking, held != nil, !selectingPlacement {
+            onHeldPointer(finger)
         } else { onHeldPointer(nil) }
     }
 
@@ -471,25 +478,67 @@ final class PersonalCapture: ObservableObject {
         }
     }
 
+    private func visibleTargetFrame(_ region: PersonalRegion) -> CGRect? {
+        guard let frame = frames[region] else { return nil }
+        if let viewport = frames[.targetsViewport] {
+            let visible = frame.intersection(viewport)
+            return visible.isNull || visible.isEmpty ? nil : visible
+        }
+        return requiresFreshFrames ? nil : frame
+    }
+
     private func updateTarget(at point: CGPoint) {
         guard route == .targets, !selectingPlacement else { return }
-        let nearest = frames.compactMap { region, frame -> (String, CGFloat)? in
-            guard case .dates(let day) = region, PageRef.targetSyntax(day), frame.contains(point) else { return nil }
-            return (day, hypot(point.x - frame.midX, point.y - frame.midY))
-        }.min { $0.1 < $1.1 }?.0
-        guard nearest != target else { return }
-        stopHover()
-        guard let nearest else { return }
-        target = nearest
-        emitTargetFeedback(.entered(nearest))
-        targetOpening.prepare()
-        hoverTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(Self.hoverDuration))
-            guard !Task.isCancelled, let self, self.route == .targets,
-                  self.tracking, self.target == nearest,
-                  self.frames[.dates(nearest)]?.contains(self.finger) == true else { return }
-            self.selectDate(nearest)
+        // While scrolling near an edge, do not arm a row passing under the
+        // finger. Resume normal dwell when the user moves into the list.
+        if let viewport = frames[.targetsViewport],
+           NotebookTargetGeometry.scrollVelocity(point: point, viewport: viewport) != 0 {
+            if target != nil || hoveredBook != nil { stopHover() }
+            return
         }
+        let nearest = frames.compactMap { region, _ -> (String, CGFloat)? in
+            guard case .dates(let day) = region, PageRef.targetSyntax(day), canTargetPage(day),
+                  let frame = visibleTargetFrame(region), frame.contains(point) else { return nil }
+            return (day, hypot(point.x - frame.midX, point.y - frame.midY))
+        }.min { a, b in a.1 == b.1 ? a.0 < b.0 : a.1 < b.1 }?.0
+        let book: UUID? = nearest == nil ? frames.compactMap { region, _ -> (UUID, CGFloat)? in
+            guard case .notebookTarget(let id) = region, id != expandedTargetBook,
+                  let frame = visibleTargetFrame(region), frame.contains(point) else { return nil }
+            return (id, hypot(point.x - frame.midX, point.y - frame.midY))
+        }.min { a, b in a.1 == b.1 ? a.0.uuidString < b.0.uuidString : a.1 < b.1 }?.0 : nil
+        guard nearest != target || book != hoveredBook else { return }
+        stopHover()
+        if let nearest {
+            target = nearest
+            emitTargetFeedback(.entered(nearest))
+            targetOpening.prepare()
+            hoverTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(Self.hoverDuration))
+                guard !Task.isCancelled, let self, self.route == .targets,
+                      self.tracking, self.target == nearest, self.canTargetPage(nearest),
+                      self.visibleTargetFrame(.dates(nearest))?.contains(self.finger) == true else { return }
+                self.selectDate(nearest)
+            }
+        } else if let book {
+            hoveredBook = book
+            targetSelection.selectionChanged()
+            hoverTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(Self.hoverDuration))
+                guard !Task.isCancelled, let self, self.route == .targets,
+                      self.tracking, self.hoveredBook == book,
+                      self.visibleTargetFrame(.notebookTarget(book))?.contains(self.finger) == true else { return }
+                self.expandedTargetBook = book
+                self.stopHover()
+                self.onExpandTargetBook(book)
+                self.targetOpening.impactOccurred()
+            }
+        }
+    }
+
+    func setExpandedTargetBook(_ id: UUID?) {
+        guard expandedTargetBook != id else { return }
+        expandedTargetBook = id
+        stopHover()
     }
 
     private func emitTargetFeedback(_ event: TargetFeedback) {
@@ -563,7 +612,8 @@ final class PersonalCapture: ObservableObject {
     private func stopHover() {
         hoverTask?.cancel()
         hoverTask = nil
-        target = nil
+        if target != nil { target = nil }
+        if hoveredBook != nil { hoveredBook = nil }
     }
 
     private func transition(_ route: Route) {
