@@ -101,6 +101,7 @@ def check_file(path):
 def main():
     started = time.monotonic()
     self_check()
+    run(["python3", P+"scripts/ci-native-scope.py", "--self-check"])
     paths, full = changes()
     selected = selection(paths,full)
     # Checking all sources on control changes catches accidental syntax damage
@@ -130,7 +131,7 @@ def main():
         f"- Validation elapsed: {elapsed:.1f}s (120s target; excludes runner queue)",
         "- Native SwiftUI/UIKit type checking, app build, XCTest and real-device acceptance NOT covered.",
         "- Native UI/storage failures from prior commits remain open until rerun successfully.",
-        "- For native compile: [ci:build]; selected UI: [ci:focus] + CI-Tests; release: [ci:full].",
+        "- Ordinary pushes also require native compilation and affected tests; manual build/focus are diagnostics; release: [ci:full].",
     ]
     print("\n".join(lines),flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

@@ -7,6 +7,10 @@ shopt -s nullglob
 RUNS=("$RUNNER_TEMP/MomentsPersonal-build/Build/Products/"*.xctestrun)
 [[ ${#RUNS[@]} -eq 1 ]]
 python3 scripts/ci-ui-shards.py list-focus "$PLAN" > "$RUNNER_TEMP/focused-ids.txt"
+UNIT_PLAN="$RUNNER_TEMP/ci-inputs/unit-tests.json"
+if [[ -f "$UNIT_PLAN" ]]; then
+  python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))))' "$UNIT_PLAN" >> "$RUNNER_TEMP/focused-ids.txt"
+fi
 FLAGS=()
 while IFS= read -r test_id; do FLAGS+=("-only-testing:$test_id"); done < "$RUNNER_TEMP/focused-ids.txt"
 [[ ${#FLAGS[@]} -gt 0 ]]
@@ -16,4 +20,9 @@ xcodebuild test-without-building -xctestrun "${RUNS[0]}" \
   -parallel-testing-enabled NO -resultBundlePath "$RESULT" "${FLAGS[@]}" 2>&1 | tee "$LOG"
 test -d "$RESULT"
 python3 scripts/ci-ui-shards.py verify-focus "$PLAN" "$LOG"
-echo "Selected regression passed; not full release validation." >> "$GITHUB_STEP_SUMMARY"
+if [[ -f "$UNIT_PLAN" ]]; then
+  python3 scripts/ci-ui-shards.py verify-unit "$UNIT_PLAN" "$LOG"
+  echo "Required affected native UI and all native units passed; not full release validation." >> "$GITHUB_STEP_SUMMARY"
+else
+  echo "Diagnostic UI selection passed; not feature or release acceptance." >> "$GITHUB_STEP_SUMMARY"
+fi

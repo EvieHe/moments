@@ -10,19 +10,20 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Fast Linux feedback, full delivery, focused UI, or app build'
+        description: 'Required affected regression (auto), full delivery, or diagnostic fast/focus/build'
         type: choice
-        options: [fast, full, focus, build]
-        default: full
+        options: [auto, full, fast, focus, build]
+        default: auto
       focus_tests:
-        description: 'Comma-separated exact UI test method names (required for focus)'
+        description: 'Comma-separated exact UI method names; focus requires them, auto adds them'
         type: string
         required: false
 permissions:
   contents: read
+  actions: read
 concurrency:
-  # A new fast-only push must not cancel an explicit native validation.
-  group: moments-personal-${{ github.ref }}-${{ (github.event_name == 'workflow_dispatch' && inputs.mode != 'fast' || github.event_name == 'push' && (contains(github.event.head_commit.message, '[ci:focus]') || contains(github.event.head_commit.message, '[ci:build]') || contains(github.event.head_commit.message, '[ci:full]'))) && 'native' || 'fast' }}
+  # Preview and diagnostic requests cannot cancel a required native gate.
+  group: moments-personal-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' && 'release' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'required' }}
   cancel-in-progress: true
 
 jobs:
@@ -42,10 +43,10 @@ jobs:
           python3 moments-personal/scripts/ci-fast.py
 
   build:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'fast' || github.event_name == 'push' && (contains(github.event.head_commit.message, '[ci:focus]') || contains(github.event.head_commit.message, '[ci:build]') || contains(github.event.head_commit.message, '[ci:full]')) }}
+    if: github.event_name == 'push' || inputs.mode != 'fast'
     name: Native build (once)
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
@@ -54,30 +55,38 @@ jobs:
         working-directory: moments-personal
     steps:
       - uses: actions/checkout@v4
-      - name: Generate project and plan explicit CI scope
+        with:
+          fetch-depth: 2
+      - name: Generate project and plan required native scope
         id: plan
         env:
           EVENT_KIND: ${{ github.event_name }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           REQUEST_MODE: ${{ inputs.mode }}
           REQUEST_TESTS: ${{ inputs.focus_tests }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
           mkdir -p "$RUNNER_TEMP/ci-inputs"
-          MODE=full
+          MODE=auto
           FOCUS=""
           if [[ "$EVENT_KIND" == workflow_dispatch ]]; then
             MODE="$REQUEST_MODE"
             FOCUS="$REQUEST_TESTS"
           elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* && ( "$COMMIT_MESSAGE" == *"[ci:build]"* || "$COMMIT_MESSAGE" == *"[ci:full]"* ) ]] || [[ "$COMMIT_MESSAGE" == *"[ci:build]"* && "$COMMIT_MESSAGE" == *"[ci:full]"* ]]; then
             echo "Conflicting CI modes"; exit 2
+          elif [[ "$COMMIT_MESSAGE" == *"[ci:full]"* ]]; then
+            MODE=full
           elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* ]]; then
-            MODE=focus
             FOCUS="$(sed -n 's/^CI-Tests: //p' <<< "$COMMIT_MESSAGE")"
+            [[ -n "$FOCUS" ]] || { echo "Missing CI-Tests"; exit 2; }
           elif [[ "$COMMIT_MESSAGE" == *"[ci:build]"* ]]; then
-            MODE=build
+            echo "Preview requested on a push; required auto regression remains enabled."
+          fi
+          if [[ "$MODE" == auto ]]; then
+            MODE="$(python3 scripts/ci-native-scope.py "$RUNNER_TEMP/ci-inputs" "$FOCUS")"
           fi
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           case "$MODE" in
@@ -85,6 +94,10 @@ jobs:
               python3 scripts/ci-ui-shards.py plan UITests "$RUNNER_TEMP/ci-inputs/ui-shards.json"
               python3 scripts/ci-ui-shards.py plan-unit Tests "$RUNNER_TEMP/ci-inputs/unit-tests.json"
               echo 'suites=["unit","ui-0","ui-1","ui-2"]' >> "$GITHUB_OUTPUT"
+              ;;
+            affected)
+              # Scope planner has already generated both exact plans.
+              echo 'suites=[]' >> "$GITHUB_OUTPUT"
               ;;
             focus)
               python3 scripts/ci-ui-shards.py plan-focus UITests "$RUNNER_TEMP/ci-inputs/ui-shards.json" "$FOCUS"
@@ -94,13 +107,15 @@ jobs:
             *) echo "Unknown CI mode"; exit 2 ;;
           esac
           echo "### CI scope: $MODE" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$MODE" != full ]]; then
-            echo "Partial validation only; no verified simulator artifact." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$MODE" == affected ]]; then
+            echo "Required affected native regression; not full release validation." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$MODE" != full ]]; then
+            echo "Diagnostic only; no feature or release acceptance." >> "$GITHUB_STEP_SUMMARY"
           fi
           xcodebuild -version > "$RUNNER_TEMP/ci-inputs/xcode-version.txt"
           uname -m > "$RUNNER_TEMP/ci-inputs/architecture.txt"
       - name: Start focus simulator while native build proceeds
-        if: steps.plan.outputs.mode == 'focus'
+        if: (steps.plan.outputs.mode == 'focus' || steps.plan.outputs.mode == 'affected')
         run: |
           set -euo pipefail
           RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
@@ -163,11 +178,14 @@ jobs:
           compression-level: 0
           retention-days: 2
           if-no-files-found: error
-      - name: Run selected regression on build runner
+      - name: Run required affected native regression
+        if: steps.plan.outputs.mode == 'affected'
+        run: bash scripts/ci-run-focus.sh
+      - name: Run diagnostic selected UI regression
         if: steps.plan.outputs.mode == 'focus'
         run: bash scripts/ci-run-focus.sh
       - name: Attach focus log
-        if: always() && !cancelled() && steps.plan.outputs.mode == 'focus'
+        if: always() && !cancelled() && (steps.plan.outputs.mode == 'focus' || steps.plan.outputs.mode == 'affected')
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-focused-log
@@ -175,7 +193,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Attach focus results
-        if: always() && !cancelled() && steps.plan.outputs.mode == 'focus'
+        if: always() && !cancelled() && (steps.plan.outputs.mode == 'focus' || steps.plan.outputs.mode == 'affected')
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-focused-xcresult
@@ -183,7 +201,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Clean focus simulator
-        if: always() && steps.plan.outputs.mode == 'focus'
+        if: always() && (steps.plan.outputs.mode == 'focus' || steps.plan.outputs.mode == 'affected')
         run: |
           if [[ -n "${MOMENTS_CI_UDID:-}" ]]; then
             xcrun simctl shutdown "$MOMENTS_CI_UDID" || true
