@@ -108,6 +108,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var textWidth: Double?
     var fontSize: Double?
     var typeface: NoteTypeface?
+    var fontPostScriptName: String?
     var ink: NoteInk?
     var alignment: NoteAlignment?
     var bold: Bool?
@@ -142,7 +143,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         if autoTextWidth == true {
             return JournalTextMetrics.width(text: content ?? "", size: noteSize,
                 typeface: typeface ?? .system, bold: bold == true, italic: italic == true,
-                spacing: letterSpacing ?? 0)
+                spacing: letterSpacing ?? 0, postScriptName: fontPostScriptName)
         }
         return min(320, max(36, textWidth ?? 280))
     }
@@ -189,7 +190,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
             let height = JournalTextMetrics.height(text: content ?? "", width: noteWidth, size: noteSize,
                                                   typeface: typeface ?? .system, bold: bold == true,
                                                   italic: italic == true, spacing: letterSpacing ?? 0,
-                                                  lineSpacing: lineSpacing ?? 0)
+                                                  lineSpacing: lineSpacing ?? 0, postScriptName: fontPostScriptName)
             return CGSize(width: noteWidth * displayScale, height: height * displayScale)
         }
     }

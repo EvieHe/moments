@@ -63,3 +63,7 @@ Commits 918e852, 875afa3 and 1408e0d resolve the narrow aspect crop storage floo
 
 ### V3.1 设计确认
 2026-12-05 用户确认 V31-01–08 作为正式开发基线。需逐项验证，不删减现有 A01–A15；尚无新增软件通过证据。CI 环境阻塞见 [CI-RECOVERY.md](CI-RECOVERY.md)。
+
+
+### Implementation slice 1 — V31-03/04/06/08
+F04/F09/C09/C12/V03: persisted primary text uses shared paper-object interaction when not typing; dashed text selection and input border; stable tap selection. Horizontal dock uses fixed-width tools, fixed Done/source, direct low-frequency actions replacing More in V3 dock; existing precision path preserved; UI test routes adapted. Optional device PostScript font field, common resolver and metrics, searchable device list with Chinese glyph check/recent; old fonts and archives preserved. Color picker still existing, decoration not yet added. Native tests and visual checks NOT executed; first-note typing/gesture, accessibility/keyboard, old UI tests, font fallback, scrolling behavior remain open. V31-01/02/05/07 not implemented in this slice. V31-08 partial selection change only.

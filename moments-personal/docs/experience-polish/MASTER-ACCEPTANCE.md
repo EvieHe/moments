@@ -370,3 +370,7 @@ Pager hit region is explicitly bounded to the visible viewport so offscreen card
 
 ### V3.1 基线确认与原生 CI 阻塞
 2026-12-05 用户确认 V31-01–08；所有行仍 N。原生 CI 无成功证据：最后成功 run 47231598290，之后至 run 47464708761 的 55 次运行均未再成功。原因尚未确证，最新 job 无 steps，日志 404。原生验证 BLOCKED，不替换或降低门槛。详见 [CI 恢复记录](../editor-v3/CI-RECOVERY.md)。
+
+
+### Implementation slice 1 — V31-03/04/06/08
+F04/F09/C09/C12/V03: persisted primary text uses shared paper-object interaction when not typing; dashed text selection and input border; stable tap selection. Horizontal dock uses fixed-width tools, fixed Done/source, direct low-frequency actions replacing More in V3 dock; existing precision path preserved; UI test routes adapted. Optional device PostScript font field, common resolver and metrics, searchable device list with Chinese glyph check/recent; old fonts and archives preserved. Color picker still existing, decoration not yet added. Native tests and visual checks NOT executed; first-note typing/gesture, accessibility/keyboard, old UI tests, font fallback, scrolling behavior remain open. V31-01/02/05/07 not implemented in this slice. V31-08 partial selection change only.

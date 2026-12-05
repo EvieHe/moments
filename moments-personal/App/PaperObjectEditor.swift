@@ -3,7 +3,7 @@ import UIKit
 
 extension PersonalLayer {
     func noteFont(size: CGFloat) -> Font {
-        Font(JournalTextMetrics.font(size: size, typeface: typeface ?? .system, bold: bold == true, italic: italic == true))
+        Font(JournalTextMetrics.font(size: size, typeface: typeface ?? .system, bold: bold == true, italic: italic == true, postScriptName: fontPostScriptName))
     }
 
     var noteColor: Color {
@@ -160,7 +160,7 @@ struct PaperObjectEditor: View {
                             .frame(maxWidth: layer.noteWidth * layer.displayScale, alignment: .leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("object-text")
-                        Picker("Typeface", selection: Binding(get: { layer.typeface ?? .system }, set: { layer.typeface = $0 })) {
+                        Picker("Typeface", selection: Binding(get: { layer.typeface ?? .system }, set: { layer.typeface = $0; layer.fontPostScriptName = nil })) {
                             ForEach(NoteTypeface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.pickerStyle(.segmented)
                         Picker("Ink", selection: Binding(get: { layer.ink ?? .black }, set: { layer.ink = $0; layer.customInk = nil })) {

@@ -1,5 +1,6 @@
 import UIKit
 import Foundation
+import CoreText
 
 /// Measure actual glyphs at the persisted logical font size, not character
 /// counts. Thread-safe bounded cache prevents repeated shaping on board pan.
@@ -11,16 +12,20 @@ enum JournalTextMetrics {
         return cache
     }()
 
-    static func font(size: CGFloat, typeface: NoteTypeface, bold: Bool, italic: Bool = false) -> UIFont {
+    static func font(size: CGFloat, typeface: NoteTypeface, bold: Bool, italic: Bool = false, postScriptName: String? = nil) -> UIFont {
         let weight: UIFont.Weight = bold ? .semibold : .regular
         let font = UIFont.systemFont(ofSize: size, weight: weight)
         let chosen: UIFont
-        switch typeface {
+        if let name = postScriptName, let custom = UIFont(name: name, size: size) {
+            let traits = bold ? custom.fontDescriptor.symbolicTraits.union(.traitBold) : custom.fontDescriptor.symbolicTraits
+            chosen = custom.fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: size) } ?? custom
+        } else { switch typeface {
         case .system: chosen = font
         case .serif:
             chosen = font.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: size) } ?? font
         case .mono: chosen = UIFont.monospacedSystemFont(ofSize: size, weight: weight)
         case .handwritten: chosen = UIFont(name: bold ? "Noteworthy-Bold" : "Noteworthy-Light", size: size) ?? font
+        }
         }
         if italic, let descriptor = chosen.fontDescriptor.withSymbolicTraits(chosen.fontDescriptor.symbolicTraits.union(.traitItalic)) {
             return UIFont(descriptor: descriptor, size: size)
@@ -29,8 +34,8 @@ enum JournalTextMetrics {
     }
 
     static func width(text: String, size: CGFloat, typeface: NoteTypeface, bold: Bool,
-                      italic: Bool = false, spacing: CGFloat = 0) -> CGFloat {
-        let font = font(size: size, typeface: typeface, bold: bold, italic: italic)
+                      italic: Bool = false, spacing: CGFloat = 0, postScriptName: String? = nil) -> CGFloat {
+        let font = font(size: size, typeface: typeface, bold: bold, italic: italic, postScriptName: postScriptName)
         let longest = text.components(separatedBy: "\n").map {
             ($0 as NSString).size(withAttributes: [.font: font, .kern: spacing]).width
         }.max() ?? 0
@@ -38,10 +43,10 @@ enum JournalTextMetrics {
     }
 
     static func height(text: String, width: CGFloat, size: CGFloat, typeface: NoteTypeface, bold: Bool,
-                       italic: Bool = false, spacing: CGFloat = 0, lineSpacing: CGFloat = 0) -> CGFloat {
-        let key = "\(width)|\(size)|\(typeface.rawValue)|\(bold)|\(italic)|\(spacing)|\(lineSpacing)|\(text)" as NSString
+                       italic: Bool = false, spacing: CGFloat = 0, lineSpacing: CGFloat = 0, postScriptName: String? = nil) -> CGFloat {
+        let key = "\(width)|\(size)|\(typeface.rawValue)|\(postScriptName ?? "")|\(bold)|\(italic)|\(spacing)|\(lineSpacing)|\(text)" as NSString
         if let value = cache.object(forKey: key) { return CGFloat(value.doubleValue) }
-        let font = font(size: size, typeface: typeface, bold: bold, italic: italic)
+        let font = font(size: size, typeface: typeface, bold: bold, italic: italic, postScriptName: postScriptName)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.lineSpacing = lineSpacing
@@ -57,4 +62,19 @@ enum JournalTextMetrics {
         cache.setObject(NSNumber(value: Double(height)), forKey: key, cost: key.length * 2 + 80)
         return height
     }
+}
+
+/// Query the actual device inventory. Check glyph coverage without allowing
+/// fallback fonts to masquerade as Chinese faces.
+enum JournalDeviceFonts {
+    static let names: [String] = UIFont.familyNames.flatMap { UIFont.fontNames(forFamilyName: $0) }
+        .filter { !$0.hasPrefix(".") && !$0.localizedCaseInsensitiveContains("symbol") }
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+
+    static let chinese: Set<String> = Set(names.filter { name in
+        let font = CTFontCreateWithName(name as CFString, 16, nil)
+        let chars: [UniChar] = Array("时光手帐".utf16)
+        var glyphs = Array(repeating: CGGlyph(0), count: chars.count)
+        return CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count) && glyphs.allSatisfy { $0 != 0 }
+    })
 }

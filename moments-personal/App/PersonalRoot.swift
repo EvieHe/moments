@@ -1834,7 +1834,7 @@ struct PersonalRoot: View {
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if editorSession.cropOriginal == nil && commitEditorProposal(day) && finishInline(day) { selection = nil }
+                        else if editorSession.cropOriginal == nil && commitEditorProposal(day) && finishInline(day) { typing = false; selection = nil; editorSession.editorInspector = nil }
                     }
                     .gesture(MagnifyGesture()
                         .updating($paperMagnification) { value, state, transaction in
@@ -1883,7 +1883,7 @@ struct PersonalRoot: View {
                     // Keep the TextField at a stable structural identity when
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
-                    if (primary.locked == true || selection == primary.id) && !typing && page.items.contains(where: \.isPrimary) {
+                    if !typing && page.items.contains(where: \.isPrimary) {
                         paperLayer(primary, image: nil, day: day, size: size, board: board)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     } else {
@@ -2159,7 +2159,7 @@ struct PersonalRoot: View {
             .overlay {
                 if chosen {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
-                        lineWidth: 0.85).allowsHitTesting(false)
+                        style: StrokeStyle(lineWidth: 0.85, dash: layer.isText ? [4, 3] : [])).allowsHitTesting(false)
                     if layer.locked != true {
                         transformHandles(layer, day: day, size: size, aspect: aspect, center: center, board: board)
                     }
@@ -2170,13 +2170,13 @@ struct PersonalRoot: View {
             .position(x: center.x + translation.width, y: center.y + translation.height)
             .onTapGesture(count: 2) {
                 if layer.isText {
-                    if editing && layer.isPrimary && layer.locked != true && commitEditorProposal(day) && finishInline(day) { selection = nil; typing = true }
+                    if editing && layer.isPrimary && layer.locked != true && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
                     else if editing { beginInline(layer, day: day) }
                 }
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
             }
             .onTapGesture {
-                if editing && commitEditorProposal(day) && finishInline(day) { selection = chosen ? nil : layer.id }
+                if editing && commitEditorProposal(day) && finishInline(day) { typing = false; selection = layer.id }
             }
             .onLongPressGesture(minimumDuration: 0.4) {
                 if editing && !(layer.content ?? "").isEmpty && layer.isPrimary {
@@ -2194,15 +2194,17 @@ struct PersonalRoot: View {
             }
             .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto))
             .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : (layer.content ?? "Text"))
+            .accessibilityIdentifier(layer.isPrimary ? "journal-text" : "paper-object-\(layer.id.uuidString)")
+            .accessibilityValue(layer.isText ? (layer.content ?? "") : "")
             .accessibilityAddTraits(layer.isText ? [] : .isButton)
             .accessibilityAction {
                 if editing && editorSession.cropOriginal == nil && commitEditorProposal(day) && finishInline(day) {
-                    selection = chosen ? nil : layer.id
+                    typing = false; selection = layer.id
                 }
             }
             .accessibilityAction(named: Text("Edit text on paper")) {
                 if editing && layer.isText && layer.locked != true {
-                    if layer.isPrimary && commitEditorProposal(day) && finishInline(day) { selection = nil; typing = true }
+                    if layer.isPrimary && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
                     else if !layer.isPrimary { beginInline(layer, day: day) }
                 }
             }
@@ -2291,8 +2293,7 @@ struct PersonalRoot: View {
                 ?? (typing ? page.items.first(where: \.isPrimary) ?? emptyNote() : nil)
                 ?? page.items.first(where: { $0.id == selection })
             let surface = EditorV3Surface(theme: theme, finish: paperPreview ?? page.finish)
-            let hasSource = inlineText == nil && (capture.source != nil || page.items.contains { $0.isPhoto || $0.sourcePhoto != nil })
-            let slots = EditorV3Geometry.dockSlots(width:boardViewport.width,hasSource:hasSource)
+            let isTyping = typing || inlineText != nil
             VStack(spacing: 8) {
                 if let section = editorSession.editorInspector {
                     if section == .paper {
@@ -2335,74 +2336,64 @@ struct PersonalRoot: View {
                     }
                 }
                 HStack(spacing: 0) {
-                    if let layer = selected {
-                        if layer.locked == true {
-                            editorDockButton("lock.open", "Unlock", "Unlock") {
-                                var next = layer; next.locked = false; commitEditorStyle(next, day: day)
-                            }
-                        } else if layer.isText {
-                            if inlineText == nil && !typing {
-                                editorDockButton("text.cursor", "Edit", "Edit text on paper") {
-                                    editorSession.editorInspector = nil
-                                    if layer.isPrimary { selection = nil; typing = true }
-                                    else { beginInline(layer, day: day) }
-                                }
-                            }
-                            editorSectionButton(.font, icon: "textformat", label: "Font", day: day)
-                            editorSectionButton(.color, icon: "paintpalette", label: "Color", day: day)
-                            if typing || inlineText != nil {
-                                if slots >= 5 {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 2) {
+                            if let layer = selected {
+                                if layer.locked == true {
+                                    editorDockButton("lock.open", "Unlock", "Unlock") {
+                                        var next = layer; next.locked = false; commitEditorStyle(next, day: day)
+                                    }
+                                } else if layer.isText {
+                                    if !isTyping {
+                                        editorDockButton("text.cursor", "Edit", "Edit text on paper") {
+                                            editorSession.editorInspector = nil
+                                            if layer.isPrimary { selection = layer.id; typing = true }
+                                            else { beginInline(layer, day: day) }
+                                        }
+                                    }
+                                    editorSectionButton(.font, icon: "textformat", label: "Font", day: day)
+                                    editorSectionButton(.color, icon: "paintpalette", label: "Color", day: day)
                                     editorSectionButton(.style, icon: "bold", label: "Style", day: day)
                                     editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
+                                    if !isTyping {
+                                        editorDockButton("textformat.size", "Fit", "Fit text") {
+                                            var next = layer; next.autoTextWidth = true; _ = commitEditorStyle(next, day: day)
+                                        }
+                                    }
+                                } else if layer.isSticker {
+                                    editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
+                                    editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
+                                    editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
+                                    editorDuplicateButton(layer, day: day)
                                 } else {
-                                    Menu {
-                                        Button("Style") { editorSession.editorInspector = .style; editorSession.inspectorReveal = UUID() }
-                                        Button("Layout") { editorSession.editorInspector = .layout; editorSession.inspectorReveal = UUID() }
-                                    } label: { EditorV3DockGlyph(icon:"ellipsis",title:"More",active:false,ink:theme.ink) }
-                                    .frame(maxWidth:.infinity)
+                                    editorDockButton("crop", "Crop", "Crop photo") { beginEditorCrop(layer, day: day) }
+                                    editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
+                                    editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
+                                    editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day)
+                                    editorDockButton("photo.badge.plus", "Replace", "Replace photo") {
+                                        replacementID = layer.id; pickerDay = day; gallery = true
+                                    }
                                 }
-                            } else if slots >= 6 {
-                                editorSectionButton(.style, icon: "bold", label: "Style", day: day)
-                                editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
+                                if !isTyping { editorDirectActions(layer, day: day, page: page) }
+                            } else {
+                                editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
+                                editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
+                                editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
+                                editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
+                                editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                             }
-                        } else if layer.isSticker {
-                            editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
-                            editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
-                            editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
-                            if slots >= 5 {
-                                editorDockButton("plus.square.on.square", "Copy", "Duplicate") {
-                                    perform { let copy = try store.duplicateLayer(layer, day: day); selection = copy.id }
-                                }
-                            }
-                        } else {
-                            editorDockButton("crop", "Crop", "Crop photo") {
-                                beginEditorCrop(layer, day: day)
-                            }
-                            editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
-                            editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
-                            if slots >= 5 { editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day) }
                         }
-                        if inlineText != nil || typing {
-                            editorDockButton("checkmark", "Done", "Done editing text") {
-                                if commitEditorProposal(day), finishInline(day) { typing = false; editorSession.editorInspector = nil }
+                        .padding(.horizontal, 4)
+                    }
+                    .scrollIndicators(.hidden)
+                    .accessibilityIdentifier("editor-scroll-dock")
+                    .id(selected?.id)
+                    if isTyping, let layer = selected {
+                        editorDockButton("checkmark", "Done", "Done editing text") {
+                            if commitEditorProposal(day), finishInline(day) {
+                                typing = false; editorSession.editorInspector = nil
+                                selection = store.displayPage(day).items.contains(where: { $0.id == layer.id }) ? layer.id : nil
                             }
-                        } else {
-                            editorObjectMenu(layer, day: day, page: page)
-                                .frame(maxWidth: .infinity)
-                        }
-                    } else {
-                        editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
-                        editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
-                        editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
-                        if slots >= 5 {
-                            editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
-                            editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
-                        } else {
-                            Menu {
-                                Button("Paper") { editorSession.editorInspector = .paper }
-                                Button("Choose from stickers") { typing = false; palette = true }
-                            } label: { EditorV3DockGlyph(icon:"ellipsis",title:"More",active:false,ink:theme.ink) }
-                            .frame(maxWidth:.infinity)
                         }
                     }
             if !capture.selectingPlacement && inlineText == nil {
@@ -2657,7 +2648,7 @@ struct PersonalRoot: View {
 
     private func editorDockButton(_ icon: String, _ title: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { EditorV3DockGlyph(icon: icon, title: title, active: false, ink: theme.ink) }
-            .buttonStyle(.plain).frame(maxWidth: .infinity).accessibilityLabel(label)
+            .buttonStyle(.plain).frame(width: 58).frame(minHeight: 44).accessibilityLabel(label)
     }
     private func editorSectionButton(_ section: EditorV3Section, icon: String, label: String, day: String) -> some View {
         Button {
@@ -2668,81 +2659,69 @@ struct PersonalRoot: View {
                 editorSession.inspectorReveal = UUID()
             }
         } label: { EditorV3DockGlyph(icon: icon, title: label, active: editorSession.editorInspector == section, ink: theme.ink) }
-            .buttonStyle(.plain).frame(maxWidth: .infinity)
+            .buttonStyle(.plain).frame(width: 58).frame(minHeight: 44)
             .accessibilityLabel(section == .paper ? "Paper finish" : label)
             .accessibilityAddTraits(editorSession.editorInspector == section ? .isSelected : [])
             .accessibilityIdentifier("editor-tool-" + section.rawValue)
     }
 
-    private func editorObjectMenu(_ layer: PersonalLayer, day: String, page: PersonalPage) -> some View {
-        Menu {
-                    if layer.isSticker {
-                        Button("Copy style") { copiedStickerStyle = layer }
-                        if let style = copiedStickerStyle {
-                            Button("Paste style") { _ = commitEditorStyle(layer.applyingStickerAppearance(style), day: day) }
-                                .disabled(layer.locked == true)
-                        }
-                        Button("Rotate sticker") { var next = layer; next.angle = (next.angle + 15).truncatingRemainder(dividingBy: 360); _ = commitEditorStyle(next, day: day) }
-                    }
-                    if layer.isText {
-                        Button("Style options") { editorSession.editorInspector = .style; editorSession.inspectorReveal = UUID() }
-                        Button("Layout options") { editorSession.editorInspector = .layout; editorSession.inspectorReveal = UUID() }
-                        Button("Fit text") { var next = layer; next.autoTextWidth = true; commitEditorStyle(layer.anchoredLayout(next), day: day) }
-                    }
-                    if layer.isPhoto {
-                        Button("Adjust photo") { editorSession.editorInspector = .adjust; editorSession.inspectorReveal = UUID() }
-                        Button("Replace photo") { replacementID = layer.id; pickerDay = day; gallery = true }
-                    }
-                    Button("Precise transform and advanced style") {
-                        editorSession.editorInspector = nil
-                        if layer.isSticker { stickerStyle = true }
-                        else { objectStyleDetent = .large; objectStyle = true }
-                    }
-                    Button("Deselect") { selection = nil }
-                    Button("Remove placement", role: .destructive) {
-                        let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
-                        perform { try store.remove(layer.id, day: day); selection = nil; show("Removed.", undo: { try store.restoreRemovedLayer(layer, day: day, index: index) }) }
-                    }
-                    Button("Duplicate") {
-                        perform {
-                            let copy = try store.duplicateLayer(layer, day: day)
-                            selection = copy.id
-                            show("Duplicated.", undo: { try store.remove(copy.id, day: day) })
-                        }
-                    }
-                    Section("Arrange") {
-                        Button("Layers") {
-                            if commitEditorProposal(day) { editorSession.editorInspector = .layers; editorSession.inspectorReveal = UUID() }
-                        }
-                        let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
-                        ForEach([("Bring forward", "chevron.up", 1),
-                                 ("Send backward", "chevron.down", -1),
-                                 ("Bring to front", "chevron.up.2", page.items.count),
-                                 ("Send to back", "chevron.down.2", -page.items.count)], id: \.0) { action in
-                            Button {
-                                perform {
-                                    try store.arrangeLayer(layer.id, day: day, offset: action.2)
-                                    show("Order updated.", undo: { try store.replaceItems(page.items, day: day) })
-                                }
-                            } label: { Label(action.0, systemImage: action.1) }
-                            .disabled(action.2 > 0 ? index == page.items.count - 1 : index == 0)
-                        }
-                    }
-                    Button(layer.locked == true ? "Unlock" : "Lock") {
-                        var revised = layer; revised.locked = !(layer.locked ?? false)
-                        changeSticker(revised, previous: layer, day: day)
-                    }
-                    if layer.isSticker { Button("Use in calendar") { perform { try store.representative(day, id: layer.id) } } }
-                    if let source = layer.isPhoto ? layer.sticker : layer.sourcePhoto {
-                        Button("Open original photo") {
-                            if let data = store.bytes(source) { openPhoto(data, day: day) }
-                        }
-                    }
-                    Button("Copy to another day") { transferMoving = false; transferDate = .now; transferOpen = true }
-                    Button("Move to another day") { transferMoving = true; transferDate = .now; transferOpen = true }
-                } label: { EditorV3DockGlyph(icon: "ellipsis", title: "More", active: false, ink: theme.ink) }
-                .accessibilityLabel("More sticker actions")
+    private func editorDuplicateButton(_ layer: PersonalLayer, day: String) -> some View {
+        editorDockButton("plus.square.on.square", "Copy", "Duplicate") {
+            perform {
+                let copy = try store.duplicateLayer(layer, day: day)
+                selection = copy.id
+                show("Duplicated.", undo: { try store.remove(copy.id, day: day) })
+            }
+        }
+    }
 
+    @ViewBuilder private func editorDirectActions(_ layer: PersonalLayer, day: String, page: PersonalPage) -> some View {
+        editorSectionButton(.layers, icon: "square.3.layers.3d", label: "Arrange", day: day)
+        if !layer.isSticker { editorDuplicateButton(layer, day: day) }
+        if layer.locked != true {
+            editorDockButton("lock", "Lock", "Lock") {
+                var next = layer; next.locked = true; _ = commitEditorStyle(next, day: day)
+            }
+            editorDockButton("slider.horizontal.3", "Precision", "Precise transform and advanced style") {
+                editorSession.editorInspector = nil
+                if layer.isSticker { stickerStyle = true }
+                else { objectStyleDetent = .large; objectStyle = true }
+            }
+            if layer.isSticker {
+                editorDockButton("rotate.right", "Rotate", "Rotate sticker") {
+                    var next = layer; next.angle = (next.angle + 15).truncatingRemainder(dividingBy: 360)
+                    _ = commitEditorStyle(next, day: day)
+                }
+                editorDockButton("paintbrush", "Copy style", "Copy style") { copiedStickerStyle = layer }
+                if let style = copiedStickerStyle {
+                    editorDockButton("paintbrush.pointed", "Paste style", "Paste style") {
+                        _ = commitEditorStyle(layer.applyingStickerAppearance(style), day: day)
+                    }
+                }
+                editorDockButton("calendar", "Calendar", "Use in calendar") {
+                    perform { try store.representative(day, id: layer.id) }
+                }
+            }
+        }
+        if let source = layer.isPhoto ? layer.sticker : layer.sourcePhoto {
+            editorDockButton("photo", "Original", "Open original photo") {
+                if let data = store.bytes(source) { openPhoto(data, day: day) }
+            }
+        }
+        editorDockButton("arrow.right", "Move", "Move to another day") {
+            transferMoving = true; transferDate = .now; transferOpen = true
+        }
+        editorDockButton("calendar.badge.plus", "Copy day", "Copy to another day") {
+            transferMoving = false; transferDate = .now; transferOpen = true
+        }
+        editorDockButton("xmark.circle", "Deselect", "Deselect") { selection = nil; editorSession.editorInspector = nil }
+        editorDockButton("trash", "Delete", "Remove placement") {
+            let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
+            perform {
+                try store.remove(layer.id, day: day); selection = nil; editorSession.editorInspector = nil
+                show("Removed.", undo: { try store.restoreRemovedLayer(layer, day: day, index: index) })
+            }
+        }
     }
 
     private func closeEditorInspector(_ day: String) {

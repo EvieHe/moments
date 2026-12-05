@@ -30,10 +30,10 @@ P1: 编辑工具打开最小滚动露出选中物件，不自动居中/重排；
 |---|---|---|---|
 | V31-01 | 自由八点/稳定源映射/焦点缩放/取消、原图摘要、旋转/遮罩/读编导出/重启 | 多指/跟手 | N |
 | V31-02 | 同素材六款对照、旧 frame 迁移、shape 兼容、导出 | 质感确认 | N |
-| V31-03 | 首条/独立文字同框拖动、输入/选择/宽度/undo/草稿/键盘 | 输入触摸及移动 | N |
-| V31-04 | 实际 UIFont 列表、glyph、缺失回退、色板、一次撤销、读编导出 | 字体显示/色板 | N |
+| V31-03 | 首条/独立文字同框拖动、输入/选择/宽度/undo/草稿/键盘 | 输入触摸及移动 | P |
+| V31-04 | 实际 UIFont 列表、glyph、缺失回退、色板、一次撤销、读编导出 | 字体显示/色板 | P |
 | V31-05 | 真实 alpha 路径、线型/gap/width/色、缓存、透明孔及实例隔离 | 滑杆流畅 | N |
-| V31-06 | 所有旧工具可达、横滑、四宽度、source/键盘、UI 测试 | 手感 | N |
+| V31-06 | 所有旧工具可达、横滑、四宽度、source/键盘、UI 测试 | 手感 | P |
 | V31-07 | 每种装饰参数、尺寸独立、层级/存储/备份/undo/导出 | 手柄体验 | N |
 | V31-08 | 选中/对齐/视口/命中/默认样式回归，P2 不算本轮完成项 | 操作质感 | N |
 
@@ -41,3 +41,7 @@ P1: 编辑工具打开最小滚动露出选中物件，不自动居中/重排；
 
 ## 实施约束与设计冻结（用户确认 2026-12-05）
 以 V31-01–08 的全部交互、视觉、参数和验证描述为交付合同；不允许以固定比例代替自由八点裁剪、以另一文字框代替原位编辑、以更多菜单代替横滑工具栏、以矩形假描边代替 alpha 路径、以位图代替原生参数化装饰。六个相框是候选视觉方向，必须同一真实照片对照并验证明显差异，旧相框兼容。英文 UI 与中文字体覆盖并存。实现前补齐涉及的对象模型/渲染/手势/存储迁移技术方案；每个变更关联 V31 ID 与既有主台账 ID。新增设计偏差需记录理由、对照原型与用户决定；普通缺陷自主修复。验收不能以新增按钮、静态 demo、仅几何测试代替原生 UI 和实际持久化/导出回归。V31-08 的 P2 候选非本轮必交付。原图连续取贴、source thumbnail、已有数据与相邻路径必须回归。
+
+
+### Implementation slice 1 — V31-03/04/06/08
+F04/F09/C09/C12/V03: persisted primary text uses shared paper-object interaction when not typing; dashed text selection and input border; stable tap selection. Horizontal dock uses fixed-width tools, fixed Done/source, direct low-frequency actions replacing More in V3 dock; existing precision path preserved; UI test routes adapted. Optional device PostScript font field, common resolver and metrics, searchable device list with Chinese glyph check/recent; old fonts and archives preserved. Color picker still existing, decoration not yet added. Native tests and visual checks NOT executed; first-note typing/gesture, accessibility/keyboard, old UI tests, font fallback, scrolling behavior remain open. V31-01/02/05/07 not implemented in this slice. V31-08 partial selection change only.

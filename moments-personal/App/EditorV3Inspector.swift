@@ -70,7 +70,7 @@ struct EditorV3TextInputStyle: ViewModifier {
             .background(showArtwork ? Color.clear : layer.textBackground?.color ?? .clear)
             .overlay {
                 if active {
-                    RoundedRectangle(cornerRadius:2).strokeBorder(ink.opacity(0.6),lineWidth:0.8)
+                    RoundedRectangle(cornerRadius:2).strokeBorder(ink.opacity(0.72),style:StrokeStyle(lineWidth:0.85,dash:[4,3]))
                         .allowsHitTesting(false)
                 }
             }
@@ -131,6 +131,10 @@ struct EditorV3Inspector: View {
     let preview: (PersonalLayer) -> Void
     let finish: () -> Bool
     @State private var subtab = 0
+    @State private var fontSearch = ""
+    @State private var fontFilter = "Chinese"
+    @State private var showDeviceFonts = false
+    @AppStorage("moments.editor.recent-fonts") private var recentFontData = Data()
     @State private var sliderTracking = false
     @State private var pendingShape: JournalPhotoShape?
     @State private var customColor: Color = .white
@@ -238,16 +242,22 @@ struct EditorV3Inspector: View {
             case .font:
                 HStack(spacing: 3) {
                     ForEach(NoteTypeface.allCases,id: \.self) { face in
-                        Button { set { $0.typeface = face } } label: {
+                        Button { set { $0.typeface = face; $0.fontPostScriptName = nil } } label: {
                             VStack(spacing: 1) {
                                 Text("Aa").font(Font(JournalTextMetrics.font(size:22,typeface:face,bold:false)))
                                 Text(face.rawValue).font(.system(size:9)).lineLimit(1).minimumScaleFactor(0.7)
                             }.frame(maxWidth:.infinity,minHeight:44)
-                                .background((layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
+                                .background(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
                         }.buttonStyle(.plain).accessibilityLabel(face.rawValue)
-                            .accessibilityAddTraits((layer.typeface ?? .system) == face ? .isSelected : [])
+                            .accessibilityAddTraits(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? .isSelected : [])
                     }
                 }
+                Button { showDeviceFonts = true } label: {
+                    HStack {
+                        Text(layer.fontPostScriptName ?? "Device fonts · 中文字体").lineLimit(1)
+                        Spacer(); Image(systemName: "chevron.right")
+                    }.font(.caption).frame(minHeight:44)
+                }.buttonStyle(.plain).accessibilityIdentifier("editor-device-fonts")
                 HStack {
                     Button { set { $0.fontSize = max(11,layer.noteSize-1) } } label: { Image(systemName:"minus").frame(width:44,height:44) }
                     Spacer()
@@ -255,10 +265,10 @@ struct EditorV3Inspector: View {
                     Spacer()
                     Button { set { $0.fontSize = min(36,layer.noteSize+1) } } label: { Image(systemName:"plus").frame(width:44,height:44) }
                     Menu {
-                        Button("Title") { set { $0.typeface = .serif; $0.fontSize = 28; $0.bold = true; $0.italic = false } }
-                        Button("Body") { set { $0.typeface = .system; $0.fontSize = 16; $0.bold = false; $0.italic = false } }
-                        Button("Caption") { set { $0.typeface = .system; $0.fontSize = 12; $0.bold = false; $0.italic = false } }
-                        Button("Handwritten") { set { $0.typeface = .handwritten; $0.fontSize = 20; $0.bold = false; $0.italic = false } }
+                        Button("Title") { set { $0.typeface = .serif; $0.fontPostScriptName = nil; $0.fontSize = 28; $0.bold = true; $0.italic = false } }
+                        Button("Body") { set { $0.typeface = .system; $0.fontPostScriptName = nil; $0.fontSize = 16; $0.bold = false; $0.italic = false } }
+                        Button("Caption") { set { $0.typeface = .system; $0.fontPostScriptName = nil; $0.fontSize = 12; $0.bold = false; $0.italic = false } }
+                        Button("Handwritten") { set { $0.typeface = .handwritten; $0.fontPostScriptName = nil; $0.fontSize = 20; $0.bold = false; $0.italic = false } }
                     } label: { Text("Preset").font(.caption).frame(minWidth:44,minHeight:44) }
                     .accessibilityLabel("Text preset")
                     chip("B",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
@@ -383,6 +393,7 @@ struct EditorV3Inspector: View {
             case .paper, .layers: EmptyView()
             }
         }
+        .sheet(isPresented:$showDeviceFonts) { deviceFontPicker }
         .sheet(isPresented:$customColorOpen,onDismiss:{ customColorAction = nil }) {
             VStack(spacing:12) {
                 HStack {
@@ -407,4 +418,40 @@ struct EditorV3Inspector: View {
             Button("Cancel",role:.cancel) { pendingShape=nil }
         } message: { Text("Polaroid frames need a rectangular photo.") }
     }
+    private var recentFonts: [String] { (try? JSONDecoder().decode([String].self, from: recentFontData)) ?? [] }
+    private var deviceFontPicker: some View {
+        NavigationStack {
+            VStack(spacing:8) {
+                Picker("Fonts", selection:$fontFilter) {
+                    ForEach(["Chinese","All","Recent"],id:\.self) { Text($0).tag($0) }
+                }.pickerStyle(.segmented).padding(.horizontal)
+                let names = fontFilter == "Recent" ? recentFonts :
+                    JournalDeviceFonts.names.filter { fontFilter != "Chinese" || JournalDeviceFonts.chinese.contains($0) }
+                let filtered = names.filter { fontSearch.isEmpty || $0.localizedCaseInsensitiveContains(fontSearch) }
+                List(filtered,id:\.self) { name in
+                    Button {
+                        set { $0.fontPostScriptName = name }
+                        let recent = Array(([name] + recentFonts.filter { $0 != name }).prefix(16))
+                        recentFontData = (try? JSONEncoder().encode(recent)) ?? Data()
+                        showDeviceFonts = false
+                    } label: {
+                        HStack {
+                            VStack(alignment:.leading,spacing:3) {
+                                Text(JournalDeviceFonts.chinese.contains(name) ? "时光手帐 Aa" : "Little moments Aa")
+                                    .font(.custom(name,size:23))
+                                Text(name).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if name == layer.fontPostScriptName { Image(systemName:"checkmark") }
+                        }.frame(minHeight:44)
+                    }.buttonStyle(.plain)
+                }.listStyle(.plain)
+            }
+            .searchable(text:$fontSearch,prompt:"Find font")
+            .navigationTitle("Fonts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { showDeviceFonts = false } } }
+        }.presentationDetents([.large])
+    }
+
 }

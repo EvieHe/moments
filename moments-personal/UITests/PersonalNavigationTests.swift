@@ -12,6 +12,22 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    private func tapEditorTool(_ app: XCUIApplication, _ label: String) {
+        let button = app.buttons[label].firstMatch
+        let dock = app.scrollViews["editor-scroll-dock"].firstMatch
+        for _ in 0..<12 {
+            if button.isHittable { button.tap(); return }
+            dock.swipeLeft()
+        }
+        for _ in 0..<12 {
+            if button.isHittable { button.tap(); return }
+            dock.swipeRight()
+        }
+        XCTAssertTrue(button.isHittable, "Tool must remain reachable: \(label)")
+        if button.isHittable { button.tap() }
+    }
+
+    @MainActor
     func testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch() throws {
         continueAfterFailure = false
         let run = UUID().uuidString
@@ -365,9 +381,8 @@ final class PersonalNavigationTests: XCTestCase {
         let placed = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch
         XCTAssertTrue(placed.waitForExistence(timeout: 5))
         placed.tap()
-        app.buttons["More sticker actions"].tap()
-        app.buttons["Rotate sticker"].tap()
-        app.buttons["Outline"].tap()
+        tapEditorTool(app, "Rotate sticker")
+        tapEditorTool(app, "Outline")
         let originalEdge = app.buttons["editor-sample-Original"]
         XCTAssertTrue(originalEdge.waitForExistence(timeout: 5))
         originalEdge.tap()
@@ -389,8 +404,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertTrue(placed.exists)
         placed.tap()
-        app.buttons["More sticker actions"].tap()
-        app.buttons["Remove placement"].tap()
+        tapEditorTool(app, "Remove placement")
         XCTAssertFalse(placed.exists)
     }
 
@@ -600,21 +614,18 @@ final class PersonalNavigationTests: XCTestCase {
         sticker.tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch.exists)
-        app.buttons["More sticker actions"].tap()
-        app.buttons["Precise transform and advanced style"].tap()
+        tapEditorTool(app, "Precise transform and advanced style")
         XCTAssertTrue(app.buttons["edge-Cream"].waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Sticker-style")
         if !app.buttons["edge-Cream"].isHittable { app.swipeUp() }
         app.buttons["edge-Cream"].tap()
         app.buttons["Cancel"].tap()
-        app.buttons["More sticker actions"].tap()
-        app.buttons["Precise transform and advanced style"].tap()
+        tapEditorTool(app, "Precise transform and advanced style")
         XCTAssertTrue(app.buttons["edge-White"].isSelected)
         app.buttons["edge-Cream"].tap()
         app.buttons["Apply"].tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout: 5))
-        app.buttons["More sticker actions"].tap()
-        app.buttons["Deselect"].tap()
+        tapEditorTool(app, "Deselect")
         XCTAssertTrue(app.buttons["Choose from stickers"].isHittable)
     }
 
@@ -902,8 +913,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(placed.waitForExistence(timeout: 5)); placed.tap()
         XCTAssertTrue(app.buttons["Shape"].waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Editor-photo-selected")
-        app.buttons["More sticker actions"].tap()
-        app.buttons["Precise transform and advanced style"].tap()
+        tapEditorTool(app, "Precise transform and advanced style")
         XCTAssertTrue(app.descendants(matching: .any)["object-style-preview"].firstMatch.waitForExistence(timeout: 5))
         let crop = app.sliders["Crop width"]
         XCTAssertTrue(crop.waitForExistence(timeout: 5))
@@ -912,8 +922,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertNotEqual(crop.value as? String, "100%", "The proposed crop must actually change")
         captureScreenshot(app, name: "Photo-style")
         app.buttons["Cancel"].tap()
-        app.buttons["More sticker actions"].tap()
-        app.buttons["Precise transform and advanced style"].tap()
+        tapEditorTool(app, "Precise transform and advanced style")
         XCTAssertTrue(crop.waitForExistence(timeout: 5))
         XCTAssertEqual(crop.value as? String, "100%", "Cancel must restore full crop width")
         app.buttons["Cancel"].tap()
