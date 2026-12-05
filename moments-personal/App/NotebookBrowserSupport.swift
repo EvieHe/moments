@@ -1,11 +1,8 @@
 import SwiftUI
 
-enum NotebookDensity {
-    static func next(_ current: Int, magnification: CGFloat) -> Int {
-        if magnification < 0.82 { return min(4, current + 1) }
-        if magnification > 1.20 { return max(1, current - 1) }
-        return current
-    }
+struct NotebookThumbnailFrames: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue(), uniquingKeysWith: { _, latest in latest }) }
 }
 
 @MainActor

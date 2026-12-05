@@ -446,7 +446,7 @@ struct PersonalPage: Codable, Equatable {
 struct PersonalSticker: Identifiable, Codable, Equatable {
     var id: String
     let sourcePhoto: String?
-    let day: String
+    var day: String
     let created: Date
     var name: String?
     var lastUsed: Date?
@@ -835,6 +835,39 @@ final class PersonalStore: ObservableObject {
             }
         }
         return key
+    }
+
+    func moveBookPage(_ key: String, to id: UUID) throws -> String {
+        guard pendingPlacement == nil, !stagingPlacement, canOpen(key),
+              case .notebook(let sourceID, let pageID)? = PageRef(key: key),
+              sourceID != id, books.contains(where: { $0.id == id })
+        else { throw PersonalStorageError.invalid }
+        let target = PageRef.notebook(bookID: id, pageID: pageID).key
+        try write(record: false) {
+            guard let sourceIndex = $0.books?.firstIndex(where: { $0.id == sourceID }),
+                  let targetIndex = $0.books?.firstIndex(where: { $0.id == id }),
+                  $0.pages[target] == nil, $0.deletedPages?[target] == nil
+            else { throw PersonalStorageError.invalid }
+            let page = Self.openPage(key, in: $0)
+            $0.books?[sourceIndex].pageOrder.removeAll { $0 == pageID }
+            if $0.books?[sourceIndex].lastPage == pageID { $0.books?[sourceIndex].lastPage = nil }
+            $0.books?[sourceIndex].updated = .now
+            $0.books?[targetIndex].pageOrder.append(pageID)
+            $0.books?[targetIndex].lastPage = pageID
+            $0.books?[targetIndex].updated = .now
+            $0.pages[key] = nil
+            $0.drafts[key] = nil
+            $0.draftFinishes?[key] = nil
+            $0.pages[target] = page
+            if let name = $0.pageNames?[key] {
+                $0.pageNames?[key] = nil
+                $0.pageNames?[target] = name
+            }
+            for sticker in Array($0.stickers.keys) where $0.stickers[sticker]?.day == key {
+                $0.stickers[sticker]?.day = target
+            }
+        }
+        return target
     }
 
     func renameBook(_ id: UUID, name: String) throws {
@@ -1408,6 +1441,9 @@ final class PersonalStore: ObservableObject {
             } else {
                 guard !PageRef.isCustom(target), !Self.openPage(target, in: $0).hasContent else { throw PersonalStorageError.invalid }
                 try Self.save(page, day: target, in: &$0)
+                if target != day, let name = $0.pageNames?[day] {
+                    $0.pageNames?[day] = nil; $0.pageNames?[target] = name
+                }
             }
             $0.deletedPages?[day] = nil
         }

@@ -63,6 +63,40 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertThrowsError(try restored.draft("Invalid", day: PageRef.notebook(bookID: UUID(), pageID: UUID()).key))
     }
 
+    func testWholePageMovePreservesIdentityMediaAndSourceOrigin() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let key = try store.createBook(name: "First", finish: .rough)
+        let other = try store.createBook(name: "Second", finish: .fine)
+        guard case .custom(let id) = store.bookRef(other) else { return XCTFail("Expected book") }
+        let placement = try store.place(png(.brown), original: png(.white), day: key, at: .center)
+        try store.renamePage(key, name: "Favorite")
+        let original = store.displayPage(key)
+        let moved = try store.moveBookPage(key, to: id)
+        XCTAssertFalse(store.canOpen(key))
+        XCTAssertTrue(store.canOpen(moved))
+        XCTAssertEqual(store.pageLabel(moved), "Favorite")
+        XCTAssertEqual(store.displayPage(moved), original)
+        XCTAssertEqual(store.notebook.stickers[placement.layer.sticker]?.day, moved)
+        XCTAssertEqual(store.pageKeys(.custom(id)), [other, moved])
+        try PersonalStore.validateNotebook(store.notebook)
+        XCTAssertNil(PersonalStore(root: root).openingError)
+    }
+
+    func testNotebookDensityClampsAndChoosesVisiblePinchFocus() {
+        XCTAssertEqual(NotebookDensity.next(1, magnification: 1.5), 1)
+        XCTAssertEqual(NotebookDensity.next(2, magnification: 0.7), 3)
+        XCTAssertEqual(NotebookDensity.next(4, magnification: 0.6), 4)
+        XCTAssertEqual(NotebookDensity.next(3, magnification: 1.3), 2)
+        XCTAssertEqual(NotebookDensity.next(3, magnification: 1.0), 3)
+        let frames = ["a": CGRect(x: 0, y: 0, width: 90, height: 120),
+                      "b": CGRect(x: 100, y: 0, width: 90, height: 120),
+                      "offscreen": CGRect(x: 0, y: 500, width: 90, height: 120)]
+        XCTAssertEqual(NotebookDensity.focalKey(frames, point: CGPoint(x: 150, y: 50),
+                                                viewport: CGRect(x: 0, y: 0, width: 200, height: 300)), "b")
+    }
+
     func testCustomBlankPageAndPendingPlacementSurviveRestart() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

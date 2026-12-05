@@ -77,6 +77,8 @@ struct PersonalRoot: View {
     @State private var targetBookID: UUID?
     @State private var transferBookPage: String?
     @State private var copyPageKey: String?
+    @State private var movingWholePage = false
+    @State private var notebookThumbnailFrames: [String: CGRect] = [:]
     @State private var collectionID: UUID?
     @State private var trayCollectionID: UUID?
     @State private var collectionName = ""
@@ -1166,6 +1168,7 @@ struct PersonalRoot: View {
 
     private var bookPages: some View {
         GeometryReader { geometry in
+            Group {
             if bookDensity == 1 {
                 let size = JournalBrowseContent.coverSize(geometry.size)
                 ScrollView(.horizontal) {
@@ -1194,14 +1197,28 @@ struct PersonalRoot: View {
                                 }
                             }.buttonStyle(.plain).contextMenu { pageActions(key) }.id(key)
                                 .accessibilityIdentifier("notebook-grid-" + key)
+                                .background { GeometryReader { item in
+                                    Color.clear.preference(key: NotebookThumbnailFrames.self,
+                                                           value: [key: item.frame(in: .named("notebookViewport"))])
+                                } }
                         }
                     }.scrollTargetLayout().padding(.horizontal, 15).padding(.vertical, 6)
                 }.scrollPosition(id: $currentCover).scrollIndicators(.hidden)
             }
-        }.simultaneousGesture(MagnifyGesture().onEnded { value in
-            let next = NotebookDensity.next(bookDensity, magnification: value.magnification)
-            if next != bookDensity { withAnimation(JournalMotion.local(reduced: reduceMotion)) { bookDensity = next } }
-        })
+            }
+            .coordinateSpace(name: "notebookViewport")
+            .onPreferenceChange(NotebookThumbnailFrames.self) { notebookThumbnailFrames = $0 }
+            .simultaneousGesture(MagnifyGesture().onEnded { value in
+                let next = NotebookDensity.next(bookDensity, magnification: value.magnification)
+                guard next != bookDensity else { return }
+                let point = CGPoint(x: value.startAnchor.x * geometry.size.width, y: value.startAnchor.y * geometry.size.height)
+                let viewport = CGRect(origin: .zero, size: geometry.size)
+                if bookDensity > 1, let key = NotebookDensity.focalKey(notebookThumbnailFrames, point: point, viewport: viewport), bookKeys.contains(key) {
+                    currentCover = key
+                }
+                withAnimation(JournalMotion.local(reduced: reduceMotion)) { bookDensity = next }
+            })
+        }
     }
 
     @ViewBuilder private func pageActions(_ key: String) -> some View {
@@ -1213,7 +1230,10 @@ struct PersonalRoot: View {
             Button("Move earlier") { perform { try store.reorderPage(key, delta: -1) } }
             Button("Move later") { perform { try store.reorderPage(key, delta: 1) } }
         }
-        if !store.books.isEmpty { Button("Copy to notebook") { copyPageKey = key } }
+        if !store.books.isEmpty { Button("Copy to notebook") { movingWholePage = false; copyPageKey = key } }
+        if PageRef.isCustom(key), store.books.contains(where: { NotebookRef.custom($0.id) != store.bookRef(key) }) {
+            Button("Move to notebook") { movingWholePage = true; copyPageKey = key }
+        }
         Button("Delete page", role: .destructive) { deleteDay = key }
     }
 
@@ -1256,15 +1276,18 @@ struct PersonalRoot: View {
 
     private var copyPageSheet: some View {
         NavigationStack {
-            List(store.books) { book in
+            List(store.books.filter { book in !movingWholePage || copyPageKey.map { store.bookRef($0) != .custom(book.id) } == true }) { book in
                 Button(book.name) {
                     guard let key = copyPageKey else { return }
                     perform {
-                        _ = try store.appendBookPage(.custom(book.id), copying: key)
-                        copyPageKey = nil; show("Page copied.")
+                        if movingWholePage {
+                            _ = try store.moveBookPage(key, to: book.id)
+                            currentCover = bookKeys.first
+                        } else { _ = try store.appendBookPage(.custom(book.id), copying: key) }
+                        copyPageKey = nil; show(movingWholePage ? "Page moved." : "Page copied.")
                     }
                 }
-            }.navigationTitle("Copy to notebook")
+            }.navigationTitle(movingWholePage ? "Move to notebook" : "Copy to notebook")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { copyPageKey = nil } } }
         }.presentationDetents([.medium, .large])
     }
