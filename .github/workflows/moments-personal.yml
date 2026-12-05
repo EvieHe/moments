@@ -82,7 +82,20 @@ jobs:
           fi
           xcodebuild -version > "$RUNNER_TEMP/ci-inputs/xcode-version.txt"
           uname -m > "$RUNNER_TEMP/ci-inputs/architecture.txt"
-      - name: Build app and both test bundles without booting a simulator
+      - name: Start focus simulator while native build proceeds
+        if: steps.plan.outputs.mode == 'focus'
+        run: |
+          set -euo pipefail
+          RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
+          DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone (16|17)$"))][-1].identifier')"
+          if [[ -z "$DEVICE" || "$DEVICE" == null ]]; then
+            DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | startswith("iPhone"))][-1].identifier')"
+          fi
+          [[ -n "$RUNTIME" && "$RUNTIME" != null && -n "$DEVICE" && "$DEVICE" != null ]]
+          UDID="$(xcrun simctl create MomentsPersonal-CI "$DEVICE" "$RUNTIME")"
+          echo "MOMENTS_CI_UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+      - name: Build app and both test bundles
         run: |
           set -euo pipefail
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
@@ -103,7 +116,7 @@ jobs:
           ditto -c -k --keepParent "$PRODUCTS/Debug-iphonesimulator/MomentsPersonal.app" \
             "$RUNNER_TEMP/MomentsPersonal-simulator.zip"
       - name: Upload shared test inputs
-        if: steps.plan.outputs.mode != 'build'
+        if: steps.plan.outputs.mode == 'full'
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-test-products
@@ -119,6 +132,32 @@ jobs:
           compression-level: 0
           retention-days: 2
           if-no-files-found: error
+      - name: Run selected regression on build runner
+        if: steps.plan.outputs.mode == 'focus'
+        run: bash scripts/ci-run-focus.sh
+      - name: Attach focus log
+        if: always() && !cancelled() && steps.plan.outputs.mode == 'focus'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-focused-log
+          path: ${{ runner.temp }}/MomentsPersonal-focused.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Attach focus results
+        if: always() && !cancelled() && steps.plan.outputs.mode == 'focus'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-focused-xcresult
+          path: ${{ runner.temp }}/MomentsPersonal-focused.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Clean focus simulator
+        if: always() && steps.plan.outputs.mode == 'focus'
+        run: |
+          if [[ -n "${MOMENTS_CI_UDID:-}" ]]; then
+            xcrun simctl shutdown "$MOMENTS_CI_UDID" || true
+            xcrun simctl delete "$MOMENTS_CI_UDID" || true
+          fi
       - name: Attach build log
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
@@ -131,7 +170,7 @@ jobs:
   tests:
     name: Test (${{ matrix.suite }})
     needs: build
-    if: needs.build.outputs.mode != 'build'
+    if: needs.build.outputs.mode == 'full'
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:

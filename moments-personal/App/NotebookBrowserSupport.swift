@@ -39,8 +39,9 @@ struct NotebookJumpView: View {
                             Text(labels[key] ?? "Page").lineLimit(2)
                             Spacer()
                             if key == current { MomentIcon("checkmark", size: 15) }
-                        }.frame(minHeight: 44)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                        .accessibilityIdentifier("notebook-jump-" + key)
                 }
             }.searchable(text: $query, prompt: "Page name or number")
                 .navigationTitle("Pages").navigationBarTitleDisplayMode(.inline)

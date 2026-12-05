@@ -115,6 +115,12 @@ def main():
         shards, loads = partition(selected, min(SHARDS, len(selected)))
         Path(sys.argv[3]).write_text(json.dumps(shards, indent=2) + "\n", encoding="utf-8")
         print(f"FOCUSED ONLY: {len(selected)}/{len(all_tests)} UI methods, sizes {list(map(len, shards))}, estimated seconds {loads}")
+    elif command == "list-focus":
+        for shard in read_plan(sys.argv[2]):
+            for test in shard:
+                print(test)
+    elif command == "verify-focus":
+        verify([test for shard in read_plan(sys.argv[2]) for test in shard], Path(sys.argv[3]).read_text(encoding="utf-8", errors="replace"), UI_TARGET)
     elif command == "list":
         for test in read_plan(sys.argv[2])[int(sys.argv[3])]:
             print(test)

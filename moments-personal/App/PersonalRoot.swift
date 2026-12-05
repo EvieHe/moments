@@ -64,6 +64,7 @@ struct PersonalRoot: View {
     @State private var bookFocusRequest: NotebookFocusRequest?
     @GestureState private var bookPinchFeedback = NotebookPinchFeedback()
     @State private var bookJump = false
+    @State private var pendingBookJump: String?
     @State private var bookCreation = false
     @State private var newBookName = ""
     @State private var newBookFinish: PaperFinish = .fine
@@ -568,7 +569,12 @@ struct PersonalRoot: View {
 
     private var notebookPresentation: some View {
         AnyView(photoPresentation)
-        .sheet(isPresented: $bookJump) { bookJumpSheet }
+        .sheet(isPresented: $bookJump, onDismiss: {
+            if let key = pendingBookJump {
+                pendingBookJump = nil
+                changeBookDensity(1, focus: key)
+            }
+        }) { bookJumpSheet }
         .sheet(isPresented: Binding(get: { copyPageKey != nil }, set: { if !$0 { copyPageKey = nil } })) { copyPageSheet }
         .alert("Rename notebook", isPresented: $bookRename) {
             TextField("Notebook name", text: $notebookRenameValue)
@@ -960,22 +966,38 @@ struct PersonalRoot: View {
         .background(target ? Color.clear : Color.white, in: RoundedRectangle(cornerRadius: 22))
     }
 
+    private func requestNewNotebook() {
+        newBookName = ""
+        newBookFinish = store.notebook.defaultFinish ?? .fine
+        bookCreation = true
+    }
+
     private var notebookBanners: some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            Text("Notebooks").font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(browseInk).padding(.horizontal, 6).padding(.bottom, 2)
+            HStack(spacing: 8) {
+                Text("Notebooks").font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(browseInk)
+                Spacer()
+                Button(action: requestNewNotebook) {
+                    MomentIcon("plus", size: 20)
+                        .foregroundStyle(browseInk)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New notebook")
+                .accessibilityIdentifier("notebook-create")
+            }.padding(.horizontal, 6)
             ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) { ref in
                 notebookBanner(ref)
             }
-            Button {
-                newBookName = ""; newBookFinish = store.notebook.defaultFinish ?? .fine; bookCreation = true
-            } label: {
+            Button(action: requestNewNotebook) {
                 VStack(spacing: 5) {
                     MomentIcon("plus", size: 23)
                     Text("New notebook").font(.system(size: 13, weight: .medium))
                 }.foregroundStyle(browseInk.opacity(0.76))
                     .frame(maxWidth: .infinity, minHeight: 64).contentShape(Rectangle())
-            }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityIdentifier("notebook-create")
+            }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityIdentifier("notebook-create-footer")
                 .padding(.bottom, 32)
         }
     }
@@ -1416,7 +1438,8 @@ struct PersonalRoot: View {
 
     private var bookJumpSheet: some View {
         NotebookJumpView(store: store, keys: bookKeys, current: currentCover) { key in
-            changeBookDensity(1, focus: key); bookJump = false
+            pendingBookJump = key
+            bookJump = false
         }.presentationDetents([.medium, .large])
     }
 

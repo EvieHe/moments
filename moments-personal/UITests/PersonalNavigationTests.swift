@@ -278,6 +278,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("A quiet afternoon")
+        let delivered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "A quiet afternoon"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [delivered], timeout: 8), .completed)
         XCTAssertEqual(field.value as? String, "A quiet afternoon", "The inline field must retain every typed character")
         first.buttons["journal-done"].tap()
         XCTAssertTrue(first.staticTexts["A quiet afternoon"].firstMatch.exists)
@@ -833,7 +835,11 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["write-today"].tap()
         let field = app.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap(); field.typeText("Paper test")
+        tapEditorTool(app, "Write text")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "Write text must focus the keyboard")
+        field.typeText("Paper test")
+        let delivered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Paper test"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [delivered], timeout: 8), .completed)
         app.buttons["journal-done"].tap()
         app.buttons["Edit journal"].tap()
         tapEditorTool(app, "Paper finish")
@@ -987,7 +993,10 @@ final class PersonalNavigationTests: XCTestCase {
             let navTop = app.buttons["write-today"].frame.minY
             return !frame.isEmpty && browse.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.maxY <= navTop
         }
-        for _ in 0..<6 where !createVisible() { browse.swipeUp() }
+        for _ in 0..<6 where !createVisible() {
+            let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+        }
         XCTAssertTrue(create.waitForExistence(timeout: 5))
         XCTAssertTrue(createVisible(), "Create notebook must be fully visible above the tab bar")
         create.tap()
@@ -1013,8 +1022,14 @@ final class PersonalNavigationTests: XCTestCase {
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap(); search.typeText("1")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Page 1")).firstMatch.tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.waitForExistence(timeout: 5))
+        let firstPage = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "notebook-jump-", "Page 1")).firstMatch
+        XCTAssertTrue(firstPage.waitForExistence(timeout: 5))
+        XCTAssertTrue(firstPage.isHittable)
+        let pageKey = String(firstPage.identifier.dropFirst("notebook-jump-".count))
+        firstPage.tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !firstPage.exists }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 8), .completed, "Page selection must dismiss jump sheet")
+        XCTAssertTrue(app.buttons["cover-" + pageKey].waitForExistence(timeout: 8), "Must return to selected page")
         app.terminate()
         let reopened = self.app(run: run)
         let book = reopened.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Coffee days,")).firstMatch
@@ -1034,10 +1049,22 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertTrue(journal.waitForExistence(timeout: 5))
             journal.tap()
             let diary = app.buttons["notebook-diary"]
-            for _ in 0..<4 where !diary.isHittable { app.swipeUp() }
-            XCTAssertTrue(diary.waitForExistence(timeout: 5))
-            XCTAssertTrue(diary.isHittable)
+            let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
+            XCTAssertTrue(browse.waitForExistence(timeout: 5))
+            func visible() -> Bool {
+                guard diary.exists, diary.isHittable else { return false }
+                let frame = diary.frame
+                return !frame.isEmpty && browse.frame.insetBy(dx: -1, dy: -1).contains(frame)
+                    && frame.maxY <= app.buttons["write-today"].frame.minY
+            }
+            for _ in 0..<6 where !visible() {
+                let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+            }
+            XCTAssertTrue(visible(), "Diary row must be fully visible above navigation")
+            guard visible() else { return }
             diary.tap()
+            XCTAssertTrue(app.buttons["Back to journal"].waitForExistence(timeout: 5), "Diary browser must open")
         } else {
             let library = app.buttons["tab-Stickers"]
             XCTAssertTrue(library.waitForExistence(timeout: 5))
