@@ -1,0 +1,41 @@
+import SwiftUI
+
+enum NotebookDensity {
+    static func next(_ current: Int, magnification: CGFloat) -> Int {
+        if magnification < 0.82 { return min(4, current + 1) }
+        if magnification > 1.20 { return max(1, current - 1) }
+        return current
+    }
+}
+
+@MainActor
+struct NotebookJumpView: View {
+    @ObservedObject var store: PersonalStore
+    let keys: [String]
+    let current: String?
+    let select: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(Array(keys.enumerated()).filter { pair in
+                    let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return q.isEmpty || String(pair.offset + 1) == q || store.pageLabel(pair.element).localizedCaseInsensitiveContains(q)
+                }, id: \.element) { index, key in
+                    Button { select(key) } label: {
+                        HStack(spacing: 12) {
+                            Text(String(format: "%02d", index + 1)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Text(store.pageLabel(key)).lineLimit(2)
+                            Spacer()
+                            if key == current { MomentIcon("checkmark", size: 15) }
+                        }.frame(minHeight: 44)
+                    }.buttonStyle(.plain)
+                }
+            }.searchable(text: $query, prompt: "Page name or number")
+                .navigationTitle("Pages").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+    }
+}

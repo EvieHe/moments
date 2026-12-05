@@ -8,11 +8,11 @@ import UniformTypeIdentifiers
 @MainActor
 struct PersonalRoot: View {
     enum Tab: String, CaseIterable {
-        case time = "Time", library = "Library"
+        case time = "Journal", library = "Stickers"
         var icon: String {
             switch self {
             case .time: "calendar"
-            case .library: "book.closed"
+            case .library: "square.grid.2x2"
             }
         }
     }
@@ -64,7 +64,21 @@ struct PersonalRoot: View {
     @State private var widthOriginal: PersonalLayer?
     @State private var tab: Tab = .time
     @State private var timeline = false
-    @State private var showStickers = false
+    @State private var showStickers = true
+    @State private var activeBook: NotebookRef?
+    @State private var bookDensity = 1
+    @State private var bookJump = false
+    @State private var bookCreation = false
+    @State private var newBookName = ""
+    @State private var newBookFinish: PaperFinish = .fine
+    @State private var bookRename = false
+    @State private var pageRename = false
+    @State private var pageRenameKey: String?
+    @State private var notebookRenameValue = ""
+    @State private var archiveBookID: UUID?
+    @State private var targetBookID: UUID?
+    @State private var transferBookPage: String?
+    @State private var copyPageKey: String?
     @State private var collectionID: UUID?
     @State private var trayCollectionID: UUID?
     @State private var collectionName = ""
@@ -291,7 +305,7 @@ struct PersonalRoot: View {
 
     private var captureSurfaceContent: some View {
         AnyView(ZStack(alignment: .topLeading) {
-            if capture.route == .home { AnyView(home).transition(.opacity) }
+            if capture.route == .home { (activeBook == nil ? AnyView(home) : AnyView(bookBrowser)).transition(.opacity) }
             if let day = mountedPaperDay {
                 AnyView(paper(day)).id(day)
                     .opacity(capture.route == .photo ? 0 : 1)
@@ -363,7 +377,7 @@ struct PersonalRoot: View {
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if capture.route == .home { navigation }
+            if capture.route == .home && activeBook == nil { navigation }
         }
         .overlay(alignment: .bottom) { toast }
         .disabled(pendingDrop != nil || savingDrop)
@@ -371,7 +385,7 @@ struct PersonalRoot: View {
         .background(ivory.ignoresSafeArea())
         .tint(store.notebook.theme.ink)
         .onAppear {
-            if !timelineLoaded { timeline = store.notebook.timeTimeline ?? false; timelineLoaded = true }
+            if !timelineLoaded { timeline = false; timelineLoaded = true }
             capture.reduceMotion = reduceMotion
             capture.requiresFreshFrames = true
             capture.onNotice = { show($0) }
@@ -509,6 +523,32 @@ struct PersonalRoot: View {
         .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview) }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
         .sheet(isPresented: $searchOpen) { searchView }
+        .sheet(isPresented: $bookCreation) { createBookSheet }
+        .sheet(isPresented: $bookJump) { bookJumpSheet }
+        .sheet(isPresented: Binding(get: { copyPageKey != nil }, set: { if !$0 { copyPageKey = nil } })) { copyPageSheet }
+        .alert("Rename notebook", isPresented: $bookRename) {
+            TextField("Notebook name", text: $notebookRenameValue)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                guard case .custom(let id)? = activeBook else { return }
+                perform { try store.renameBook(id, name: notebookRenameValue) }
+            }
+        }
+        .alert("Rename page", isPresented: $pageRename) {
+            TextField("Page name", text: $notebookRenameValue)
+            Button("Cancel", role: .cancel) { pageRenameKey = nil }
+            Button("Save") {
+                if let key = pageRenameKey { perform { try store.renamePage(key, name: notebookRenameValue) } }
+                pageRenameKey = nil
+            }
+        }
+        .confirmationDialog("Move notebook to recently deleted?", isPresented: Binding(
+            get: { archiveBookID != nil }, set: { if !$0 { archiveBookID = nil } }
+        ), presenting: archiveBookID) { id in
+            Button("Delete notebook", role: .destructive) {
+                perform { try store.archiveBook(id, archived: true); activeBook = nil; currentCover = nil; archiveBookID = nil }
+            }
+        } message: { _ in Text("Restore the notebook and all its pages from Settings. Shared stickers remain available.") }
         .sheet(isPresented: $monthJump) {
             NavigationStack {
                 JournalMonthPicker(date: $jumpDate).padding()
@@ -639,51 +679,20 @@ struct PersonalRoot: View {
 
     private var browseHeader: some View {
         HStack(spacing: 6) {
-            if tab == .library && showStickers {
-                Button { settings = true } label: {
-                    MomentIcon("slider.horizontal.3", size: 22).frame(width: 44, height: 44)
-                }.accessibilityLabel("Settings")
+            Text(tab == .time ? "Journal" : "Stickers")
+                .font(.system(size: 29, weight: .semibold)).foregroundStyle(browseInk)
+            Spacer(minLength: 0)
+            if tab == .library {
+                libraryOptions(includeSettings: true)
             } else {
                 tool("magnifyingglass", "Search journals") { searchText = ""; searchAnchor = nil; searchOpen = true }
-            }
-            HStack(spacing: 3) {
-                if tab == .time {
-                    timeTab("Calendar", value: false)
-                    timeTab("Timeline", value: true)
-                } else {
-                    browseTab("Journals", selected: !showStickers) { switchLibrary(false) }
-                    browseTab("Stickers", selected: showStickers) { switchLibrary(true) }
-                }
-            }
-            .padding(4)
-            .background(browseTile, in: Capsule())
-            if tab == .library && showStickers {
-                libraryOptions(includeSettings: false)
-            } else {
-                Button { settings = true } label: {
-                    MomentIcon("slider.horizontal.3", size: 22).frame(width: 44, height: 44)
-                }.accessibilityLabel("Settings")
+                tool("slider.horizontal.3", "Settings") { settings = true }
             }
         }
-        .foregroundStyle(browseInk)
-        .padding(.horizontal, 14)
-        .padding(.top, 4)
+        .foregroundStyle(browseInk).padding(.horizontal, 18).padding(.top, 4)
     }
 
-    private var libraryHome: some View {
-        Group {
-            if showStickers { AnyView(collection { detail = $0 }) }
-            else { AnyView(journals) }
-        }
-    }
-
-    private func switchLibrary(_ stickers: Bool) {
-        guard showStickers != stickers else { return }
-        librarySearchFocused = false
-        selectingLibrary = false
-        librarySelection.removeAll()
-        withAnimation(JournalMotion.local(reduced: reduceMotion)) { showStickers = stickers }
-    }
+    private var libraryHome: some View { AnyView(collection { detail = $0 }) }
 
     private var navigation: some View {
         HStack(spacing: 8) {
@@ -731,54 +740,7 @@ struct PersonalRoot: View {
         .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 10)
     }
 
-    private var time: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if timeline {
-                ScrollView {
-                    if orderedDays.isEmpty { empty("No memories yet", icon: "calendar") }
-                    else {
-                        LazyVStack(spacing: 24) {
-                            let days = orderedDays
-                            ForEach(Array(days.enumerated()), id: \.element) { index, day in
-                                VStack(alignment: .leading, spacing: 16) {
-                                    if JournalBrowseContent.startsMonth(day, previous: index == 0 ? nil : days[index - 1]) {
-                                        timelineMonthHeading(day)
-                                    }
-                                    timelineRow(day)
-                                }
-                                .id(day)
-                            }
-                        }
-                        .scrollTargetLayout()
-                        .padding(.horizontal, 24).padding(.top, 10)
-                    }
-                }
-                .scrollPosition(id: $timelineAnchor)
-            } else {
-                calendar(target: false)
-            }
-        }
-    }
-
-    private func timeTab(_ title: String, value: Bool) -> some View {
-        browseTab(title, selected: timeline == value) {
-            if !timeline && value { calendarScrollMemory.remember() }
-            withAnimation(JournalMotion.local(reduced: reduceMotion)) { timeline = value }
-        }
-    }
-
-    private func browseTab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? browseInk : browseInk.opacity(0.58))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(selected ? Color.white : Color.clear, in: Capsule())
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
+    private var time: some View { calendar(target: false) }
 
     private var orderedDays: [String] { store.visibleDays }
 
@@ -824,7 +786,7 @@ struct PersonalRoot: View {
 
     private func browseDate(_ day: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US"))) ?? day)
+            Text(store.pageLabel(day))
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(browseInk)
             if let date = PersonalDay.date(day) {
@@ -887,7 +849,7 @@ struct PersonalRoot: View {
                                 let direction = JournalMotion.monthDirection(value.translation)
                                 if direction != 0 { shiftMonth(direction, target: false) }
                             }, including: target ? .none : .all)
-                    if !target { AnyView(dailyBanners(displayedMonth)) }
+                    if target { AnyView(notebookTargets) }
                     Button("Today") {
                         if target {
                             targetMonth = .now
@@ -898,6 +860,7 @@ struct PersonalRoot: View {
                     .font(.callout.weight(.medium))
                     .frame(minHeight: 44)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    if !target { AnyView(notebookBanners) }
                 }
                 .padding(.horizontal, target ? 20 : 14).padding(.vertical, 10)
                 .background {
@@ -967,34 +930,101 @@ struct PersonalRoot: View {
         .background(target ? Color.clear : Color.white, in: RoundedRectangle(cornerRadius: 22))
     }
 
-    private func dailyBanners(_ date: Date) -> some View {
-        let keys = Set(calendarCells(for: date).compactMap { $0 }.map { PersonalDay.key($0) })
-        let days = orderedDays.filter { keys.contains($0) }
-        return LazyVStack(spacing: 10) {
-            ForEach(days, id: \.self) { day in
-                let page = store.displayPage(day)
-                Button { open(day) } label: {
-                    HStack(spacing: 12) {
-                        browseDate(day).frame(width: 74, alignment: .leading)
-                        let art = JournalBrowseContent.bannerMedia(page)
-                        if art.isEmpty {
-                            Text(page.allText).font(.system(size: 13)).lineLimit(2)
-                                .foregroundStyle(browseInk).frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            JournalStickerStrip(items: art, store: store, contactShadow: true).frame(height: 72)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, minHeight: 92)
-                    .background(calendarBanner, in: RoundedRectangle(cornerRadius: 20))
-                    .contentShape(Rectangle())
+    private var notebookBanners: some View {
+        LazyVStack(alignment: .leading, spacing: 10) {
+            Text("Notebooks").font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(browseInk).padding(.horizontal, 6).padding(.bottom, 2)
+            ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) { ref in
+                notebookBanner(ref)
+            }
+            Button {
+                newBookName = ""; newBookFinish = store.notebook.defaultFinish ?? .fine; bookCreation = true
+            } label: {
+                VStack(spacing: 5) {
+                    MomentIcon("plus", size: 23)
+                    Text("New notebook").font(.system(size: 13, weight: .medium))
+                }.foregroundStyle(browseInk.opacity(0.76))
+                    .frame(maxWidth: .infinity, minHeight: 64).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("notebook-create")
+        }
+    }
+
+    private func notebookBanner(_ ref: NotebookRef) -> some View {
+        let keys = store.pageKeys(ref)
+        let art = notebookArt(keys)
+        let note = art.isEmpty ? keys.lazy.map { store.displayPage($0).allText }.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } : nil
+        return Button { enterBook(ref) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(store.bookName(ref)).font(.system(size: 17, weight: .semibold)).lineLimit(2)
+                    Text("\(keys.count) " + (keys.count == 1 ? "page" : "pages"))
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(browseInk.opacity(0.58))
+                }.foregroundStyle(browseInk).frame(maxWidth: .infinity, alignment: .leading)
+                if !art.isEmpty {
+                    JournalStickerStrip(items: art, store: store, contactShadow: true).frame(width: 150, height: 72)
+                } else if let note {
+                    Text(note).font(.system(size: 12)).foregroundStyle(browseInk.opacity(0.7))
+                        .lineLimit(3).frame(width: 135, alignment: .leading)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(PersonalDay.label(day) + ", journal")
-                .accessibilityIdentifier("banner-\(day)")
+            }.padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
+                .background(calendarBanner, in: RoundedRectangle(cornerRadius: 20))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityIdentifier("notebook-" + ref.id)
+            .accessibilityLabel(store.bookName(ref) + ", \(keys.count) pages")
+    }
+
+    private func notebookArt(_ keys: [String]) -> [PersonalLayer] {
+        var result: [PersonalLayer] = [], seen = Set<String>()
+        // Traverse until enough distinct actual sticker instances are found.
+        for key in keys {
+            for item in store.displayPage(key).layers where seen.insert(item.sticker).inserted {
+                result.append(item)
+                if result.count == 4 { return result }
             }
         }
+        if result.isEmpty {
+            for key in keys {
+                if let photo = store.displayPage(key).items.first(where: \.isPhoto), seen.insert(photo.sticker).inserted {
+                    result.append(photo)
+                    if result.count == 3 { break }
+                }
+            }
+        }
+        return result
+    }
+
+    private var notebookTargets: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !store.books.isEmpty {
+                Text("Notebooks").font(.headline)
+                ForEach(store.books) { book in
+                    Button {
+                        targetBookID = targetBookID == book.id ? nil : book.id
+                    } label: {
+                        HStack {
+                            Text(book.name).font(.system(size: 15, weight: .semibold))
+                            Spacer()
+                            MomentIcon("chevron.right", size: 16)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if targetBookID == book.id {
+                        ForEach(store.pageKeys(.custom(book.id)), id: \.self) { key in
+                            Button { capture.selectDate(key) } label: {
+                                HStack {
+                                    Text(store.pageLabel(key)).lineLimit(1)
+                                    Spacer()
+                                    if capture.target == key { MomentIcon("checkmark", size: 16) }
+                                }.padding(.horizontal, 12).frame(minHeight: 44)
+                                    .background(browseTile, in: RoundedRectangle(cornerRadius: 12))
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain).personalRegion(.dates(key))
+                        }
+                    }
+                }
+            }
+        }.foregroundStyle(browseInk)
     }
 
     private func calendarCells(for month: Date) -> [Date?] {
@@ -1100,28 +1130,179 @@ struct PersonalRoot: View {
         }
     }
 
-    private var journals: some View {
-        Group {
-            if orderedDays.isEmpty { empty("No journals yet", icon: "book.closed") }
-            else {
-                GeometryReader { geometry in
-                    let size = JournalBrowseContent.coverSize(geometry.size)
-                    ScrollView(.horizontal) {
-                        LazyHStack(spacing: 12) {
-                            ForEach(orderedDays, id: \.self) { day in
-                                journalCover(day, size: size)
-                            }
-                        }
-                        .scrollTargetLayout()
-                        .padding(.horizontal, 20).padding(.vertical, 8)
-                    }
-                    .scrollTargetBehavior(.viewAligned)
-                    .scrollPosition(id: $currentCover)
-                    .scrollIndicators(.hidden)
-                    .personalRegion(.coverViewport)
+    private func enterBook(_ ref: NotebookRef) {
+        calendarScrollMemory.remember()
+        activeBook = ref
+        currentCover = store.lastPage(ref)
+        bookDensity = 1
+    }
+
+    private var bookKeys: [String] { activeBook.map { store.pageKeys($0) } ?? [] }
+
+    private var bookBrowser: some View {
+        VStack(spacing: 10) {
+            HStack {
+                tool("chevron.left", "Back to journal") {
+                    if let key = currentCover { perform { try store.rememberPage(key) } }
+                    activeBook = nil; currentCover = nil
                 }
+                Spacer(minLength: 0)
+                Text(activeBook.map { store.bookName($0) } ?? "Notebook")
+                    .font(.system(size: 20, weight: .semibold)).foregroundStyle(browseInk).lineLimit(1)
+                Spacer(minLength: 0)
+                Menu {
+                    if case .custom(let id)? = activeBook {
+                        Button("Rename notebook") {
+                            notebookRenameValue = activeBook.map { store.bookName($0) } ?? ""; bookRename = true
+                        }
+                        Button("Delete notebook", role: .destructive) { archiveBookID = id }
+                    }
+                    if let key = currentCover, bookKeys.contains(key) { pageActions(key) }
+                    Button("Settings") { settings = true }
+                } label: { MomentIcon("ellipsis", size: 22).frame(width: 44, height: 44) }
+                .accessibilityLabel("Notebook options")
+            }.padding(.horizontal, 12)
+            if bookKeys.isEmpty {
+                VStack(spacing: 12) {
+                    Spacer()
+                    Text("No pages yet").font(.callout).foregroundStyle(browseInk.opacity(0.55))
+                    Button("New page") { newPage() }.buttonStyle(.bordered)
+                    Spacer()
+                }.frame(maxWidth: .infinity)
+            } else {
+                AnyView(bookPages)
             }
+            HStack {
+                Menu {
+                    ForEach(1...4, id: \.self) { count in
+                        Button(count == 1 ? "Single page" : "\(count) columns") {
+                            withAnimation(JournalMotion.local(reduced: reduceMotion)) { bookDensity = count }
+                        }
+                    }
+                } label: { MomentIcon(bookDensity == 1 ? "square.grid.2x2" : "book.closed", size: 24).frame(width: 44, height: 44) }
+                    .accessibilityLabel("Page layout")
+                Spacer()
+                Button { bookJump = true } label: {
+                    Text(bookKeys.isEmpty ? "0 pages" : "\((currentCover.flatMap { bookKeys.firstIndex(of: $0) } ?? 0)+1) / \(bookKeys.count)")
+                        .font(.system(size: 14, weight: .medium)).monospacedDigit().frame(minHeight: 44)
+                }.buttonStyle(.plain).disabled(bookKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
+                Spacer()
+                Button(action: newPage) {
+                    MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(browseTile, in: Circle())
+                }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
+            }.foregroundStyle(browseInk).padding(.horizontal, 20).padding(.bottom, 8)
+        }.background(ivory)
+        .onChange(of: currentCover) { _, key in
+            if let key, bookKeys.contains(key) { perform { try store.rememberPage(key) } }
         }
+        .onChange(of: bookKeys) { _, keys in
+            if currentCover.map({ !keys.contains($0) }) ?? true { currentCover = keys.first }
+        }
+    }
+
+    private var bookPages: some View {
+        GeometryReader { geometry in
+            if bookDensity == 1 {
+                let size = JournalBrowseContent.coverSize(geometry.size)
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(bookKeys, id: \.self) { key in
+                            journalCover(key, size: size).contextMenu { pageActions(key) }.id(key)
+                        }
+                    }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 8)
+                }.scrollTargetBehavior(.viewAligned).scrollPosition(id: $currentCover)
+                    .scrollIndicators(.hidden).personalRegion(.coverViewport)
+            } else {
+                ScrollView {
+                    let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: bookDensity)
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        ForEach(bookKeys, id: \.self) { key in
+                            Button {
+                                currentCover = key
+                                withAnimation(JournalMotion.local(reduced: reduceMotion)) { bookDensity = 1 }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    JournalCoverPreview(day: key, page: store.displayPage(key), theme: theme, store: store)
+                                        .aspectRatio(0.75, contentMode: .fit)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
+                                    Text(store.pageLabel(key)).font(.caption2).lineLimit(1).foregroundStyle(browseInk)
+                                }
+                            }.buttonStyle(.plain).contextMenu { pageActions(key) }.id(key)
+                                .accessibilityIdentifier("notebook-grid-" + key)
+                        }
+                    }.scrollTargetLayout().padding(.horizontal, 15).padding(.vertical, 6)
+                }.scrollPosition(id: $currentCover).scrollIndicators(.hidden)
+            }
+        }.simultaneousGesture(MagnifyGesture().onEnded { value in
+            let next = NotebookDensity.next(bookDensity, magnification: value.magnification)
+            if next != bookDensity { withAnimation(JournalMotion.local(reduced: reduceMotion)) { bookDensity = next } }
+        })
+    }
+
+    @ViewBuilder private func pageActions(_ key: String) -> some View {
+        Button("Rename page") {
+            pageRenameKey = key; notebookRenameValue = store.notebook.pageNames?[key] ?? ""; pageRename = true
+        }
+        if let ref = activeBook, ref != .diary {
+            Button("Duplicate page") { perform { currentCover = try store.appendBookPage(ref, copying: key); bookDensity = 1 } }
+            Button("Move earlier") { perform { try store.reorderPage(key, delta: -1) } }
+            Button("Move later") { perform { try store.reorderPage(key, delta: 1) } }
+        }
+        if !store.books.isEmpty { Button("Copy to notebook") { copyPageKey = key } }
+        Button("Delete page", role: .destructive) { deleteDay = key }
+    }
+
+    private func newPage() {
+        guard let ref = activeBook else { return }
+        perform {
+            let key = try store.appendBookPage(ref)
+            currentCover = key; bookDensity = 1; open(key)
+        }
+    }
+
+    private var createBookSheet: some View {
+        NavigationStack {
+            Form {
+                TextField("Notebook name", text: $newBookName).accessibilityIdentifier("notebook-name")
+                Picker("Paper", selection: $newBookFinish) {
+                    ForEach(PaperFinish.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            }.navigationTitle("New notebook").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { bookCreation = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Create") {
+                            perform {
+                                let key = try store.createBook(name: newBookName, finish: newBookFinish)
+                                enterBook(store.bookRef(key)); currentCover = key
+                                bookCreation = false; open(key)
+                            }
+                        }.disabled(newBookName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+        }.presentationDetents([.medium])
+    }
+
+    private var bookJumpSheet: some View {
+        NotebookJumpView(store: store, keys: bookKeys, current: currentCover) { key in
+            currentCover = key; bookDensity = 1; bookJump = false
+        }.presentationDetents([.medium, .large])
+    }
+
+    private var copyPageSheet: some View {
+        NavigationStack {
+            List(store.books) { book in
+                Button(book.name) {
+                    guard let key = copyPageKey else { return }
+                    perform {
+                        _ = try store.appendBookPage(.custom(book.id), copying: key)
+                        copyPageKey = nil; show("Page copied.")
+                    }
+                }
+            }.navigationTitle("Copy to notebook")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { copyPageKey = nil } } }
+        }.presentationDetents([.medium, .large])
     }
 
     private func journalCover(_ day: String, size: CGSize) -> some View {
@@ -1132,7 +1313,7 @@ struct PersonalRoot: View {
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
         }
         .buttonStyle(CalendarTapOnlyStyle())
-        .accessibilityLabel(PersonalDay.label(day) + ", " + pageTitle(day))
+        .accessibilityLabel(store.pageLabel(day) + ", " + pageTitle(day))
         .accessibilityIdentifier("cover-\(day)")
         .personalRegion(.cover(day))
     }
@@ -1570,7 +1751,7 @@ struct PersonalRoot: View {
             Group {
             if activePaper {
             bar(capture.held != nil && !capture.selectingPlacement
-                ? "↑ Other dates" : PersonalDay.label(day),
+                ? "↑ Other pages" : store.pageLabel(day),
                 emphasize: capture.held != nil && !capture.selectingPlacement, back: {
                 if capture.held != nil { capture.cancel() }
                 else { leavePaper(day) }
@@ -1734,11 +1915,12 @@ struct PersonalRoot: View {
                     }
                     return
                 }
+                let pages = store.pageKeys(store.bookRef(day))
                 guard abs(value.translation.width) > 75, abs(value.translation.width) > abs(value.translation.height) * 1.5,
-                      let index = orderedDays.firstIndex(of: day) else { return }
+                      let index = pages.firstIndex(of: day) else { return }
                 routeMotionDirection = value.translation.width < 0 ? 1 : -1
                 let next = index + routeMotionDirection
-                if orderedDays.indices.contains(next) { open(orderedDays[next], edit: false) }
+                if pages.indices.contains(next) { open(pages[next], edit: false) }
             })
     }
 
@@ -1801,7 +1983,7 @@ struct PersonalRoot: View {
                 if capture.selectingPlacement {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
                 }
-                if editing || page.hasContent || capture.held != nil {
+                if editing || page.hasContent || PageRef.isCustom(day) || capture.held != nil {
                     canvas(day, page: page, board: board).id("sticker-canvas")
                     Color.clear.frame(height: 1).padding(.top, -12)
                         .id("paper-content-end")
@@ -3110,7 +3292,7 @@ struct PersonalRoot: View {
                     editing = true
                     capture.useSticker(image, key: sticker.id, day: nil)
                 }
-                if store.notebook.pages[sticker.day] != nil {
+                if store.notebook.pages[sticker.day] != nil && store.canOpen(sticker.day) {
                     Button("View source journal") { detail = nil; open(sticker.day) }
                 }
                 if let key = sticker.sourcePhoto {
@@ -3120,13 +3302,13 @@ struct PersonalRoot: View {
                         }
                     }
                     Button("Extract more stickers") {
-                        if let data = store.bytes(key) { detail = nil; openPhoto(data, day: sticker.day) }
+                        if let data = store.bytes(key) { detail = nil; openPhoto(data, day: store.canOpen(sticker.day) ? sticker.day : PersonalDay.today) }
                     }
                 }
                 if !store.usageDays(sticker.id).isEmpty {
                     Menu("Used in \(store.usageDays(sticker.id).count) journals") {
                         ForEach(store.usageDays(sticker.id), id: \.self) { day in
-                            Button(day) { detail = nil; open(day) }
+                            Button(store.bookName(store.bookRef(day)) + " · " + store.pageLabel(day)) { detail = nil; open(day) }
                         }
                     }
                 }
@@ -3357,12 +3539,15 @@ struct PersonalRoot: View {
                 }
                 Section("Recently deleted") {
                     let days = (store.notebook.deletedPages ?? [:]).keys.sorted(by: >)
-                    if days.isEmpty { Text("No deleted journals").foregroundStyle(.secondary) }
+                    if days.isEmpty && store.archivedBooks.isEmpty { Text("No deleted journals").foregroundStyle(.secondary) }
+                    ForEach(store.archivedBooks) { book in
+                        Button("Restore " + book.name) { perform { try store.archiveBook(book.id, archived: false) } }
+                    }
                     ForEach(days, id: \.self) { day in
                         HStack {
-                            Button("Restore \(day)") {
+                            Button("Restore " + store.pageLabel(day)) {
                                 recoveryMessage = nil
-                                if store.hasVisibleContent(day) {
+                                if !PageRef.isCustom(day) && store.hasVisibleContent(day) {
                                     restoreDeletedDate = PersonalDay.date(day) ?? .now
                                     restoreDeletedDay = day
                                 } else {
@@ -3372,9 +3557,9 @@ struct PersonalRoot: View {
                             }
                             Spacer()
                             Button(role: .destructive) { permanentlyDeleteDay = day } label: { MomentIcon("trash", size: 20) }
-                                .buttonStyle(.borderless).accessibilityLabel("Permanently delete \(day)")
+                                .buttonStyle(.borderless).accessibilityLabel("Permanently delete " + store.pageLabel(day))
                         }
-                        if store.hasVisibleContent(day) {
+                        if !PageRef.isCustom(day) && store.hasVisibleContent(day) {
                             Text("This date has a journal. Restore to another empty date to keep both.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -3530,11 +3715,11 @@ struct PersonalRoot: View {
 
     private func pageTitle(_ day: String) -> String {
         let line = store.displayPage(day).allText.split(separator: "\n").first.map(String.init) ?? ""
-        return line.isEmpty ? (day == PersonalDay.today ? "Today" : PersonalDay.label(day)) : String(line.prefix(55))
+        return line.isEmpty ? store.pageLabel(day) : String(line.prefix(55))
     }
 
     private func openCover(_ day: String) {
-        guard capture.route == .home, tab == .library, !showStickers, store.hasVisibleContent(day) else { return }
+        guard capture.route == .home, activeBook != nil, store.canOpen(day) else { return }
         let source = capture.frames[.cover(day)]
         let viewport = capture.frames[.coverViewport]
         let origin: CoverOrigin?
@@ -3567,9 +3752,9 @@ struct PersonalRoot: View {
     }
 
     private func open(_ day: String, edit: Bool = true) {
-        if capture.route == .home && tab == .time && !timeline {
-            calendarScrollMemory.remember()
-        }
+        guard store.canOpen(day) else { show("This page is unavailable."); return }
+        if capture.route == .home && tab == .time && activeBook == nil { calendarScrollMemory.remember() }
+        if PageRef.isCustom(day) || activeBook != nil { activeBook = store.bookRef(day); currentCover = day }
         coverOrigin = nil
         coverFlight = nil
         photoBrowseDay = nil; photoBrowseKey = nil
@@ -3592,7 +3777,7 @@ struct PersonalRoot: View {
             store.endHistory()
             let origin = coverOrigin
             coverOrigin = nil
-            if let origin, origin.day == day, tab == .library, !showStickers, !reduceMotion, store.hasVisibleContent(day) {
+            if let origin, origin.day == day, activeBook != nil, !reduceMotion, store.canOpen(day) {
                 currentCover = day
                 capture.reset()
                 editing = false
@@ -3617,7 +3802,7 @@ struct PersonalRoot: View {
                 editing = false
                 selection = nil
                 typing = false
-                if !store.page(day).hasContent { capture.reset() }
+                if !store.page(day).hasContent && !PageRef.isCustom(day) { capture.reset() }
             }
             if store.page(day).hasContent { show("Journal saved.") }
         }
@@ -3709,7 +3894,7 @@ struct PersonalRoot: View {
             }
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        show("Placed on \(PersonalDay.label(receipt.day)).", undo: {
+        show("Placed on \(store.pageLabel(receipt.day)).", undo: {
             try store.undo(receipt)
             if selection == receipt.layer.id { selection = nil }
         })
@@ -3831,7 +4016,7 @@ struct PersonalRoot: View {
                 libraryAnchor = nil; trayAnchor = nil; currentCover = nil; timelineAnchor = nil
                 searchText = ""; searchAnchor = nil; returnToSearch = false
                 calendarScrollMemory.forget()
-                timeline = store.notebook.timeTimeline ?? false
+                timeline = false; activeBook = nil
                 show("Notebook restored.")
             } catch {
                 if error is CancellationError { show("Restore canceled. Existing journals were kept.") }
