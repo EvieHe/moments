@@ -233,6 +233,70 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(capture.route, .paper(previous))
     }
 
+    func testBookHoverExpandsWithoutReleasingAndOpensCustomPage() async throws {
+        let capture = try setup()
+        let book = UUID()
+        let key = PageRef.notebook(bookID: book, pageID: UUID()).key
+        var expanded: [UUID] = [], drops: [String] = []
+        capture.onExpandTargetBook = { expanded.append($0) }
+        capture.onDrop = { _, _, _, day, _ in drops.append(day) }
+        capture.frames[.targetsViewport] = CGRect(x: 0, y: 100, width: 330, height: 440)
+        capture.frames[.notebookTarget(book)] = CGRect(x: 20, y: 300, width: 290, height: 44)
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 112, y: 42))
+        capture.touch(.changed, at: CGPoint(x: 110, y: 320))
+        XCTAssertEqual(capture.hoveredBook, book)
+        try await Task.sleep(for: .milliseconds(1150))
+        XCTAssertEqual(expanded, [book])
+        XCTAssertEqual(capture.route, .targets)
+        XCTAssertNotNil(capture.held)
+        capture.frames[.dates(key)] = CGRect(x: 20, y: 355, width: 290, height: 44)
+        capture.frames[.paper(key)] = CGRect(x: 20, y: 150, width: 300, height: 340)
+        capture.touch(.changed, at: CGPoint(x: 110, y: 375))
+        try await Task.sleep(for: .milliseconds(1150))
+        XCTAssertEqual(capture.route, .paper(key))
+        capture.touch(.changed, at: CGPoint(x: 195, y: 300))
+        capture.touch(.ended, at: CGPoint(x: 195, y: 300))
+        XCTAssertEqual(drops, [key])
+    }
+
+    func testTargetEdgeRemainsSelectableAtScrollLimit() throws {
+        let capture = try setup()
+        let book = UUID()
+        let key = PageRef.notebook(bookID: book, pageID: UUID()).key
+        capture.frames[.targetsViewport] = CGRect(x: 0, y: 100, width: 330, height: 400)
+        capture.frames[.dates(key)] = CGRect(x: 20, y: 455, width: 290, height: 44)
+        capture.targetScrollVelocity = { point, viewport in
+            NotebookTargetGeometry.scrollVelocity(point: point, viewport: viewport, canScrollDown: false)
+        }
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 112, y: 42))
+        capture.touch(.changed, at: CGPoint(x: 112, y: 485))
+        XCTAssertEqual(capture.target, key)
+        XCTAssertEqual(NotebookTargetGeometry.scrollVelocity(point: CGPoint(x: 112, y: 485),
+            viewport: CGRect(x: 0, y: 100, width: 330, height: 400), canScrollDown: false), 0)
+    }
+
+    func testTargetsIgnoreClippedRowsAndScrollingEdge() throws {
+        let capture = try setup()
+        let book = UUID()
+        capture.frames[.targetsViewport] = CGRect(x: 0, y: 150, width: 330, height: 300)
+        capture.frames[.notebookTarget(book)] = CGRect(x: 20, y: 60, width: 290, height: 100)
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 112, y: 42))
+        capture.touch(.changed, at: CGPoint(x: 100, y: 120))
+        XCTAssertNil(capture.hoveredBook)
+        capture.touch(.changed, at: CGPoint(x: 100, y: 154))
+        XCTAssertNil(capture.hoveredBook)
+        XCTAssertLessThan(NotebookTargetGeometry.scrollVelocity(point: CGPoint(x: 100, y: 154),
+                           viewport: CGRect(x: 0, y: 150, width: 330, height: 300)), 0)
+        capture.touch(.changed, at: CGPoint(x: 112, y: 206))
+        XCTAssertEqual(capture.target, previous)
+        capture.canTargetPage = { _ in false }
+        capture.touch(.changed, at: CGPoint(x: 113, y: 207))
+        XCTAssertNil(capture.target)
+    }
+
     func testDateHoverSuspendsThenOpensDestination() async throws {
         let capture = try setup()
         liftToPaper(capture)

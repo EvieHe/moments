@@ -32,12 +32,12 @@ final class PersonalNavigationTests: XCTestCase {
         continueAfterFailure = false
         let run = UUID().uuidString
         let initial = app(run: run, backup: try photoBackup())
-        XCTAssertTrue(initial.buttons["tab-Time"].waitForExistence(timeout: 10))
+        XCTAssertTrue(initial.buttons["tab-Journal"].waitForExistence(timeout: 10))
         initial.terminate()
         for _ in 0..<3 {
             // Read the same existing notebook without reinjecting fixture.
             let reopened = app(run: run)
-            XCTAssertTrue(reopened.buttons["tab-Time"].waitForExistence(timeout: 10))
+            XCTAssertTrue(reopened.buttons["tab-Journal"].waitForExistence(timeout: 10))
             openLibrary(reopened, section: "Journals")
             let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
             XCTAssertTrue(cover.waitForExistence(timeout: 5))
@@ -67,19 +67,8 @@ final class PersonalNavigationTests: XCTestCase {
         }
         day.tap()
         verifyEditor()
-        let timeline = app.buttons["Timeline"].firstMatch
-        XCTAssertTrue(timeline.waitForExistence(timeout: 5)); timeline.tap()
-        let row = app.buttons["timeline-\(fixture.day)"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        captureScreenshot(app, name: "Mixed-journal-timeline")
-        row.tap(); verifyEditor()
-        openLibrary(app, section: "Journals")
-        let cover = app.buttons["cover-\(fixture.day)"]
-        XCTAssertTrue(cover.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).count, 1)
-        XCTAssertGreaterThan(cover.frame.width, app.frame.width * 0.84)
-        XCTAssertGreaterThan(cover.frame.height, app.frame.height * 0.50)
-        let tabs = ["Time", "Library"].map { app.buttons["tab-\($0)"].frame }
+        XCTAssertFalse(app.buttons["Timeline"].exists)
+        let tabs = ["Journal", "Stickers"].map { app.buttons["tab-\($0)"].frame }
         XCTAssertEqual(tabs[0].width, tabs[1].width, accuracy: 2)
         XCTAssertEqual(tabs[0].midY, tabs[1].midY, accuracy: 2)
         XCTAssertEqual(app.buttons["write-today"].frame.midY, tabs[1].midY, accuracy: 2)
@@ -88,6 +77,12 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertLessThan(tabs[0].maxX, create.minX)
         XCTAssertLessThan(create.maxX, tabs[1].minX)
         XCTAssertEqual(create.midX - tabs[0].midX, tabs[1].midX - create.midX, accuracy: 2)
+        openLibrary(app, section: "Journals")
+        let cover = app.buttons["cover-\(fixture.day)"]
+        XCTAssertTrue(cover.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).count, 1)
+        XCTAssertGreaterThan(cover.frame.width, app.frame.width * 0.84)
+        XCTAssertGreaterThan(cover.frame.height, app.frame.height * 0.50)
         captureScreenshot(app, name: "Mixed-journal-cover")
         cover.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
@@ -170,24 +165,23 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertEqual(search.value as? String, "coffee")
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["tab-Time"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab-Journal"].waitForExistence(timeout: 5))
     }
 
     @MainActor
     func testCalendarBannerReturnRestoresBrowsePosition() throws {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
-        let banner = app.buttons["banner-\(fixture.day)"]
+        let banner = app.buttons["notebook-diary"]
         XCTAssertTrue(banner.waitForExistence(timeout: 5))
         if !banner.isHittable { app.swipeUp() }
         XCTAssertTrue(banner.isHittable)
-        // Keep the lower part of the calendar on screen on return.
-        app.swipeUp()
+        // The banner now opens the Diary browser, not a duplicate date route.
         let before = banner.frame.midY
         XCTAssertTrue(banner.isHittable)
         banner.tap()
-        XCTAssertTrue(app.buttons["journal-back"].waitForExistence(timeout: 5))
-        app.buttons["journal-back"].tap()
+        XCTAssertTrue(app.buttons["Back to journal"].waitForExistence(timeout: 5))
+        app.buttons["Back to journal"].tap()
         XCTAssertTrue(banner.waitForExistence(timeout: 5))
         let restored = NSPredicate { _, _ in
             banner.isHittable && abs(banner.frame.midY - before) < 12
@@ -256,8 +250,8 @@ final class PersonalNavigationTests: XCTestCase {
             cover.tap()
             XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5))
             app.buttons["Back"].tap()
-            XCTAssertTrue(app.buttons["tab-Time"].waitForExistence(timeout: 5))
-            app.buttons["tab-Time"].tap()
+            XCTAssertTrue(app.buttons["Back to journal"].waitForExistence(timeout: 5))
+            app.buttons["Back to journal"].tap()
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
             XCTAssertEqual(month.frame.height, before.height, accuracy: 1)
         }
@@ -294,11 +288,14 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A quiet afternoon")
         reopened.buttons["Back"].tap()
-        reopened.buttons["tab-Time"].tap()
-        reopened.buttons["Timeline"].tap()
-        let timeline = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "timeline-")).firstMatch
-        XCTAssertTrue(timeline.waitForExistence(timeout: 5))
-        timeline.tap()
+        reopened.buttons["Back to journal"].tap()
+        reopened.buttons["Search journals"].tap()
+        let search = reopened.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap(); search.typeText("quiet")
+        let result = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "search-journal-")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        result.tap()
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A quiet afternoon")
     }
@@ -316,7 +313,7 @@ final class PersonalNavigationTests: XCTestCase {
         first.terminate()
 
         let reopened = app(run: run)
-        XCTAssertTrue(reopened.buttons["tab-Library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(reopened.buttons["tab-Stickers"].waitForExistence(timeout: 5))
         openLibrary(reopened, section: "Journals")
         let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
@@ -329,7 +326,7 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     func testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone() {
         let app = app(run: UUID().uuidString)
-        XCTAssertTrue(app.buttons["tab-Time"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab-Journal"].waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Calendar-empty")
         openLibrary(app, section: "Stickers")
         XCTAssertTrue(app.staticTexts["No stickers yet"].exists)
@@ -339,7 +336,7 @@ final class PersonalNavigationTests: XCTestCase {
         captureScreenshot(app, name: "Editor-empty")
         app.buttons["journal-done"].tap()
         openLibrary(app, section: "Journals")
-        XCTAssertTrue(app.staticTexts["No journals yet"].exists)
+        XCTAssertTrue(app.staticTexts["No pages yet"].exists)
     }
 
     @MainActor
@@ -937,13 +934,65 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testCustomNotebookCreatePageBrowseAndReopen() {
+        let run = UUID().uuidString
+        let app = app(run: run)
+        let create = app.buttons["notebook-create"]
+        for _ in 0..<4 where !create.isHittable { app.swipeUp() }
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        create.tap()
+        let name = app.textFields["notebook-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("Coffee days")
+        app.buttons["Create"].tap()
+        let field = app.descendants(matching: .any)["journal-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("Espresso")
+        app.buttons["journal-done"].tap()
+        let add = app.buttons["notebook-new-page"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        app.buttons["journal-done"].tap()
+        app.buttons["Page layout"].tap()
+        app.buttons["3 columns"].tap()
+        let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "notebook-grid-"))
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(tiles.count, 2)
+        app.buttons["notebook-page-jump"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap(); search.typeText("1")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Page 1")).firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.waitForExistence(timeout: 5))
+        app.terminate()
+        let reopened = self.app(run: run)
+        let book = reopened.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Coffee days,")).firstMatch
+        for _ in 0..<4 where !book.isHittable { reopened.swipeUp() }
+        XCTAssertTrue(book.waitForExistence(timeout: 5))
+        book.tap()
+        XCTAssertTrue(reopened.buttons["notebook-page-jump"].waitForExistence(timeout: 5))
+        XCTAssertTrue(reopened.buttons["notebook-page-jump"].label.contains("/ 2"))
+    }
+
+    @MainActor
     private func openLibrary(_ app: XCUIApplication, section: String) {
-        let library = app.buttons["tab-Library"]
-        XCTAssertTrue(library.waitForExistence(timeout: 5))
-        library.tap()
-        let choice = app.buttons[section].firstMatch
-        XCTAssertTrue(choice.waitForExistence(timeout: 5))
-        choice.tap()
+        let back = app.buttons["Back to journal"]
+        if back.exists { back.tap() }
+        if section == "Journals" {
+            let journal = app.buttons["tab-Journal"]
+            XCTAssertTrue(journal.waitForExistence(timeout: 5))
+            journal.tap()
+            let diary = app.buttons["notebook-diary"]
+            for _ in 0..<4 where !diary.isHittable { app.swipeUp() }
+            XCTAssertTrue(diary.waitForExistence(timeout: 5))
+            XCTAssertTrue(diary.isHittable)
+            diary.tap()
+        } else {
+            let library = app.buttons["tab-Stickers"]
+            XCTAssertTrue(library.waitForExistence(timeout: 5))
+            library.tap()
+        }
     }
 
     @MainActor

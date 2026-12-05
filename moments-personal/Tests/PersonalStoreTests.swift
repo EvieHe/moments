@@ -16,6 +16,157 @@ final class PersonalStoreTests: XCTestCase {
         return try XCTUnwrap(image.pngData())
     }
 
+    func testCustomBooksShareEditorStoreAndKeepDailyDateIndexSeparate() throws {
+        let root = directory(), other = directory()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: other) }
+        let store = PersonalStore(root: root)
+        let today = PersonalDay.today
+        try store.draft("Daily original", day: today)
+        try store.finish(today)
+        let key = try store.createBook(name: "Coffee days", finish: .rough)
+        let book = store.bookRef(key)
+        XCTAssertTrue(PageRef.isCustom(key))
+        XCTAssertEqual(store.visibleDays, [today])
+        XCTAssertEqual(store.pageKeys(book), [key])
+        XCTAssertFalse(store.page(key).hasContent)
+        try store.draft("Espresso", day: key)
+        try store.finish(key)
+        let placed = try store.place(png(.brown), original: png(.white), day: key, at: .center)
+        let second = try store.appendBookPage(book, copying: key)
+        try store.renamePage(second, name: "Favorites")
+        try store.reorderPage(second, delta: -1)
+        XCTAssertEqual(store.pageKeys(book), [second, key])
+        XCTAssertEqual(store.pageLabel(second), "Favorites")
+        XCTAssertEqual(store.page(second).layers.first?.sticker, placed.layer.sticker)
+        XCTAssertNotEqual(store.page(second).layers.first?.id, placed.layer.id)
+        try store.deletePage(key)
+        XCTAssertEqual(store.pageKeys(book), [second])
+        try PersonalStore.validateNotebook(store.notebook)
+        let reopened = PersonalStore(root: root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.text(today), "Daily original")
+        XCTAssertEqual(reopened.pageKeys(book), [second])
+        try reopened.restorePage(key)
+        XCTAssertEqual(reopened.pageKeys(book), [second, key])
+        guard case .custom(let id) = book else { return XCTFail("Expected custom book") }
+        try reopened.archiveBook(id, archived: true)
+        XCTAssertTrue(reopened.books.isEmpty)
+        XCTAssertFalse(reopened.canOpen(key))
+        let restored = PersonalStore(root: other)
+        try restored.restore(reopened.backup())
+        XCTAssertEqual(restored.archivedBooks.first?.id, id)
+        try restored.archiveBook(id, archived: false)
+        XCTAssertEqual(restored.pageKeys(book), [second, key])
+        XCTAssertEqual(restored.text(key), "Espresso")
+        XCTAssertNotNil(restored.bytes(placed.layer.sticker))
+        XCTAssertEqual(restored.visibleDays, [today])
+        XCTAssertThrowsError(try restored.draft("Invalid", day: PageRef.notebook(bookID: UUID(), pageID: UUID()).key))
+    }
+
+    func testWholePageMovePreservesIdentityMediaAndSourceOrigin() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let key = try store.createBook(name: "First", finish: .rough)
+        let other = try store.createBook(name: "Second", finish: .fine)
+        guard case .custom(let id) = store.bookRef(other) else { return XCTFail("Expected book") }
+        let placement = try store.place(png(.brown), original: png(.white), day: key, at: .center)
+        try store.renamePage(key, name: "Favorite")
+        let original = store.displayPage(key)
+        let moved = try store.moveBookPage(key, to: id)
+        XCTAssertFalse(store.canOpen(key))
+        XCTAssertTrue(store.canOpen(moved))
+        XCTAssertEqual(store.pageLabel(moved), "Favorite")
+        XCTAssertEqual(store.displayPage(moved), original)
+        XCTAssertEqual(store.notebook.stickers[placement.layer.sticker]?.day, moved)
+        XCTAssertEqual(store.pageKeys(.custom(id)), [other, moved])
+        try PersonalStore.validateNotebook(store.notebook)
+        XCTAssertNil(PersonalStore(root: root).openingError)
+    }
+
+    func testNotebookDensityClampsAndChoosesVisiblePinchFocus() {
+        XCTAssertEqual(NotebookDensity.next(1, magnification: 1.5), 1)
+        XCTAssertEqual(NotebookDensity.next(2, magnification: 0.7), 3)
+        XCTAssertEqual(NotebookDensity.next(4, magnification: 0.6), 4)
+        XCTAssertEqual(NotebookDensity.next(3, magnification: 1.3), 2)
+        XCTAssertEqual(NotebookDensity.next(3, magnification: 1.0), 3)
+        let frames = ["a": CGRect(x: 0, y: 0, width: 90, height: 120),
+                      "b": CGRect(x: 100, y: 0, width: 90, height: 120),
+                      "offscreen": CGRect(x: 0, y: 500, width: 90, height: 120)]
+        XCTAssertEqual(NotebookDensity.focalKey(frames, point: CGPoint(x: 150, y: 50),
+                                                viewport: CGRect(x: 0, y: 0, width: 200, height: 300)), "b")
+    }
+
+    func testNotebookPinchPreviewAndThumbnailTier() {
+        XCTAssertEqual(NotebookDensity.next(2, magnification: .nan), 2)
+        XCTAssertEqual(NotebookDensity.next(3, magnification: 0), 3)
+        XCTAssertEqual(NotebookDensity.feedbackScale(2, magnification: 1), 1)
+        XCTAssertEqual(NotebookDensity.feedbackScale(2, magnification: 4), 1.16, accuracy: 0.001)
+        XCTAssertEqual(NotebookDensity.feedbackScale(4, magnification: 0.1), 0.965, accuracy: 0.001)
+        let frames = ["wide": CGRect(x: 0, y: 0, width: 180, height: 100),
+                      "narrow": CGRect(x: 184, y: 0, width: 12, height: 100)]
+        XCTAssertEqual(NotebookDensity.focalKey(frames, point: CGPoint(x: 179, y: 50),
+            viewport: CGRect(x: 0, y: 0, width: 200, height: 100)), "wide")
+        XCTAssertTrue(NotebookDensity.usesSmallPreview(logicalSize: CGSize(width: 100, height: 150),
+            boardUnit: 0.8, displayScale: 1))
+        XCTAssertFalse(NotebookDensity.usesSmallPreview(logicalSize: CGSize(width: 100, height: 150),
+            boardUnit: 0.8, displayScale: 3))
+    }
+
+    func testNotebookSearchRetainsRawDateAndPerBookPageNumbers() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let today = PersonalDay.today
+        try store.draft("Daily coffee", day: today)
+        try store.finish(today)
+        let first = try store.createBook(name: "Coffee", finish: .fine)
+        let second = try store.appendBookPage(store.bookRef(first))
+        let other = try store.createBook(name: "Travel", finish: .fine)
+        XCTAssertEqual(store.searchDays(today), [today])
+        XCTAssertEqual(Set(store.searchDays("Page 1")), Set([first, other]))
+        XCTAssertEqual(store.searchDays("Page 2"), [second])
+        try store.renamePage(second, name: "Espresso")
+        XCTAssertEqual(store.searchDays("Espresso"), [second])
+    }
+
+    func testBookNavigationLabelsAndEmptyDiaryAnchor() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        try store.rememberPage(PersonalDay.today)
+        XCTAssertNil(store.notebook.diaryLastPage)
+        let first = try store.createBook(name: "Travel", finish: .fine)
+        let second = try store.appendBookPage(store.bookRef(first))
+        try store.renamePage(second, name: "Mountains")
+        try store.reorderPage(second, delta: -1)
+        let keys = store.pageKeys(store.bookRef(first))
+        XCTAssertEqual(keys, [second, first])
+        XCTAssertEqual(store.browserLabels(keys), [second: "Mountains", first: "Page 2"])
+        try store.rememberPage(first)
+        XCTAssertEqual(PersonalStore(root: root).lastPage(store.bookRef(first)), first)
+        XCTAssertTrue(store.visibleDays.isEmpty)
+    }
+
+    func testCustomBlankPageAndPendingPlacementSurviveRestart() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let key = try store.createBook(name: "Travel", finish: .fine)
+        let empty = try store.appendBookPage(store.bookRef(key))
+        let pending = try store.preparePending(id: UUID(), data: png(.red), original: png(.blue), key: nil, day: key, point: .center)
+        let reopened = PersonalStore(root: root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.pendingPlacement, pending)
+        _ = try reopened.commitPending(pending)
+        XCTAssertTrue(reopened.page(key).hasContent)
+        XCTAssertTrue(reopened.pageKeys(reopened.bookRef(key)).contains(empty))
+        XCTAssertFalse(reopened.page(empty).hasContent)
+        try reopened.deletePage(empty)
+        try reopened.restorePage(empty)
+        XCTAssertTrue(reopened.pageKeys(reopened.bookRef(key)).contains(empty))
+    }
+
     func testStickerFramingPersistsWithoutMutatingSourceOrJournal() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

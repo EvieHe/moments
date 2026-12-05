@@ -87,6 +87,18 @@ final class PaperBoardScroll: NSObject, ObservableObject {
     private var heldPanTask: Task<Void, Never>?
     var onHeldGrow: ((CGFloat, CGFloat) -> Void)?
 
+    /// Use actual scroll limits so the first/last destination remains
+    /// selectable when there is no further content to scroll.
+    func destinationListVelocity(point: CGPoint, viewport: CGRect) -> CGFloat {
+        guard let scroll else { return 0 }
+        let inset = scroll.adjustedContentInset
+        let minY = -inset.top
+        let maxY = max(minY, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
+        return NotebookTargetGeometry.scrollVelocity(point: point, viewport: viewport,
+            canScrollUp: scroll.contentOffset.y > minY + 0.5,
+            canScrollDown: scroll.contentOffset.y < maxY - 0.5)
+    }
+
     func updateHeldPointer(_ velocity: CGPoint) {
         heldVelocity = velocity
         if velocity == .zero { stopHeldPan(); return }

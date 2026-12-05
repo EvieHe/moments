@@ -52,11 +52,12 @@ private struct JournalExportPaper: View {
     let page: PersonalPage
     let theme: PaperTheme
     let images: [String: UIImage]
+    var pageTitle: String? = nil
     var body: some View {
         let extent = PaperBoardGeometry.extent(page.items)
         let board = PaperBoardGeometry(extent: extent, unit: 340 / max(1, extent.width))
         VStack(alignment: .leading, spacing: 12) {
-            JournalPaperHeader(day: day, theme: theme, finish: page.finish)
+            JournalPaperHeader(day: day, theme: theme, finish: page.finish, pageTitle: pageTitle)
             JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height, images: images)
         }
         .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
@@ -67,8 +68,8 @@ private struct JournalExportPaper: View {
 
 @MainActor
 enum JournalExport {
-    static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage]) throws -> UIImage {
-        let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images))
+    static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil) throws -> UIImage {
+        let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images, pageTitle: pageTitle))
         let extent = PaperBoardGeometry.extent(page.items)
         let height = extent.height * 340 / max(1, extent.width)
         renderer.scale = min(2, 12000 / max(1, height + 150))
@@ -83,7 +84,8 @@ enum JournalExport {
     static func make(day: String, image: UIImage, pdf: Bool) throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent(day + (pdf ? ".pdf" : ".png"))
+        let safeName = String(day.map { $0 == "/" || $0 == ":" || $0 == "\\" ? "_" : $0 }.prefix(100))
+        let url = dir.appendingPathComponent((safeName.isEmpty ? "Moment" : safeName) + (pdf ? ".pdf" : ".png"))
         do {
         if pdf {
             let width: CGFloat = 390

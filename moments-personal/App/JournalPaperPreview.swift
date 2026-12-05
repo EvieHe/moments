@@ -7,15 +7,18 @@ struct JournalPaperHeader: View {
     let theme: PaperTheme
     let finish: PaperFinish
     var blank = false
+    var pageTitle: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased())
+            Text(pageTitle.map { $0.uppercased() } ?? (day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased()))
                 .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
-            InkTitle(text: blank ? "Write here" :
-                (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
-                finish: finish)
-                .accessibilityAddTraits(.isHeader)
+            if pageTitle == nil || blank {
+                InkTitle(text: blank ? "Write here" :
+                    (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
+                    finish: finish)
+                    .accessibilityAddTraits(.isHeader)
+            }
         }
     }
 }
@@ -29,6 +32,7 @@ struct JournalStaticCanvas: View {
     let visibleHeight: CGFloat
     var images: [String: UIImage] = [:]
     var store: PersonalStore? = nil
+    var previewPixelScale: CGFloat? = nil
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -47,7 +51,7 @@ struct JournalStaticCanvas: View {
             Color.clear
             ForEach(Self.visibleItems(page.items, board: board, height: visibleHeight)) { item in
                 if let store, item.hasMedia {
-                    JournalThumbnail(store: store, key: item.sticker, tier: .medium, showProgress: false) { image in
+                    JournalThumbnail(store: store, key: item.sticker, tier: previewTier(item), showProgress: false) { image in
                         positioned(item, image: image)
                     }
                 } else {
@@ -57,6 +61,12 @@ struct JournalStaticCanvas: View {
         }
         .frame(width: board.size.width, height: visibleHeight)
         .clipped()
+    }
+
+    private func previewTier(_ item: PersonalLayer) -> JournalPreviewTier {
+        guard let previewPixelScale else { return .medium }
+        return NotebookDensity.usesSmallPreview(logicalSize: item.logicalSize(), boardUnit: board.unit,
+                                               displayScale: previewPixelScale) ? .small : .medium
     }
 
     private func positioned(_ item: PersonalLayer, image: UIImage?) -> some View {
@@ -75,22 +85,26 @@ struct JournalCoverPreview: View {
     let page: PersonalPage
     let theme: PaperTheme
     let store: PersonalStore
+    var overview = false
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         GeometryReader { geometry in
             let scale = geometry.size.width / 390
             let visibleHeight = geometry.size.height / max(0.01, scale)
-            let available = CGSize(width: 340, height: max(1, visibleHeight - 80))
-            let board = JournalBrowseContent.coverPreviewBoard(page, available: available)
+            let available = CGSize(width: 340, height: max(1, visibleHeight - (overview ? 40 : 80)))
+            let board = overview ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
-                                    store: store)
+                                    store: store, previewPixelScale: overview ? scale * displayScale : nil)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 8)
-                Text(PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))) ?? day)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                if !overview {
+                    Text(store.notebook.pageNames?[day] ?? PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))) ?? store.pageLabel(day))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
             .padding(.horizontal, 25).padding(.top, 20).padding(.bottom, 20)
             .frame(width: 390, height: visibleHeight, alignment: .topLeading)
@@ -118,18 +132,22 @@ struct JournalCoverFlight: View, Animatable {
     let store: PersonalStore
     let source: CGRect
     let destination: CGRect
-    var progress: CGFloat
-    var animatableData: CGFloat {
+    // Only the value-semantic animation scalar is nonisolated.
+    // Reading the store and constructing the view remain on the main actor.
+    nonisolated var progress: CGFloat
+    nonisolated var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
     }
     var body: some View {
         let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: progress)
+        let radius: CGFloat = 22 * (1 - min(1, max(0, progress)))
+        let opacity = min(1.0, max(0.0, (1.0 - Double(progress)) * 4.0))
         JournalCoverPreview(day: day, page: page, theme: theme, store: store)
             .frame(width: rect.width, height: rect.height)
-            .clipShape(RoundedRectangle(cornerRadius: 22 * (1 - min(1, max(0, progress)))))
+            .clipShape(RoundedRectangle(cornerRadius: radius))
             .position(x: rect.midX, y: rect.midY)
-            .opacity(min(1, max(0, (1-progress)*4)))
+            .opacity(opacity)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -154,7 +172,7 @@ struct JournalPaperSample: View {
             HStack(spacing: compact ? 4 : 12) {
                 VStack(alignment: .leading, spacing: compact ? 4 : 8) {
                     if let day {
-                        Text(PersonalDay.label(day))
+                        Text(store.pageLabel(day))
                             .font(.system(size: compact ? 9 : 15, weight: .semibold))
                             .lineLimit(1)
                     } else {
