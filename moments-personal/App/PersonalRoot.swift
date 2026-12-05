@@ -390,6 +390,9 @@ struct PersonalRoot: View {
             capture.onMaterialLift = { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { palette = false } }
             capture.onMaterialCancel = { palette = true }
             capture.canTargetPage = { store.canOpen($0) }
+            capture.targetScrollVelocity = { point, viewport in
+                targetListScroll.destinationListVelocity(point: point, viewport: viewport)
+            }
             capture.onExpandTargetBook = { id in
                 guard store.books.contains(where: { $0.id == id }) else { return }
                 targetBookID = id
@@ -400,7 +403,7 @@ struct PersonalRoot: View {
                     guard let point, let viewport = capture.frames[.targetsViewport], capture.held != nil else {
                         targetListScroll.stopHeldPan(); return
                     }
-                    let velocity = NotebookTargetGeometry.scrollVelocity(point: point, viewport: viewport)
+                    let velocity = capture.targetScrollVelocity(point, viewport)
                     targetListScroll.updateHeldPointer(CGPoint(x: 0, y: velocity))
                 } else {
                     targetListScroll.stopHeldPan()

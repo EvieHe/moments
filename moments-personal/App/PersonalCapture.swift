@@ -154,6 +154,9 @@ final class PersonalCapture: ObservableObject {
     var expandedTargetBook: UUID?
     var onExpandTargetBook: (UUID) -> Void = { _ in }
     var canTargetPage: (String) -> Bool = { PageRef.targetSyntax($0) }
+    var targetScrollVelocity: (CGPoint, CGRect) -> CGFloat = {
+        NotebookTargetGeometry.scrollVelocity(point: $0, viewport: $1)
+    }
     @Published var origin: String?
     @Published var selectingPlacement = false { didSet { refreshPresentation() } }
     @Published private(set) var matching = false
@@ -492,7 +495,7 @@ final class PersonalCapture: ObservableObject {
         // While scrolling near an edge, do not arm a row passing under the
         // finger. Resume normal dwell when the user moves into the list.
         if let viewport = frames[.targetsViewport],
-           NotebookTargetGeometry.scrollVelocity(point: point, viewport: viewport) != 0 {
+           targetScrollVelocity(point, viewport) != 0 {
             if target != nil || hoveredBook != nil { stopHover() }
             return
         }

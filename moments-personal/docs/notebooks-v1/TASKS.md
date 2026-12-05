@@ -20,3 +20,5 @@ Workflow now includes feat/notebooks-architecture (source/CI head 42c0dabc23cdba
 
 ## Continuous cross-book placement
 Source now supports one-finger dwell on a collapsed notebook to expand it, then dwell on a page; same held overlay, no reset. Target list auto-scrolls vertically at its edges, clips hit testing to viewport, suppresses dwell while scrolling and checks live page ownership before opening. Added controller regression tests (not executed natively). Native CI retry still failed without retrievable logs or artifacts.
+
+Edge-limit follow-up: first/last target rows remain selectable when scrolling cannot continue; target hit testing and scroll motion share the same boundary-aware velocity. Global search retains ISO date lookup, calculates page names once per book, and preserves independent numbering for all notebooks. Added regression cases. Run 47466844080 also failed without steps/logs; native validation still unavailable.

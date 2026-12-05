@@ -1392,13 +1392,20 @@ final class PersonalStore: ObservableObject {
 
     func searchDays(_ query: String) -> [String] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let all = visibleDays + books.flatMap { pageKeys(.custom($0.id)) }
-        guard !q.isEmpty else { return all }
-        return all.filter { day in
-            pageLabel(day).localizedCaseInsensitiveContains(q) ||
-            bookName(bookRef(day)).localizedCaseInsensitiveContains(q) ||
-            displayPage(day).allText.localizedCaseInsensitiveContains(q)
+        let diary = visibleDays
+        let groups = books.map { ($0.name, pageKeys(.custom($0.id))) }
+        guard !q.isEmpty else { return diary + groups.flatMap { $0.1 } }
+        func matching(_ keys: [String], bookName: String, daily: Bool) -> [String] {
+            if bookName.localizedCaseInsensitiveContains(q) { return keys }
+            let labels = browserLabels(keys)
+            return keys.filter { key in
+                (daily && key.localizedCaseInsensitiveContains(q)) ||
+                (labels[key] ?? "").localizedCaseInsensitiveContains(q) ||
+                displayPage(key).allText.localizedCaseInsensitiveContains(q)
+            }
         }
+        return matching(diary, bookName: "Diary", daily: true) +
+            groups.flatMap { matching($0.1, bookName: $0.0, daily: false) }
     }
 
     func representative(_ day: String, id: UUID) throws {

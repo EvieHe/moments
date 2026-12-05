@@ -260,6 +260,23 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(drops, [key])
     }
 
+    func testTargetEdgeRemainsSelectableAtScrollLimit() throws {
+        let capture = try setup()
+        let book = UUID()
+        let key = PageRef.notebook(bookID: book, pageID: UUID()).key
+        capture.frames[.targetsViewport] = CGRect(x: 0, y: 100, width: 330, height: 400)
+        capture.frames[.dates(key)] = CGRect(x: 20, y: 455, width: 290, height: 44)
+        capture.targetScrollVelocity = { point, viewport in
+            NotebookTargetGeometry.scrollVelocity(point: point, viewport: viewport, canScrollDown: false)
+        }
+        liftToPaper(capture)
+        capture.touch(.changed, at: CGPoint(x: 112, y: 42))
+        capture.touch(.changed, at: CGPoint(x: 112, y: 485))
+        XCTAssertEqual(capture.target, key)
+        XCTAssertEqual(NotebookTargetGeometry.scrollVelocity(point: CGPoint(x: 112, y: 485),
+            viewport: CGRect(x: 0, y: 100, width: 330, height: 400), canScrollDown: false), 0)
+    }
+
     func testTargetsIgnoreClippedRowsAndScrollingEdge() throws {
         let capture = try setup()
         let book = UUID()

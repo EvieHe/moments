@@ -97,6 +97,23 @@ final class PersonalStoreTests: XCTestCase {
                                                 viewport: CGRect(x: 0, y: 0, width: 200, height: 300)), "b")
     }
 
+    func testNotebookSearchRetainsRawDateAndPerBookPageNumbers() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let today = PersonalDay.today
+        try store.draft("Daily coffee", day: today)
+        try store.finish(today)
+        let first = try store.createBook(name: "Coffee", finish: .fine)
+        let second = try store.appendBookPage(store.bookRef(first))
+        let other = try store.createBook(name: "Travel", finish: .fine)
+        XCTAssertEqual(store.searchDays(today), [today])
+        XCTAssertEqual(Set(store.searchDays("Page 1")), Set([first, other]))
+        XCTAssertEqual(store.searchDays("Page 2"), [second])
+        try store.renamePage(second, name: "Espresso")
+        XCTAssertEqual(store.searchDays("Espresso"), [second])
+    }
+
     func testBookNavigationLabelsAndEmptyDiaryAnchor() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
