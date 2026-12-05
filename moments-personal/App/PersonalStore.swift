@@ -704,6 +704,7 @@ final class PersonalStore: ObservableObject {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
                 let decoded = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
+                if decoded.books != nil { try Self.validateNotebook(decoded) }
                 notebook = hydrateLegacyPhotoGeometry(decoded)
             }
             openingError = nil
@@ -762,8 +763,11 @@ final class PersonalStore: ObservableObject {
     func pageLabel(_ key: String) -> String {
         if let name = notebook.pageNames?[key], !name.isEmpty { return name }
         if PageRef.isCustom(key) {
-            let index = pageKeys(bookRef(key)).firstIndex(of: key)
-            return index.map { "Page \($0 + 1)" } ?? "Page"
+            let liveIndex = pageKeys(bookRef(key)).firstIndex(of: key)
+            if let liveIndex { return "Page \(liveIndex + 1)" }
+            if case .notebook(let bookID, let pageID)? = PageRef(key: key),
+               let index = notebook.books?.first(where: { $0.id == bookID })?.pageOrder.firstIndex(of: pageID) { return "Page \(index + 1)" }
+            return "Page"
         }
         return PersonalDay.label(key)
     }
@@ -809,12 +813,13 @@ final class PersonalStore: ObservableObject {
         guard case .custom(let id) = ref, let book = books.first(where: { $0.id == id }),
               source.map({ canOpen($0) }) ?? true else { throw PersonalStorageError.invalid }
         let pageID = UUID(), key = PageRef.notebook(bookID: id, pageID: pageID).key
+        let sourcePage = source.map { Self.openPage($0, in: notebook) }
         try write(record: false) {
             guard let index = $0.books?.firstIndex(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
             $0.books?[index].pageOrder.append(pageID)
             $0.books?[index].lastPage = pageID
             $0.books?[index].updated = .now
-            var page = source.map { Self.openPage($0, in: notebook) } ?? PersonalPage(finish: book.finish)
+            var page = sourcePage ?? PersonalPage(finish: book.finish)
             if source != nil {
                 var representative: UUID?
                 for i in page.items.indices {
@@ -1376,6 +1381,7 @@ final class PersonalStore: ObservableObject {
     func timeView(_ timeline: Bool) throws { try write(record: false) { $0.timeTimeline = timeline } }
 
     func deletePage(_ day: String) throws {
+        guard pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.unavailable }
         try write {
             let page = Self.openPage(day, in: $0)
             guard Self.canEdit(day, in: $0), (page.hasContent || PageRef.isCustom(day)), $0.deletedPages?[day] == nil else { throw PersonalStorageError.invalid }

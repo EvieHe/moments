@@ -1,8 +1,11 @@
-# Tasks
-- [x] Create separate branch and record approved scope.
-- [ ] Shared page identity, data compatibility and tests
-- [ ] Integrate editor and capture routes
-- [ ] Home banners and stickers-only navigation
-- [ ] Unified book browser, page density/jump/management
-- [ ] Backup/trash and cross-page targets regression
-- [ ] Native visual/gesture acceptance (user device)
+# Tasks — implementation checkpoint
+- [x] Separate branch and five design documents.
+- [x] Shared page identity and storage source changes; daily date index retained, new pages persist under typed UUID keys.
+- [x] Shared editor, capture target and object transfer source integration; export title routing.
+- [x] Journal home banners and stickers-only navigation.
+- [x] Book browser (horizontal pager, 1–4 density, page jump, create, rename, duplicate, reorder, copy, recoverable delete).
+- [x] Backup reference coverage via shared page dictionaries, custom ownership validation and source regression cases.
+- [ ] Full-page move between books (object-level transfer implemented; whole page copy implemented).
+- [ ] Exact pinch focal-point anchoring and visual polish under device input; current browser retains selected scroll anchor.
+- [ ] Update obsolete Timeline / Library-Journals UI tests to new routes; add UI acceptance fixtures.
+- [ ] Run native regression, review merge with upstream Editor V3, and device visual acceptance. No acceptance claims yet.

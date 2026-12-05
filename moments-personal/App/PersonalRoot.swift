@@ -63,8 +63,6 @@ struct PersonalRoot: View {
     @State private var widthProposal: PersonalLayer?
     @State private var widthOriginal: PersonalLayer?
     @State private var tab: Tab = .time
-    @State private var timeline = false
-    @State private var showStickers = true
     @State private var activeBook: NotebookRef?
     @State private var bookDensity = 1
     @State private var bookJump = false
@@ -86,8 +84,6 @@ struct PersonalRoot: View {
     @State private var collectionNameOpen = false
     @State private var collectionDeleteOpen = false
     @State private var collectionAddID: UUID?
-    @State private var timelineAnchor: String?
-    @State private var timelineLoaded = false
     @AppStorage("momentsPrivacyLock") private var privacyEnabled = false
     @State private var unlocked = false
     @State private var authenticationBusy = false
@@ -385,7 +381,6 @@ struct PersonalRoot: View {
         .background(ivory.ignoresSafeArea())
         .tint(store.notebook.theme.ink)
         .onAppear {
-            if !timelineLoaded { timeline = false; timelineLoaded = true }
             capture.reduceMotion = reduceMotion
             capture.requiresFreshFrames = true
             capture.onNotice = { show($0) }
@@ -475,9 +470,6 @@ struct PersonalRoot: View {
             if !focused { store.closeDraftGroup() }
             else if editorInspector == .layers { editorInspector = nil }
         }
-        .onChange(of: timeline) { _, value in
-            if timelineLoaded { perform { try store.timeView(value) } }
-        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 boardScroll.stopHeldPan()
@@ -520,13 +512,8 @@ struct PersonalRoot: View {
         }
     }
 
-    private var auxiliaryPresentation: some View {
-        photoPresentation
-        .sheet(isPresented: $settings) { settingsView }
-        .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
-        .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview) }
-        .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
-        .sheet(isPresented: $searchOpen) { searchView }
+    private var notebookPresentation: some View {
+        AnyView(photoPresentation)
         .sheet(isPresented: $bookCreation) { createBookSheet }
         .sheet(isPresented: $bookJump) { bookJumpSheet }
         .sheet(isPresented: Binding(get: { copyPageKey != nil }, set: { if !$0 { copyPageKey = nil } })) { copyPageSheet }
@@ -553,6 +540,15 @@ struct PersonalRoot: View {
                 perform { try store.archiveBook(id, archived: true); activeBook = nil; currentCover = nil; archiveBookID = nil }
             }
         } message: { _ in Text("Restore the notebook and all its pages from Settings. Shared stickers remain available.") }
+    }
+
+    private var auxiliaryPresentation: some View {
+        AnyView(notebookPresentation)
+        .sheet(isPresented: $settings) { settingsView }
+        .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
+        .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview) }
+        .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
+        .sheet(isPresented: $searchOpen) { searchView }
         .sheet(isPresented: $monthJump) {
             NavigationStack {
                 JournalMonthPicker(date: $jumpDate).padding()
@@ -639,7 +635,8 @@ struct PersonalRoot: View {
                     perform {
                         try store.deletePage(day)
                         store.endHistory()
-                        capture.reset()
+                        if capture.route != .home { capture.reset() }
+                        if currentCover == day { currentCover = bookKeys.first }
                         deleteDay = nil
                         show("Journal deleted. Restore in Settings → Recently deleted.")
                     }
@@ -720,7 +717,7 @@ struct PersonalRoot: View {
 
     private func navigationItem(_ item: Tab) -> some View {
         Button {
-            if tab == .time && !timeline && item != .time { calendarScrollMemory.remember() }
+            if tab == .time && item != .time { calendarScrollMemory.remember() }
             librarySearchFocused = false
             withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
         } label: {
@@ -747,46 +744,6 @@ struct PersonalRoot: View {
     private var time: some View { calendar(target: false) }
 
     private var orderedDays: [String] { store.visibleDays }
-
-    private func timelineMonthHeading(_ day: String) -> some View {
-        Text(PersonalDay.date(day)?.formatted(.dateTime.month(.wide).year().locale(PersonalDay.displayLocale)) ?? day)
-            .font(.system(size: 20, weight: .semibold))
-            .tracking(-0.3)
-            .foregroundStyle(browseInk)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 8)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("timeline-month-" + String(day.prefix(7)))
-    }
-
-    private func timelineRow(_ day: String) -> some View {
-        let page = store.displayPage(day)
-        let art = JournalBrowseContent.timelineMedia(page)
-        let note = page.allText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Button { open(day) } label: {
-            HStack(alignment: .top, spacing: 14) {
-                browseDate(day)
-                    .frame(width: 66, alignment: .leading)
-                VStack(alignment: .leading, spacing: 10) {
-                    if !art.isEmpty {
-                        JournalEditorialArt(items: art, store: store)
-                            .frame(height: JournalBrowseContent.editorialHeight(art))
-                    }
-                    if !note.isEmpty {
-                        Text(note).font(.system(size: 15))
-                            .foregroundStyle(browseInk)
-                            .lineLimit(art.isEmpty ? 7 : 4)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("timeline-\(day)")
-    }
 
     private func browseDate(_ day: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1050,7 +1007,7 @@ struct PersonalRoot: View {
             if target { capture.selectDate(day) }
             else {
                 guard !monthDrag.isDragging,
-                      capture.route == .home, tab == .time, !timeline,
+                      capture.route == .home, tab == .time, activeBook == nil,
                       PersonalDay.date(day).map({ PersonalDay.calendar.isDate($0, equalTo: month, toGranularity: .month) }) == true else { return }
                 open(day)
             }
@@ -1196,8 +1153,11 @@ struct PersonalRoot: View {
                 }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
             }.foregroundStyle(browseInk).padding(.horizontal, 20).padding(.bottom, 8)
         }.background(ivory)
-        .onChange(of: currentCover) { _, key in
-            if let key, bookKeys.contains(key) { perform { try store.rememberPage(key) } }
+        .task(id: currentCover) {
+            guard let key = currentCover, bookKeys.contains(key) else { return }
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            guard currentCover == key else { return }
+            perform { try store.rememberPage(key) }
         }
         .onChange(of: bookKeys) { _, keys in
             if currentCover.map({ !keys.contains($0) }) ?? true { currentCover = keys.first }
@@ -3589,7 +3549,7 @@ struct PersonalRoot: View {
                 }
                 Section("Notebook backup") {
                     Button("Export backup") { exportArchive() }
-                    Text("Includes journals, drafts, original photos, stickers, collections and recently deleted journals.")
+                    Text("Includes all notebooks, pages, drafts, original photos, stickers, collections and recently deleted content.")
                         .font(.caption).foregroundStyle(.secondary)
                     Button("Import backup") { settings = false; importing = true }
                     DisclosureGroup("Other backup options") {
@@ -3774,7 +3734,10 @@ struct PersonalRoot: View {
     private func open(_ day: String, edit: Bool = true) {
         guard store.canOpen(day) else { show("This page is unavailable."); return }
         if capture.route == .home && tab == .time && activeBook == nil { calendarScrollMemory.remember() }
-        if PageRef.isCustom(day) || activeBook != nil { activeBook = store.bookRef(day); currentCover = day }
+        if PageRef.isCustom(day) || activeBook != nil {
+            activeBook = store.bookRef(day); currentCover = day
+            perform { try store.rememberPage(day) }
+        }
         coverOrigin = nil
         coverFlight = nil
         photoBrowseDay = nil; photoBrowseKey = nil
@@ -4033,10 +3996,10 @@ struct PersonalRoot: View {
                 libraryQuery = ""; trayQuery = ""; recentOnly = false; trayRecentOnly = false
                 librarySearchVisible = false; traySearchVisible = false
                 librarySearchFocused = false; traySearchFocused = false
-                libraryAnchor = nil; trayAnchor = nil; currentCover = nil; timelineAnchor = nil
+                libraryAnchor = nil; trayAnchor = nil; currentCover = nil
                 searchText = ""; searchAnchor = nil; returnToSearch = false
                 calendarScrollMemory.forget()
-                timeline = false; activeBook = nil
+                activeBook = nil
                 show("Notebook restored.")
             } catch {
                 if error is CancellationError { show("Restore canceled. Existing journals were kept.") }
