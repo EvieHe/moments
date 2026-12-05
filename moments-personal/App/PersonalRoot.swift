@@ -773,7 +773,6 @@ struct PersonalRoot: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 6)
         .background(ivory.ignoresSafeArea(edges: .bottom))
-        .accessibilityIdentifier("root-navigation")
     }
 
     private func navigationItem(_ item: Tab) -> some View {
