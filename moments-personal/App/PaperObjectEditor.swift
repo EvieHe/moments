@@ -46,9 +46,9 @@ struct PaperObjectArt: View {
                               shape: layer.displayPhotoShape, cornerFraction: layer.cornerFraction,
                               paddingScale: unit * layer.displayScale,
                               borderWidth: layer.photoBorderWidth ?? 0,
-                              borderColor: layer.photoBorderColor?.color ?? .white)
-                    .brightness(layer.photoBrightness ?? 0)
-                    .saturation(layer.photoSaturation ?? 1)
+                              borderColor: layer.photoBorderColor?.color ?? .white,
+                              brightness: layer.photoBrightness ?? 0,
+                              saturation: layer.photoSaturation ?? 1)
                     .opacity(layer.displayOpacity)
                     .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
@@ -77,6 +77,8 @@ struct PaperPhotoArt: View {
     var paddingScale: CGFloat = 1
     var borderWidth: Double = 0
     var borderColor: Color = .white
+    var brightness: Double = 0
+    var saturation: Double = 1
     var body: some View {
         GeometryReader { geometry in
             let inset: CGFloat = (style == .white || style == .polaroid ? 5 : 0) * paddingScale
@@ -88,6 +90,7 @@ struct PaperPhotoArt: View {
             ZStack(alignment: .topLeading) {
                 if inset > 0 { Color.white }
                 Image(uiImage: image).resizable()
+                    .brightness(brightness).saturation(saturation)
                     .frame(width: fullWidth, height: fullHeight)
                     .offset(x: -crop.minX * fullWidth, y: -crop.minY * fullHeight)
                     .frame(width: width, height: height, alignment: .topLeading)
@@ -160,7 +163,7 @@ struct PaperObjectEditor: View {
                         Picker("Typeface", selection: Binding(get: { layer.typeface ?? .system }, set: { layer.typeface = $0 })) {
                             ForEach(NoteTypeface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.pickerStyle(.segmented)
-                        Picker("Ink", selection: Binding(get: { layer.ink ?? .black }, set: { layer.ink = $0 })) {
+                        Picker("Ink", selection: Binding(get: { layer.ink ?? .black }, set: { layer.ink = $0; layer.customInk = nil })) {
                             ForEach(NoteInk.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
                         Picker("Alignment", selection: Binding(get: { layer.alignment ?? .leading }, set: { layer.alignment = $0 })) {
@@ -176,7 +179,7 @@ struct PaperObjectEditor: View {
                         PhotoCropHandles(image: image, crop: Binding(get: { layer.normalizedCrop }, set: { layer.crop = $0 }))
                             .frame(height: 200)
                         Picker("Frame", selection: Binding(get: { layer.photoFrame ?? .original }, set: { layer.photoFrame = $0 })) {
-                            ForEach(PhotoFrameStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            ForEach(PhotoFrameStyle.allCases.filter { $0 != .polaroid || layer.displayPhotoShape.isRectangular }, id: \.self) { Text($0.rawValue).tag($0) }
                         }.accessibilityIdentifier("photo-frame")
                         Text("Crop width")
                         Slider(value: Binding(get: { layer.normalizedCrop.width }, set: { value in

@@ -1706,8 +1706,9 @@ struct PersonalRoot: View {
             }
         }
         .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
-        .onChange(of: selection) { _, _ in
-            editorInspector = nil; inspectorProposal = nil; inspectorFailed = false
+        .onChange(of: selection) { _, next in
+            if editorInspector != .layers || next == nil { editorInspector = nil }
+            inspectorProposal = nil; inspectorFailed = false
         }
         .onChange(of: editing) { _, active in
             if !active { editorInspector = nil; inspectorProposal = nil; inspectorFailed = false }
@@ -1928,7 +1929,7 @@ struct PersonalRoot: View {
     private func emptyNote() -> PersonalLayer {
         if let draft = inspectorProposal, draft.isPrimary { return draft }
         if let primaryStyleTemplate { return primaryStyleTemplate }
-        var note = PersonalLayer(sticker: "", at: LayerPoint(x: 0.5, y: 38.0 / 340))
+        var note = PersonalLayer(id: PersonalPage.stableID("primary"), sticker: "", at: LayerPoint(x: 0.5, y: 38.0 / 340))
         note.kind = .text; note.primaryNote = true; note.content = ""; note.autoTextWidth = true
         let size = note.logicalSize()
         note.at = LayerPoint(x: (30 + size.width/2)/340, y: (18 + size.height/2)/340)
@@ -1941,6 +1942,7 @@ struct PersonalRoot: View {
         return TextField("Write here", text: Binding(
             get: { store.text(day) },
             set: { value in
+                guard commitEditorProposal(day) else { return }
                 perform {
                     let empty = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     if empty && !(layer.content ?? "").isEmpty { primaryStyleTemplate = layer.reflowingText("") }
@@ -1966,7 +1968,7 @@ struct PersonalRoot: View {
     /// New secondary notes reuse the existing inline edit transaction. A
     /// blank provisional note is not persisted until it contains text.
     private func addTextOnPaper(_ day: String) {
-        guard capture.route == .paper(day), capture.held == nil, finishInline(day) else { return }
+        guard capture.route == .paper(day), capture.held == nil, commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
         if page.items.isEmpty {
             selection = nil
@@ -2023,6 +2025,7 @@ struct PersonalRoot: View {
         return TextField("Text", text: Binding(
             get: { inlineDraft },
             set: { value in
+                guard commitEditorProposal(day) else { return }
                 inlineDraft = value
                 guard let original = inlineText else { return }
                 do { try store.editIndependentText(original.reflowingText(value), day: day, index: inlineIndex) }
@@ -2268,7 +2271,7 @@ struct PersonalRoot: View {
                 ?? page.items.first(where: { $0.id == selection })
             let surface = EditorV3Surface(theme: theme, finish: paperPreview ?? page.finish)
             let hasSource = inlineText == nil && (capture.source != nil || page.items.contains { $0.isPhoto || $0.sourcePhoto != nil })
-            let slots = max(4, Int((max(0, boardViewport.width) - 30 - (hasSource ? 44 : 0)) / 44))
+            let slots = EditorV3Geometry.dockSlots(width:boardViewport.width,hasSource:hasSource)
             VStack(spacing: 8) {
                 if let section = editorInspector {
                     if section == .paper {
@@ -2288,6 +2291,10 @@ struct PersonalRoot: View {
                                     .accessibilityAddTraits(page.finish == finish ? .isSelected : [])
                                 }
                             }
+                        }
+                    } else if section == .layers, let layer = selected {
+                        EditorV3Panel(title:"Layers",surface:surface,close:{ closeEditorInspector(day) }) {
+                            editorLayerStrip(day,page:page,selected:layer)
                         }
                     } else if let layer = selected, layer.locked != true {
                         EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) }) {
@@ -2576,6 +2583,56 @@ struct PersonalRoot: View {
             }
     }
 
+    private func editorLayerStrip(_ day: String, page: PersonalPage, selected: PersonalLayer) -> some View {
+        let index = page.items.firstIndex(where: { $0.id == selected.id }) ?? 0
+        return VStack(spacing:3) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    HStack(spacing:5) {
+                        ForEach(Array(page.items.reversed())) { layer in
+                            Button {
+                                if commitEditorProposal(day) && finishInline(day) {
+                                    typing = false
+                                    selection = layer.id
+                                }
+                            } label: {
+                                VStack(spacing:2) {
+                                    if layer.isText {
+                                        Text(layer.content ?? "").font(.system(size:10)).lineLimit(2)
+                                            .frame(width:44,height:36)
+                                    } else {
+                                        JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
+                                            let size=layer.logicalSize(aspect:image.size.width/max(1,image.size.height))
+                                            let unit=min(42/max(1,size.width),36/max(1,size.height))
+                                            PaperObjectArt(layer:layer,image:image,unit:unit)
+                                                .frame(width:size.width*unit,height:size.height*unit)
+                                        }.frame(width:44,height:36)
+                                    }
+                                    Image(systemName:layer.locked == true ? "lock" : "circle.fill")
+                                        .font(.system(size:7)).opacity(layer.locked == true ? 1 : 0.25)
+                                }.frame(width:54,height:52)
+                                    .background(layer.id == selected.id ? theme.ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel(layer.isText ? (layer.content ?? "Text") : layer.isPhoto ? "Photo layer" : "Sticker layer")
+                                .accessibilityAddTraits(layer.id == selected.id ? .isSelected : [])
+                                .id(layer.id)
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+                    .onAppear { proxy.scrollTo(selected.id,anchor:.center) }
+                    .onChange(of:selected.id) { _, id in proxy.scrollTo(id,anchor:.center) }
+            }
+            HStack {
+                ForEach([("Front",page.items.count),("Forward",1),("Backward",-1),("Back",-page.items.count)],id:\.0) { action in
+                    Button(action.0) {
+                        perform { try store.arrangeLayer(selected.id,day:day,offset:action.1) }
+                    }.font(.system(size:11,weight:.medium)).frame(maxWidth:.infinity,minHeight:44)
+                        .disabled(action.1 > 0 ? index == page.items.count-1 : index == 0)
+                }
+            }.buttonStyle(.plain)
+        }
+    }
+
     private func editorDockButton(_ icon: String, _ title: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { EditorV3DockGlyph(icon: icon, title: title, active: false, ink: theme.ink) }
             .buttonStyle(.plain).frame(maxWidth: .infinity).accessibilityLabel(label)
@@ -2632,6 +2689,9 @@ struct PersonalRoot: View {
                         }
                     }
                     Section("Arrange") {
+                        Button("Layers") {
+                            if commitEditorProposal(day) { editorInspector = .layers; inspectorReveal = UUID() }
+                        }
                         let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
                         ForEach([("Bring forward", "chevron.up", 1),
                                  ("Send backward", "chevron.down", -1),
@@ -2667,7 +2727,8 @@ struct PersonalRoot: View {
         if commitEditorProposal(day) { editorInspector = nil }
     }
     private func stageEditorStyle(_ value: PersonalLayer, day: String) {
-        let previous = store.displayPage(day).items.first(where: { $0.id == value.id }) ?? inlineText ?? primaryStyleTemplate ?? value
+        let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
+            ?? (value.isPrimary ? primaryStyleTemplate ?? emptyNote() : inlineText) ?? value
         inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
         inspectorFailed = false
     }
@@ -2679,7 +2740,7 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitEditorStyle(_ value: PersonalLayer, day: String) -> Bool {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
-        let baseline = previous ?? (value.isPrimary ? primaryStyleTemplate : nil)
+        let baseline = previous ?? (value.isPrimary ? primaryStyleTemplate ?? emptyNote() : inlineText)
         let next = value.isText ? (baseline?.anchoredLayout(value) ?? value) : value
         if next.isPrimary && typing && previous == nil {
             primaryStyleTemplate = next
@@ -3596,7 +3657,7 @@ struct PersonalRoot: View {
     }
 
     private func openPhoto(_ data: Data, day: String) {
-        guard finishInline(day) else { return }
+        guard cropOriginal == nil, commitEditorProposal(day), finishInline(day) else { return }
         let span = JournalTrace.begin("PhotoPreviewDecode")
         defer { JournalTrace.end(span) }
         guard data.count <= 40_000_000, let image = PersonalStore.previewImage(data) else {

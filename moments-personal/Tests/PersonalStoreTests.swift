@@ -628,6 +628,16 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(revised.reflowingWidth(1000).noteWidth, 320)
     }
 
+    func testV3DockCapacityReservesOriginalSourceAndFullTouchTargets() {
+        for width in [320.0,375,390,430] {
+            for source in [false,true] {
+                let slots = EditorV3Geometry.dockSlots(width:width,hasSource:source)
+                XCTAssertGreaterThanOrEqual(slots,4)
+                XCTAssertLessThanOrEqual(Double(slots*44+30+(source ? 44 : 0)),width)
+            }
+        }
+    }
+
     func testV3InitialPrimaryStylePersistsAndStickerStyleDoesNotCopyIdentity() throws {
         let root=directory(); defer { try? FileManager.default.removeItem(at:root) }
         let store=PersonalStore(root:root), day=PersonalDay.today

@@ -436,7 +436,7 @@ struct PersonalPage: Codable, Equatable {
                           y: PaperBoardGeometry.clamp((bottom + halfH + 18)/340))
     }
 
-    private static func stableID(_ input: String) -> UUID {
+    static func stableID(_ input: String) -> UUID {
         let bytes = Array(SHA256.hash(data: Data(input.utf8)))
         return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
                            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))

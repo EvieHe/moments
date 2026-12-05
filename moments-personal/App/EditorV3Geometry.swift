@@ -42,6 +42,10 @@ enum EditorV3Geometry {
         let y = min(1-h,max(0,rect.midY-h/2+dy*rect.height))
         return CGRect(x:x,y:y,width:w,height:h)
     }
+    static func dockSlots(width: CGFloat, hasSource: Bool) -> Int {
+        guard width.isFinite else { return 4 }
+        return max(4, Int((max(0,width)-30-(hasSource ? 44 : 0))/44))
+    }
     static func radius(_ fraction: Double, size: CGSize) -> CGFloat {
         CGFloat(min(0.5, max(0, fraction))) * min(size.width,size.height)
     }

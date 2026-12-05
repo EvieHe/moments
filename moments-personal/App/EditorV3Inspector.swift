@@ -4,7 +4,7 @@ import UIKit
 enum EditorV3Section: String, Hashable {
     case font = "Font", color = "Color", style = "Style", layout = "Layout"
     case outline = "Outline", effect = "Effect", flip = "Flip"
-    case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper"
+    case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper", layers = "Layers"
 }
 
 struct EditorV3Surface {
@@ -107,6 +107,7 @@ struct EditorV3Inspector: View {
     let preview: (PersonalLayer) -> Void
     let finish: () -> Bool
     @State private var subtab = 0
+    @State private var sliderTracking = false
     @State private var pendingShape: JournalPhotoShape?
     @State private var customColor: Color = .white
     @State private var customColorAction: ((JournalRGB) -> Void)?
@@ -137,8 +138,12 @@ struct EditorV3Inspector: View {
         HStack(spacing: 8) {
             Text(title).font(.caption).frame(minWidth: 55, alignment: .leading)
             Slider(value: Binding(get: { value }, set: { v in
-                var next = layer; setValue(&next, v); preview(next)
-            }), in: range, step: step, onEditingChanged: { active in if !active { _ = finish() } })
+                var next = layer; setValue(&next, v)
+                if sliderTracking { preview(next) } else { _ = change(next) }
+            }), in: range, step: step, onEditingChanged: { active in
+                sliderTracking = active
+                if !active { _ = finish() }
+            })
             .tint(ink).accessibilityLabel(title)
         }.frame(minHeight: 38)
     }
@@ -351,7 +356,7 @@ struct EditorV3Inspector: View {
                         }
                     }
                 }
-            case .paper: EmptyView()
+            case .paper, .layers: EmptyView()
             }
         }
         .sheet(isPresented:$customColorOpen,onDismiss:{ customColorAction = nil }) {
