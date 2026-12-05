@@ -60,6 +60,7 @@ struct StickerPreviewModal<Options: View>: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                         .accessibilityLabel("Close sticker")
                         .accessibilityIdentifier("sticker-close")
@@ -261,7 +262,10 @@ struct StickerPreviewModal<Options: View>: View {
     }
 
     private func requestClose() {
-        guard !saving, !interacting else { return }
+        guard !saving else { return }
+        // Explicit Close must not strand the user if a UIKit gesture's
+        // interaction-end callback arrives late. Commit the current framing.
+        interacting = false
         commitFraming()
         if framingFailed { discardPrompt = true } else { close() }
     }

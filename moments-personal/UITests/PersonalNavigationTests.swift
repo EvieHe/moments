@@ -251,6 +251,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("A quiet afternoon")
+        // The previous run observed a partial accessibility snapshot, but
+        // Done and all three reopened routes contained the full text.
+        let delivered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "A quiet afternoon"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [delivered], timeout: 8), .completed,
+                       "The inline field must receive every typed character before saving")
         XCTAssertEqual(field.value as? String, "A quiet afternoon", "The inline field must retain every typed character")
         first.buttons["journal-done"].tap()
         XCTAssertTrue(first.staticTexts["A quiet afternoon"].firstMatch.exists)
