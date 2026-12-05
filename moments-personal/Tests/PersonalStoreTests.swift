@@ -713,6 +713,22 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(restored.displayPage(day).items.first,shaped)
     }
 
+    func testV3ExtremeAspectCropPersistsAndPanPreservesSquare() throws {
+        for aspect in [0.01,100.0] {
+            let rect=try XCTUnwrap(EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),sourceAspect:aspect,targetAspect:1))
+            let crop=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
+            XCTAssertTrue(crop.valid)
+            let moved=EditorV3Geometry.reframe(rect,dx:0.3,dy:-0.3,zoom:1.8,minimum:EditorV3Geometry.minimumCropDimension)
+            let final=PhotoCrop(x:moved.minX,y:moved.minY,width:moved.width,height:moved.height)
+            XCTAssertTrue(final.valid)
+            XCTAssertEqual(aspect*moved.width/moved.height,1,accuracy:0.00001)
+            var photo=PersonalLayer(sticker:"photo",at:.center,kind:.photo)
+            photo.photoAspect=aspect; photo.crop=final
+            XCTAssertEqual(photo.logicalAspect,1,accuracy:0.00001)
+            XCTAssertEqual(try JSONDecoder().decode(PersonalLayer.self,from:JSONEncoder().encode(photo)),photo)
+        }
+    }
+
     func testDirectCropGeometryClampsAndKeepsOppositeCorner() throws {
         let crop = PhotoCrop(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
         let resized = crop.resizing(.topLeft, dx: 0.15, dy: -0.4)

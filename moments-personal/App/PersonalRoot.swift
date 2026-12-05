@@ -1842,19 +1842,19 @@ struct PersonalRoot: View {
                     }
                     .gesture(MagnifyGesture()
                         .updating($paperMagnification) { value, state, transaction in
-                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing else { return }
+                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, cropOriginal == nil else { return }
                             transaction.animation = nil
                             state = value.magnification
                         }
                         .onChanged { value in
-                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing else { return }
+                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, cropOriginal == nil else { return }
                             if paperPinchAnchor == nil {
                                 paperPinchAnchor = board.logical(CGPoint(x: value.startAnchor.x * board.size.width,
                                                                           y: value.startAnchor.y * board.size.height))
                             }
                         }
                         .onEnded { value in
-                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing else { return }
+                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, cropOriginal == nil else { return }
                             paperZoom = min(4, max(0.00001, paperZoom * value.magnification))
                             Task { @MainActor in await Task.yield(); paperPinchAnchor = nil }
                         })
@@ -1887,7 +1887,7 @@ struct PersonalRoot: View {
                     // Keep the TextField at a stable structural identity when
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
-                    if selection == primary.id && !typing && page.items.contains(where: \.isPrimary) {
+                    if !typing && page.items.contains(where: \.isPrimary) {
                         paperLayer(primary, image: nil, day: day, size: size, board: board)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     } else {
@@ -1999,7 +1999,7 @@ struct PersonalRoot: View {
     }
 
     private func beginInline(_ layer: PersonalLayer, day: String) {
-        guard layer.isText, !layer.isPrimary, layer.locked != true, finishInline(day) else { return }
+        guard layer.isText, !layer.isPrimary, layer.locked != true, commitEditorProposal(day), finishInline(day) else { return }
         typing = false
         resetTransform()
         selection = layer.id
@@ -2035,8 +2035,11 @@ struct PersonalRoot: View {
                 guard commitEditorProposal(day) else { return }
                 inlineDraft = value
                 guard let original = inlineText else { return }
-                do { try store.editIndependentText(original.reflowingText(value), day: day, index: inlineIndex) }
-                catch { show(error.localizedDescription) }
+                do {
+                    let next = original.reflowingText(value)
+                    try store.editIndependentText(next, day: day, index: inlineIndex)
+                    inlineText = next
+                } catch { show(error.localizedDescription) }
             }
         ), axis: .vertical)
             .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:true, ink:theme.ink))
@@ -2476,10 +2479,10 @@ struct PersonalRoot: View {
                                 guard var next = cropDraft else { return }
                                 let c = next.normalizedCrop
                                 let rect = CGRect(x:c.x,y:c.y,width:c.width,height:c.height)
-                                if let target = EditorV3Geometry.ratioWindow(rect, sourceAspect: next.photoAspect ?? 1, targetAspect: item.1) {
+                                if let target = EditorV3Geometry.presetWindow(rect, sourceAspect: next.photoAspect ?? 1, targetAspect: item.1) {
                                     next.crop = PhotoCrop(x:target.minX,y:target.minY,width:target.width,height:target.height)
                                     cropDraft = next
-                                }
+                                } else { show("This ratio is unavailable for the original photo.") }
                             }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                         }
                     }
@@ -2532,7 +2535,8 @@ struct PersonalRoot: View {
                 let dy = (-delta.width*sin(angle)+delta.height*cos(angle))/photoHeight
                 let magnification = value.second?.magnification ?? 1
                 var next = start
-                let rect = EditorV3Geometry.reframe(initial, dx:Double(-dx), dy:Double(-dy), zoom:Double(magnification))
+                let rect = EditorV3Geometry.reframe(initial, dx:Double(-dx), dy:Double(-dy), zoom:Double(magnification),
+                    minimum:min(0.1,min(initial.width,initial.height)/3))
                 next.crop = PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
                 cropDraft = next
             }
