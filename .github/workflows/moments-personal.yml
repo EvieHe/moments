@@ -4,25 +4,96 @@ on:
     branches: ['feat/moments-personal', 'feat/notebooks-architecture']
     paths:
       - 'moments-personal/**'
+      - '!moments-personal/docs/**'
+      - '!moments-personal/ACCEPTANCE.md'
       - '.github/workflows/moments-personal.yml'
   workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
   group: moments-personal-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
+
 jobs:
-  simulator:
+  build:
+    name: Native build (once)
     runs-on: macos-latest
-    timeout-minutes: 27
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: moments-personal
     steps:
       - uses: actions/checkout@v4
-      - name: Generate project
+      - name: Generate project and plan complete XCTest coverage
         run: |
-          brew install xcodegen
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
-      - name: Build and test on iPhone simulator
+          mkdir -p "$RUNNER_TEMP/ci-inputs"
+          python3 scripts/ci-ui-shards.py plan UITests "$RUNNER_TEMP/ci-inputs/ui-shards.json"
+          python3 scripts/ci-ui-shards.py plan-unit Tests "$RUNNER_TEMP/ci-inputs/unit-tests.json"
+          xcodebuild -version > "$RUNNER_TEMP/ci-inputs/xcode-version.txt"
+          uname -m > "$RUNNER_TEMP/ci-inputs/architecture.txt"
+      - name: Build app and both test bundles without booting a simulator
+        run: |
+          set -euo pipefail
+          xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build" \
+            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO build-for-testing \
+            2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
+      - name: Prepare reusable test products and simulator candidate
+        run: |
+          set -euo pipefail
+          PRODUCTS="$RUNNER_TEMP/MomentsPersonal-build/Build/Products"
+          shopt -s nullglob
+          RUNS=("$PRODUCTS"/*.xctestrun)
+          [[ ${#RUNS[@]} -eq 1 ]]
+          test -d "$PRODUCTS/Debug-iphonesimulator/MomentsPersonal.app"
+          # ditto retains executable bits and symlinks across runner boundaries.
+          ditto -c -k --keepParent "$PRODUCTS" "$RUNNER_TEMP/ci-inputs/test-products.zip"
+          ditto -c -k --keepParent "$PRODUCTS/Debug-iphonesimulator/MomentsPersonal.app" \
+            "$RUNNER_TEMP/MomentsPersonal-simulator.zip"
+      - name: Upload shared test inputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-test-products
+          path: ${{ runner.temp }}/ci-inputs/
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - name: Upload candidate (not yet regression-verified)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-simulator-candidate
+          path: ${{ runner.temp }}/MomentsPersonal-simulator.zip
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - name: Attach build log
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-build-log
+          path: ${{ runner.temp }}/MomentsPersonal-build.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  tests:
+    name: Test (${{ matrix.suite }})
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [unit, ui-0, ui-1, ui-2]
+    defaults:
+      run:
+        working-directory: moments-personal
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated simulator
         run: |
           set -euo pipefail
           RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
@@ -30,38 +101,65 @@ jobs:
           if [[ -z "$DEVICE" || "$DEVICE" == null ]]; then
             DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | startswith("iPhone"))][-1].identifier')"
           fi
+          [[ -n "$RUNTIME" && "$RUNTIME" != null && -n "$DEVICE" && "$DEVICE" != null ]]
           UDID="$(xcrun simctl create MomentsPersonal-CI "$DEVICE" "$RUNTIME")"
-          trap 'xcrun simctl shutdown "$UDID" || true; xcrun simctl delete "$UDID" || true' EXIT
+          echo "MOMENTS_CI_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal             -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build"             -resultBundlePath "$RUNNER_TEMP/MomentsPersonal.xcresult" CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-test.log"
+      - name: Download exact same build while simulator boots
+        uses: actions/download-artifact@v4
+        with:
+          name: MomentsPersonal-test-products
+          path: ${{ runner.temp }}/ci-inputs
+      - name: Run assigned tests without recompiling
+        env:
+          MOMENTS_CI_SUITE: ${{ matrix.suite }}
+        run: bash scripts/ci-run-tests.sh
       - name: Test summary
-        if: always()
+        if: always() && !cancelled()
         run: |
-          if [[ -f "$RUNNER_TEMP/MomentsPersonal-test.log" ]]; then
-            grep -E 'error:|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|Test Case.*failed' "$RUNNER_TEMP/MomentsPersonal-test.log" | tail -80 >> "$GITHUB_STEP_SUMMARY" || true
+          LOG="$RUNNER_TEMP/MomentsPersonal-test.log"
+          if [[ -f "$LOG" ]]; then
+            grep -E 'error:|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|Test Case.*failed' "$LOG" | tail -80 >> "$GITHUB_STEP_SUMMARY" || true
           fi
       - name: Attach simulator log
-        if: always()
+        if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: MomentsPersonal-test-log
+          name: MomentsPersonal-test-log-${{ matrix.suite }}
           path: ${{ runner.temp }}/MomentsPersonal-test.log
+          retention-days: 7
           if-no-files-found: ignore
       - name: Attach simulator results
-        if: always()
+        if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: MomentsPersonal-xcresult
+          name: MomentsPersonal-xcresult-${{ matrix.suite }}
           path: ${{ runner.temp }}/MomentsPersonal.xcresult
+          retention-days: 7
           if-no-files-found: ignore
-      - name: Package simulator app
+      - name: Clean isolated simulator
+        if: always()
         run: |
-          APP="$RUNNER_TEMP/MomentsPersonal-build/Build/Products/Debug-iphonesimulator/MomentsPersonal.app"
-          test -d "$APP"
-          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/MomentsPersonal-simulator.zip"
-      - name: Attach simulator build
+          if [[ -n "${MOMENTS_CI_UDID:-}" ]]; then
+            xcrun simctl shutdown "$MOMENTS_CI_UDID" || true
+            xcrun simctl delete "$MOMENTS_CI_UDID" || true
+          fi
+
+  verified-simulator:
+    name: Full regression gate and verified simulator app
+    needs: [build, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MomentsPersonal-simulator-candidate
+          path: simulator
+      - name: Publish simulator build only after all test jobs pass
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-simulator
-          path: ${{ runner.temp }}/MomentsPersonal-simulator.zip
+          path: simulator/MomentsPersonal-simulator.zip
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
