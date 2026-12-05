@@ -1741,7 +1741,7 @@ struct PersonalRoot: View {
     private func exportJournal(_ day: String, pdf: Bool) {
         perform {
             let page = store.displayPage(day)
-            let keys = Set(page.items.filter { !$0.isText }.map(\.sticker))
+            let keys = Set(page.items.filter(\.hasMedia).map(\.sticker))
             var images: [String: UIImage] = [:]
             for key in keys {
                 guard let image = store.image(key) else { throw PersonalStorageError.invalid }
@@ -1869,7 +1869,7 @@ struct PersonalRoot: View {
                         if editing && inlineText?.id == layer.id {
                             inlineField(layer, day: day, size: size, board: board).zIndex(Double(index))
                         } else {
-                            if layer.isText {
+                            if !layer.hasMedia {
                                 paperLayer(layer, image: nil, day: day, size: size, board: board).zIndex(Double(index))
                             } else {
                                 JournalPaperMedia(store: store, key: layer.sticker) { image in
@@ -2109,7 +2109,7 @@ struct PersonalRoot: View {
                     transformOwner = layer.id
                     selection = layer.id
                     alignmentPeers = store.displayPage(day).items.filter { $0.id != layer.id }.map { item -> CGRect in
-                        let imageAspect = item.isText ? 1 : store.cachedPaperImage(item.sticker).map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+                        let imageAspect = !item.hasMedia ? 1 : store.cachedPaperImage(item.sticker).map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
                         let bounds = item.rotatedSize(item.logicalSize(aspect: imageAspect))
                         let location = board.local(item.at)
                         return CGRect(x: location.x - bounds.width * unit / 2,
@@ -2155,7 +2155,7 @@ struct PersonalRoot: View {
             }
         return PaperObjectArt(layer: layer, image: image, unit: unit)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
-            .contentShape(Rectangle())
+            .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
             .overlay {
                 if chosen {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
@@ -2193,7 +2193,7 @@ struct PersonalRoot: View {
                 }
             }
             .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto))
-            .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : (layer.content ?? "Text"))
+            .accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : layer.isDecoration ? "Decoration \(layer.decoration?.kind.rawValue ?? "")" : (layer.content ?? "Text"))
             .accessibilityIdentifier(layer.isPrimary ? "journal-text" : "paper-object-\(layer.id.uuidString)")
             .accessibilityValue(layer.isText ? (layer.content ?? "") : "")
             .accessibilityAddTraits(layer.isText ? [] : .isButton)
@@ -2239,8 +2239,33 @@ struct PersonalRoot: View {
                         .onChanged { value in
                             let initial = max(1, hypot(value.startLocation.x - anchor.x, value.startLocation.y - anchor.y))
                             let current = hypot(value.location.x - anchor.x, value.location.y - anchor.y)
-                            liveScale = min(2.5 / layer.displayScale, max(0.25 / layer.displayScale, current / initial))
-                        }.onEnded { _ in commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board) })
+                            if layer.isDecoration, var decor=(widthOriginal ?? layer).decoration {
+                                let original=widthOriginal ?? layer
+                                let angle=original.angle * .pi / 180
+                                let dx=value.translation.width*cos(angle)+value.translation.height*sin(angle)
+                                let dy = -value.translation.width*sin(angle)+value.translation.height*cos(angle)
+                                let factor=max(0.01,board.unit*layer.displayScale)
+                                let sx=corner.isMultiple(of:2) ? -1.0 : 1.0
+                                let sy=corner < 2 ? -1.0 : 1.0
+                                decor.width=min(680,max(12,decor.width+sx*dx/factor))
+                                decor.height=min(680,max(12,decor.height+sy*dy/factor))
+                                var next=original; next.decoration=decor
+                                if let prior=original.decoration {
+                                    let dx=(decor.width-prior.width)*sx*original.displayScale/2
+                                    let dy=(decor.height-prior.height)*sy*original.displayScale/2
+                                    next.at.x=PaperBoardGeometry.clamp(original.at.x+(dx*cos(angle)-dy*sin(angle))/340)
+                                    next.at.y=PaperBoardGeometry.clamp(original.at.y+(dx*sin(angle)+dy*cos(angle))/340)
+                                }
+                                if widthOriginal == nil { widthOriginal=original }
+                                widthProposal=next
+                            } else {
+                                liveScale = min(2.5 / layer.displayScale, max(0.25 / layer.displayScale, current / initial))
+                            }
+                        }.onEnded { _ in
+                            if layer.isDecoration, let original=widthOriginal, let next=widthProposal {
+                                resetTransform(); _=changeSticker(next,previous:original,day:day)
+                            } else { commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board) }
+                        })
                     .accessibilityHidden(true)
             }
             if layer.isText {
@@ -2272,7 +2297,7 @@ struct PersonalRoot: View {
     private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) -> Bool {
         guard revised != previous else { return true }
         do {
-            let next = revised.isText ? previous.anchoredLayout(revised) : revised
+            let next = revised.isText && revised.at == previous.at && revised.scale == previous.scale && revised.angle == previous.angle ? previous.anchoredLayout(revised) : revised
             try store.update(next, day: day)
             show("Updated.", undo: { try store.update(previous, day: day) })
             return true
@@ -2296,7 +2321,25 @@ struct PersonalRoot: View {
             let isTyping = typing || inlineText != nil
             VStack(spacing: 8) {
                 if let section = editorSession.editorInspector {
-                    if section == .paper {
+                    if section == .decorLibrary {
+                        EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
+                            ScrollView(.horizontal) {
+                                HStack(spacing:8) {
+                                    ForEach(JournalDecorationKind.allCases,id:\.self) { kind in
+                                        let value=JournalDecoration.preset(kind,date:day)
+                                        Button {
+                                            perform { let object=try store.addDecoration(value,day:day); selection=object.id; editorSession.editorInspector=nil; revealPaperEnd=UUID() }
+                                        } label: {
+                                            VStack(spacing:4) {
+                                                JournalDecorationArt(value:value,unit:0.38).frame(width:44,height:38)
+                                                Text(kind.rawValue).font(.caption2)
+                                            }.frame(width:58).frame(minHeight:44)
+                                        }.buttonStyle(.plain).accessibilityIdentifier("decor-add-"+kind.rawValue)
+                                    }
+                                }
+                            }.scrollIndicators(.hidden)
+                        }
+                    } else if section == .paper {
                         EditorV3Panel(title: "Paper", surface: surface, close: { editorSession.editorInspector = nil }) {
                             HStack(spacing: 6) {
                                 ForEach(PaperFinish.allCases, id: \.self) { finish in
@@ -2360,6 +2403,11 @@ struct PersonalRoot: View {
                                             var next = layer; next.autoTextWidth = true; _ = commitEditorStyle(next, day: day)
                                         }
                                     }
+                                } else if layer.isDecoration {
+                                    editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
+                                    editorSectionButton(.color,icon:"paintpalette",label:"Color",day:day)
+                                    editorSectionButton(.decorStroke,icon:"lineweight",label:"Stroke",day:day)
+                                    editorSectionButton(.decorSize,icon:"arrow.up.left.and.arrow.down.right",label:"Size",day:day)
                                 } else if layer.isSticker {
                                     editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
                                     editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
@@ -2379,6 +2427,7 @@ struct PersonalRoot: View {
                                 editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
                                 editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
                                 editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
+                                editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
                                 editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
                                 editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                             }
@@ -2620,6 +2669,8 @@ struct PersonalRoot: View {
                                     if layer.isText {
                                         Text(layer.content ?? "").font(.system(size:10)).lineLimit(2)
                                             .frame(width:44,height:36)
+                                    } else if layer.isDecoration, let decor=layer.decoration {
+                                        JournalDecorationArt(value:decor,unit:0.35).frame(width:44,height:36)
                                     } else {
                                         JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
                                             let size=layer.logicalSize(aspect:image.size.width/max(1,image.size.height))
@@ -2633,7 +2684,7 @@ struct PersonalRoot: View {
                                 }.frame(width:54,height:52)
                                     .background(layer.id == selected.id ? theme.ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
                             }.buttonStyle(.plain)
-                                .accessibilityLabel(layer.isText ? (layer.content ?? "Text") : layer.isPhoto ? "Photo layer" : "Sticker layer")
+                                .accessibilityLabel(layer.isText ? (layer.content ?? "Text") : layer.isPhoto ? "Photo layer" : layer.isDecoration ? "Decoration layer" : "Sticker layer")
                                 .accessibilityAddTraits(layer.id == selected.id ? .isSelected : [])
                                 .id(layer.id)
                         }
@@ -2689,10 +2740,12 @@ struct PersonalRoot: View {
             editorDockButton("lock", "Lock", "Lock") {
                 var next = layer; next.locked = true; _ = commitEditorStyle(next, day: day)
             }
+            if !layer.isDecoration {
             editorDockButton("slider.horizontal.3", "Precision", "Precise transform and advanced style") {
                 editorSession.editorInspector = nil
                 if layer.isSticker { stickerStyle = true }
                 else { objectStyleDetent = .large; objectStyle = true }
+            }
             }
             if layer.isSticker {
                 editorDockButton("rotate.right", "Rotate", "Rotate sticker") {

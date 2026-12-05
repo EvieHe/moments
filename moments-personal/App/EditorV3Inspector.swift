@@ -5,6 +5,7 @@ enum EditorV3Section: String, Hashable {
     case font = "Font", color = "Color", style = "Style", layout = "Layout"
     case outline = "Outline", effect = "Effect", flip = "Flip"
     case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper", layers = "Layers"
+    case decorLibrary = "Decor", decorStyle = "Decoration style", decorStroke = "Stroke", decorSize = "Size"
 }
 
 /// Local editor proposals; intentionally independent of durable storage and
@@ -278,7 +279,11 @@ struct EditorV3Inspector: View {
                     chip("B",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
                 }.buttonStyle(.plain)
             case .color:
+                if layer.isDecoration {
+                    swatches(selected:layer.decoration?.color,onColor:{ color in if let color { set { $0.decoration?.color=color } } })
+                } else {
                 swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor), onColor:{ color in set { $0.customInk = color } })
+                }
             case .style:
                 HStack {
                     chip("Bold",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
@@ -315,11 +320,19 @@ struct EditorV3Inspector: View {
                 ScrollView(.horizontal) {
                     HStack(spacing:4) {
                         ForEach(StickerEdge.allCases) { edge in
-                            let candidate = { var v=layer; v.edge=edge; v.whiteEdge=edge != .original; v.customEdge=nil; return v }()
-                            sample(candidate,label:edge.rawValue,selected:layer.displayEdge == edge) { _ = change(candidate) }
+                            let candidate = { var v=layer; v.edge=edge; v.whiteEdge=edge != .original; v.customEdge=nil; v.outlinePattern=nil; v.outlineGap=nil; return v }()
+                            sample(candidate,label:edge.rawValue,selected:layer.outlinePattern == nil && layer.displayEdge == edge) { _ = change(candidate) }
                         }
                     }
                 }.scrollIndicators(.hidden)
+                HStack(spacing:3) {
+                    ForEach(JournalStrokePattern.allCases,id:\.self) { pattern in
+                        chip(pattern.rawValue,selected:layer.outlinePattern == pattern) { set { $0.outlinePattern=pattern; if $0.customEdge == nil { $0.customEdge=JournalRGB(r:1,g:1,b:1) } } }
+                    }
+                }
+                if layer.outlinePattern != nil && layer.outlinePattern != JournalStrokePattern.none {
+                    knob("Gap",value:layer.outlineGap ?? 0,range:0...12,step:0.5) { $0.outlineGap=$1 }
+                }
                 HStack {
                     knob("Width",value:layer.displayEdgeWidth,range:1...6,step:0.25) { $0.edgeWidth = $1 }
                     editorColorButton("Edge color", selected:layer.customEdge ?? JournalRGB(r:1,g:1,b:1)) { rgb in
@@ -394,7 +407,45 @@ struct EditorV3Inspector: View {
                         }
                     }
                 }
-            case .paper, .layers: EmptyView()
+            case .decorStyle:
+                if let decor=layer.decoration {
+                    if decor.kind == .rectangle {
+                        knob("Corners",value:decor.corner,range:0...40,step:1) { $0.decoration?.corner=$1 }
+                    } else if decor.kind == .curve {
+                        knob("Bend",value:decor.bend,range:-1...1) { $0.decoration?.bend=$1 }
+                    } else if decor.kind == .stamp {
+                        TextField("Stamp text",text:Binding(get:{decor.caption},set:{ v in set { $0.decoration?.caption=String(v.prefix(60)) } }))
+                            .textFieldStyle(.roundedBorder)
+                        TextField("Date",text:Binding(get:{decor.date},set:{ v in set { $0.decoration?.date=String(v.prefix(40)) } }))
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    if decor.kind != .curve && decor.kind != .stamp {
+                        HStack {
+                            chip("Outline",selected:!decor.filled) { set { $0.decoration?.filled=false } }
+                            chip("Filled",selected:decor.filled) { set { $0.decoration?.filled=true } }
+                        }
+                    }
+                    knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity=$1 }
+                }
+            case .decorStroke:
+                if let decor=layer.decoration {
+                    HStack {
+                        ForEach(JournalStrokePattern.allCases.filter{$0 != .none},id:\.self) { pattern in
+                            chip(pattern.rawValue,selected:decor.pattern == pattern) { set { $0.decoration?.pattern=pattern } }
+                        }
+                    }
+                    knob("Width",value:decor.stroke,range:0.5...12,step:0.5) { $0.decoration?.stroke=$1 }
+                    if decor.pattern != .solid {
+                        knob("Spacing",value:decor.spacing,range:0.5...3,step:0.1) { $0.decoration?.spacing=$1 }
+                    }
+                }
+            case .decorSize:
+                if let decor=layer.decoration {
+                    knob("Width",value:decor.width,range:12...680,step:1) { $0.decoration?.width=$1 }
+                    knob("Height",value:decor.height,range:12...680,step:1) { $0.decoration?.height=$1 }
+                    chip("Equal sides",selected:abs(decor.width-decor.height)<1) { set { $0.decoration?.height=decor.width } }
+                }
+            case .paper, .layers, .decorLibrary: EmptyView()
             }
         }
         .sheet(isPresented:$showDeviceFonts) { deviceFontPicker }

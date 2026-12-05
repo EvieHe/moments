@@ -14,7 +14,7 @@ enum JournalBrowseContent {
         var result: [PersonalLayer] = []
         var seen = Set<String>()
         func add(_ item: PersonalLayer?) {
-            guard let item, result.count < 3, !item.isText,
+            guard let item, result.count < 3, item.hasMedia,
                   seen.insert(item.sticker).inserted else { return }
             result.append(item)
         }
@@ -22,7 +22,7 @@ enum JournalBrowseContent {
         // A real photo and a cutout convey different parts of the memory.
         // Prefer variety, then keep the actual document's stable order.
         add(page.items.first { $0.isPhoto && !seen.contains($0.sticker) })
-        for item in page.items where !item.isText { add(item) }
+        for item in page.items where item.hasMedia { add(item) }
         return result
     }
 

@@ -36,7 +36,8 @@ struct PaperObjectArt: View {
             if let image {
                 PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
                                width: layer.displayEdgeWidth, hasShadow: layer.displayShadow,
-                               customTint: layer.customEdge?.color, backingTint: layer.backing?.color, raised: layer.raisedShadow == true)
+                               customTint: layer.customEdge?.color, backingTint: layer.backing?.color, raised: layer.raisedShadow == true,
+                               outlinePattern:layer.outlinePattern, outlineGap:layer.outlineGap ?? 0, outlineUnit:unit*layer.displayScale)
                     .scaleEffect(x: layer.flippedX == true ? -1 : 1, y: layer.flippedY == true ? -1 : 1)
                     .opacity(layer.displayOpacity)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
@@ -52,6 +53,10 @@ struct PaperObjectArt: View {
                     .opacity(layer.displayOpacity)
                     .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
+        case .decoration:
+            if let value = layer.decoration {
+                JournalDecorationArt(value:value,unit:unit*layer.displayScale).opacity(layer.displayOpacity)
+            }
         case .text:
             Text(layer.content ?? "")
                 .underline(layer.underlined == true)
@@ -346,5 +351,71 @@ private struct PhotoCropHandles: View {
             .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         }
         .accessibilityHidden(true)
+    }
+}
+
+struct JournalDecorationShape: Shape {
+    let value: JournalDecoration
+    func path(in rect:CGRect) -> Path {
+        let box = rect.insetBy(dx:1,dy:1)
+        switch value.kind {
+        case .rectangle:
+            return RoundedRectangle(cornerRadius:min(box.width/2,box.height/2,value.corner*box.width/max(1,value.width))).path(in:box)
+        case .ellipse, .stamp: return Ellipse().path(in:box)
+        case .curve:
+            var path=Path()
+            path.move(to:CGPoint(x:box.minX,y:box.midY))
+            path.addCurve(to:CGPoint(x:box.maxX,y:box.midY),
+                control1:CGPoint(x:box.minX+box.width/3,y:box.midY-box.height*value.bend),
+                control2:CGPoint(x:box.minX+box.width*2/3,y:box.midY+box.height*value.bend))
+            return path
+        case .star:
+            var path=Path()
+            for n in 0..<10 {
+                let a = -Double.pi/2+Double(n)*Double.pi/5
+                let radius = n.isMultiple(of:2) ? 1.0 : 0.43
+                let pt = CGPoint(x:box.midX+cos(a)*box.width*radius/2,y:box.midY+sin(a)*box.height*radius/2)
+                if n == 0 { path.move(to:pt) } else { path.addLine(to:pt) }
+            }
+            path.closeSubpath()
+            return path
+        }
+    }
+}
+struct JournalDecorationArt: View {
+    let value: JournalDecoration
+    let unit: CGFloat
+    var body: some View {
+        GeometryReader { geo in
+            let stroke = max(0.1,value.stroke*unit)
+            let shape = JournalDecorationShape(value:value)
+            ZStack {
+                if value.filled && value.kind != .curve && value.kind != .stamp {
+                    shape.fill(value.color.color)
+                }
+                if value.pattern != .none {
+                    shape.stroke(value.color.color,style:StrokeStyle(lineWidth:stroke,lineCap:.round,lineJoin:.round,
+                        dash:value.pattern.dashArray(width:stroke,spacing:value.spacing)))
+                }
+                if value.kind == .stamp {
+                    Ellipse().stroke(value.color.color,style:StrokeStyle(lineWidth:stroke*0.65,dash:[2*unit,2*unit]))
+                        .padding(max(3,5*unit))
+                    VStack(spacing:2*unit) {
+                        if !value.caption.isEmpty { Text(value.caption).font(.system(size:10*unit,weight:.medium,design:.serif)).lineLimit(1).minimumScaleFactor(0.4) }
+                        if !value.date.isEmpty { Text(value.date).font(.system(size:8*unit,design:.monospaced)).lineLimit(1).minimumScaleFactor(0.4) }
+                    }.foregroundStyle(value.color.color).frame(width:geo.size.width*0.7)
+                }
+            }.frame(width:geo.size.width,height:geo.size.height)
+        }
+    }
+}
+struct JournalObjectHitShape: Shape {
+    let layer: PersonalLayer
+    let chosen: Bool
+    func path(in rect:CGRect) -> Path {
+        guard !chosen, let value=layer.decoration, layer.isDecoration,
+              !value.filled, value.kind != .stamp else { return Path(rect) }
+        let outline=JournalDecorationShape(value:value).path(in:rect)
+        return Path(outline.cgPath.copy(strokingWithWidth:18,lineCap:.round,lineJoin:.round,miterLimit:2))
     }
 }

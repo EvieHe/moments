@@ -46,7 +46,7 @@ struct JournalStaticCanvas: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Self.visibleItems(page.items, board: board, height: visibleHeight)) { item in
-                if let store, !item.isText {
+                if let store, item.hasMedia {
                     JournalThumbnail(store: store, key: item.sticker, tier: .medium, showProgress: false) { image in
                         positioned(item, image: image)
                     }

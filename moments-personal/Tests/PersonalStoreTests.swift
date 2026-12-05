@@ -960,4 +960,44 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(result.y, 25.0 / 340, accuracy: 0.001)
         XCTAssertEqual(PersonalCapture.fit(CGSize(width: 200, height: 80), max: 100), CGSize(width: 100, height: 40))
     }
+    func testV31DecorationRoundTripNoMediaAndUndo() throws {
+        let root=directory(), destination=directory()
+        defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root), day=PersonalDay.today
+        for kind in JournalDecorationKind.allCases {
+            var object=try store.addDecoration(.preset(kind,date:day),day:day)
+            object.decoration?.width=155; object.decoration?.stroke=2.5
+            try store.update(object,day:day)
+            XCTAssertEqual(store.page(day).items.last,object)
+            XCTAssertTrue(object.decoration?.valid == true)
+        }
+        XCTAssertTrue(PersonalStore.referencedKeys(store.notebook).isEmpty)
+        XCTAssertTrue(store.page(day).layers.isEmpty)
+        XCTAssertNil(store.representativeLayer(day))
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.page(day),store.page(day))
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),store.page(day))
+        let first=try XCTUnwrap(restored.page(day).items.first)
+        let copy=try restored.duplicateLayer(first,day:day)
+        XCTAssertNotEqual(copy.id,first.id)
+        try restored.remove(copy.id,day:day)
+        try restored.restoreRemovedLayer(copy,day:day,index:0)
+        XCTAssertEqual(restored.page(day).items.first,copy)
+    }
+    func testV31FontOutlineAndFrameCodable() throws {
+        var object=PersonalLayer(sticker:"",at:.center,kind:.text)
+        object.fontPostScriptName="PingFangSC-Regular"; object.content="时光 Aa"
+        XCTAssertEqual(try JSONDecoder().decode(PersonalLayer.self,from:JSONEncoder().encode(object)),object)
+        var sticker=PersonalLayer(sticker:"sticker",at:.center)
+        sticker.outlinePattern = .dot; sticker.outlineGap=6; sticker.edgeWidth=3
+        XCTAssertEqual(try JSONDecoder().decode(PersonalLayer.self,from:JSONEncoder().encode(sticker)),sticker)
+        for frame in PhotoFrameStyle.selectable {
+            var photo=PersonalLayer(sticker:"photo",at:.center,kind:.photo)
+            photo.photoFrame=frame
+            XCTAssertEqual(try JSONDecoder().decode(PersonalLayer.self,from:JSONEncoder().encode(photo)),photo)
+        }
+    }
+
 }

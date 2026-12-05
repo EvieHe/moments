@@ -78,7 +78,7 @@ enum StickerEdge: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
 }
 
-enum PaperObjectKind: String, Codable { case sticker, photo, text }
+enum PaperObjectKind: String, Codable { case sticker, photo, text, decoration }
 enum PhotoFrameStyle: String, Codable, CaseIterable {
     case original = "Original", white = "White edge", polaroid = "Polaroid", rounded = "Rounded"
     case vintage = "Vintage", film = "Film", tape = "Tape"
@@ -134,6 +134,9 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var highlight: JournalRGB?
     var textBackground: JournalRGB?
     var customEdge: JournalRGB?
+    var outlinePattern: JournalStrokePattern?
+    var outlineGap: Double?
+    var decoration: JournalDecoration?
     var backing: JournalRGB?
     var raisedShadow: Bool?
     var letterSpacing: Double?
@@ -153,6 +156,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var isPrimary: Bool { objectKind == .text && primaryNote == true }
     var isText: Bool { objectKind == .text }
     var isPhoto: Bool { objectKind == .photo }
+    var isDecoration: Bool { objectKind == .decoration }
+    var hasMedia: Bool { isPhoto || isSticker }
     var noteWidth: Double {
         if autoTextWidth == true {
             return JournalTextMetrics.width(text: content ?? "", size: noteSize,
@@ -196,6 +201,9 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
             let height = width / logicalAspect
             return CGSize(width: (width + 2 * pad.side) * displayScale,
                           height: (height + pad.side + pad.bottom) * displayScale)
+        case .decoration:
+            let value = decoration ?? .preset(.rectangle,date:"")
+            return CGSize(width:value.width*displayScale,height:value.height*displayScale)
         case .text:
             let height = JournalTextMetrics.height(text: content ?? "", width: noteWidth, size: noteSize,
                                                   typeface: typeface ?? .system, bold: bold == true,
@@ -234,6 +242,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         var next = self
         next.edge = source.edge; next.whiteEdge = source.whiteEdge
         next.edgeWidth = source.edgeWidth; next.customEdge = source.customEdge
+        next.outlinePattern = source.outlinePattern; next.outlineGap = source.outlineGap
         next.shadow = source.shadow; next.raisedShadow = source.raisedShadow
         next.backing = source.backing; next.objectOpacity = source.objectOpacity
         return next
@@ -848,7 +857,7 @@ final class PersonalStore: ObservableObject {
         let neighbours = [index - 1, index + 1].filter { days.indices.contains($0) }
         var seen = Set<String>()
         for i in neighbours {
-            for item in page(days[i]).items.filter({ !$0.isText }).prefix(3) {
+            for item in page(days[i]).items.filter(\.hasMedia).prefix(3) {
                 guard !Task.isCancelled else { return }
                 if seen.insert(item.sticker).inserted { _ = await thumbnail(item.sticker, tier: .medium) }
             }
@@ -955,6 +964,19 @@ final class PersonalStore: ObservableObject {
             try Self.save(page, day: day, in: &$0)
         }
         return added
+    }
+
+    func addDecoration(_ value: JournalDecoration, day: String) throws -> PersonalLayer {
+        guard value.valid else { throw PersonalStorageError.invalid }
+        var object = PersonalLayer(sticker:"",at:.center,kind:.decoration)
+        object.decoration = value
+        try write {
+            var page = Self.openPage(day,in:$0)
+            object.at = page.nextPosition(size:object.logicalSize(),topIfEmpty:true)
+            page.items.append(object)
+            try Self.save(page,day:day,in:&$0)
+        }
+        return object
     }
 
     func addText(_ text: String, day: String) throws -> PersonalLayer {
@@ -1092,7 +1114,7 @@ final class PersonalStore: ObservableObject {
     // Restore just the removed instance, at its original stacking position.
     // Do not overwrite edits or placements made since the deletion.
     func restoreRemovedLayer(_ layer: PersonalLayer, day: String, index: Int) throws {
-        guard layer.isText || bytes(layer.sticker) != nil else { throw PersonalStorageError.invalid }
+        guard !layer.hasMedia || bytes(layer.sticker) != nil else { throw PersonalStorageError.invalid }
         try write {
             var page = Self.openPage(day, in: $0)
             guard !page.items.contains(where: { $0.id == layer.id }) else { return }
@@ -1333,7 +1355,7 @@ final class PersonalStore: ObservableObject {
         var result = Set(notebook.stickers.keys)
         result.formUnion(notebook.stickers.values.compactMap(\.sourcePhoto))
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
-            result.formUnion(page.items.filter { !$0.isText }.map(\.sticker))
+            result.formUnion(page.items.filter(\.hasMedia).map(\.sticker))
             result.formUnion(page.items.compactMap(\.sourcePhoto))
         }
         return result
@@ -1345,7 +1367,7 @@ final class PersonalStore: ObservableObject {
             guard let data = bytes(key) else { throw PersonalStorageError.invalid }
             return (key, data)
         })
-        let backup = try JSONEncoder().encode(PersonalBackup(notebook: notebook, media: media))
+        let backup = try JSONEncoder().encode(PersonalBackup(version:3, notebook: notebook, media: media))
         guard backup.count <= Self.backupLimit else { throw PersonalStorageError.backupTooLarge }
         return backup
     }
@@ -1366,6 +1388,9 @@ final class PersonalStore: ObservableObject {
                       PaperBoardGeometry.limit.contains(item.at.x), PaperBoardGeometry.limit.contains(item.at.y),
                       item.scale.map({ $0.isFinite && (0.25...2.5).contains($0) }) ?? true,
                       item.edgeWidth.map({ $0.isFinite && (1...6).contains($0) }) ?? true,
+                      item.outlineGap.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
+                      item.fontPostScriptName.map({ !$0.isEmpty && $0.count <= 256 }) ?? true,
+                      item.isDecoration ? (item.decoration?.valid == true && item.sticker.isEmpty && item.sourcePhoto == nil) : item.decoration == nil,
                       item.crop?.valid ?? true,
                       item.photoAspect.map({ $0.isFinite && $0 > 0 }) ?? true,
                       item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,
@@ -1412,7 +1437,7 @@ final class PersonalStore: ObservableObject {
     func restore(_ data: Data) throws {
         guard data.count <= Self.backupLimit, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
-        guard (1...2).contains(backup.version),
+        guard (1...3).contains(backup.version),
               Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
         try Self.validateNotebook(backup.notebook)
         for (key, bytes) in backup.media {

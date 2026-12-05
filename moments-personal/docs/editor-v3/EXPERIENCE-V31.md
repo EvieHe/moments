@@ -32,10 +32,10 @@ P1: 编辑工具打开最小滚动露出选中物件，不自动居中/重排；
 | V31-02 | 同素材六款对照、旧 frame 迁移、shape 兼容、导出 | 质感确认 | P |
 | V31-03 | 首条/独立文字同框拖动、输入/选择/宽度/undo/草稿/键盘 | 输入触摸及移动 | P |
 | V31-04 | 实际 UIFont 列表、glyph、缺失回退、色板、一次撤销、读编导出 | 字体显示/色板 | P |
-| V31-05 | 真实 alpha 路径、线型/gap/width/色、缓存、透明孔及实例隔离 | 滑杆流畅 | N |
+| V31-05 | 真实 alpha 路径、线型/gap/width/色、缓存、透明孔及实例隔离 | 滑杆流畅 | P |
 | V31-06 | 所有旧工具可达、横滑、四宽度、source/键盘、UI 测试 | 手感 | P |
-| V31-07 | 每种装饰参数、尺寸独立、层级/存储/备份/undo/导出 | 手柄体验 | N |
-| V31-08 | 选中/对齐/视口/命中/默认样式回归，P2 不算本轮完成项 | 操作质感 | N |
+| V31-07 | 每种装饰参数、尺寸独立、层级/存储/备份/undo/导出 | 手柄体验 | P |
+| V31-08 | 选中/对齐/视口/命中/默认样式回归，P2 不算本轮完成项 | 操作质感 | P |
 
 基线已有 8,205 portable geometry assertions（旧证据）；当前 HEAD push CI 47464708761 failure。没有本轮代码或测试执行证据。先做稳定直接操作/文字/工具栏，再做字体颜色/相框/描边/装饰，最后完整 UI/视觉/存储/核心取贴回归。仅真实 iOS 原生编译、测试与视觉证据满足后才进入 D 真机专属。禁止提前声称通过。
 
@@ -49,3 +49,7 @@ F04/F09/C09/C12/V03: persisted primary text uses shared paper-object interaction
 
 ### Implementation slice 2 — V31-01/02 (F08/A05/A06/A14)
 Separate transient screen crop window and normalized source crop; eight handles (side handles suppressed when too small), fixed source surface, pan/pinch changes source not frame, grid during active crop, source-safe clamping; cancel/apply retain existing transaction. Added Vintage/Film/Tape styles with shared renderer and legacy frame values. Film/Polaroid rectangular compatibility, six main choices. Actual native visuals, small/extreme crop handle hit targets, pinch centroid, original source digest, export, old archive regression remain open. No native test execution in this slice.
+
+
+### Implementation slice 3 — V31-05/07/08 (F04/F05/F18/A04/A09/A14)
+Instance outline pattern/gap/color/width fields, Vision contour extraction from padded alpha dilation (no rectangle fallback), shared renderer and cache. Vector decoration type with five presets, independent width/height/stroke/pattern/color, corner/bend/stamp/fill/opacity controls, direct corner resizing, shared render/read/cover/export and no media references; calendar/timeline excludes decoration. Backups v3 accepted by new reader, old v1/v2 still read; old clients cannot read new object/frame enums and must not overwrite their unreadable manifest. Text transform preserves explicit moved coordinates. Added native storage/roundtrip and portable geometry assertions; not executed in this slice. Remaining: native compile, full UI/gesture/visual regression, actual contour quality/performance/hole tests, curve endpoint manipulation and small-handle ergonomics, true device color live preview, full viewport and existing-path parity. All rows P, not PASS.

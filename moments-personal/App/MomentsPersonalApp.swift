@@ -112,6 +112,9 @@ struct PersonalCutout: View {
     var customTint: Color? = nil
     var backingTint: Color? = nil
     var raised = false
+    var outlinePattern: JournalStrokePattern? = nil
+    var outlineGap: Double = 0
+    var outlineUnit: CGFloat = 1
     private var style: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     private var tint: Color {
         if let customTint { return customTint }
@@ -123,7 +126,7 @@ struct PersonalCutout: View {
     }
     var body: some View {
         GeometryReader { proxy in
-            let inset = style == .original ? 0.0 : width
+            let inset = outlinePattern != nil ? 0 : (style == .original ? 0.0 : width)
             let available = CGSize(width: max(1, proxy.size.width - 2 * inset), height: max(1, proxy.size.height - 2 * inset))
             let ratio = min(available.width / max(1, image.size.width), available.height / max(1, image.size.height))
             let fitted = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
@@ -134,7 +137,20 @@ struct PersonalCutout: View {
                     RoundedRectangle(cornerRadius: 4).fill(backingTint)
                         .frame(width: fitted.width + 2 * inset, height: fitted.height + 2 * inset)
                 }
-                if style == .card {
+                if let pattern=outlinePattern {
+                    if pattern != .none {
+                        let stroke=max(0.1,width*outlineUnit)
+                        let gap=max(0,outlineGap*outlineUnit)
+                        let pad=gap+stroke+3
+                        let expanded=CGSize(width:proxy.size.width+2*pad,height:proxy.size.height+2*pad)
+                        if let contour=StickerContourCache.shared.contour(image:image,size:expanded,fitted:rect.offsetBy(dx:pad,dy:pad),radius:gap+stroke/2) {
+                            Path(contour).stroke(tint,style:StrokeStyle(lineWidth:stroke,lineCap:.round,lineJoin:.round,dash:pattern.dashArray(width:stroke)))
+                                .frame(width:expanded.width,height:expanded.height)
+                                .position(x:proxy.size.width/2,y:proxy.size.height/2)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                } else if style == .card {
                     RoundedRectangle(cornerRadius: 4).fill(backingTint ?? .white)
                         .frame(width: fitted.width + 2 * inset, height: fitted.height + 2 * inset)
                 } else if style != .original {

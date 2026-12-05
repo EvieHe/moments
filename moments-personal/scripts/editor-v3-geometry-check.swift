@@ -80,4 +80,28 @@ for oldAspect in [0.01,0.5,1,2,100] {
     }
 }
 check(EditorV3Geometry.replacementWindow(CGRect(x:0,y:0,width:1,height:1),sourceAspect:100000,targetAspect:1) == nil,"unrepresentable replacement is rejected")
+for handle in PhotoCrop.Handle.allCases {
+    let source=PhotoCrop(x:0.2,y:0.2,width:0.6,height:0.6)
+    let window=PhotoCrop(x:0.25,y:0.25,width:0.5,height:0.5)
+    for dx in [-2.0,-0.1,0,0.1,2] { for dy in [-2.0,-0.1,0,0.1,2] {
+        let next=EditorV3Geometry.resizeCrop(source:source,window:window,handle:handle,dx:dx,dy:dy)
+        check(next.source.valid && next.window.valid,"V31 resize contained")
+        check(close(next.source.width/next.window.width,source.width/window.width),"V31 fixed source x scale")
+        check(close(next.source.height/next.window.height,source.height/window.height),"V31 fixed source y scale")
+        if handle.xSide == -1 { check(close(next.window.x+next.window.width,window.x+window.width),"V31 fixed right edge") }
+        if handle.xSide == 1 { check(close(next.window.x,window.x),"V31 fixed left edge") }
+        if handle.ySide == -1 { check(close(next.window.y+next.window.height,window.y+window.height),"V31 fixed bottom edge") }
+        if handle.ySide == 1 { check(close(next.window.y,window.y),"V31 fixed top edge") }
+    } }
+}
+let focusCrop=PhotoCrop(x:0.1,y:0.2,width:0.7,height:0.6)
+let focus=CGPoint(x:0.25,y:0.7)
+let zoomed=EditorV3Geometry.focusedCrop(focusCrop,dx:0,dy:0,zoom:2,anchor:focus)
+check(close(zoomed.x+zoomed.width*focus.x,focusCrop.x+focusCrop.width*focus.x),"V31 focus x")
+check(close(zoomed.y+zoomed.height*focus.y,focusCrop.y+focusCrop.height*focus.y),"V31 focus y")
+for kind in JournalDecorationKind.allCases {
+    let value=JournalDecoration.preset(kind,date:"2026-12-05")
+    check(value.valid,"V31 valid vector preset")
+    check(try JSONDecoder().decode(JournalDecoration.self,from:JSONEncoder().encode(value))==value,"V31 vector round trip")
+}
 print("PASS \(count) assertions")

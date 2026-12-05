@@ -171,3 +171,49 @@ extension EditorV3Geometry {
         return PhotoCrop(x:x,y:y,width:centered.width,height:centered.height)
     }
 }
+
+enum JournalStrokePattern: String, Codable, CaseIterable {
+    case none = "None", solid = "Solid", dash = "Dash", dot = "Dot"
+    func dashArray(width: CGFloat, spacing: CGFloat = 1) -> [CGFloat] {
+        switch self {
+        case .none, .solid: []
+        case .dash: [max(3,width*3)*spacing,max(2,width*2)*spacing]
+        case .dot: [0.001,max(3,width*3)*spacing]
+        }
+    }
+}
+enum JournalDecorationKind: String, Codable, CaseIterable {
+    case rectangle = "Frame", curve = "Curve", ellipse = "Circle", stamp = "Stamp", star = "Star"
+}
+struct JournalDecoration: Codable, Equatable {
+    var kind: JournalDecorationKind
+    var width: Double = 120
+    var height: Double = 76
+    var stroke: Double = 1.5
+    var pattern: JournalStrokePattern = .solid
+    var color = JournalRGB(r:0.36,g:0.29,b:0.23)
+    var corner: Double = 4
+    var spacing: Double = 1
+    var bend: Double = 0.6
+    var filled = false
+    var caption: String = ""
+    var date: String = ""
+    var valid: Bool {
+        [width,height,stroke,corner,spacing,bend].allSatisfy(\.isFinite) &&
+        (12...680).contains(width) && (12...680).contains(height) &&
+        (0.5...12).contains(stroke) && (0...40).contains(corner) &&
+        (0.5...3).contains(spacing) && (-1...1).contains(bend) &&
+        color.valid && caption.count <= 60 && date.count <= 40
+    }
+    static func preset(_ kind: JournalDecorationKind, date: String) -> Self {
+        var value = Self(kind:kind)
+        switch kind {
+        case .rectangle: value.pattern = .dash
+        case .curve: value.height = 28
+        case .ellipse: value.width=90; value.height=90
+        case .stamp: value.width=92; value.height=92; value.date=date
+        case .star: value.width=54; value.height=54
+        }
+        return value
+    }
+}
