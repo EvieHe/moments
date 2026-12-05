@@ -60,3 +60,6 @@ Commits 918e852, 875afa3 and 1408e0d resolve the narrow aspect crop storage floo
 
 ## V3.1 用户真机反馈（2026-12-05）
 新增 [V31-01–08 设计和验收门槛](EXPERIENCE-V31.md)，全部 N；原 A01–A15 继续开放，不因旧几何测试通过而关闭。新版横滑工具栏和文字虚线框取代冲突的旧设计约定。尚未修改业务代码。
+
+### V3.1 设计确认
+2026-12-05 用户确认 V31-01–08 作为正式开发基线。需逐项验证，不删减现有 A01–A15；尚无新增软件通过证据。CI 环境阻塞见 [CI-RECOVERY.md](CI-RECOVERY.md)。

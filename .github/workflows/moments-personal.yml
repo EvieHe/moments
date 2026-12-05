@@ -4,6 +4,9 @@ on:
     branches: ['feat/moments-personal']
     paths:
       - 'moments-personal/**'
+      # Design/acceptance-only edits do not need a paid macOS build.
+      - '!moments-personal/docs/**'
+      - '!moments-personal/ACCEPTANCE.md'
       - '.github/workflows/moments-personal.yml'
   workflow_dispatch:
 concurrency:

@@ -367,3 +367,6 @@ Pager hit region is explicitly bounded to the visible viewport so offscreen card
 
 ## Editor V3.1 用户反馈增量（2026-12-05）
 [V31-01–08 设计及验收台账](../editor-v3/EXPERIENCE-V31.md)，关联 F04/F05/F08/F09/F18、C09–C12、V02–V04 与 V3 A01–A15。新增需求全部 N，不关闭任何原有行。文档优先、设计对照后实施。最新基线 CI 47464708761 failure。
+
+### V3.1 基线确认与原生 CI 阻塞
+2026-12-05 用户确认 V31-01–08；所有行仍 N。原生 CI 无成功证据：最后成功 run 47231598290，之后至 run 47464708761 的 55 次运行均未再成功。原因尚未确证，最新 job 无 steps，日志 404。原生验证 BLOCKED，不替换或降低门槛。详见 [CI 恢复记录](../editor-v3/CI-RECOVERY.md)。
