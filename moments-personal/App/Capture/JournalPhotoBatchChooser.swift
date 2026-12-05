@@ -13,6 +13,7 @@ struct JournalPhotoBatchChooser: View {
     let selection: JournalPhotoSelection
     let ink: Color
     let paper: Color
+    let message: String?
     let onCancel: () -> Void
     let onStickers: () -> Void
     let onPhotos: () -> Void
@@ -47,6 +48,11 @@ struct JournalPhotoBatchChooser: View {
                 }.scrollIndicators(.hidden)
                 action("Add stickers", icon: "square.stack", primary: true, id: "batch-add-stickers", onStickers)
                 action("Keep photos", icon: "photo.on.rectangle", primary: false, id: "batch-keep-photos", onPhotos)
+                if let message {
+                    Text(message).font(.caption).multilineTextAlignment(.center)
+                        .foregroundStyle(ink)
+                        .accessibilityIdentifier("batch-import-message")
+                }
                 Text("Stickers are also saved to your collection.")
                     .font(.caption2).foregroundStyle(ink.opacity(0.65))
             }

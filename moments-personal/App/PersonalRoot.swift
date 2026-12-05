@@ -66,6 +66,7 @@ struct PersonalRoot: View {
     @State private var bookJump = false
     @State private var pendingBookJump: String?
     @State private var bookCreation = false
+    @State private var pendingCreatedBookPage: String?
     @State private var newBookName = ""
     @State private var newBookFinish: PaperFinish = .fine
     @State private var bookRename = false
@@ -169,6 +170,7 @@ struct PersonalRoot: View {
     @State private var batchSelection: JournalPhotoSelection?
     @State private var batchTask: Task<Void, Never>?
     @State private var batchProgress = ""
+    @State private var batchImportMessage: String?
     @State private var batchCompleted = 0
     @State private var batchTotal = 1
     @State private var palette = false
@@ -273,7 +275,14 @@ struct PersonalRoot: View {
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
         }
-        .sheet(isPresented: $bookCreation) { createBookSheet }
+        .sheet(isPresented: $bookCreation, onDismiss: {
+            guard let key = pendingCreatedBookPage else { return }
+            pendingCreatedBookPage = nil
+            guard store.canOpen(key) else { show("This page is unavailable."); return }
+            enterBook(store.bookRef(key))
+            currentCover = key
+            open(key)
+        }) { createBookSheet }
     }
 
     private func authenticate(enable: Bool?) {
@@ -540,7 +549,8 @@ struct PersonalRoot: View {
                 batchImportProgress
             } else if let choice = batchSelection {
                 JournalPhotoBatchChooser(selection: choice, ink: theme.ink, paper: ivory,
-                    onCancel: { batchSelection = nil },
+                    message: batchImportMessage,
+                    onCancel: { batchSelection = nil; batchImportMessage = nil },
                     onStickers: { startBatch(day: choice.day, sourceID: nil, count: choice.items.count) { index in
                         guard let data = try await choice.items[index].loadTransferable(type: Data.self) else {
                             throw PersonalStorageError.invalid
@@ -548,7 +558,7 @@ struct PersonalRoot: View {
                         return data
                     } },
                     onPhotos: {
-                        batchSelection = nil
+                        batchSelection = nil; batchImportMessage = nil
                         importPhotos(choice.items, day: choice.day, keepRaw: true)
                     })
             } else if loadingPhoto {
@@ -1427,8 +1437,8 @@ struct PersonalRoot: View {
                         Button("Create") {
                             perform {
                                 let key = try store.createBook(name: newBookName, finish: newBookFinish)
-                                enterBook(store.bookRef(key)); currentCover = key
-                                bookCreation = false; open(key)
+                                pendingCreatedBookPage = key
+                                bookCreation = false
                             }
                         }.disabled(newBookName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
@@ -3455,6 +3465,7 @@ struct PersonalRoot: View {
                 }
             }
             Text(capture.matching ? "Finding subjects…" :
+                 capture.recognitionFailed ? "Recognition failed. Try Add all again." :
                  capture.detectedSubjectCount == 0 ? "No subjects found." : "Hold & drag to place.")
                 .font(.caption2).foregroundStyle(theme.ink.opacity(0.68))
                 .frame(minHeight: 18)
@@ -3472,8 +3483,8 @@ struct PersonalRoot: View {
                     guard let source = capture.source, let day = capture.origin else { return }
                     startBatch(day: day, sourceID: source.id, count: 1) { _ in source.data }
                 }
-                .disabled(capture.matching || capture.detectedSubjectCount == 0)
-                .opacity(capture.matching || capture.detectedSubjectCount == 0 ? 0.42 : 1)
+                .disabled(capture.matching || (capture.detectedSubjectCount == 0 && !capture.recognitionFailed))
+                .opacity(capture.matching || (capture.detectedSubjectCount == 0 && !capture.recognitionFailed) ? 0.42 : 1)
                 .accessibilityIdentifier("photo-add-all")
                 photoDockButton("Keep photo", icon: "photo", label: "Keep photo", primary: false) {
                     guard let source = capture.source, let day = capture.origin else { return }
@@ -3550,6 +3561,7 @@ struct PersonalRoot: View {
         } else {
             guard capture.route == .paper(day), commitEditorProposal(day), finishInline(day) else { return }
         }
+        batchImportMessage = nil
         batchCompleted = 0
         batchTotal = count
         batchProgress = "Finding subjects…"
@@ -3576,12 +3588,13 @@ struct PersonalRoot: View {
                 if let sourceID {
                     guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
                 } else { guard capture.route == .paper(day) else { return } }
-                guard !sources.isEmpty else { show("No separate subjects found."); return }
+                guard !sources.isEmpty else { reportBatchMessage("No separate subjects found."); return }
                 batchProgress = "Adding stickers…"
                 store.beginHistory()
                 let result = try await store.placeExtractedBatch(sources, day: day, workspace: workspace)
                 if sourceID != nil { capture.closePhoto() }
                 batchSelection = nil
+                batchImportMessage = nil
                 editing = true
                 selection = result.layers.last?.id
                 Task { @MainActor in
@@ -3593,11 +3606,18 @@ struct PersonalRoot: View {
                 show("Added \(result.layers.count) · \(result.collected) new" + (skipped > 0 ? " · \(skipped) without subjects" : ""))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch is CancellationError {
-                show("Import cancelled.")
+                reportBatchMessage("Import cancelled.")
             } catch {
-                show("Could not add stickers. Try again.")
+                reportBatchMessage("Could not add stickers. Try again.")
             }
         }
+    }
+
+    private func reportBatchMessage(_ message: String) {
+        // A multi-photo chooser covers the root toast. Keep the error in
+        // the actual visible dialog so retry/keep photos remain discoverable.
+        if batchSelection != nil { batchImportMessage = message }
+        else { show(message) }
     }
 
     private func photoSourceStrip(_ keys: [String], selected: String) -> some View {
@@ -4286,6 +4306,7 @@ struct PersonalRoot: View {
     private func importPhotos(_ items: [PhotosPickerItem], day: String, keepRaw: Bool = false) {
         guard !loadingPhoto, batchTask == nil, capture.route == .paper(day) else { return }
         if replacementID == nil && items.count > 1 && !keepRaw {
+            batchImportMessage = nil
             batchSelection = JournalPhotoSelection(day: day, items: items)
             picker = []
             return

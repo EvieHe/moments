@@ -247,6 +247,12 @@ final class PersonalCapture: ObservableObject {
         selectSubject(image)
     }
 
+    var recognitionFailed: Bool {
+        guard case .failure(let error) = analysis else { return false }
+        if let lift = error as? JournalLiftError, case .noSubjects = lift { return false }
+        return true
+    }
+
     var detectedSubjectCount: Int {
         guard case .success(let result) = analysis else { return 0 }
         return result.totalSubjects ?? result.cutouts.count

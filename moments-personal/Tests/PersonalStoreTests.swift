@@ -107,6 +107,28 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertThrowsError(try restored.draft("Invalid", day: PageRef.notebook(bookID: UUID(), pageID: UUID()).key))
     }
 
+    func testNamedNotebookWithBlankSecondPageReopensAfterJump() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        let first = try store.createBook(name: "Coffee days", finish: .fine)
+        let ref = store.bookRef(first)
+        try store.draft("Espresso", day: first)
+        try store.finish(first)
+        let second = try store.appendBookPage(ref)
+        try store.finish(second)
+        try store.rememberPage(first)
+        try PersonalStore.validateNotebook(store.notebook)
+        let reopened = PersonalStore(root: root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.bookName(ref), "Coffee days")
+        XCTAssertEqual(reopened.pageKeys(ref), [first, second])
+        XCTAssertEqual(reopened.lastPage(ref), first)
+        XCTAssertEqual(reopened.text(first), "Espresso")
+        XCTAssertFalse(reopened.displayPage(second).hasContent)
+        XCTAssertTrue(reopened.canOpen(second))
+    }
+
     func testWholePageMovePreservesIdentityMediaAndSourceOrigin() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

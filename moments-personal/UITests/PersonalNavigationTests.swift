@@ -1003,6 +1003,8 @@ final class PersonalNavigationTests: XCTestCase {
         let name = app.textFields["notebook-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("Coffee days")
+        let named = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Coffee days"), object: name)
+        XCTAssertEqual(XCTWaiter.wait(for: [named], timeout: 8), .completed, "Full notebook name must be delivered")
         app.buttons["Create"].tap()
         let field = app.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -1032,9 +1034,25 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["cover-" + pageKey].waitForExistence(timeout: 8), "Must return to selected page")
         app.terminate()
         let reopened = self.app(run: run)
-        let book = reopened.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Coffee days,")).firstMatch
-        for _ in 0..<4 where !book.isHittable { reopened.swipeUp() }
-        XCTAssertTrue(book.waitForExistence(timeout: 5))
+        let parts = pageKey.split(separator: ":")
+        XCTAssertEqual(parts.count, 3)
+        let bookID = try? XCTUnwrap(UUID(uuidString: String(parts[1])))
+        guard let bookID else { XCTFail("Invalid persisted notebook identity"); return }
+        let book = reopened.buttons["notebook-" + bookID.uuidString]
+        let reopenedBrowse = reopened.scrollViews["calendar-browse-scroll"].firstMatch
+        XCTAssertTrue(reopenedBrowse.waitForExistence(timeout: 5), "Reopen must reach Journal, not storage error")
+        func bookVisible() -> Bool {
+            guard book.exists, book.isHittable else { return false }
+            return reopenedBrowse.frame.insetBy(dx: -1, dy: -1).contains(book.frame)
+                && book.frame.maxY <= reopened.buttons["write-today"].frame.minY
+        }
+        for _ in 0..<6 where !bookVisible() {
+            let start = reopenedBrowse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            start.press(forDuration: 0.05, thenDragTo: reopenedBrowse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+        }
+        XCTAssertTrue(book.waitForExistence(timeout: 5), "Created notebook ID must survive restart")
+        XCTAssertTrue(bookVisible(), "Saved notebook must be reachable in Journal")
+        XCTAssertEqual(book.label, "Coffee days, 2 pages")
         book.tap()
         XCTAssertTrue(reopened.buttons["notebook-page-jump"].waitForExistence(timeout: 5))
         XCTAssertTrue(reopened.buttons["notebook-page-jump"].label.contains("/ 2"))
