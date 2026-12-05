@@ -2,6 +2,7 @@ import UIKit
 import Vision
 import CoreImage
 import ImageIO
+import UniformTypeIdentifiers
 
 // J0: analysis is performed on a serial background queue. ImageIO normalizes
 // orientation and bounds decoded dimensions before Vision. No cloud service.
@@ -24,6 +25,7 @@ struct JournalLiftResult {
     let cutouts: [Int: CGImage]
     let bounds: [Int: CGRect]
     let elapsed: TimeInterval
+    var totalSubjects: Int? = nil
 
     func positionInCutout(_ subject: Int, at point: CGPoint) -> CGPoint {
         guard let rect = bounds[subject], !rect.isEmpty else { return CGPoint(x: 0.5, y: 0.5) }
@@ -119,6 +121,70 @@ final class JournalSubjectLiftService {
         }
         guard !cutouts.isEmpty else { throw JournalLiftError.noSubjects }
         return JournalLiftResult(source: image, maskWidth: width, maskHeight: height,
-            labels: labels, cutouts: cutouts, bounds: bounds, elapsed: ProcessInfo.processInfo.systemUptime - start)
+            labels: labels, cutouts: cutouts, bounds: bounds, elapsed: ProcessInfo.processInfo.systemUptime - start,
+            totalSubjects: observation.allInstances.count)
+    }
+}
+
+ 
+// Disk-backed batch results: the interactive eight-subject cache stays small.
+struct JournalBatchSource: Sendable {
+    let original: URL
+    let cutouts: [URL]
+}
+
+extension JournalSubjectLiftService {
+    static func extractAll(_ data: Data, into directory: URL) async throws -> JournalBatchSource? {
+        let worker = Task.detached(priority: .userInitiated) {
+            try Self.renderAll(data, into: directory)
+        }
+        return try await withTaskCancellationHandler(operation: {
+            try await worker.value
+        }, onCancel: { worker.cancel() })
+    }
+
+    private static func renderAll(_ data: Data, into directory: URL) throws -> JournalBatchSource? {
+        try Task.checkCancellation()
+        guard data.count <= 40_000_000,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1600
+              ] as CFDictionary) else { throw JournalLiftError.invalidPhoto }
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
+        try handler.perform([request])
+        try Task.checkCancellation()
+        guard let observation = request.results?.first, !observation.allInstances.isEmpty else { return nil }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let original = directory.appendingPathComponent("original")
+        try data.write(to: original, options: .atomic)
+        let context = CIContext(options: [.cacheIntermediates: false])
+        var urls: [URL] = []
+        for index in observation.allInstances {
+            try Task.checkCancellation()
+            let url = directory.appendingPathComponent("subject-\(index).png")
+            try autoreleasepool {
+                let buffer = try observation.generateMaskedImage(ofInstances: IndexSet(integer: index),
+                    from: handler, croppedToInstancesExtent: true)
+                var cutout = CIImage(cvPixelBuffer: buffer)
+                let extent = cutout.extent
+                guard !extent.isEmpty, !extent.isInfinite, extent.width > 0, extent.height > 0 else {
+                    throw JournalLiftError.invalidMask
+                }
+                let scale = min(1, 1024 / max(extent.width, extent.height))
+                cutout = cutout.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                guard let rendered = context.createCGImage(cutout, from: cutout.extent.integral,
+                        format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()),
+                      let encoder = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
+                else { throw JournalLiftError.invalidMask }
+                CGImageDestinationAddImage(encoder, rendered, nil)
+                guard CGImageDestinationFinalize(encoder) else { throw JournalLiftError.invalidMask }
+            }
+            urls.append(url)
+        }
+        try Task.checkCancellation()
+        return JournalBatchSource(original: original, cutouts: urls)
     }
 }

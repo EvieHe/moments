@@ -23,3 +23,9 @@ Existing multiple PhotosPicker items currently go straight into keepPhotos. Inst
 | P04 | Regression: existing single lift continuous tracking/hover/return, notebook targets, camera/replace/raw photo import, library-only import, V31 editor, backups, calendar/timeline, CI | N |
 
 Do not claim code complete from this proposal. No change to source capture code in this document commit. Existing native CI is being validated separately; do not cancel its running job. Reuse shared atomic batch capability across P02/P03, add tests before closing gates. Visual target is the journal showing through frosted material, not a dark gallery or three unrelated text buttons.
+
+
+## Implementation slice and baseline CI
+Baseline run 47472595870: native compile passed; 98 unit tests passed; 31 UI tests ran with 16 failed assertions across 10 tests. Runtime 26m03s, UI 969.832s, sequential. Packaging skipped. P01–P03 implementation: real mounted paper blur/tint, unified icon dock, multiple-picker choice, disk-backed all-instance extraction and atomic store commit with grouped history/library retention. Added store regression fixture. All P01–P04 remain P (source implemented, native/visual and real Vision acceptance pending); no claim of final completion. Use actual new CI log, don't weaken existing assertions. Batch count reflects uncapped Vision observation; direct individual choose retains fast eight-subject interactive cache.
+
+Concurrent CI repair commit 0e00295f15b1c23c2b9964db41b7f60fe8d82af4 was retained by applying its exact PersonalRoot patch to the feature code after verifying that patch reconstructs the latest source. No force update. UI acceptance remains pending.

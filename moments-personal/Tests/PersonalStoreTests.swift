@@ -16,6 +16,50 @@ final class PersonalStoreTests: XCTestCase {
         return try XCTUnwrap(image.pngData())
     }
 
+    func testExtractedBatchAtomicDedupAndUndoKeepsLibrary() async throws {
+        let root = directory(), workspace = directory()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: workspace) }
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let store = PersonalStore(root: root)
+        let day = try store.createBook(name: "Batch", finish: .fine)
+        let original = workspace.appendingPathComponent("original")
+        let red = workspace.appendingPathComponent("red.png")
+        let blue = workspace.appendingPathComponent("blue.png")
+        try png(.white).write(to: original)
+        let redBytes = try png(.red)
+        try redBytes.write(to: red)
+        try png(.blue).write(to: blue)
+        let previous = try store.place(redBytes, original: png(.brown), day: day, at: .center)
+        try store.renameSticker(previous.layer.sticker, name: "Preserve")
+        let before = store.notebook
+        store.beginHistory()
+        let invalid = JournalBatchSource(original: original, cutouts: [red, workspace.appendingPathComponent("missing")])
+        do {
+            _ = try await store.placeExtractedBatch([invalid], day: day, workspace: workspace)
+            XCTFail("Invalid batch must not commit")
+        } catch {}
+        XCTAssertEqual(store.notebook, before)
+        let valid = JournalBatchSource(original: original, cutouts: [red, blue, red])
+        let receipt = try await store.placeExtractedBatch([valid, valid], day: day, workspace: workspace)
+        XCTAssertEqual(receipt.layers.count, 2)
+        XCTAssertEqual(receipt.collected, 1)
+        XCTAssertEqual(store.page(day).layers.count, 3)
+        XCTAssertEqual(store.notebook.stickers.count, 2)
+        XCTAssertEqual(store.notebook.stickers[previous.layer.sticker]?.name, "Preserve")
+        XCTAssertTrue(receipt.layers.allSatisfy { $0.sourcePhoto != nil })
+        XCTAssertEqual(Set(receipt.layers.map(\.id)).count, 2)
+        XCTAssertTrue(store.canUndoEdit)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day).layers, before.pages[day]?.layers ?? [])
+        XCTAssertEqual(store.notebook.stickers.count, 2)
+        try store.redoEdit()
+        XCTAssertEqual(store.page(day).layers.count, 3)
+        let reopened = PersonalStore(root: root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.page(day).layers.count, 3)
+        XCTAssertEqual(reopened.notebook.stickers.count, 2)
+    }
+
     func testCustomBooksShareEditorStoreAndKeepDailyDateIndexSeparate() throws {
         let root = directory(), other = directory()
         defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: other) }

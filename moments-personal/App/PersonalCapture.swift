@@ -247,6 +247,11 @@ final class PersonalCapture: ObservableObject {
         selectSubject(image)
     }
 
+    var detectedSubjectCount: Int {
+        guard case .success(let result) = analysis else { return 0 }
+        return result.totalSubjects ?? result.cutouts.count
+    }
+
     var subjectOptions: [(Int, CGImage)] {
         guard case .success(let result) = analysis else { return [] }
         return result.cutouts.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }

@@ -19,6 +19,7 @@ struct PersonalRoot: View {
 
     @ObservedObject var store: PersonalStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var capture = PersonalCapture()
     @GestureState private var edgeBackProgress: CGFloat = 0
@@ -164,6 +165,11 @@ struct PersonalRoot: View {
     @State private var photoBrowseKey: String?
     @State private var camera = false
     @State private var loadingPhoto = false
+    @State private var batchSelection: JournalPhotoSelection?
+    @State private var batchTask: Task<Void, Never>?
+    @State private var batchProgress = ""
+    @State private var batchCompleted = 0
+    @State private var batchTotal = 1
     @State private var palette = false
     @State private var paletteExpanded = false
     @State private var subjectMenu = false
@@ -304,7 +310,8 @@ struct PersonalRoot: View {
             if capture.route == .home { (activeBook == nil ? AnyView(home) : AnyView(bookBrowser)).transition(.opacity) }
             if let day = mountedPaperDay {
                 AnyView(paper(day)).id(day)
-                    .opacity(capture.route == .photo ? 0 : 1)
+                    .blur(radius: capture.route == .photo && !reduceTransparency ? 16 : 0)
+                    .opacity(capture.route == .photo && reduceTransparency ? 0 : 1)
                     .allowsHitTesting(capture.route != .photo)
                     .accessibilityHidden(capture.route == .photo)
             }
@@ -367,7 +374,7 @@ struct PersonalRoot: View {
         .coordinateSpace(name: "personalCapture")
         .background {
             CaptureTouchHost(canBegin: { point in
-                detail == nil && !savingDrop && pendingDrop == nil && capture.canBegin(point)
+                detail == nil && !savingDrop && pendingDrop == nil && batchTask == nil && batchSelection == nil && !loadingPhoto && capture.canBegin(point)
             }, touch: capture.touch)
         }
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
@@ -498,6 +505,7 @@ struct PersonalRoot: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
+                batchTask?.cancel()
                 targetListScroll.stopHeldPan()
                 boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
@@ -509,6 +517,8 @@ struct PersonalRoot: View {
 
     private var photoPresentation: some View {
         captureSurface
+        .allowsHitTesting(batchTask == nil && batchSelection == nil && !loadingPhoto)
+        .accessibilityHidden(batchTask != nil || batchSelection != nil || loadingPhoto)
         .confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
             Button("Photo library") { gallery = true }
             Button("Take photo") { takePhoto() }
@@ -523,7 +533,22 @@ struct PersonalRoot: View {
             if !shown && picker.isEmpty && !loadingPhoto { replacementID = nil }
         }
         .overlay {
-            if loadingPhoto {
+            if batchTask != nil {
+                batchImportProgress
+            } else if let choice = batchSelection {
+                JournalPhotoBatchChooser(selection: choice, ink: theme.ink, paper: ivory,
+                    onCancel: { batchSelection = nil },
+                    onStickers: { startBatch(day: choice.day, sourceID: nil, count: choice.items.count) { index in
+                        guard let data = try await choice.items[index].loadTransferable(type: Data.self) else {
+                            throw PersonalStorageError.invalid
+                        }
+                        return data
+                    } },
+                    onPhotos: {
+                        batchSelection = nil
+                        importPhotos(choice.items, day: choice.day, keepRaw: true)
+                    })
+            } else if loadingPhoto {
                 ProgressView("Opening photos…").padding(22)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             }
@@ -3373,22 +3398,8 @@ struct PersonalRoot: View {
 
     private var photo: some View {
         VStack(spacing: 8) {
-            bar("Original photo", backLabel: "Back to journal", backID: "photo-back", back: { capture.closePhoto() }) {
-                Button("Keep photo") {
-                    guard let source = capture.source, let day = capture.origin else { return }
-                    perform {
-                        let added = try store.keepPhotos([source.data], day: day)
-                        capture.closePhoto()
-                        if let item = added.last {
-                            selection = item.id
-                            revealPaperEnd = UUID()
-                            show("Original photo saved.")
-                        } else { show("Photo already in this journal.") }
-                    }
-                }
-                .font(.caption.weight(.semibold))
-                .frame(minHeight: 44)
-                .disabled(capture.held != nil)
+            bar("Photo", backLabel: "Back to journal", backID: "photo-back", back: { capture.closePhoto() }) {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
             if let source = capture.source {
                 GeometryReader { proxy in
@@ -3416,22 +3427,150 @@ struct PersonalRoot: View {
                     AnyView(photoSourceStrip(photos, selected: key))
                 }
             }
-            Button("Choose subject") {
-                if capture.subjectOptions.isEmpty { capture.chooseSubject() }
-                else { subjectMenu = true }
+            Text(capture.matching ? "Finding subjects…" :
+                 capture.detectedSubjectCount == 0 ? "No subjects found." : "Hold & drag to place.")
+                .font(.caption2).foregroundStyle(theme.ink.opacity(0.68))
+                .frame(minHeight: 18)
+                .accessibilityIdentifier("photo-subject-status")
+            HStack(spacing: 8) {
+                photoDockButton("Choose", icon: "viewfinder", label: "Choose subject", primary: false) {
+                    if capture.subjectOptions.isEmpty { capture.chooseSubject() }
+                    else { subjectMenu = true }
+                }
+                .disabled(capture.matching || capture.subjectOptions.isEmpty)
+                .opacity(capture.matching || capture.subjectOptions.isEmpty ? 0.42 : 1)
+                .accessibilityIdentifier("photo-choose-subject")
+                photoDockButton(capture.detectedSubjectCount > 0 ? "Add all · \(capture.detectedSubjectCount)" : "Add all",
+                                icon: "square.stack", label: "Add all stickers", primary: true) {
+                    guard let source = capture.source, let day = capture.origin else { return }
+                    startBatch(day: day, sourceID: source.id, count: 1) { _ in source.data }
+                }
+                .disabled(capture.matching || capture.detectedSubjectCount == 0)
+                .opacity(capture.matching || capture.detectedSubjectCount == 0 ? 0.42 : 1)
+                .accessibilityIdentifier("photo-add-all")
+                photoDockButton("Keep photo", icon: "photo", label: "Keep photo", primary: false) {
+                    guard let source = capture.source, let day = capture.origin else { return }
+                    perform {
+                        let added = try store.keepPhotos([source.data], day: day)
+                        capture.closePhoto()
+                        if let item = added.last {
+                            selection = item.id
+                            revealPaperEnd = UUID()
+                            show("Original photo saved.")
+                        } else { show("Photo already in this journal.") }
+                    }
+                }
+                .accessibilityIdentifier("photo-keep")
             }
-            .font(.caption)
-            .frame(minHeight: 44)
-            .disabled(capture.held != nil)
-            Text(capture.matching ? "Finding subjects…" : "Hold a subject and drag to the photo edge.")
-                .font(.caption2).foregroundStyle(.white.opacity(0.76)).padding(.bottom, 8)
-                .accessibilityHidden(true)
+            .padding(8)
+            .background(ivory.opacity(reduceTransparency ? 1 : 0.86), in: RoundedRectangle(cornerRadius: 19))
+            .padding(.bottom, 9)
+            .disabled(capture.held != nil || batchTask != nil)
         }
         .padding(.horizontal, 12)
-        .background(Color(red: 0.16, green: 0.14, blue: 0.12).ignoresSafeArea())
-        .foregroundStyle(.white)
-        .tint(.white)
-        .allowsHitTesting(capture.held == nil)
+        .background {
+            ZStack {
+                ivory.opacity(reduceTransparency ? 1 : 0.48)
+                theme.tint.opacity(reduceTransparency ? 0.13 : 0.18)
+            }.ignoresSafeArea()
+        }
+        .foregroundStyle(theme.ink)
+        .tint(theme.ink)
+        .allowsHitTesting(capture.held == nil && batchTask == nil)
+    }
+
+    private func photoDockButton(_ title: String, icon: String, label: String, primary: Bool,
+                                 action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                MomentIcon(icon, size: 21)
+                Text(title).font(.caption2.weight(primary ? .semibold : .medium))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .foregroundStyle(primary ? ivory : theme.ink)
+            .background(primary ? theme.ink : Color.clear, in: RoundedRectangle(cornerRadius: 13))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var batchImportProgress: some View {
+        ZStack {
+            ivory.opacity(0.6).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text(batchProgress).font(.callout.weight(.semibold))
+                ProgressView(value: Double(batchCompleted), total: Double(max(1, batchTotal)))
+                    .tint(theme.ink)
+                Button("Cancel") { batchTask?.cancel() }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("batch-cancel")
+            }
+            .padding(24).frame(maxWidth: 280)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        }
+        .foregroundStyle(theme.ink)
+        .accessibilityIdentifier("batch-progress")
+    }
+
+    private func startBatch(day: String, sourceID: UUID?, count: Int,
+                            load: @escaping (Int) async throws -> Data) {
+        guard batchTask == nil, count > 0, capture.held == nil, !capture.isTracking,
+              pendingDrop == nil, !savingDrop, store.canOpen(day) else { return }
+        if let sourceID {
+            guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
+        } else {
+            guard capture.route == .paper(day), commitEditorProposal(day), finishInline(day) else { return }
+        }
+        batchCompleted = 0
+        batchTotal = count
+        batchProgress = "Finding subjects…"
+        batchTask = Task { @MainActor in
+            let workspace = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsBatch-" + UUID().uuidString, isDirectory: true)
+            defer {
+                try? FileManager.default.removeItem(at: workspace)
+                batchTask = nil
+            }
+            do {
+                try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+                var sources: [JournalBatchSource] = []
+                for index in 0..<count {
+                    try Task.checkCancellation()
+                    batchProgress = "Photo \(index + 1) of \(count)"
+                    let data = try await load(index)
+                    try Task.checkCancellation()
+                    if let source = try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)")) {
+                        sources.append(source)
+                    }
+                    batchCompleted = index + 1
+                }
+                try Task.checkCancellation()
+                if let sourceID {
+                    guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
+                } else { guard capture.route == .paper(day) else { return } }
+                guard !sources.isEmpty else { show("No separate subjects found."); return }
+                batchProgress = "Adding stickers…"
+                store.beginHistory()
+                let result = try await store.placeExtractedBatch(sources, day: day, workspace: workspace)
+                if sourceID != nil { capture.closePhoto() }
+                batchSelection = nil
+                editing = true
+                selection = result.layers.last?.id
+                Task { @MainActor in
+                    await Task.yield()
+                    guard capture.route == .paper(day) else { return }
+                    editorSession.inspectorReveal = UUID()
+                }
+                let skipped = count - sources.count
+                show("Added \(result.layers.count) · \(result.collected) new" + (skipped > 0 ? " · \(skipped) without subjects" : ""))
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch is CancellationError {
+                show("Import cancelled.")
+            } catch {
+                show("Could not add stickers. Try again.")
+            }
+        }
     }
 
     private func photoSourceStrip(_ keys: [String], selected: String) -> some View {
@@ -3448,7 +3587,7 @@ struct PersonalRoot: View {
                             .padding(3)
                             .overlay {
                                 if key == selected {
-                                    RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.9), lineWidth: 2)
+                                    RoundedRectangle(cornerRadius: 11).strokeBorder(theme.ink.opacity(0.85), lineWidth: 1.5)
                                 }
                             }
                             .opacity(key == selected ? 1 : 0.75)
@@ -4116,8 +4255,13 @@ struct PersonalRoot: View {
         }
     }
 
-    private func importPhotos(_ items: [PhotosPickerItem], day: String) {
-        guard !loadingPhoto else { return }
+    private func importPhotos(_ items: [PhotosPickerItem], day: String, keepRaw: Bool = false) {
+        guard !loadingPhoto, batchTask == nil, capture.route == .paper(day) else { return }
+        if replacementID == nil && items.count > 1 && !keepRaw {
+            batchSelection = JournalPhotoSelection(day: day, items: items)
+            picker = []
+            return
+        }
         let replacement = replacementID
         loadingPhoto = true
         Task { @MainActor in

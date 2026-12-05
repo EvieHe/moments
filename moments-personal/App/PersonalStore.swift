@@ -1576,6 +1576,103 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    struct BatchReceipt {
+        let layers: [PersonalLayer]
+        let collected: Int
+    }
+
+    private struct BatchMedia: Sendable {
+        let key: String
+        let source: String
+        let aspect: Double
+    }
+
+    /// Stage each immutable media file off-main. Only the final move and one
+    /// manifest write happen on the main actor. No visible partial batch.
+    func placeExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL) async throws -> BatchReceipt {
+        guard !stagingPlacement, pendingPlacement == nil, openingError == nil,
+              Self.canEdit(day, in: notebook) else { throw PersonalStorageError.unavailable }
+        guard !sources.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
+        stagingPlacement = true
+        defer { stagingPlacement = false }
+        let staging = workspace.appendingPathComponent("hashed", isDirectory: true)
+        let worker = Task.detached(priority: .userInitiated) { () throws -> [BatchMedia] in
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            var result: [BatchMedia] = []
+            var seen = Set<String>()
+            for source in sources where !source.cutouts.isEmpty {
+                try Task.checkCancellation()
+                let original = try Self.stageImmutable(Data(contentsOf: source.original), in: staging)
+                for url in source.cutouts {
+                    try Task.checkCancellation()
+                    let bytes = try Data(contentsOf: url)
+                    guard let image = CGImageSourceCreateWithData(bytes as CFData, nil),
+                          let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+                          let w = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+                          let h = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+                          w > 0, h > 0 else { throw PersonalStorageError.invalid }
+                    let key = try Self.stageImmutable(bytes, in: staging)
+                    if seen.insert(key).inserted {
+                        result.append(BatchMedia(key: key, source: original, aspect: min(100, max(0.01, w/h))))
+                    }
+                }
+            }
+            return result
+        }
+        let prepared = try await withTaskCancellationHandler(operation: {
+            try await worker.value
+        }, onCancel: { worker.cancel() })
+        try Task.checkCancellation()
+        guard pendingPlacement == nil, Self.canEdit(day, in: notebook), openingError == nil else {
+            throw PersonalStorageError.unavailable
+        }
+        guard !prepared.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
+        var moved: [URL] = []
+        var inserted: [PersonalLayer] = []
+        var collected: [String: PersonalSticker] = [:]
+        do {
+            for key in Set(prepared.flatMap { [$0.key, $0.source] }) {
+                let target = mediaDirectory.appendingPathComponent(key)
+                if !FileManager.default.fileExists(atPath: target.path) {
+                    try FileManager.default.moveItem(at: staging.appendingPathComponent(key), to: target)
+                    moved.append(target)
+                }
+            }
+            try write {
+                var page = Self.openPage(day, in: $0)
+                for item in prepared {
+                    if $0.stickers[item.key] == nil {
+                        let sticker = PersonalSticker(id: item.key, sourcePhoto: item.source, day: day, created: .now, lastUsed: .now)
+                        $0.stickers[item.key] = sticker
+                        collected[item.key] = sticker
+                    }
+                    // Existing collection/name/source framing are never overwritten.
+                    $0.stickers[item.key]?.lastUsed = .now
+                    var layer = PersonalLayer(sticker: item.key, at: .center, sourcePhoto: item.source)
+                    layer.stickerAspect = item.aspect
+                    layer.at = page.freePosition(for: layer)
+                    page.items.append(layer)
+                    inserted.append(layer)
+                }
+                try Self.save(page, day: day, in: &$0)
+            }
+        } catch {
+            let referenced = Self.referencedKeys(notebook)
+            for url in moved where !referenced.contains(url.lastPathComponent) {
+                try? FileManager.default.removeItem(at: url)
+            }
+            throw error
+        }
+        // Batch collection is durable, independent of page edit history.
+        // Every earlier snapshot must keep newly collected assets too.
+        for index in undoHistory.indices {
+            for (key, value) in collected where undoHistory[index].stickers[key] == nil {
+                undoHistory[index].stickers[key] = value
+            }
+        }
+        return BatchReceipt(layers: inserted, collected: collected.count)
+    }
+
     func reuseBatch(_ keys: [String], day: String) throws -> [PersonalLayer] {
         guard !keys.isEmpty else { return [] }
         var inserted: [PersonalLayer] = []

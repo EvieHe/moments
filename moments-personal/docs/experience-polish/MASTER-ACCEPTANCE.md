@@ -394,3 +394,7 @@ Merged code commit 27093d9d18fe37c8bfeb13cb4ca0649771fed3d9 has both parents. Ex
 
 ## Source preview / batch lift V2.1 (2026-12-05)
 [Source photo and batch lift proposal](../sticker-v2/SOURCE-PHOTO-V21.md) P01–P04; all N. User requests current page AND library for single/multi photo extraction, real blurred paper backdrop, unified visual controls. Both inspected branches still use opaque preview; prior B2 only documented. No business code changed; native CI remains separate.
+
+
+### Source preview P01–P04 implementation
+Baseline CI [47472595870](https://github.com/EvieHe/moments/actions/runs/47472595870): compiled, 98/98 units pass, 31 UI cases / 16 failed assertions, 26m03s; packaging skipped. P01–P03 source implementation plus store regression fixture, P04 pending; see SOURCE-PHOTO-V21.md. Native new build and real-device visual/gesture acceptance pending. No skipped tests.

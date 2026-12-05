@@ -412,6 +412,23 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testSourcePreviewHasUnifiedDockAndReturnsToSameJournal() throws {
+        let fixture = try mixedJournalBackup(twoPhotos: true)
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        let source = app.buttons["Reopen original photo"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        source.tap()
+        XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["photo-choose-subject"].exists)
+        XCTAssertTrue(app.buttons["photo-add-all"].exists)
+        XCTAssertFalse(app.buttons["Add photo"].exists)
+        captureScreenshot(app, name: "Source-photo-v21-dock")
+        app.buttons["photo-back"].tap()
+        XCTAssertTrue(app.buttons["Add photo"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Placed photo")).count, 2)
+    }
+
     func testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement() throws {
         let fixture = try mixedJournalBackup(twoPhotos: true)
         let app = app(run: UUID().uuidString, backup: fixture.data)
@@ -847,7 +864,7 @@ final class PersonalNavigationTests: XCTestCase {
         let original = app.buttons["Reopen original photo"]
         XCTAssertTrue(original.waitForExistence(timeout: 5))
         original.tap()
-        XCTAssertTrue(app.buttons["Keep photo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["journal-back"].exists, "Hidden paper navigation must not be exposed")
         XCTAssertFalse(app.buttons["journal-done"].exists)
         XCTAssertFalse(app.buttons["Add photo"].exists)
@@ -858,7 +875,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["journal-done"].exists)
         captureScreenshot(app, name: "Existing-journal-fit-and-source-return")
         original.tap()
-        XCTAssertTrue(app.buttons["Keep photo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["journal-back"].exists, "Hidden paper navigation must not be exposed")
         XCTAssertFalse(app.buttons["journal-done"].exists)
         XCTAssertFalse(app.buttons["Add photo"].exists)
