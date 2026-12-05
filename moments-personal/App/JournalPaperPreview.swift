@@ -132,18 +132,22 @@ struct JournalCoverFlight: View, Animatable {
     let store: PersonalStore
     let source: CGRect
     let destination: CGRect
-    var progress: CGFloat
-    var animatableData: CGFloat {
+    // Only the value-semantic animation scalar is nonisolated.
+    // Reading the store and constructing the view remain on the main actor.
+    nonisolated var progress: CGFloat
+    nonisolated var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
     }
     var body: some View {
         let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: progress)
+        let radius: CGFloat = 22 * (1 - min(1, max(0, progress)))
+        let opacity = min(1.0, max(0.0, (1.0 - Double(progress)) * 4.0))
         JournalCoverPreview(day: day, page: page, theme: theme, store: store)
             .frame(width: rect.width, height: rect.height)
-            .clipShape(RoundedRectangle(cornerRadius: 22 * (1 - min(1, max(0, progress)))))
+            .clipShape(RoundedRectangle(cornerRadius: radius))
             .position(x: rect.midX, y: rect.midY)
-            .opacity(min(1, max(0, (1-progress)*4)))
+            .opacity(opacity)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
