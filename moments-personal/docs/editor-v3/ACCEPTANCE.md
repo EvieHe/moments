@@ -25,3 +25,16 @@ Status: planned. All checks open. See PRODUCT.md for IDs and UI-DETAIL.md for no
 4. Photo masks/corners and remaining new style attributes, shared renderer for export/read/cover.
 5. Expand curated fonts and effects after verification, not all candidates mandatory in first release.
 6. Execute regression and native visual acceptance. No deleting old path before equivalent behavior is proven.
+
+
+## Implementation checkpoint — 2026-12-05
+Source slices c58d8b8, ac85d33, 8b8e000 and 6e4302e integrate compatible auto-width text, shared selection and input appearance, photo shape/corners, adaptive dock, compact inspectors, direct paper crop, presets, recent colors, quick filters and instance style copy. Existing advanced styles are retained as a fallback in More. No native visual PASS is asserted.
+
+| Evidence | Actual status |
+|---|---|
+| Portable Swift geometry | PASS: 3,289 assertions, exact source blob 5596d071d9c1f58df5f190d2b22ac2ee6d881359; crop containment and ratio, pan/zoom bounds, rotated text anchor, radius, color validity and enum round trip. Reproduce using `bash scripts/verify-editor-v3-geometry.sh`. |
+| XCTest additions | Added native text measurement, old fixed width/new auto width, saved first-note style, sticker appearance identity, shape/adjustment persistence/undo/backup, and UI shape/crop navigation cases. Not executed here. |
+| iOS workflow | Run 47458586555 and prior V3 runs failed before runner assignment (empty job steps); no simulator compile/test evidence. |
+| Native UI and visual regression | OPEN: A01–A15 not signed off; compare actual screenshots to accepted prototype, check keyboard and touch geometry on small screens, capture path, export mask parity and share modal. |
+
+Known follow-ups: dedicated editor session extraction is incremental; primary and independent note storage paths remain separate by design. Underline is rendered in committed text, native input underline/caret parity still requires verification. The crop surface shows mask and handles, not a complete dimmed outside-mask preview. Fine-grained photo border width/color, explicit visual layer-list variant, full custom-color gesture coalescing and extreme-aspect preset availability remain open. Existing advanced editor remains accessible until replacement proves equivalent. Do not label this checkpoint fully accepted or ready for distribution until native gates pass.

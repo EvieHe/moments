@@ -3,3 +3,7 @@ Status: design review, not implemented. Read [PRODUCT.md](PRODUCT.md) for featur
 
 
 Review [UI-DETAIL.md](UI-DETAIL.md) for the research-derived selection, dock, inspector and viewport contract, and [ACCEPTANCE.md](ACCEPTANCE.md) for implementation gates. Design remains pending review.
+
+
+## Implementation checkpoint
+Core V3 code slices are on the working branch; see the [acceptance evidence and open items](ACCEPTANCE.md#implementation-checkpoint--2026-12-05). Do not confuse implementation with native acceptance.
