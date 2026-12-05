@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Full delivery, focused UI regression, or build only'
+        description: 'Fast Linux feedback, full delivery, focused UI, or app build'
         type: choice
-        options: [full, focus, build]
+        options: [fast, full, focus, build]
         default: full
       focus_tests:
         description: 'Comma-separated exact UI test method names (required for focus)'
@@ -21,11 +21,28 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: moments-personal-${{ github.ref }}
+  # A new fast-only push must not cancel an explicit native validation.
+  group: moments-personal-${{ github.ref }}-${{ (github.event_name == 'workflow_dispatch' && inputs.mode != 'fast' || github.event_name == 'push' && (contains(github.event.head_commit.message, '[ci:focus]') || contains(github.event.head_commit.message, '[ci:build]') || contains(github.event.head_commit.message, '[ci:full]'))) && 'native' || 'fast' }}
   cancel-in-progress: true
 
 jobs:
+  fast:
+    name: Fast feedback (Linux; not iOS acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Validate changed source and affected portable tests
+        env:
+          MOMENTS_BASE: ${{ github.event.before }}
+        run: |
+          swiftc --version
+          python3 moments-personal/scripts/ci-fast.py
+
   build:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'fast' || github.event_name == 'push' && (contains(github.event.head_commit.message, '[ci:focus]') || contains(github.event.head_commit.message, '[ci:build]') || contains(github.event.head_commit.message, '[ci:full]')) }}
     name: Native build (once)
     runs-on: macos-latest
     timeout-minutes: 20
@@ -54,7 +71,7 @@ jobs:
           if [[ "$EVENT_KIND" == workflow_dispatch ]]; then
             MODE="$REQUEST_MODE"
             FOCUS="$REQUEST_TESTS"
-          elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* && "$COMMIT_MESSAGE" == *"[ci:build]"* ]]; then
+          elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* && ( "$COMMIT_MESSAGE" == *"[ci:build]"* || "$COMMIT_MESSAGE" == *"[ci:full]"* ) ]] || [[ "$COMMIT_MESSAGE" == *"[ci:build]"* && "$COMMIT_MESSAGE" == *"[ci:full]"* ]]; then
             echo "Conflicting CI modes"; exit 2
           elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* ]]; then
             MODE=focus
@@ -96,6 +113,7 @@ jobs:
           echo "MOMENTS_CI_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
       - name: Build app and both test bundles
+        if: steps.plan.outputs.mode != 'build'
         run: |
           set -euo pipefail
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
@@ -103,16 +121,29 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build" \
             ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO build-for-testing \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
+      - name: Build only app for rapid preview
+        if: steps.plan.outputs.mode == 'build'
+        run: |
+          set -euo pipefail
+          xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build" \
+            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO build \
+            2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
       - name: Prepare reusable test products and simulator candidate
+        env:
+          CI_MODE: ${{ steps.plan.outputs.mode }}
         run: |
           set -euo pipefail
           PRODUCTS="$RUNNER_TEMP/MomentsPersonal-build/Build/Products"
-          shopt -s nullglob
-          RUNS=("$PRODUCTS"/*.xctestrun)
-          [[ ${#RUNS[@]} -eq 1 ]]
           test -d "$PRODUCTS/Debug-iphonesimulator/MomentsPersonal.app"
-          # ditto retains executable bits and symlinks across runner boundaries.
-          ditto -c -k --keepParent "$PRODUCTS" "$RUNNER_TEMP/ci-inputs/test-products.zip"
+          # Only full native validation needs cross-runner test product packaging.
+          if [[ "$CI_MODE" == full ]]; then
+            shopt -s nullglob
+            RUNS=("$PRODUCTS"/*.xctestrun)
+            [[ ${#RUNS[@]} -eq 1 ]]
+            ditto -c -k --keepParent "$PRODUCTS" "$RUNNER_TEMP/ci-inputs/test-products.zip"
+          fi
           ditto -c -k --keepParent "$PRODUCTS/Debug-iphonesimulator/MomentsPersonal.app" \
             "$RUNNER_TEMP/MomentsPersonal-simulator.zip"
       - name: Upload shared test inputs
@@ -236,8 +267,8 @@ jobs:
 
   verified-simulator:
     name: Full regression gate and verified simulator app
-    needs: [build, tests]
-    if: needs.build.outputs.mode == 'full' && needs.tests.result == 'success'
+    needs: [fast, build, tests]
+    if: needs.fast.result == 'success' && needs.build.outputs.mode == 'full' && needs.tests.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

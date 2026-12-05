@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Fast incremental feedback, deliberately not native iOS certification."""
+import os
+import re
+import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+P = "moments-personal/"
+WORKFLOW = ".github/workflows/moments-personal.yml"
+SUITES = {
+    "editor-geometry": ("verify-editor-v3-geometry.sh", {
+        "App/EditorV3Geometry.swift", "App/EditorV3CropArtwork.swift",
+        "App/EditorV3Inspector.swift", "App/JournalPhotoMask.swift",
+        "App/PaperObjectEditor.swift", "App/PaperBoardGeometry.swift",
+        "scripts/editor-v3-geometry-check.swift", "scripts/verify-editor-v3-geometry.sh",
+    }),
+    "notebook-density": ("verify-notebook-density.sh", {
+        "App/NotebookDensity.swift", "App/NotebookBrowserSupport.swift",
+        "App/JournalBrowseContent.swift", "App/JournalPaperPreview.swift",
+        "scripts/notebook-density-check.swift", "scripts/verify-notebook-density.sh",
+    }),
+    "capture-geometry": ("verify-fast-gestures.sh", {
+        "App/NotebookTargetGeometry.swift", "App/StickerSourceFraming.swift",
+        "App/StickerPreviewDrawer.swift", "App/JournalExport.swift",
+        "App/PersonalCapture.swift", "App/Capture/CaptureTouchHost.swift",
+        "App/Capture/JournalSubjectLiftService.swift", "App/Capture/JournalPhotoBatchChooser.swift",
+        "Tests/StickerSourceFramingTests.swift", "Tests/PersonalCaptureTests.swift",
+        "scripts/fast-gesture-check.swift", "scripts/verify-fast-gestures.sh",
+    }),
+}
+SHARED = {"App/PersonalRoot.swift", "App/PersonalStore.swift",
+          "App/PersonalArchive.swift", "App/MomentsPersonalApp.swift",
+          "App/NotebookIdentity.swift", "project.yml"}
+
+def run(args, timeout=75, **kwargs):
+    return subprocess.run(args, cwd=ROOT, check=True, timeout=timeout, **kwargs)
+
+def selection(paths, full=False):
+    relative = {x[len(P):] for x in paths if x.startswith(P)}
+    control = WORKFLOW in paths or any(x.startswith("scripts/ci-") for x in relative)
+    # Common state/routing changes conservatively invalidate all portable contracts.
+    if full or control or relative & SHARED:
+        return sorted(SUITES)
+    selected = {key for key, (_, deps) in SUITES.items() if relative & deps}
+    # New/unknown app code has no known dependency edges. Exercise all portable
+    # contracts, and explicitly report the unclassified native behavior.
+    mapped = set().union(*(deps for _, deps in SUITES.values()))
+    if any(x.startswith("App/") and x.endswith(".swift") and x not in mapped for x in relative):
+        return sorted(SUITES)
+    return sorted(selected)
+
+def self_check():
+    assert selection({P+"App/NotebookDensity.swift"}) == ["notebook-density"]
+    assert selection({P+"App/EditorV3Geometry.swift"}) == ["editor-geometry"]
+    assert selection({P+"App/StickerSourceFraming.swift"}) == ["capture-geometry"]
+    assert selection({P+"App/PersonalRoot.swift"}) == sorted(SUITES)
+    assert selection({P+"App/FutureFeature.swift"}) == sorted(SUITES)
+    assert selection({P+"docs/example.md"}) == []
+    assert selection({P+"UITests/PersonalNavigationTests.swift"}) == []
+    assert selection({WORKFLOW}) == sorted(SUITES)
+    assert selection(set(), full=True) == sorted(SUITES)
+    print("Selection policy: 9 contract checks passed.", flush=True)
+
+def all_paths():
+    return set(run(["git","ls-files","-z","--",P,WORKFLOW],
+                   stdout=subprocess.PIPE).stdout.decode().rstrip("\0").split("\0")) - {""}
+
+def changes():
+    base = os.environ.get("MOMENTS_BASE", "")
+    if re.fullmatch(r"[0-9a-f]{40}", base) and base != "0"*40:
+        exists = subprocess.run(["git","cat-file","-e",base+"^{commit}"], cwd=ROOT,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if exists.returncode:
+            # Multi-commit pushes may exceed the shallow checkout; never silently
+            # treat a missing base as an empty delta.
+            try:
+                run(["git","fetch","--no-tags","--depth=1","origin",base], timeout=15)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                print("Missing comparison base; checking entire source.", flush=True)
+                return all_paths(), True
+        run(["git","diff","--check",base,"HEAD","--",P+"App",P+"Tests",P+"UITests",P+"scripts",WORKFLOW])
+        names = run(["git","diff","--no-renames","--name-only","-z",base,"HEAD","--",P,WORKFLOW],
+                    stdout=subprocess.PIPE).stdout.decode().rstrip("\0").split("\0")
+        return set(names)-{""}, False
+    return all_paths(), True
+
+def check_file(path):
+    file = ROOT / path
+    if not file.is_file():
+        return
+    if file.suffix == ".swift":
+        run(["swiftc","-frontend","-parse","-swift-version","5",str(file)], timeout=30)
+    elif file.suffix == ".sh" and path.startswith(P+"scripts/"):
+        run(["bash","-n",str(file)], timeout=10)
+    elif file.suffix == ".py" and path.startswith(P+"scripts/"):
+        compile(file.read_text(encoding="utf-8"),str(file),"exec")
+
+def main():
+    started = time.monotonic()
+    self_check()
+    paths, full = changes()
+    selected = selection(paths,full)
+    # Checking all sources on control changes catches accidental syntax damage
+    # in existing integration paths; normal feature pushes parse the delta only.
+    inspect = all_paths() if full or WORKFLOW in paths or P+"scripts/ci-fast.py" in paths else paths
+    files = sorted(x for x in inspect if (ROOT/x).is_file() and Path(x).suffix in {".swift",".sh",".py"})
+    print("Comparison:", "all tracked files (safe fallback)" if full else "push before..HEAD", flush=True)
+    print("Files to check:",len(files), "Portable suites:",selected, flush=True)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(check_file,files))
+    def suite(name):
+        print("Running "+name,flush=True)
+        run(["bash",P+"scripts/"+SUITES[name][0]], timeout=55)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(suite,selected))
+    # Native discovery is not native execution; verify inventory shape on test or CI edits.
+    if full or WORKFLOW in paths or any(x.startswith((P+"Tests/",P+"UITests/",P+"scripts/ci-")) for x in paths):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            run(["python3",P+"scripts/ci-ui-shards.py","plan",P+"UITests",tmp+"/ui.json"])
+            run(["python3",P+"scripts/ci-ui-shards.py","plan-unit",P+"Tests",tmp+"/unit.json"])
+    elapsed = time.monotonic()-started
+    lines = [
+        "### Fast feedback — partial validation only",
+        f"- Changed paths: {len(paths)}; files syntax-checked: {len(files)}",
+        "- Portable contracts executed: "+(", ".join(selected) if selected else "none affected"),
+        f"- Validation elapsed: {elapsed:.1f}s (120s target; excludes runner queue)",
+        "- Native SwiftUI/UIKit type checking, app build, XCTest and real-device acceptance NOT covered.",
+        "- Native UI/storage failures from prior commits remain open until rerun successfully.",
+        "- For native compile: [ci:build]; selected UI: [ci:focus] + CI-Tests; release: [ci:full].",
+    ]
+    print("\n".join(lines),flush=True)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
+            f.write("\n".join(lines)+"\n")
+    if elapsed > 120:
+        print("::warning::Fast validation exceeded 120s; inspect measured stages, do not weaken checks.")
+
+if __name__ == "__main__":
+    main()
