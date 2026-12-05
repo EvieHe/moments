@@ -992,6 +992,36 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(shifted.width, crop.width)
     }
 
+    func testLongBatchRowsStayMultiColumnAndPreserveExisting() throws {
+        let page = PersonalPage()
+        let incoming = (0..<37).map { index -> PersonalLayer in
+            var layer = PersonalLayer(sticker: "test-\(index)", at: .center)
+            layer.stickerAspect = index.isMultiple(of: 3) ? 0.7 : 1.2
+            return layer
+        }
+        let result = try page.arrangedBatch(incoming, columns: 3)
+        XCTAssertEqual(result.map(\.id), incoming.map(\.id))
+        let frames = result.map { item -> CGRect in
+            let size = item.logicalSize()
+            return CGRect(x: item.at.x * 340 - size.width / 2, y: item.at.y * 340 - size.height / 2,
+                          width: size.width, height: size.height)
+        }
+        XCTAssertTrue(frames.allSatisfy { $0.minX >= 15.9 && $0.maxX <= 324.1 })
+        for i in frames.indices {
+            for j in frames.indices where j > i { XCTAssertFalse(frames[i].intersects(frames[j])) }
+        }
+        let counts = Dictionary(grouping: frames, by: { Int(($0.minY * 100).rounded()) }).values.map(\.count)
+        XCTAssertTrue(counts.allSatisfy { $0 >= 2 && $0 <= 3 })
+        var occupied = page
+        occupied.items = result
+        let next = try occupied.arrangedBatch(incoming, columns: 3)
+        XCTAssertTrue(next.allSatisfy { item in
+            let minY = item.at.y * 340 - item.logicalSize().height / 2
+            return minY > (frames.map(\.maxY).max() ?? 0)
+        })
+        XCTAssertEqual(occupied.items, result)
+    }
+
     func testMultiPhotoRowsKeepPriorContentAndRestoreExactly() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

@@ -17,6 +17,9 @@ struct StickerPreviewModal<Options: View>: View {
     let name: String?
     let created: Date
     let initialFraming: StickerSourceFraming
+    let ink: Color
+    let paper: Color
+    let reduceTransparency: Bool
     let saveFraming: (StickerSourceFraming) throws -> Void
     let close: () -> Void
     @ViewBuilder let options: () -> Options
@@ -49,29 +52,23 @@ struct StickerPreviewModal<Options: View>: View {
             let width = min(400, geometry.size.width * StickerShareLayout.widthFraction,
                             max(1, (geometry.size.height - (framingFailed ? 246 : feedback == nil ? 188 : 212)) / StickerShareLayout.compositeHeightRatio))
             ZStack {
-                Color.clear
+                paper.opacity(reduceTransparency ? 1 : 0.20)
                     .contentShape(Rectangle())
                     .ignoresSafeArea()
                     .onTapGesture { requestClose() }
                     .accessibilityHidden(true)
                 VStack(spacing: 0) {
-                HStack {
-                    Button(action: requestClose) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .semibold, design: .rounded))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .accessibilityLabel("Close sticker")
-                        .accessibilityIdentifier("sticker-close")
-                    Spacer()
+                ZStack {
                     if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(name).font(.footnote.weight(.medium)).lineLimit(1)
+                            .padding(.horizontal, 50)
                             .accessibilityIdentifier("sticker-detail-name")
-                        Spacer(minLength: 0)
                     }
-                    options().disabled(interacting || saving || framingFailed)
-                }.padding(.horizontal, 20)
+                    HStack {
+                        Spacer()
+                        options().disabled(interacting || saving || framingFailed)
+                    }
+                }.frame(minHeight: 44).padding(.horizontal, 20)
                 Spacer(minLength: 8)
                 if let image {
                     VStack(spacing: 0) {
@@ -80,7 +77,7 @@ struct StickerPreviewModal<Options: View>: View {
                             .padding(.top, 12)
                         if let feedback {
                             Text(feedback).font(.footnote).multilineTextAlignment(.center)
-                                .foregroundStyle(.white.opacity(0.88))
+                                .foregroundStyle(ink.opacity(0.88))
                                 .accessibilityIdentifier("sticker-export-feedback")
                         }
                         if framingFailed {
@@ -90,10 +87,10 @@ struct StickerPreviewModal<Options: View>: View {
                         }
                         HStack(spacing: 9) {
                             Button(saving ? "Saving…" : "Save") { save() }
-                                .buttonStyle(StickerDrawerAction(fill: .white.opacity(0.23), ink: .white))
+                                .buttonStyle(StickerDrawerAction(fill: paper.opacity(0.85), ink: ink))
                                 .accessibilityIdentifier("sticker-save")
                             Button("Share") { share() }
-                                .buttonStyle(StickerDrawerAction(fill: StickerShareArtwork.actionSand, ink: .white))
+                                .buttonStyle(StickerDrawerAction(fill: ink, ink: paper))
                                 .accessibilityIdentifier("sticker-share")
                         }
                         .disabled(saving || interacting || framingFailed)
@@ -108,8 +105,7 @@ struct StickerPreviewModal<Options: View>: View {
             }
         }
         .accessibilityAction(.escape) { requestClose() }
-        .foregroundStyle(.white)
-        .environment(\.colorScheme, .dark)
+        .foregroundStyle(ink)
         .onAppear { framing = initialFraming; persisted = initialFraming }
         .onChange(of: initialFraming) { _, value in
             if !interacting && !framingFailed { framing = value; persisted = value }
@@ -130,7 +126,7 @@ struct StickerPreviewModal<Options: View>: View {
         HStack(spacing: 2) {
             ForEach(formats) { choice in
                 Button { select(choice) } label: {
-                    Capsule().fill(currentFormat == choice ? StickerShareArtwork.sand : .white.opacity(0.42))
+                    Capsule().fill(currentFormat == choice ? ink : ink.opacity(0.23))
                         .frame(width: currentFormat == choice ? 22 : 7, height: 7)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -263,7 +259,7 @@ struct StickerPreviewModal<Options: View>: View {
 
     private func requestClose() {
         guard !saving else { return }
-        // Explicit Close must not strand the user if a UIKit gesture's
+        // Outside dismissal must not strand the user if a UIKit gesture's
         // interaction-end callback arrives late. Commit the current framing.
         interacting = false
         commitFraming()

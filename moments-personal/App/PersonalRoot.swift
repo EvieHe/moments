@@ -26,6 +26,10 @@ struct PersonalRoot: View {
     @GestureState private var monthDrag = CalendarSwipeState()
     @StateObject private var calendarScrollMemory = CalendarBrowseScrollMemory()
     @State private var libraryAnchor: String?
+    @AppStorage("momentsStickerColumns") private var libraryColumns = 4
+    @GestureState private var libraryPinch = NotebookPinchFeedback()
+    @State private var libraryFrames: [String: CGRect] = [:]
+    @State private var libraryFocus: NotebookFocusRequest?
     @State private var trayAnchor: String?
     @State private var landingID: UUID?
     @State private var landingScale: CGFloat = 1
@@ -255,26 +259,17 @@ struct PersonalRoot: View {
         let shown = detail != nil
         return ZStack {
             AnyView(confirmations)
-                .blur(radius: shown ? 12 : 0, opaque: shown)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: shown)
-                .allowsHitTesting(!shown)
+                .blur(radius: shown && !reduceTransparency ? 18 : 0, opaque: false)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: shown)
                 .accessibilityHidden(shown)
-            ZStack {
-                if let sticker = detail {
-                    Color(red: 0.12, green: 0.10, blue: 0.08).opacity(0.66)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
-                    AnyView(stickerDetail(sticker))
-                        .id(sticker.id)
-                        .transition(.asymmetric(insertion: reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity), removal: .identity))
-                }
+            if let sticker = detail {
+                AnyView(stickerDetail(sticker))
+                    .id(sticker.id)
+                    .transition(.opacity)
+                    .zIndex(1)
             }
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.26), value: detail?.id)
-            .allowsHitTesting(shown)
-            .accessibilityHidden(!shown)
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: shown)
         .sheet(isPresented: $bookCreation, onDismiss: {
             guard let key = pendingCreatedBookPage else { return }
             pendingCreatedBookPage = nil
@@ -1526,6 +1521,18 @@ struct PersonalRoot: View {
                 Label(selectingLibrary ? "Cancel selection" : "Select stickers",
                       systemImage: selectingLibrary ? "xmark" : "checkmark.circle")
             }
+            if !inTray {
+                Menu("Grid size") {
+                    ForEach(Array(StickerCollectionDensity.range), id: \.self) { count in
+                        Button {
+                            changeLibraryColumns(count, focus: libraryAnchor)
+                        } label: {
+                            Label("\(count) columns", systemImage: StickerCollectionDensity.clamp(libraryColumns) == count ? "checkmark" : "square.grid.2x2")
+                        }
+                        .accessibilityIdentifier("sticker-columns-\(count)")
+                    }
+                }
+            }
             if includeSettings {
                 Divider()
                 Button { settings = true } label: { Label("Settings", systemImage: "gearshape") }
@@ -1650,7 +1657,6 @@ struct PersonalRoot: View {
     }
 
     private func collection(inTray: Bool = false, _ pick: @escaping (PersonalSticker) -> Void) -> some View {
-        let anchor = inTray ? $trayAnchor : $libraryAnchor
         let query = (inTray ? trayQuery : libraryQuery).trimmingCharacters(in: .whitespacesAndNewlines)
         let recent = inTray ? trayRecentOnly : recentOnly
         let requested = inTray ? trayCollectionID : collectionID
@@ -1701,47 +1707,13 @@ struct PersonalRoot: View {
                     }
                 }
             } else {
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 16) {
-                        ForEach(items) { item in
-                            Button {
-                                if selectingLibrary {
-                                    if librarySelection.contains(item.id) { librarySelection.remove(item.id) }
-                                    else { librarySelection.insert(item.id) }
-                                } else { pick(item) }
-                            } label: {
-                                VStack(spacing: 6) {
-                                    Color.clear.aspectRatio(1, contentMode: .fit)
-                                        .overlay {
-                                            JournalThumbnail(store: store, key: item.id, tier: .small) { image in
-                                                PersonalCutout(image: image, edge: .white, width: 1.4, hasShadow: false).padding(5)
-                                            }
-                                        }
-                                        .overlay(alignment: .topTrailing) {
-                                            if librarySelection.contains(item.id) { MomentIcon("checkmark.circle.fill", size: 19).padding(3) }
-                                        }
-                                    if inTray {
-                                        Text(item.created.formatted(.dateTime.month(.abbreviated).day().locale(PersonalDay.displayLocale)))
-                                            .font(.system(size: 10)).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Sticker from \(store.pageLabel(item.day))")
-                            .accessibilityIdentifier("material-\(item.id)")
-                            .accessibilityAddTraits(librarySelection.contains(item.id) ? .isSelected : [])
-                            .modifier(ConditionalRegion(region: inTray && !selectingLibrary ? .material(item.id) : nil))
-                            .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-                                if !inTray && capture.route == .home {
-                                    selectingLibrary = true
-                                    librarySelection.insert(item.id)
-                                }
-                            }, including: inTray ? .none : .all)
-                        }
-                    }.scrollTargetLayout().padding(.horizontal, 18).padding(.vertical, 13)
+                if inTray {
+                    stickerGrid(items, columns: 4, inTray: true, pick: pick)
+                        .scrollPosition(id: $trayAnchor)
+                        .modifier(ConditionalRegion(region: .trayViewport))
+                } else {
+                    libraryGrid(items, pick: pick)
                 }
-                .scrollPosition(id: anchor)
-                .modifier(ConditionalRegion(region: inTray ? .trayViewport : nil))
             }
             if selectingLibrary {
                 if capture.route == .home {
@@ -3790,6 +3762,118 @@ struct PersonalRoot: View {
         .frame(minHeight: 49)
     }
 
+    private func changeLibraryColumns(_ count: Int, focus: String?) {
+        let next = StickerCollectionDensity.clamp(count)
+        guard next != StickerCollectionDensity.clamp(libraryColumns) else { return }
+        libraryColumns = next
+        libraryFocus = focus.map { NotebookFocusRequest(key: $0, density: next) }
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    private func libraryGrid(_ items: [PersonalSticker], pick: @escaping (PersonalSticker) -> Void) -> some View {
+        let columns = StickerCollectionDensity.clamp(libraryColumns)
+        return GeometryReader { geometry in
+            ScrollViewReader { proxy in
+                stickerGrid(items, columns: columns, inTray: false, pick: pick)
+                    .scrollPosition(id: $libraryAnchor)
+                    .coordinateSpace(name: "stickerLibraryViewport")
+                    .onPreferenceChange(NotebookThumbnailFrames.self) { libraryFrames = $0 }
+                    .task(id: libraryFocus) {
+                        guard let request = libraryFocus, request.density == columns,
+                              items.contains(where: { $0.id == request.key }) else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled, libraryFocus == request else { return }
+                        var transaction = Transaction(animation: nil)
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) { proxy.scrollTo(request.key, anchor: .center) }
+                        libraryFocus = nil
+                    }
+                    .scaleEffect(reduceMotion ? 1 : libraryPinch.scale, anchor: libraryPinch.anchor)
+                    .simultaneousGesture(MagnifyGesture()
+                        .updating($libraryPinch) { value, state, transaction in
+                            transaction.animation = nil
+                            state = NotebookPinchFeedback(scale: StickerCollectionDensity.feedback(columns, magnification: value.magnification), anchor: value.startAnchor)
+                        }
+                        .onEnded { value in
+                            guard detail == nil else { return }
+                            let next = StickerCollectionDensity.next(columns, magnification: value.magnification)
+                            let point = CGPoint(x: value.startAnchor.x * geometry.size.width,
+                                                y: value.startAnchor.y * geometry.size.height)
+                            let viewport = CGRect(origin: .zero, size: geometry.size)
+                            let key = NotebookDensity.focalKey(libraryFrames, point: point, viewport: viewport)
+                            changeLibraryColumns(next, focus: key ?? libraryAnchor)
+                        })
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: changeLibraryColumns(columns - 1, focus: libraryAnchor)
+                        case .decrement: changeLibraryColumns(columns + 1, focus: libraryAnchor)
+                        @unknown default: break
+                        }
+                    }
+            }
+            .clipped()
+        }
+    }
+
+    private func stickerGrid(_ items: [PersonalSticker], columns: Int, inTray: Bool,
+                             pick: @escaping (PersonalSticker) -> Void) -> some View {
+        ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: columns), spacing: 16) {
+                ForEach(items) { item in
+                    stickerTile(item, columns: columns, inTray: inTray, pick: pick)
+                        .id(item.id)
+                        .background {
+                            if !inTray {
+                                GeometryReader { proxy in
+                                    Color.clear.preference(key: NotebookThumbnailFrames.self,
+                                        value: [item.id: proxy.frame(in: .named("stickerLibraryViewport"))])
+                                }
+                            }
+                        }
+                }
+            }.scrollTargetLayout().padding(.horizontal, 18).padding(.vertical, 13)
+        }
+    }
+
+    private func stickerTile(_ item: PersonalSticker, columns: Int, inTray: Bool,
+                             pick: @escaping (PersonalSticker) -> Void) -> some View {
+        let tier: JournalPreviewTier = columns <= 3 ? .medium : .small
+        return Button {
+            guard inTray || (libraryPinch.scale == 1 && detail == nil) else { return }
+            if selectingLibrary {
+                if librarySelection.contains(item.id) { librarySelection.remove(item.id) }
+                else { librarySelection.insert(item.id) }
+            } else { pick(item) }
+        } label: {
+            VStack(spacing: 6) {
+                Color.clear.aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        JournalThumbnail(store: store, key: item.id, tier: tier) { image in
+                            PersonalCutout(image: image, edge: .white, width: 1.4, hasShadow: false).padding(5)
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if librarySelection.contains(item.id) { MomentIcon("checkmark.circle.fill", size: 19).padding(3) }
+                    }
+                if inTray {
+                    Text(item.created.formatted(.dateTime.month(.abbreviated).day().locale(PersonalDay.displayLocale)))
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Sticker from \(store.pageLabel(item.day))")
+        .accessibilityIdentifier("material-\(item.id)")
+        .accessibilityAddTraits(librarySelection.contains(item.id) ? .isSelected : [])
+        .modifier(ConditionalRegion(region: inTray && !selectingLibrary ? .material(item.id) : nil))
+        .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+            if !inTray && capture.route == .home && libraryPinch.scale == 1 && detail == nil {
+                selectingLibrary = true
+                librarySelection.insert(item.id)
+            }
+        }, including: inTray ? .none : .all)
+    }
+
     private func stickerDetail(_ sticker: PersonalSticker) -> some View {
         let current = store.notebook.stickers[sticker.id] ?? sticker
         return StickerPreviewModal(
@@ -3798,6 +3882,7 @@ struct PersonalRoot: View {
             name: current.name,
             created: sticker.created,
             initialFraming: current.sourceFraming ?? .initial,
+            ink: browseInk, paper: ivory, reduceTransparency: reduceTransparency,
             saveFraming: { try store.saveStickerSourceFraming(sticker.id, framing: $0) },
             close: { detail = nil }
         ) {

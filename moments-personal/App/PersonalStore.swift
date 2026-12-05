@@ -375,6 +375,35 @@ struct PersonalPage: Codable, Equatable {
         return LayerPoint(x: 0.5, y: (top + Double(size.height) / 2) / 340)
     }
 
+    /// Lay out only the incoming batch; never rewrite existing coordinates.
+    func arrangedBatch(_ incoming: [PersonalLayer], columns: Int) throws -> [PersonalLayer] {
+        guard !incoming.isEmpty else { return [] }
+        if incoming.count == 1 {
+            var item = incoming[0]
+            if item.isPhoto { item.at = nextPosition(size: item.logicalSize(), topIfEmpty: true) }
+            else { item.at = freePosition(for: item) }
+            return [item]
+        }
+        var fitted = incoming
+        let cell = Double(JournalBatchLayout.cellWidth(columns: columns))
+        for index in fitted.indices {
+            let item = fitted[index]
+            let width = Double(item.logicalSize().width)
+            if width > cell { fitted[index].scale = item.displayScale * cell / width }
+        }
+        let sizes = fitted.map { $0.rotatedSize($0.logicalSize()) }
+        let bounds = JournalBatchLayout.frames(sizes: sizes, columns: columns, after: CGFloat(bottom))
+        guard bounds.count == fitted.count else { throw PersonalStorageError.invalid }
+        for index in fitted.indices {
+            let frame = bounds[index]
+            let x = Double(frame.midX / 340), y = Double(frame.midY / 340)
+            guard PaperBoardGeometry.limit.contains(x), PaperBoardGeometry.limit.contains(y),
+                  frame.maxY <= 340_000 else { throw PersonalStorageError.invalid }
+            fitted[index].at = LayerPoint(x: x, y: y)
+        }
+        return fitted
+    }
+
     func freePosition(for layer: PersonalLayer, near: LayerPoint = .center) -> LayerPoint {
         let bounds = layer.rotatedSize(layer.logicalSize())
         let halfW = Double(bounds.width) / 2 + 5
@@ -1174,32 +1203,8 @@ final class PersonalStore: ObservableObject {
                 object.photoAspect = aspect
                 incoming.append(object)
             }
-            var index = 0
-            while index < incoming.count {
-                var first = incoming[index]
-                if index + 1 < incoming.count,
-                   (first.photoAspect ?? 1) <= 1.05,
-                   (incoming[index + 1].photoAspect ?? 1) <= 1.05 {
-                    var second = incoming[index + 1]
-                    // Two-column portrait/square row, equal top edge,
-                    // 16pt center gutter and at least 16pt outer margins.
-                    first.scale = min(1, 146 / Double(first.logicalSize().width))
-                    second.scale = min(1, 146 / Double(second.logicalSize().width))
-                    let one = first.logicalSize(), two = second.logicalSize()
-                    let start = page.nextPosition(size: one, topIfEmpty: true)
-                    let top = start.y * 340 - Double(one.height) / 2
-                    first.at = LayerPoint(x: 89.0 / 340, y: start.y)
-                    second.at = LayerPoint(x: 251.0 / 340, y: (top + Double(two.height) / 2) / 340)
-                    page.items.append(contentsOf: [first, second])
-                    added.append(contentsOf: [first, second])
-                    index += 2
-                } else {
-                    first.at = page.nextPosition(size: first.logicalSize(), topIfEmpty: true)
-                    page.items.append(first)
-                    added.append(first)
-                    index += 1
-                }
-            }
+            added = try page.arrangedBatch(incoming, columns: 2)
+            page.items.append(contentsOf: added)
             try Self.save(page, day: day, in: &$0)
         }
         return added
@@ -1650,10 +1655,10 @@ final class PersonalStore: ObservableObject {
                     $0.stickers[item.key]?.lastUsed = .now
                     var layer = PersonalLayer(sticker: item.key, at: .center, sourcePhoto: item.source)
                     layer.stickerAspect = item.aspect
-                    layer.at = page.freePosition(for: layer)
-                    page.items.append(layer)
                     inserted.append(layer)
                 }
+                inserted = try page.arrangedBatch(inserted, columns: 3)
+                page.items.append(contentsOf: inserted)
                 try Self.save(page, day: day, in: &$0)
             }
         } catch {
@@ -1682,11 +1687,11 @@ final class PersonalStore: ObservableObject {
                 guard let item = $0.stickers[key], bytes(key) != nil else { throw PersonalStorageError.invalid }
                 var layer = PersonalLayer(sticker: key, at: .center, sourcePhoto: item.sourcePhoto)
                 layer.stickerAspect = mediaAspect(key).map { min(100, max(0.01, $0)) }
-                layer.at = page.freePosition(for: layer)
-                page.items.append(layer)
                 inserted.append(layer)
                 $0.stickers[key]?.lastUsed = .now
             }
+            inserted = try page.arrangedBatch(inserted, columns: 3)
+            page.items.append(contentsOf: inserted)
             try Self.save(page, day: day, in: &$0)
         }
         return inserted

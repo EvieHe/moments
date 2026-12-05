@@ -45,3 +45,30 @@ require(StickerPagerMotion.destination(translation:left,predicted:left,index:2,c
 let diagonal = CGSize(width:-100,height:110)
 require(StickerPagerMotion.offset(translation:diagonal,index:1,count:3,width:320)==0,"ignore vertical drag")
 print("Portable capture geometry/framing: \(checks) assertions passed")
+
+
+// Long imports must never exhaust a search radius and collapse to one item per row.
+for columns in [2,3] {
+    for count in 2...200 {
+        let sizes = (0..<count).map { index in
+            CGSize(width: JournalBatchLayout.cellWidth(columns: columns) * CGFloat(0.5 + Double(index % 5) / 10),
+                   height: CGFloat(60 + index % 60))
+        }
+        let frames = JournalBatchLayout.frames(sizes: sizes, columns: columns, after: 987)
+        require(frames.count == count, "all batch items placed")
+        let rows = Dictionary(grouping: frames, by: \.minY)
+        require(rows.count == (count + columns - 1) / columns, "bounded row count")
+        require(rows.values.allSatisfy { $0.count <= columns }, "row capacity")
+        if columns == 3 && count > 1 { require(rows.values.allSatisfy { $0.count >= 2 }, "no lonely tail rows") }
+        require(frames.allSatisfy { $0.minX >= 15.99 && $0.maxX <= 324.01 && $0.minY >= 1005 }, "respect paper margins and prior art")
+        for i in frames.indices {
+            for j in frames.indices where j > i { require(!frames[i].intersects(frames[j]), "nonoverlap") }
+        }
+    }
+}
+for columns in 2...6 {
+    require(StickerCollectionDensity.next(columns,magnification:1.4)==max(2,columns-1),"pinch out grows sticker")
+    require(StickerCollectionDensity.next(columns,magnification:0.6)==min(6,columns+1),"pinch in shrinks sticker")
+    require(StickerCollectionDensity.next(columns,magnification:1.05)==columns,"pinch dead zone")
+}
+print("Including batch rows and sticker density: \(checks) assertions passed")

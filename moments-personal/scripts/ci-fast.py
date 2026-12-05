@@ -23,7 +23,7 @@ SUITES = {
         "scripts/notebook-density-check.swift", "scripts/verify-notebook-density.sh",
     }),
     "capture-geometry": ("verify-fast-gestures.sh", {
-        "App/NotebookTargetGeometry.swift", "App/StickerSourceFraming.swift",
+        "App/NotebookTargetGeometry.swift", "App/StickerSourceFraming.swift", "App/JournalBatchLayout.swift",
         "App/StickerPreviewDrawer.swift", "App/JournalExport.swift",
         "App/PersonalCapture.swift", "App/Capture/CaptureTouchHost.swift",
         "App/Capture/JournalSubjectLiftService.swift", "App/Capture/JournalPhotoBatchChooser.swift",

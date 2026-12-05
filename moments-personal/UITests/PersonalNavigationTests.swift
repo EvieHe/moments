@@ -480,6 +480,46 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    private func dismissStickerDetail(_ app: XCUIApplication) {
+        XCTAssertFalse(app.buttons["sticker-close"].exists, "No visible cross in sticker detail")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.5)).tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !app.buttons["sticker-save"].exists
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+    }
+
+    @MainActor
+    func testStickerGridCanResizeAndOpenSameSticker() throws {
+        let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
+        openLibrary(app, section: "Stickers")
+        let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout: 5))
+        let id = sticker.identifier
+        func choose(_ columns: Int) {
+            app.buttons["library-options"].tap()
+            app.buttons["Grid size"].tap()
+            let option = app.buttons["sticker-columns-\(columns)"]
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            option.tap()
+        }
+        choose(4)
+        let original = app.buttons[id].frame.width
+        choose(2)
+        let larger = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.buttons[id].exists && app.buttons[id].frame.width > original * 1.5
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [larger], timeout: 5), .completed)
+        choose(6)
+        XCTAssertLessThan(app.buttons[id].frame.width, original)
+        choose(4)
+        app.buttons[id].tap()
+        XCTAssertTrue(app.buttons["sticker-save"].waitForExistence(timeout: 5))
+        dismissStickerDetail(app)
+        XCTAssertTrue(app.buttons[id].isHittable)
+    }
+
+    @MainActor
     func testStickerShareFormatsPreserveDefaultAndSourceAccess() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
         openLibrary(app, section: "Stickers")
@@ -501,7 +541,7 @@ final class PersonalNavigationTests: XCTestCase {
         composite.tap()
         XCTAssertTrue(composite.isSelected)
         XCTAssertTrue(app.buttons["sticker-view-original"].exists)
-        app.buttons["sticker-close"].tap()
+        dismissStickerDetail(app)
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
     }
 
@@ -563,18 +603,18 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["sticker-format-Original + Sticker"].isSelected)
         XCTAssertFalse(app.navigationBars["Original photo"].exists)
         XCTAssertTrue(app.buttons["sticker-share"].isEnabled)
-        app.buttons["sticker-close"].tap()
+        dismissStickerDetail(app)
         let restoredHit = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            sticker.exists && sticker.isHittable && !app.buttons["sticker-close"].exists
+            sticker.exists && sticker.isHittable && !app.buttons["sticker-save"].exists
         }, object: sticker)
         XCTAssertEqual(XCTWaiter.wait(for: [restoredHit], timeout: 8), .completed)
-        XCTAssertFalse(app.buttons["sticker-close"].exists, "Detail must dismiss before re-opening")
+        XCTAssertFalse(app.buttons["sticker-save"].exists, "Detail must dismiss before re-opening")
         guard sticker.isHittable else { XCTFail("Library interaction must recover after close"); return }
         sticker.tap()
         XCTAssertTrue(source.waitForExistence(timeout: 5))
         XCTAssertEqual(source.value as? String, saved)
         captureScreenshot(app, name: "Sticker-composite-reopened")
-        app.buttons["sticker-close"].tap()
+        dismissStickerDetail(app)
     }
 
     @MainActor
@@ -592,7 +632,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["Keep photo"].exists)
         app.navigationBars["Original photo"].buttons["Done"].tap()
         XCTAssertTrue(app.buttons["sticker-save"].waitForExistence(timeout: 5))
-        app.buttons["sticker-close"].tap()
+        dismissStickerDetail(app)
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
     }
 
@@ -789,7 +829,7 @@ final class PersonalNavigationTests: XCTestCase {
         let renamed = app.staticTexts["sticker-detail-name"]
         XCTAssertTrue(renamed.waitForExistence(timeout: 5))
         XCTAssertEqual(renamed.label, "Coffee")
-        app.buttons["sticker-close"].tap()
+        dismissStickerDetail(app)
         let options = app.buttons["library-options"]
         XCTAssertTrue(options.waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["library-search"].exists)
