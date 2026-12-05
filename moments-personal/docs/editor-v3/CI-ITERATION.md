@@ -7,3 +7,6 @@ Decision: preserve all native gates but provide independent early compile/unit f
 Reference: Apple TN2339 build-for-testing/test-without-building, https://developer.apple.com/library/archive/technotes/tn2339/_index.html ; GitHub workflow concurrency, https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency .
 
 Acceptance: native build, all current unit and UI tests, all shard coverage checks, per-shard logs/xcresults and verified simulator artifact; no PASS yet. Compare real durations and logs with baseline. If product relocation or runner availability fails, fix the CI plumbing, not the test coverage.
+
+## First parallel workflow execution
+Run 47476114801 returned failure after 2m26s, old runs canceled, UI plan successfully produced all 32 methods (10/11/11). Native compile reached UITests and failed at line 433 because testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement lacked @MainActor when calling mixedJournalBackup. Add annotation only, preserving all assertions. Artifact sharing and full parallel test wall time not verified yet.

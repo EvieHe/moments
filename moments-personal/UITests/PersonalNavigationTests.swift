@@ -429,6 +429,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Placed photo")).count, 2)
     }
 
+    @MainActor
     func testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement() throws {
         let fixture = try mixedJournalBackup(twoPhotos: true)
         let app = app(run: UUID().uuidString, backup: fixture.data)
