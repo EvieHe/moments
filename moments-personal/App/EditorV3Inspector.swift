@@ -194,15 +194,15 @@ struct EditorV3Inspector: View {
             VStack(spacing: 2) {
                 JournalThumbnail(store: store, key: value.sticker, tier: .small, showProgress: false) { image in
                     let size = value.logicalSize(aspect: image.size.width/max(1,image.size.height))
-                    let unit = min(40/max(1,size.width), 40/max(1,size.height))
+                    let unit = min(38/max(1,size.width), 34/max(1,size.height))
                     PaperObjectArt(layer: value, image: image, unit: unit)
                         .frame(width:size.width*unit,height:size.height*unit)
-                        .frame(width:44,height:44)
-                }.frame(width:44,height:44)
+                        .frame(width:44,height:36)
+                }.frame(width:44,height:36)
                 Text(label).font(.system(size:9)).lineLimit(1)
             }
-            .padding(3)
-            .frame(minWidth:48)
+            .padding(2)
+            .frame(minWidth:48,minHeight:44)
             .background(selected ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
         }.buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("editor-sample-" + label)

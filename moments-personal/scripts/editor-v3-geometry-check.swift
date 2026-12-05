@@ -37,4 +37,12 @@ for f in [-1.0,0,0.1,0.25,0.5,1] { for sz in [CGSize(width:20,height:100),CGSize
 } }
 for shape in JournalPhotoShape.allCases { let d=try JSONEncoder().encode(shape); let v=try JSONDecoder().decode(JournalPhotoShape.self,from:d);check(v==shape,"shape roundtrip") }
 for x in [-1.0,0,0.5,1,2] { let c=JournalRGB(r:x,g:0.5,b:1); check(c.valid == (0...1).contains(x),"RGB validation") }
+for width in [320.0, 375, 390, 430] {
+    for source in [false,true] {
+        let slots=EditorV3Geometry.dockSlots(width:width,hasSource:source)
+        check(slots>=4,"dock capacity minimum")
+        check(Double(slots*44+30+(source ? 44 : 0))<=width,"dock capacity includes source and margin")
+        check(Double((slots+1)*44+30+(source ? 44 : 0))>width,"dock capacity maximal")
+    }
+}
 print("PASS \(count) assertions")

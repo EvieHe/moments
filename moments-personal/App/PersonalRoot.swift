@@ -453,7 +453,10 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .onChange(of: typing) { _, focused in if !focused { store.closeDraftGroup() } }
+        .onChange(of: typing) { _, focused in
+            if !focused { store.closeDraftGroup() }
+            else if editorInspector == .layers { editorInspector = nil }
+        }
         .onChange(of: timeline) { _, value in
             if timelineLoaded { perform { try store.timeView(value) } }
         }
@@ -1929,6 +1932,10 @@ struct PersonalRoot: View {
     private func emptyNote() -> PersonalLayer {
         if let draft = inspectorProposal, draft.isPrimary { return draft }
         if let primaryStyleTemplate { return primaryStyleTemplate }
+        return blankPrimaryNote()
+    }
+
+    private func blankPrimaryNote() -> PersonalLayer {
         var note = PersonalLayer(id: PersonalPage.stableID("primary"), sticker: "", at: LayerPoint(x: 0.5, y: 38.0 / 340))
         note.kind = .text; note.primaryNote = true; note.content = ""; note.autoTextWidth = true
         let size = note.logicalSize()
@@ -2728,7 +2735,7 @@ struct PersonalRoot: View {
     }
     private func stageEditorStyle(_ value: PersonalLayer, day: String) {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
-            ?? (value.isPrimary ? primaryStyleTemplate ?? emptyNote() : inlineText) ?? value
+            ?? (value.isPrimary ? primaryStyleTemplate ?? blankPrimaryNote() : inlineText) ?? value
         inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
         inspectorFailed = false
     }
@@ -2740,7 +2747,7 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitEditorStyle(_ value: PersonalLayer, day: String) -> Bool {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
-        let baseline = previous ?? (value.isPrimary ? primaryStyleTemplate ?? emptyNote() : inlineText)
+        let baseline = previous ?? (value.isPrimary ? primaryStyleTemplate ?? blankPrimaryNote() : inlineText)
         let next = value.isText ? (baseline?.anchoredLayout(value) ?? value) : value
         if next.isPrimary && typing && previous == nil {
             primaryStyleTemplate = next
