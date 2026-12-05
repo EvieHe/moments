@@ -59,6 +59,8 @@ struct PersonalRoot: View {
     @State private var tab: Tab = .time
     @State private var activeBook: NotebookRef?
     @State private var bookDensity = 1
+    @State private var bookFocusRequest: NotebookFocusRequest?
+    @GestureState private var bookPinchFeedback = NotebookPinchFeedback()
     @State private var bookJump = false
     @State private var bookCreation = false
     @State private var newBookName = ""
@@ -1151,6 +1153,7 @@ struct PersonalRoot: View {
         activeBook = ref
         currentCover = store.lastPage(ref)
         bookDensity = 1
+        bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: 1) }
     }
 
     private var bookKeys: [String] { activeBook.map { store.pageKeys($0) } ?? [] }
@@ -1160,7 +1163,7 @@ struct PersonalRoot: View {
             HStack {
                 tool("chevron.left", "Back to journal") {
                     if let key = currentCover { perform { try store.rememberPage(key) } }
-                    activeBook = nil; currentCover = nil
+                    activeBook = nil; currentCover = nil; bookFocusRequest = nil
                 }
                 Spacer(minLength: 0)
                 Text(activeBook.map { store.bookName($0) } ?? "Notebook")
@@ -1192,7 +1195,7 @@ struct PersonalRoot: View {
                 Menu {
                     ForEach(1...4, id: \.self) { count in
                         Button(count == 1 ? "Single page" : "\(count) columns") {
-                            withAnimation(JournalMotion.local(reduced: reduceMotion)) { bookDensity = count }
+                            changeBookDensity(count)
                         }
                     }
                 } label: { MomentIcon(bookDensity == 1 ? "square.grid.2x2" : "book.closed", size: 24).frame(width: 44, height: 44) }
@@ -1218,61 +1221,116 @@ struct PersonalRoot: View {
             if let currentCover, keys.contains(currentCover) { return }
             let index = currentCover.flatMap { previous.firstIndex(of: $0) } ?? 0
             currentCover = keys.isEmpty ? nil : keys[min(index, keys.count - 1)]
+            bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: bookDensity) }
         }
+    }
+
+    private func changeBookDensity(_ density: Int, focus: String? = nil) {
+        let next = min(4, max(1, density))
+        let keys = bookKeys
+        guard let key = (focus ?? currentCover).flatMap({ keys.contains($0) ? $0 : nil }) ?? keys.first else { return }
+        guard next != bookDensity || focus != nil else { return }
+        currentCover = key
+        bookFocusRequest = NotebookFocusRequest(key: key, density: next)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { bookDensity = next }
+    }
+
+    private func bookScrollBinding(_ density: Int) -> Binding<String?> {
+        Binding(get: { currentCover }, set: { key in
+            // A disappearing ScrollView can report nil or a stale first row.
+            // Do not let that overwrite the explicit destination.
+            guard bookDensity == density, bookFocusRequest == nil,
+                  let key, bookKeys.contains(key) else { return }
+            currentCover = key
+        })
     }
 
     private var bookPages: some View {
         GeometryReader { geometry in
-            Group {
-            if bookDensity == 1 {
-                let size = JournalBrowseContent.coverSize(geometry.size)
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 12) {
-                        ForEach(bookKeys, id: \.self) { key in
-                            journalCover(key, size: size).contextMenu { pageActions(key) }.id(key)
-                        }
-                    }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 8)
-                }.scrollTargetBehavior(.viewAligned).scrollPosition(id: $currentCover)
-                    .scrollIndicators(.hidden).personalRegion(.coverViewport)
-            } else {
-                ScrollView {
-                    let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: bookDensity)
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(bookKeys, id: \.self) { key in
-                            Button {
-                                currentCover = key
-                                withAnimation(JournalMotion.local(reduced: reduceMotion)) { bookDensity = 1 }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    JournalCoverPreview(day: key, page: store.displayPage(key), theme: theme, store: store)
-                                        .aspectRatio(0.75, contentMode: .fit)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                        .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
-                                    Text(store.pageLabel(key)).font(.caption2).lineLimit(1).foregroundStyle(browseInk)
+            let density = bookDensity
+            let keys = bookKeys
+            let labels = store.browserLabels(keys)
+            ScrollViewReader { proxy in
+                Group {
+                    if density == 1 {
+                        let size = JournalBrowseContent.coverSize(geometry.size)
+                        ScrollView(.horizontal) {
+                            LazyHStack(spacing: 12) {
+                                ForEach(keys, id: \.self) { key in
+                                    journalCover(key, size: size).contextMenu { pageActions(key) }.id(key)
+                                        .background { notebookFrame(key) }
                                 }
-                            }.buttonStyle(.plain).contextMenu { pageActions(key) }.id(key)
-                                .accessibilityIdentifier("notebook-grid-" + key)
-                                .background { GeometryReader { item in
-                                    Color.clear.preference(key: NotebookThumbnailFrames.self,
-                                                           value: [key: item.frame(in: .named("notebookViewport"))])
-                                } }
-                        }
-                    }.scrollTargetLayout().padding(.horizontal, 15).padding(.vertical, 6)
-                }.scrollPosition(id: $currentCover).scrollIndicators(.hidden)
-            }
-            }
-            .coordinateSpace(name: "notebookViewport")
-            .onPreferenceChange(NotebookThumbnailFrames.self) { notebookThumbnailFrames = $0 }
-            .simultaneousGesture(MagnifyGesture().onEnded { value in
-                let next = NotebookDensity.next(bookDensity, magnification: value.magnification)
-                guard next != bookDensity else { return }
-                let point = CGPoint(x: value.startAnchor.x * geometry.size.width, y: value.startAnchor.y * geometry.size.height)
-                let viewport = CGRect(origin: .zero, size: geometry.size)
-                if bookDensity > 1, let key = NotebookDensity.focalKey(notebookThumbnailFrames, point: point, viewport: viewport), bookKeys.contains(key) {
-                    currentCover = key
+                            }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 8)
+                        }.scrollTargetBehavior(.viewAligned)
+                            .scrollPosition(id: bookScrollBinding(density), anchor: .center)
+                            .scrollIndicators(.hidden).personalRegion(.coverViewport)
+                    } else {
+                        ScrollView {
+                            let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: density)
+                            LazyVGrid(columns: columns, spacing: 12) {
+                                ForEach(keys, id: \.self) { key in
+                                    Button {
+                                        changeBookDensity(1, focus: key)
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            JournalCoverPreview(day: key, page: store.displayPage(key), theme: theme, store: store, overview: true)
+                                                .aspectRatio(0.75, contentMode: .fit)
+                                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                                .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
+                                            Text(labels[key] ?? "Page").font(.caption2).lineLimit(1).foregroundStyle(browseInk)
+                                        }
+                                    }.buttonStyle(CalendarTapOnlyStyle()).contextMenu { pageActions(key) }.id(key)
+                                        .accessibilityIdentifier("notebook-grid-" + key)
+                                        .background { notebookFrame(key) }
+                                }
+                            }.scrollTargetLayout().padding(.horizontal, 15).padding(.vertical, 6)
+                        }.scrollPosition(id: bookScrollBinding(density), anchor: .top).scrollIndicators(.hidden)
+                    }
                 }
-                withAnimation(JournalMotion.local(reduced: reduceMotion)) { bookDensity = next }
-            })
+                .task(id: bookFocusRequest) {
+                    guard let request = bookFocusRequest, request.density == density else { return }
+                    // Wait for the destination hierarchy, not the previous
+                    // layout's scroll binding, to receive the page ID.
+                    await Task.yield()
+                    guard !Task.isCancelled, bookFocusRequest == request, bookDensity == density,
+                          bookKeys.contains(request.key) else { return }
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        proxy.scrollTo(request.key, anchor: density == 1 ? .center : .top)
+                    }
+                    await Task.yield()
+                    guard !Task.isCancelled, bookFocusRequest == request else { return }
+                    bookFocusRequest = nil
+                }
+                .coordinateSpace(name: "notebookViewport")
+                .onPreferenceChange(NotebookThumbnailFrames.self) { notebookThumbnailFrames = $0 }
+                .scaleEffect(reduceMotion ? 1 : bookPinchFeedback.scale, anchor: bookPinchFeedback.anchor)
+                .simultaneousGesture(MagnifyGesture()
+                    .updating($bookPinchFeedback) { value, state, transaction in
+                        transaction.animation = nil
+                        state = NotebookPinchFeedback(
+                            scale: NotebookDensity.feedbackScale(density, magnification: value.magnification),
+                            anchor: value.startAnchor)
+                    }
+                    .onEnded { value in
+                        let next = NotebookDensity.next(density, magnification: value.magnification)
+                        guard next != density else { return }
+                        let point = CGPoint(x: value.startAnchor.x * geometry.size.width,
+                                            y: value.startAnchor.y * geometry.size.height)
+                        let viewport = CGRect(origin: .zero, size: geometry.size)
+                        let focus = NotebookDensity.focalKey(notebookThumbnailFrames, point: point, viewport: viewport)
+                        changeBookDensity(next, focus: focus)
+                    })
+            }
+            .clipped()
+        }
+    }
+
+    private func notebookFrame(_ key: String) -> some View {
+        GeometryReader { item in
+            Color.clear.preference(key: NotebookThumbnailFrames.self,
+                value: [key: item.frame(in: .named("notebookViewport"))])
         }
     }
 
@@ -1281,7 +1339,7 @@ struct PersonalRoot: View {
             pageRenameKey = key; notebookRenameValue = store.notebook.pageNames?[key] ?? ""; pageRename = true
         }
         if let ref = activeBook, ref != .diary {
-            Button("Duplicate page") { perform { currentCover = try store.appendBookPage(ref, copying: key); bookDensity = 1 } }
+            Button("Duplicate page") { perform { changeBookDensity(1, focus: try store.appendBookPage(ref, copying: key)) } }
             Button("Move earlier") { perform { try store.reorderPage(key, delta: -1) } }
                 .disabled(bookKeys.first == key)
             Button("Move later") { perform { try store.reorderPage(key, delta: 1) } }
@@ -1298,7 +1356,7 @@ struct PersonalRoot: View {
         guard let ref = activeBook else { return }
         perform {
             let key = try store.appendBookPage(ref)
-            currentCover = key; bookDensity = 1; open(key)
+            changeBookDensity(1, focus: key); open(key)
         }
     }
 
@@ -1327,7 +1385,7 @@ struct PersonalRoot: View {
 
     private var bookJumpSheet: some View {
         NotebookJumpView(store: store, keys: bookKeys, current: currentCover) { key in
-            currentCover = key; bookDensity = 1; bookJump = false
+            changeBookDensity(1, focus: key); bookJump = false
         }.presentationDetents([.medium, .large])
     }
 

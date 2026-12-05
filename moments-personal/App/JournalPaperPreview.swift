@@ -32,6 +32,7 @@ struct JournalStaticCanvas: View {
     let visibleHeight: CGFloat
     var images: [String: UIImage] = [:]
     var store: PersonalStore? = nil
+    var previewPixelScale: CGFloat? = nil
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -50,7 +51,7 @@ struct JournalStaticCanvas: View {
             Color.clear
             ForEach(Self.visibleItems(page.items, board: board, height: visibleHeight)) { item in
                 if let store, !item.isText {
-                    JournalThumbnail(store: store, key: item.sticker, tier: .medium, showProgress: false) { image in
+                    JournalThumbnail(store: store, key: item.sticker, tier: previewTier(item), showProgress: false) { image in
                         positioned(item, image: image)
                     }
                 } else {
@@ -60,6 +61,12 @@ struct JournalStaticCanvas: View {
         }
         .frame(width: board.size.width, height: visibleHeight)
         .clipped()
+    }
+
+    private func previewTier(_ item: PersonalLayer) -> JournalPreviewTier {
+        guard let previewPixelScale else { return .medium }
+        return NotebookDensity.usesSmallPreview(logicalSize: item.logicalSize(), boardUnit: board.unit,
+                                               displayScale: previewPixelScale) ? .small : .medium
     }
 
     private func positioned(_ item: PersonalLayer, image: UIImage?) -> some View {
@@ -78,22 +85,26 @@ struct JournalCoverPreview: View {
     let page: PersonalPage
     let theme: PaperTheme
     let store: PersonalStore
+    var overview = false
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         GeometryReader { geometry in
             let scale = geometry.size.width / 390
             let visibleHeight = geometry.size.height / max(0.01, scale)
-            let available = CGSize(width: 340, height: max(1, visibleHeight - 80))
-            let board = JournalBrowseContent.coverPreviewBoard(page, available: available)
+            let available = CGSize(width: 340, height: max(1, visibleHeight - (overview ? 40 : 80)))
+            let board = overview ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
-                                    store: store)
+                                    store: store, previewPixelScale: overview ? scale * displayScale : nil)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 8)
-                Text(store.notebook.pageNames?[day] ?? PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))) ?? store.pageLabel(day))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                if !overview {
+                    Text(store.notebook.pageNames?[day] ?? PersonalDay.date(day)?.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))) ?? store.pageLabel(day))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
             .padding(.horizontal, 25).padding(.top, 20).padding(.bottom, 20)
             .frame(width: 390, height: visibleHeight, alignment: .topLeading)

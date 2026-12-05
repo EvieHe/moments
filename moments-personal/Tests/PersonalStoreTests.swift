@@ -97,6 +97,22 @@ final class PersonalStoreTests: XCTestCase {
                                                 viewport: CGRect(x: 0, y: 0, width: 200, height: 300)), "b")
     }
 
+    func testNotebookPinchPreviewAndThumbnailTier() {
+        XCTAssertEqual(NotebookDensity.next(2, magnification: .nan), 2)
+        XCTAssertEqual(NotebookDensity.next(3, magnification: 0), 3)
+        XCTAssertEqual(NotebookDensity.feedbackScale(2, magnification: 1), 1)
+        XCTAssertEqual(NotebookDensity.feedbackScale(2, magnification: 4), 1.16, accuracy: 0.001)
+        XCTAssertEqual(NotebookDensity.feedbackScale(4, magnification: 0.1), 0.965, accuracy: 0.001)
+        let frames = ["wide": CGRect(x: 0, y: 0, width: 180, height: 100),
+                      "narrow": CGRect(x: 184, y: 0, width: 12, height: 100)]
+        XCTAssertEqual(NotebookDensity.focalKey(frames, point: CGPoint(x: 179, y: 50),
+            viewport: CGRect(x: 0, y: 0, width: 200, height: 100)), "wide")
+        XCTAssertTrue(NotebookDensity.usesSmallPreview(logicalSize: CGSize(width: 100, height: 150),
+            boardUnit: 0.8, displayScale: 1))
+        XCTAssertFalse(NotebookDensity.usesSmallPreview(logicalSize: CGSize(width: 100, height: 150),
+            boardUnit: 0.8, displayScale: 3))
+    }
+
     func testNotebookSearchRetainsRawDateAndPerBookPageNumbers() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

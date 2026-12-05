@@ -1,5 +1,16 @@
 import SwiftUI
 
+struct NotebookPinchFeedback {
+    var scale: CGFloat = 1
+    var anchor: UnitPoint = .center
+}
+
+struct NotebookFocusRequest: Equatable {
+    let id = UUID()
+    let key: String
+    let density: Int
+}
+
 struct NotebookThumbnailFrames: PreferenceKey {
     static let defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue(), uniquingKeysWith: { _, latest in latest }) }
