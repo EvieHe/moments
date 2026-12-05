@@ -1,0 +1,271 @@
+import SwiftUI
+import UIKit
+
+enum EditorV3Section: String, Hashable {
+    case font = "Font", color = "Color", style = "Style", layout = "Layout"
+    case outline = "Outline", effect = "Effect", flip = "Flip"
+    case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper"
+}
+
+struct EditorV3Surface {
+    let theme: PaperTheme
+    let finish: PaperFinish
+    var paper: Color {
+        finish == .fine ? Color(red: 0.985, green: 0.973, blue: 0.946) : theme.tint
+    }
+    @ViewBuilder func chrome(corner: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: corner, style: .continuous)
+            .fill(.thinMaterial)
+            .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).fill(paper.opacity(0.91)) }
+            .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).fill(theme.ink.opacity(0.075)) }
+    }
+}
+
+struct EditorV3DockGlyph: View {
+    let icon: String
+    let title: String
+    let active: Bool
+    let ink: Color
+    var body: some View {
+        VStack(spacing: 3) {
+            MomentIcon(icon, size: 22)
+                .frame(height: 24)
+            Text(title).font(.system(size: 10, weight: .medium))
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(ink)
+        .frame(minWidth: 44, minHeight: 49)
+        .padding(.horizontal, 2)
+        .background(active ? ink.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 13))
+        .contentShape(Rectangle())
+    }
+}
+
+struct EditorV3Panel<Content: View>: View {
+    let title: String
+    let surface: EditorV3Surface
+    let close: () -> Void
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                        .frame(width: 44, height: 32)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Close " + title)
+            }
+            content()
+        }
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        .foregroundStyle(surface.theme.ink)
+        .background { surface.chrome(corner: 20) }
+        .accessibilityIdentifier("editor-inspector-" + title)
+    }
+}
+
+@MainActor
+struct EditorV3Inspector: View {
+    let section: EditorV3Section
+    let layer: PersonalLayer
+    let store: PersonalStore
+    let ink: Color
+    let change: (PersonalLayer) -> Bool
+    let preview: (PersonalLayer) -> Void
+    let finish: () -> Bool
+    @State private var subtab = 0
+    @State private var pendingShape: JournalPhotoShape?
+    private let colors: [JournalRGB] = [
+        .init(r:0.18,g:0.17,b:0.16), .init(r:0.47,g:0.30,b:0.22),
+        .init(r:0.30,g:0.41,b:0.29), .init(r:0.56,g:0.36,b:0.48),
+        .init(r:0.72,g:0.53,b:0.25), .init(r:0.21,g:0.38,b:0.52)
+    ]
+    private func set(_ update: (inout PersonalLayer) -> Void) {
+        var next = layer; update(&next); _ = change(next)
+    }
+    private func knob(_ title: String, value: Double, range: ClosedRange<Double>, step: Double = 0.01,
+                      setValue: @escaping (inout PersonalLayer, Double) -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.caption).frame(minWidth: 55, alignment: .leading)
+            Slider(value: Binding(get: { value }, set: { v in
+                var next = layer; setValue(&next, v); preview(next)
+            }), in: range, step: step, onEditingChanged: { active in if !active { _ = finish() } })
+            .tint(ink).accessibilityLabel(title)
+        }.frame(minHeight: 38)
+    }
+    private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(selected ? ink.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    private func swatches(selected: JournalRGB?, onColor: @escaping (JournalRGB?) -> Void, allowNone: Bool = false) -> some View {
+        HStack(spacing: 0) {
+            if allowNone {
+                Button { onColor(nil) } label: { Image(systemName: "nosign").frame(width: 44,height: 44) }
+                    .buttonStyle(.plain).accessibilityLabel("None")
+            }
+            ForEach(colors.indices, id: \.self) { index in
+                let color = colors[index]
+                Button { onColor(color) } label: {
+                    Circle().fill(color.color).frame(width: 25,height: 25)
+                        .overlay { if selected == color { Circle().strokeBorder(.white,lineWidth:2).padding(2) } }
+                        .frame(maxWidth: .infinity,minHeight:44)
+                }.buttonStyle(.plain).accessibilityLabel("Color \(index+1)")
+                    .accessibilityAddTraits(selected == color ? .isSelected : [])
+            }
+            ColorPicker("Custom color", selection: Binding(get: { selected?.color ?? ink }, set: { color in
+                if let rgb = JournalRGB(color: color) { onColor(rgb) }
+            }), supportsOpacity: false).labelsHidden().frame(width:44,height:44)
+        }
+    }
+    private func sample(_ value: PersonalLayer, label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                JournalThumbnail(store: store, key: value.sticker, tier: .small, showProgress: false) { image in
+                    let size = value.logicalSize(aspect: image.size.width/max(1,image.size.height))
+                    let unit = min(40/max(1,size.width), 40/max(1,size.height))
+                    PaperObjectArt(layer: value, image: image, unit: unit)
+                        .frame(width:size.width*unit,height:size.height*unit)
+                        .frame(width:44,height:44)
+                }.frame(width:44,height:44)
+                Text(label).font(.system(size:9)).lineLimit(1)
+            }
+            .padding(3)
+            .frame(minWidth:48)
+            .background(selected ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
+        }.buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    var body: some View {
+        VStack(spacing: 3) {
+            switch section {
+            case .font:
+                HStack(spacing: 3) {
+                    ForEach(NoteTypeface.allCases,id: \.self) { face in
+                        Button { set { $0.typeface = face } } label: {
+                            VStack(spacing: 1) {
+                                Text("Aa").font(Font(JournalTextMetrics.font(size:22,typeface:face,bold:false)))
+                                Text(face.rawValue).font(.system(size:9)).lineLimit(1).minimumScaleFactor(0.7)
+                            }.frame(maxWidth:.infinity,minHeight:44)
+                                .background((layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
+                        }.buttonStyle(.plain).accessibilityLabel(face.rawValue)
+                    }
+                }
+                HStack {
+                    Button { set { $0.fontSize = max(11,layer.noteSize-1) } } label: { Image(systemName:"minus").frame(width:44,height:44) }
+                    Spacer()
+                    Text("\(Int(layer.noteSize)) pt").font(.caption.monospacedDigit())
+                    Spacer()
+                    Button { set { $0.fontSize = min(36,layer.noteSize+1) } } label: { Image(systemName:"plus").frame(width:44,height:44) }
+                    chip("B",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
+                }.buttonStyle(.plain)
+            case .color:
+                swatches(selected:layer.customInk) { color in set { $0.customInk = color } }
+            case .style:
+                HStack {
+                    chip("Bold",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
+                    chip("Italic",selected:layer.italic == true) { set { $0.italic = !($0.italic ?? false) } }
+                    chip("Underline",selected:layer.underlined == true) { set { $0.underlined = !($0.underlined ?? false) } }
+                }
+                HStack(spacing:5) {
+                    chip("Highlight",selected:subtab == 0) { subtab = 0 }
+                    chip("Background",selected:subtab == 1) { subtab = 1 }
+                }
+                swatches(selected:subtab == 0 ? layer.highlight : layer.textBackground, onColor:{ color in
+                    set { if subtab == 0 { $0.highlight = color } else { $0.textBackground = color } }
+                },allowNone:true)
+            case .layout:
+                HStack {
+                    ForEach(NoteAlignment.allCases,id: \.self) { align in
+                        chip(align.rawValue,selected:(layer.alignment ?? .leading) == align) { set { $0.alignment = align } }
+                    }
+                    chip("Fit text",selected:layer.autoTextWidth == true) { set { $0.autoTextWidth = true } }
+                }
+                HStack {
+                    chip("Spacing",selected:subtab == 0) { subtab = 0 }
+                    chip("Lines",selected:subtab == 1) { subtab = 1 }
+                }
+                if subtab == 0 { knob("Letters",value:layer.letterSpacing ?? 0,range:0...5,step:0.25) { $0.letterSpacing = $1 } }
+                else { knob("Lines",value:layer.lineSpacing ?? 0,range:0...12,step:1) { $0.lineSpacing = $1 } }
+            case .outline:
+                ScrollView(.horizontal) {
+                    HStack(spacing:4) {
+                        ForEach(StickerEdge.allCases) { edge in
+                            let candidate = { var v=layer; v.edge=edge; v.whiteEdge=edge != .original; v.customEdge=nil; return v }()
+                            sample(candidate,label:edge.rawValue,selected:layer.displayEdge == edge) { _ = change(candidate) }
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+                HStack {
+                    knob("Width",value:layer.displayEdgeWidth,range:1...6,step:0.25) { $0.edgeWidth = $1 }
+                    ColorPicker("Edge color",selection:Binding(get:{layer.customEdge?.color ?? .white},set:{ color in
+                        if let rgb=JournalRGB(color:color) { set { $0.customEdge=rgb; $0.edge = .white } }
+                    }),supportsOpacity:false).labelsHidden().frame(width:44)
+                }
+            case .effect:
+                HStack {
+                    chip("None",selected:!layer.displayShadow) { set { $0.shadow=false; $0.raisedShadow=false } }
+                    chip("Soft",selected:layer.displayShadow && layer.raisedShadow != true) { set { $0.shadow=true; $0.raisedShadow=false } }
+                    chip("Raised",selected:layer.displayShadow && layer.raisedShadow == true) { set { $0.shadow=true; $0.raisedShadow=true } }
+                }
+                HStack {
+                    knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity = $1 }
+                    ColorPicker("Paper backing",selection:Binding(get:{layer.backing?.color ?? .white},set:{ color in
+                        if let rgb=JournalRGB(color:color) { set { $0.backing=rgb } }
+                    }),supportsOpacity:false).labelsHidden().frame(width:44)
+                    Button { set { $0.backing=nil } } label: { Image(systemName:"nosign").frame(width:44,height:44) }.buttonStyle(.plain).accessibilityLabel("Remove backing")
+                }
+            case .flip:
+                HStack {
+                    chip("Horizontal",selected:layer.flippedX == true) { set { $0.flippedX = !($0.flippedX ?? false) } }
+                    chip("Vertical",selected:layer.flippedY == true) { set { $0.flippedY = !($0.flippedY ?? false) } }
+                }
+            case .shape:
+                ScrollView(.horizontal) {
+                    HStack(spacing:3) {
+                        ForEach(JournalPhotoShape.allCases,id: \.self) { shape in
+                            let candidate = { var v=layer; v.photoShape=shape; if !shape.isRectangular && v.photoFrame == .polaroid { v.photoFrame = .white }; return v }()
+                            sample(candidate,label:shape.rawValue,selected:layer.displayPhotoShape == shape) {
+                                if !shape.isRectangular && layer.photoFrame == .polaroid { pendingShape=shape }
+                                else { _ = change(candidate) }
+                            }
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+                if layer.displayPhotoShape.isRectangular {
+                    knob("Corners",value:layer.cornerFraction ?? (layer.photoFrame == .rounded ? 0.08 : 0),range:0...0.5) { $0.cornerFraction = $1 }
+                }
+            case .frame:
+                ScrollView(.horizontal) {
+                    HStack(spacing:5) {
+                        ForEach(PhotoFrameStyle.allCases,id: \.self) { frame in
+                            let candidate = { var v=layer; v.photoFrame=frame; return v }()
+                            sample(candidate,label:frame.rawValue,selected:(layer.photoFrame ?? .original) == frame) { _ = change(candidate) }
+                                .disabled(frame == .polaroid && !layer.displayPhotoShape.isRectangular)
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            case .adjust:
+                HStack {
+                    chip("Light",selected:subtab == 0) { subtab=0 }
+                    chip("Color",selected:subtab == 1) { subtab=1 }
+                    chip("Opacity",selected:subtab == 2) { subtab=2 }
+                    chip("Shadow",selected:layer.shadow == true) { set { $0.shadow = !($0.shadow ?? false) } }
+                }
+                if subtab == 0 { knob("Light",value:layer.photoBrightness ?? 0,range:-0.25...0.25) { $0.photoBrightness=$1 } }
+                else if subtab == 1 { knob("Color",value:layer.photoSaturation ?? 1,range:0...2) { $0.photoSaturation=$1 } }
+                else { knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity=$1 } }
+            case .paper: EmptyView()
+            }
+        }
+        .confirmationDialog("Use a white frame with this shape?",isPresented:Binding(get:{pendingShape != nil},set:{if !$0 { pendingShape=nil }})) {
+            Button("Use white frame") { if let shape=pendingShape { set { $0.photoShape=shape; $0.photoFrame = .white } }; pendingShape=nil }
+            Button("Cancel",role:.cancel) { pendingShape=nil }
+        } message: { Text("Polaroid frames need a rectangular photo.") }
+    }
+}

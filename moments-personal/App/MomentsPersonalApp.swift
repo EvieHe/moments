@@ -109,8 +109,12 @@ struct PersonalCutout: View {
     var edge: StickerEdge? = nil
     var width: Double = 2
     var hasShadow = true
+    var customTint: Color? = nil
+    var backingTint: Color? = nil
+    var raised = false
     private var style: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     private var tint: Color {
+        if let customTint { return customTint }
         switch style {
         case .cream: Color(red: 0.95, green: 0.89, blue: 0.78)
         case .ink: Color(red: 0.36, green: 0.29, blue: 0.23)
@@ -126,8 +130,12 @@ struct PersonalCutout: View {
             let rect = CGRect(x: (proxy.size.width - fitted.width) / 2, y: (proxy.size.height - fitted.height) / 2,
                               width: fitted.width, height: fitted.height)
             ZStack {
+                if let backingTint {
+                    RoundedRectangle(cornerRadius: 4).fill(backingTint)
+                        .frame(width: fitted.width + 2 * inset, height: fitted.height + 2 * inset)
+                }
                 if style == .card {
-                    RoundedRectangle(cornerRadius: 4).fill(.white)
+                    RoundedRectangle(cornerRadius: 4).fill(backingTint ?? .white)
                         .frame(width: fitted.width + 2 * inset, height: fitted.height + 2 * inset)
                 } else if style != .original {
                     // Use the padded, cached alpha dilation. Keep the previous
@@ -155,7 +163,7 @@ struct PersonalCutout: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .shadow(color: hasShadow ? .black.opacity(0.15) : .clear, radius: 1, y: 2)
+        .shadow(color: hasShadow ? .black.opacity(raised ? 0.23 : 0.15) : .clear, radius: raised ? 4 : 1, y: raised ? 4 : 2)
     }
 }
 

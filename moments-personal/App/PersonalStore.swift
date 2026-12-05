@@ -149,6 +149,10 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var underlined: Bool?
     var customInk: JournalRGB?
     var highlight: JournalRGB?
+    var textBackground: JournalRGB?
+    var customEdge: JournalRGB?
+    var backing: JournalRGB?
+    var raisedShadow: Bool?
     var letterSpacing: Double?
     var lineSpacing: Double?
     var photoShape: JournalPhotoShape?
@@ -1354,7 +1358,8 @@ final class PersonalStore: ObservableObject {
                       item.lineSpacing.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
                       item.photoBrightness.map({ $0.isFinite && (-0.25...0.25).contains($0) }) ?? true,
                       item.photoSaturation.map({ $0.isFinite && (0...2).contains($0) }) ?? true,
-                      item.customInk?.valid ?? true, item.highlight?.valid ?? true
+                      item.customInk?.valid ?? true, item.highlight?.valid ?? true,
+                      item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true
                 else { throw PersonalStorageError.invalid }
             }
         }

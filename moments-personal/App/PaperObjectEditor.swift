@@ -35,7 +35,8 @@ struct PaperObjectArt: View {
         case .sticker:
             if let image {
                 PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
-                               width: layer.displayEdgeWidth, hasShadow: layer.displayShadow)
+                               width: layer.displayEdgeWidth, hasShadow: layer.displayShadow,
+                               customTint: layer.customEdge?.color, backingTint: layer.backing?.color, raised: layer.raisedShadow == true)
                     .scaleEffect(x: layer.flippedX == true ? -1 : 1, y: layer.flippedY == true ? -1 : 1)
                     .opacity(layer.displayOpacity)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
@@ -47,6 +48,7 @@ struct PaperObjectArt: View {
                     .brightness(layer.photoBrightness ?? 0)
                     .saturation(layer.photoSaturation ?? 1)
                     .opacity(layer.displayOpacity)
+                    .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .text:
             Text(layer.content ?? "")
@@ -59,6 +61,7 @@ struct PaperObjectArt: View {
                 .multilineTextAlignment(layer.noteTextAlignment)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: layer.noteTextAlignment == .leading ? .leading : layer.noteTextAlignment == .trailing ? .trailing : .center)
+                .background(layer.textBackground?.color ?? .clear)
         }
     }
 }

@@ -49,3 +49,6 @@ Prototype must use prior authentic example assets and show idle, text selected/t
 
 ## Implementation refinement: second-level menu
 One compact inspector above the dock, with shared title, close, content row and selected state. Real canvas is preview. Discrete controls commit via existing command/history; sliders stage transient changes and commit on release. Existing detailed editor retained under More for precision and full crop until equivalence is verified. Do not mark V3 complete merely because the first implementation slice is merged.
+
+
+Initial implementation: unified contextual dock and shared inspectors on actual paper; all existing advanced style/crop controls remain in More while on-paper crop equivalence is developed. Photo Shape has the requested masks and corner slider; Polaroid-to-nonrectangular conversion requires confirmation. Compact chrome follows actual fine/theme paper. Source thumbnail and held-placement toolbar preserved. Native acceptance not yet performed.

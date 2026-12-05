@@ -37,6 +37,10 @@ struct PersonalRoot: View {
     @State private var inlineIndex = 0
     @State private var revealPaperEnd = UUID()
     @State private var stylePreview: PersonalLayer?
+    @State private var editorInspector: EditorV3Section?
+    @State private var inspectorProposal: PersonalLayer?
+    @State private var inspectorFailed = false
+    @State private var inspectorReveal = UUID()
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
     @State private var paperViewDay: String?
@@ -412,6 +416,7 @@ struct PersonalRoot: View {
             paperPinchAnchor = nil
             boardFitting = false
             stylePreview = nil
+            editorInspector = nil; inspectorProposal = nil; inspectorFailed = false
             inlineText = nil
             inlineFocused = false
             if case .paper(let day) = next {
@@ -1540,6 +1545,9 @@ struct PersonalRoot: View {
         if let proposal = stylePreview, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
+        if let proposal = inspectorProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
+            page.items[index] = proposal
+        }
         if let proposal = widthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
@@ -1618,6 +1626,22 @@ struct PersonalRoot: View {
                             } else { anchor = .center }
                             boardScroll.preserveOrigin(delta: before.scrollDelta(to: after, keeping: anchor))
                         }
+                        .onChange(of: inspectorReveal) { _, request in
+                            Task { @MainActor in
+                                await Task.yield()
+                                guard request == inspectorReveal, capture.route == .paper(day),
+                                      capture.held == nil, transformOwner == nil,
+                                      let id = selection ?? (typing ? page.items.first(where: \.isPrimary)?.id : nil),
+                                      let layer = store.displayPage(day).items.first(where: { $0.id == id }),
+                                      let paper = capture.frames[.paper(day)], let viewport = capture.frames[.viewport] else { return }
+                                let center = board.local(layer.at)
+                                let bounds = layer.rotatedSize(layer.logicalSize())
+                                let rect = CGRect(x: paper.minX + center.x - bounds.width*board.unit/2,
+                                    y: paper.minY + center.y - bounds.height*board.unit/2,
+                                    width: bounds.width*board.unit, height: bounds.height*board.unit)
+                                boardScroll.reveal(rect: rect, within: viewport)
+                            }
+                        }
                         .onChange(of: capture.selectingPlacement) { _, selecting in
                             if selecting && capture.source == nil { scroll.scrollTo("sticker-canvas", anchor: .top) }
                         }
@@ -1671,6 +1695,12 @@ struct PersonalRoot: View {
             }
         }
         .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
+        .onChange(of: selection) { _, _ in
+            editorInspector = nil; inspectorProposal = nil; inspectorFailed = false
+        }
+        .onChange(of: editing) { _, active in
+            if !active { editorInspector = nil; inspectorProposal = nil; inspectorFailed = false }
+        }
         .offset(x: reduceMotion ? 0 : edgeBackProgress)
         .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .named("personalCapture"))
             .updating($edgeBackProgress) { value, state, transaction in
@@ -2215,7 +2245,257 @@ struct PersonalRoot: View {
         }
     }
 
+    @ViewBuilder
     private func paperToolbar(_ day: String, page: PersonalPage) -> some View {
+        if capture.held != nil || capture.selectingPlacement {
+            legacyPaperToolbar(day, page: page)
+        } else {
+            let selected = inlineText.flatMap { draft in page.items.first(where: { $0.id == draft.id }) }
+                ?? (typing ? page.items.first(where: \.isPrimary) : nil)
+                ?? page.items.first(where: { $0.id == selection })
+            let surface = EditorV3Surface(theme: theme, finish: paperPreview ?? page.finish)
+            VStack(spacing: 8) {
+                if let section = editorInspector {
+                    if section == .paper {
+                        EditorV3Panel(title: "Paper", surface: surface, close: { editorInspector = nil }) {
+                            HStack(spacing: 6) {
+                                ForEach(PaperFinish.allCases, id: \.self) { finish in
+                                    Button {
+                                        perform { try store.paper(finish, day: day) }
+                                    } label: {
+                                        VStack(spacing: 3) {
+                                            PersonalPaper(theme: theme, finish: finish)
+                                                .frame(height: 35).clipShape(RoundedRectangle(cornerRadius: 7))
+                                            Text(finish.rawValue).font(.system(size: 10)).lineLimit(1)
+                                        }.frame(maxWidth: .infinity, minHeight: 44)
+                                    }.buttonStyle(.plain)
+                                    .accessibilityAddTraits(page.finish == finish ? .isSelected : [])
+                                }
+                            }
+                        }
+                    } else if let layer = selected, layer.locked != true {
+                        EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) }) {
+                            EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
+                                change: { commitEditorStyle($0, day: day) },
+                                preview: { stageEditorStyle($0, day: day) },
+                                finish: { commitEditorProposal(day) })
+                            if inspectorFailed {
+                                HStack {
+                                    Button("Retry") { commitEditorProposal(day) }
+                                    Spacer()
+                                    Button("Discard") { inspectorProposal = nil; inspectorFailed = false }
+                                }.font(.caption).frame(minHeight: 44)
+                            }
+                        }
+                        .id(section)
+                    }
+                }
+                HStack(spacing: 0) {
+                    if let layer = selected {
+                        if layer.locked == true {
+                            editorDockButton("lock.open", "Unlock", "Unlock") {
+                                var next = layer; next.locked = false; commitEditorStyle(next, day: day)
+                            }
+                        } else if layer.isText {
+                            if inlineText == nil && !typing {
+                                editorDockButton("text.cursor", "Edit", "Edit text on paper") {
+                                    editorInspector = nil
+                                    if layer.isPrimary { selection = nil; typing = true }
+                                    else { beginInline(layer, day: day) }
+                                }
+                            }
+                            editorSectionButton(.font, icon: "textformat", label: "Font", day: day)
+                            editorSectionButton(.color, icon: "paintpalette", label: "Color", day: day)
+                            let compact = boardViewport.width < 360 || capture.source != nil || (!page.photos.isEmpty || page.items.contains { $0.sourcePhoto != nil })
+                            if !compact || typing || inlineText != nil {
+                                editorSectionButton(.style, icon: "bold.italic.underline", label: "Style", day: day)
+                                editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
+                            }
+                        } else if layer.isSticker {
+                            editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
+                            editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
+                            editorSectionButton(.flip, icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", label: "Flip", day: day)
+                            editorDockButton("plus.square.on.square", "Copy", "Duplicate") {
+                                perform { let copy = try store.duplicateLayer(layer, day: day); selection = copy.id }
+                            }
+                        } else {
+                            editorDockButton("crop", "Crop", "Crop photo") {
+                                editorInspector = nil; objectStyleDetent = .large; objectStyle = true
+                            }
+                            editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
+                            editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
+                            editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day)
+                        }
+                        if inlineText != nil || typing {
+                            editorDockButton("checkmark", "Done", "Done editing text") {
+                                if finishInline(day) { typing = false; editorInspector = nil }
+                            }
+                        } else {
+                            editorObjectMenu(layer, day: day, page: page)
+                                .frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
+                        editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
+                        editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
+                        editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
+                        editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
+                    }
+            if !capture.selectingPlacement && inlineText == nil {
+                if let source = capture.source {
+                    Button { capture.reopenPhoto() } label: {
+                        Image(uiImage: source.thumbnail).resizable().scaledToFill()
+                            .frame(width: 33, height: 37).clipShape(.rect(cornerRadius: 3))
+                            .padding(3).background(.white, in: RoundedRectangle(cornerRadius: 4))
+                            .matchedGeometryEffect(id: source.id, in: photoMotion, isSource: capture.route != .photo)
+                            .animation(JournalMotion.route(reduced: reduceMotion), value: capture.route)
+                    }
+                    .frame(width: 44, height: 44)
+                    .accessibilityLabel("Reopen original photo")
+                    .overlay {
+                        if capture.returningToSource {
+                            RoundedRectangle(cornerRadius: 5).strokeBorder(theme.ink, lineWidth: 1.5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .personalRegion(.sourceThumbnail)
+                    .disabled(capture.held != nil)
+                } else if let source = page.items.reversed().compactMap({ $0.isPhoto ? $0.sticker : $0.sourcePhoto }).first {
+                    Button {
+                        if let original = store.bytes(source) { openPhoto(original, day: day) }
+                    } label: {
+                        JournalThumbnail(store: store, key: source, tier: .small, showProgress: false) { image in
+                            Image(uiImage: image).resizable().scaledToFill()
+                        }.frame(width: 33, height: 37).clipShape(.rect(cornerRadius: 3))
+                    }
+                    .frame(width: 44, height: 44)
+                    .accessibilityLabel("Reopen original photo")
+                }
+            }
+
+                }
+                .frame(height: 58)
+                .padding(.horizontal, 3)
+                .background { surface.chrome(corner: 24) }
+                .foregroundStyle(theme.ink)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 7)
+            .animation(JournalMotion.local(reduced: reduceMotion), value: editorInspector)
+        }
+    }
+
+    private func editorDockButton(_ icon: String, _ title: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { EditorV3DockGlyph(icon: icon, title: title, active: false, ink: theme.ink) }
+            .buttonStyle(.plain).frame(maxWidth: .infinity).accessibilityLabel(label)
+    }
+    private func editorSectionButton(_ section: EditorV3Section, icon: String, label: String, day: String) -> some View {
+        Button {
+            if editorInspector == section { closeEditorInspector(day) }
+            else {
+                guard commitEditorProposal(day) else { return }
+                editorInspector = section
+                inspectorReveal = UUID()
+            }
+        } label: { EditorV3DockGlyph(icon: icon, title: label, active: editorInspector == section, ink: theme.ink) }
+            .buttonStyle(.plain).frame(maxWidth: .infinity)
+            .accessibilityLabel(section == .paper ? "Paper finish" : label)
+            .accessibilityAddTraits(editorInspector == section ? .isSelected : [])
+            .accessibilityIdentifier("editor-tool-" + section.rawValue)
+    }
+
+    private func editorObjectMenu(_ layer: PersonalLayer, day: String, page: PersonalPage) -> some View {
+        Menu {
+                    if layer.isText {
+                        Button("Style options") { editorInspector = .style; inspectorReveal = UUID() }
+                        Button("Layout options") { editorInspector = .layout; inspectorReveal = UUID() }
+                        Button("Fit text") { var next = layer; next.autoTextWidth = true; commitEditorStyle(layer.anchoredLayout(next), day: day) }
+                    }
+                    if layer.isPhoto { Button("Replace photo") { replacementID = layer.id; pickerDay = day; gallery = true } }
+                    Button("Precise transform and advanced style") {
+                        editorInspector = nil
+                        if layer.isSticker { stickerStyle = true }
+                        else { objectStyleDetent = .large; objectStyle = true }
+                    }
+                    Button("Deselect") { selection = nil }
+                    Button("Remove placement", role: .destructive) {
+                        let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
+                        perform { try store.remove(layer.id, day: day); selection = nil; show("Removed.", undo: { try store.restoreRemovedLayer(layer, day: day, index: index) }) }
+                    }
+                    Button("Duplicate") {
+                        perform {
+                            let copy = try store.duplicateLayer(layer, day: day)
+                            selection = copy.id
+                            show("Duplicated.", undo: { try store.remove(copy.id, day: day) })
+                        }
+                    }
+                    Section("Arrange") {
+                        let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
+                        ForEach([("Bring forward", "chevron.up", 1),
+                                 ("Send backward", "chevron.down", -1),
+                                 ("Bring to front", "chevron.up.2", page.items.count),
+                                 ("Send to back", "chevron.down.2", -page.items.count)], id: \.0) { action in
+                            Button {
+                                perform {
+                                    try store.arrangeLayer(layer.id, day: day, offset: action.2)
+                                    show("Order updated.", undo: { try store.replaceItems(page.items, day: day) })
+                                }
+                            } label: { Label(action.0, systemImage: action.1) }
+                            .disabled(action.2 > 0 ? index == page.items.count - 1 : index == 0)
+                        }
+                    }
+                    Button(layer.locked == true ? "Unlock" : "Lock") {
+                        var revised = layer; revised.locked = !(layer.locked ?? false)
+                        changeSticker(revised, previous: layer, day: day)
+                    }
+                    if layer.isSticker { Button("Use in calendar") { perform { try store.representative(day, id: layer.id) } } }
+                    if let source = layer.isPhoto ? layer.sticker : layer.sourcePhoto {
+                        Button("Open original photo") {
+                            if let data = store.bytes(source) { openPhoto(data, day: day) }
+                        }
+                    }
+                    Button("Copy to another day") { transferMoving = false; transferDate = .now; transferOpen = true }
+                    Button("Move to another day") { transferMoving = true; transferDate = .now; transferOpen = true }
+                } label: { EditorV3DockGlyph(icon: "ellipsis", title: "More", active: false, ink: theme.ink) }
+                .accessibilityLabel("More sticker actions")
+
+    }
+
+    private func closeEditorInspector(_ day: String) {
+        if commitEditorProposal(day) { editorInspector = nil }
+    }
+    private func stageEditorStyle(_ value: PersonalLayer, day: String) {
+        let previous = store.displayPage(day).items.first(where: { $0.id == value.id }) ?? inlineText ?? value
+        inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
+        inspectorFailed = false
+    }
+    @discardableResult
+    private func commitEditorProposal(_ day: String) -> Bool {
+        guard let next = inspectorProposal else { return true }
+        return commitEditorStyle(next, day: day)
+    }
+    @discardableResult
+    private func commitEditorStyle(_ value: PersonalLayer, day: String) -> Bool {
+        let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
+        let next = value.isText && previous != nil ? previous!.anchoredLayout(value) : value
+        do {
+            store.closeDraftGroup()
+            if inlineText?.id == next.id {
+                try store.editIndependentText(next, day: day, index: inlineIndex)
+                inlineText = next
+            } else if previous != nil {
+                try store.update(next, day: day)
+            } else { throw PersonalStorageError.invalid }
+            store.closeDraftGroup()
+            inspectorProposal = nil; inspectorFailed = false
+            return true
+        } catch {
+            inspectorProposal = next; inspectorFailed = true
+            return false
+        }
+    }
+
+    private func legacyPaperToolbar(_ day: String, page: PersonalPage) -> some View {
         HStack(spacing: 4) {
             ScrollView(.horizontal) {
             HStack(spacing: 4) {
@@ -3029,7 +3309,7 @@ struct PersonalRoot: View {
     }
 
     private func leavePaper(_ day: String) {
-        guard finishInline(day) else { return }
+        guard commitEditorProposal(day), finishInline(day) else { return }
         perform {
             try store.finish(day)
             store.endHistory()
