@@ -822,8 +822,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.terminate()
         let reopened = self.app(run: run)
         reopened.buttons["write-today"].tap()
-        XCTAssertTrue(reopened.buttons["Paper finish"].waitForExistence(timeout: 5))
-        reopened.buttons["Paper finish"].tap()
+        tapEditorTool(reopened, "Paper finish")
         XCTAssertTrue(reopened.buttons["paper-Rough paper"].waitForExistence(timeout: 5))
         XCTAssertTrue(reopened.buttons["paper-Rough paper"].isSelected)
     }
