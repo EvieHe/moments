@@ -7,6 +7,28 @@ enum EditorV3Section: String, Hashable {
     case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper", layers = "Layers"
 }
 
+/// Local editor proposals; intentionally independent of durable storage and
+/// capture routing. Reset on route changes, never persisted in a notebook.
+struct EditorV3Session {
+    var editorInspector: EditorV3Section?
+    var inspectorProposal: PersonalLayer?
+    var inspectorFailed = false
+    var inspectorReveal = UUID()
+    var primaryStyleTemplate: PersonalLayer?
+    var cropOriginal: PersonalLayer?
+    var cropDraft: PersonalLayer?
+    var cropGestureStart: PersonalLayer?
+
+    mutating func cancelCrop() {
+        cropOriginal = nil
+        cropDraft = nil
+        cropGestureStart = nil
+    }
+    mutating func reset() {
+        self = Self()
+    }
+}
+
 struct EditorV3Surface {
     let theme: PaperTheme
     let finish: PaperFinish
@@ -35,15 +57,16 @@ struct EditorV3TextInputStyle: ViewModifier {
     let unit: CGFloat
     let active: Bool
     let ink: Color
+    var showArtwork = false
     func body(content: Content) -> some View {
         content
             .font(layer.noteFont(size:layer.noteSize*layer.displayScale*unit))
-            .foregroundStyle(layer.noteColor)
+            .foregroundStyle(showArtwork ? Color.clear : layer.noteColor)
             .tracking((layer.letterSpacing ?? 0)*layer.displayScale*unit)
             .lineSpacing((layer.lineSpacing ?? 0)*layer.displayScale*unit)
             .multilineTextAlignment(layer.noteTextAlignment)
-            .background(layer.highlight?.color.opacity(0.35) ?? .clear)
-            .background(layer.textBackground?.color ?? .clear)
+            .background(showArtwork ? Color.clear : layer.highlight?.color.opacity(0.35) ?? .clear)
+            .background(showArtwork ? Color.clear : layer.textBackground?.color ?? .clear)
             .overlay {
                 if active {
                     RoundedRectangle(cornerRadius:2).strokeBorder(ink.opacity(0.6),lineWidth:0.8)

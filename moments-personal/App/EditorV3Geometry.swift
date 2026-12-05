@@ -47,6 +47,12 @@ enum EditorV3Geometry {
                       width:full.width,height:full.height)
     }
 
+    /// Keep the original normalized focal point and as much of the selected
+    /// window as possible when a different source aspect is supplied.
+    static func replacementWindow(_ prior: CGRect, sourceAspect: Double, targetAspect: Double) -> CGRect? {
+        presetWindow(prior,sourceAspect:sourceAspect,targetAspect:targetAspect)
+    }
+
     static func reframe(_ rect: CGRect, dx: Double, dy: Double, zoom: Double,
                         minimum: Double = 0.1) -> CGRect {
         guard [dx,dy,zoom,minimum].allSatisfy(\.isFinite), zoom > 0,

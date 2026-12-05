@@ -976,9 +976,23 @@ final class PersonalStore: ObservableObject {
         try write {
             var page = Self.openPage(day, in: $0)
             guard let i = page.items.firstIndex(where: { $0.id == objectID && $0.isPhoto }) else { throw PersonalStorageError.invalid }
-            page.items[i].sticker = key
-            page.items[i].photoAspect = Double(image.size.width / image.size.height)
-            page.items[i].crop = nil
+            let original = page.items[i]
+            let aspect = Double(image.size.width / image.size.height)
+            var replacement = original
+            replacement.sticker = key
+            replacement.photoAspect = aspect
+            let prior = original.effectivePhotoCrop
+            let target = original.logicalAspect
+            if original.crop == nil && original.displayPhotoShape == .original && abs(aspect-target) < 0.00001 {
+                replacement.crop = nil
+            } else if let rect = EditorV3Geometry.replacementWindow(prior,sourceAspect:aspect,targetAspect:target) {
+                replacement.crop = PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
+            } else {
+                // A source beyond the normalized safety floor has no exact
+                // representable crop. Keep the original placement instead.
+                throw PersonalStorageError.invalid
+            }
+            page.items[i] = replacement
             try Self.save(page, day: day, in: &$0)
         }
     }

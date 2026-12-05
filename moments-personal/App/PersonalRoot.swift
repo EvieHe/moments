@@ -37,15 +37,8 @@ struct PersonalRoot: View {
     @State private var inlineIndex = 0
     @State private var revealPaperEnd = UUID()
     @State private var stylePreview: PersonalLayer?
-    @State private var editorInspector: EditorV3Section?
-    @State private var inspectorProposal: PersonalLayer?
-    @State private var inspectorFailed = false
-    @State private var inspectorReveal = UUID()
-    @State private var primaryStyleTemplate: PersonalLayer?
+    @State private var editorSession = EditorV3Session()
     @State private var copiedStickerStyle: PersonalLayer?
-    @State private var cropOriginal: PersonalLayer?
-    @State private var cropDraft: PersonalLayer?
-    @State private var cropGestureStart: PersonalLayer?
     @GestureState private var cropGestureActive = false
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
@@ -422,9 +415,7 @@ struct PersonalRoot: View {
             paperPinchAnchor = nil
             boardFitting = false
             stylePreview = nil
-            editorInspector = nil; inspectorProposal = nil; inspectorFailed = false
-            cancelEditorCrop()
-            primaryStyleTemplate = nil
+            editorSession.reset()
             inlineText = nil
             inlineFocused = false
             if case .paper(let day) = next {
@@ -455,7 +446,7 @@ struct PersonalRoot: View {
         }
         .onChange(of: typing) { _, focused in
             if !focused { store.closeDraftGroup() }
-            else if editorInspector == .layers { editorInspector = nil }
+            else if editorSession.editorInspector == .layers { editorSession.editorInspector = nil }
         }
         .onChange(of: timeline) { _, value in
             if timelineLoaded { perform { try store.timeView(value) } }
@@ -1556,10 +1547,10 @@ struct PersonalRoot: View {
         if let proposal = stylePreview, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
-        if let proposal = cropDraft, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
+        if let proposal = editorSession.cropDraft, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
-        if let proposal = inspectorProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
+        if let proposal = editorSession.inspectorProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
         if let proposal = widthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
@@ -1581,11 +1572,11 @@ struct PersonalRoot: View {
                             tool("arrow.uturn.backward", "Undo edit") {
                                 guard finishInline(day) else { return }
                                 perform { try store.undoEdit(); selection = nil; show("Undone.") }
-                            }.disabled(cropOriginal != nil || inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
+                            }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
                             tool("arrow.uturn.forward", "Redo edit") {
                                 guard finishInline(day) else { return }
                                 perform { try store.redoEdit(); selection = nil; show("Redone.") }
-                            }.disabled(cropOriginal != nil || inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
+                            }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
                             Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
                                 .frame(minHeight: 44).accessibilityIdentifier("journal-done")
                         }
@@ -1640,10 +1631,10 @@ struct PersonalRoot: View {
                             } else { anchor = .center }
                             boardScroll.preserveOrigin(delta: before.scrollDelta(to: after, keeping: anchor))
                         }
-                        .onChange(of: inspectorReveal) { _, request in
+                        .onChange(of: editorSession.inspectorReveal) { _, request in
                             Task { @MainActor in
                                 await Task.yield()
-                                guard request == inspectorReveal, capture.route == .paper(day),
+                                guard request == editorSession.inspectorReveal, capture.route == .paper(day),
                                       capture.held == nil, transformOwner == nil,
                                       let id = selection ?? (typing ? page.items.first(where: \.isPrimary)?.id : nil),
                                       let layer = store.displayPage(day).items.first(where: { $0.id == id }),
@@ -1710,11 +1701,11 @@ struct PersonalRoot: View {
         }
         .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
         .onChange(of: selection) { _, next in
-            if editorInspector != .layers || next == nil { editorInspector = nil }
-            inspectorProposal = nil; inspectorFailed = false
+            if editorSession.editorInspector != .layers || next == nil { editorSession.editorInspector = nil }
+            editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false
         }
         .onChange(of: editing) { _, active in
-            if !active { editorInspector = nil; inspectorProposal = nil; inspectorFailed = false }
+            if !active { editorSession.editorInspector = nil; editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false }
         }
         .offset(x: reduceMotion ? 0 : edgeBackProgress)
         .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .named("personalCapture"))
@@ -1838,23 +1829,23 @@ struct PersonalRoot: View {
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if cropOriginal == nil && commitEditorProposal(day) && finishInline(day) { selection = nil }
+                        else if editorSession.cropOriginal == nil && commitEditorProposal(day) && finishInline(day) { selection = nil }
                     }
                     .gesture(MagnifyGesture()
                         .updating($paperMagnification) { value, state, transaction in
-                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, cropOriginal == nil else { return }
+                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, editorSession.cropOriginal == nil else { return }
                             transaction.animation = nil
                             state = value.magnification
                         }
                         .onChanged { value in
-                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, cropOriginal == nil else { return }
+                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, editorSession.cropOriginal == nil else { return }
                             if paperPinchAnchor == nil {
                                 paperPinchAnchor = board.logical(CGPoint(x: value.startAnchor.x * board.size.width,
                                                                           y: value.startAnchor.y * board.size.height))
                             }
                         }
                         .onEnded { value in
-                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, cropOriginal == nil else { return }
+                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, editorSession.cropOriginal == nil else { return }
                             paperZoom = min(4, max(0.00001, paperZoom * value.magnification))
                             Task { @MainActor in await Task.yield(); paperPinchAnchor = nil }
                         })
@@ -1887,7 +1878,7 @@ struct PersonalRoot: View {
                     // Keep the TextField at a stable structural identity when
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
-                    if !typing && page.items.contains(where: \.isPrimary) {
+                    if selection == primary.id && !typing && page.items.contains(where: \.isPrimary) {
                         paperLayer(primary, image: nil, day: day, size: size, board: board)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     } else {
@@ -1930,8 +1921,8 @@ struct PersonalRoot: View {
     }
 
     private func emptyNote() -> PersonalLayer {
-        if let draft = inspectorProposal, draft.isPrimary { return draft }
-        if let primaryStyleTemplate { return primaryStyleTemplate }
+        if let draft = editorSession.inspectorProposal, draft.isPrimary { return draft }
+        if let editorSession.primaryStyleTemplate { return editorSession.primaryStyleTemplate }
         return blankPrimaryNote()
     }
 
@@ -1946,22 +1937,30 @@ struct PersonalRoot: View {
     private func primaryField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
         let unit = board.unit
         let logical = layer.logicalSize()
+        let showArtwork = !typing && !(layer.content ?? "").isEmpty
         return TextField("Write here", text: Binding(
             get: { store.text(day) },
             set: { value in
                 guard commitEditorProposal(day) else { return }
                 perform {
                     let empty = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    if empty && !(layer.content ?? "").isEmpty { primaryStyleTemplate = layer.reflowingText("") }
-                    try store.draft(value, day: day, template: primaryStyleTemplate)
-                    if !empty { primaryStyleTemplate = nil }
+                    if empty && !(layer.content ?? "").isEmpty { editorSession.primaryStyleTemplate = layer.reflowingText("") }
+                    try store.draft(value, day: day, template: editorSession.primaryStyleTemplate)
+                    if !empty { editorSession.primaryStyleTemplate = nil }
                 }
             }
         ), axis: .vertical)
-        .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:typing, ink:theme.ink))
+        .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:typing, ink:theme.ink, showArtwork:showArtwork))
         .textFieldStyle(.plain)
         .focused($typing)
         .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+        .overlay(alignment:.top) {
+            if showArtwork {
+                PaperObjectArt(layer:layer,image:nil,unit:unit)
+                    .frame(width:logical.width*unit,height:logical.height*unit,alignment:.top)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .rotationEffect(.degrees(layer.angle))
         .position(board.local(layer.at))
         .accessibilityIdentifier("journal-text")
@@ -2075,11 +2074,11 @@ struct PersonalRoot: View {
                     .position(board.local(layer.at))
                     .allowsHitTesting(false)
             }
-        } else if layer.id == cropOriginal?.id, let image {
+        } else if layer.id == editorSession.cropOriginal?.id, let image {
             editorCropSurface(layer, image: image, board: board)
         } else {
             editableLayer(layer, image: image, day: day, size: size, board: board)
-                .allowsHitTesting(cropOriginal == nil)
+                .allowsHitTesting(editorSession.cropOriginal == nil)
         }
     }
 
@@ -2098,7 +2097,7 @@ struct PersonalRoot: View {
                 state = true; transaction.animation = nil
             }
             .onChanged { value in
-                guard capture.held == nil, layer.locked != true, widthProposal == nil, inlineText == nil, cropOriginal == nil, inspectorProposal == nil else { return }
+                guard capture.held == nil, layer.locked != true, widthProposal == nil, inlineText == nil, editorSession.cropOriginal == nil, editorSession.inspectorProposal == nil else { return }
                 guard transformOwner == nil || transformOwner == layer.id else { return }
                 if transformOwner == nil {
                     resetTransform()
@@ -2273,7 +2272,7 @@ struct PersonalRoot: View {
     private func paperToolbar(_ day: String, page: PersonalPage) -> some View {
         if capture.held != nil || capture.selectingPlacement {
             legacyPaperToolbar(day, page: page)
-        } else if let draft = cropDraft {
+        } else if let draft = editorSession.cropDraft {
             editorCropToolbar(day, layer: draft, finish: page.finish)
         } else {
             let selected = inlineText.flatMap { draft in page.items.first(where: { $0.id == draft.id }) }
@@ -2283,9 +2282,9 @@ struct PersonalRoot: View {
             let hasSource = inlineText == nil && (capture.source != nil || page.items.contains { $0.isPhoto || $0.sourcePhoto != nil })
             let slots = EditorV3Geometry.dockSlots(width:boardViewport.width,hasSource:hasSource)
             VStack(spacing: 8) {
-                if let section = editorInspector {
+                if let section = editorSession.editorInspector {
                     if section == .paper {
-                        EditorV3Panel(title: "Paper", surface: surface, close: { editorInspector = nil }) {
+                        EditorV3Panel(title: "Paper", surface: surface, close: { editorSession.editorInspector = nil }) {
                             HStack(spacing: 6) {
                                 ForEach(PaperFinish.allCases, id: \.self) { finish in
                                     Button {
@@ -2312,11 +2311,11 @@ struct PersonalRoot: View {
                                 change: { commitEditorStyle($0, day: day) },
                                 preview: { stageEditorStyle($0, day: day) },
                                 finish: { commitEditorProposal(day) })
-                            if inspectorFailed {
+                            if editorSession.inspectorFailed {
                                 HStack {
                                     Button("Retry") { commitEditorProposal(day) }
                                     Spacer()
-                                    Button("Discard") { inspectorProposal = nil; inspectorFailed = false }
+                                    Button("Discard") { editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false }
                                 }.font(.caption).frame(minHeight: 44)
                             }
                         }
@@ -2332,7 +2331,7 @@ struct PersonalRoot: View {
                         } else if layer.isText {
                             if inlineText == nil && !typing {
                                 editorDockButton("text.cursor", "Edit", "Edit text on paper") {
-                                    editorInspector = nil
+                                    editorSession.editorInspector = nil
                                     if layer.isPrimary { selection = nil; typing = true }
                                     else { beginInline(layer, day: day) }
                                 }
@@ -2345,8 +2344,8 @@ struct PersonalRoot: View {
                                     editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
                                 } else {
                                     Menu {
-                                        Button("Style") { editorInspector = .style; inspectorReveal = UUID() }
-                                        Button("Layout") { editorInspector = .layout; inspectorReveal = UUID() }
+                                        Button("Style") { editorSession.editorInspector = .style; editorSession.inspectorReveal = UUID() }
+                                        Button("Layout") { editorSession.editorInspector = .layout; editorSession.inspectorReveal = UUID() }
                                     } label: { EditorV3DockGlyph(icon:"ellipsis",title:"More",active:false,ink:theme.ink) }
                                     .frame(maxWidth:.infinity)
                                 }
@@ -2373,7 +2372,7 @@ struct PersonalRoot: View {
                         }
                         if inlineText != nil || typing {
                             editorDockButton("checkmark", "Done", "Done editing text") {
-                                if commitEditorProposal(day), finishInline(day) { typing = false; editorInspector = nil }
+                                if commitEditorProposal(day), finishInline(day) { typing = false; editorSession.editorInspector = nil }
                             }
                         } else {
                             editorObjectMenu(layer, day: day, page: page)
@@ -2388,7 +2387,7 @@ struct PersonalRoot: View {
                             editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                         } else {
                             Menu {
-                                Button("Paper") { editorInspector = .paper }
+                                Button("Paper") { editorSession.editorInspector = .paper }
                                 Button("Choose from stickers") { typing = false; palette = true }
                             } label: { EditorV3DockGlyph(icon:"ellipsis",title:"More",active:false,ink:theme.ink) }
                             .frame(maxWidth:.infinity)
@@ -2431,36 +2430,36 @@ struct PersonalRoot: View {
                 .padding(.horizontal, 3)
                 .background { surface.chrome(corner: 24) }
                 .foregroundStyle(theme.ink)
-                .disabled(inspectorFailed)
+                .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 7)
-            .animation(JournalMotion.local(reduced: reduceMotion), value: editorInspector)
+            .animation(JournalMotion.local(reduced: reduceMotion), value: editorSession.editorInspector)
         }
     }
 
     private func beginEditorCrop(_ layer: PersonalLayer, day: String) {
         guard layer.isPhoto, layer.locked != true, commitEditorProposal(day) else { return }
-        editorInspector = nil
-        cropOriginal = layer
+        editorSession.editorInspector = nil
+        editorSession.cropOriginal = layer
         var draft = layer
         if layer.displayPhotoShape.squareAspect {
             let window = layer.effectivePhotoCrop
             let adjusted = PhotoCrop(x: window.minX, y: window.minY, width: window.width, height: window.height)
             if adjusted.valid { draft.crop = adjusted }
         }
-        cropDraft = draft
-        cropGestureStart = nil
-        inspectorReveal = UUID()
+        editorSession.cropDraft = draft
+        editorSession.cropGestureStart = nil
+        editorSession.inspectorReveal = UUID()
     }
 
     private func cancelEditorCrop() {
-        cropOriginal = nil; cropDraft = nil; cropGestureStart = nil
+        editorSession.cancelCrop()
     }
 
     @discardableResult
     private func commitEditorCrop(_ day: String) -> Bool {
-        guard let draft = cropDraft else { return true }
+        guard let draft = editorSession.cropDraft else { return true }
         do {
             try store.update(draft, day: day)
             cancelEditorCrop()
@@ -2476,25 +2475,25 @@ struct PersonalRoot: View {
                     if layer.displayPhotoShape.isRectangular && layer.displayPhotoShape == .original {
                         ForEach([("1:1", 1.0), ("4:3", 4.0/3), ("3:4", 3.0/4)], id: \.0) { item in
                             Button(item.0) {
-                                guard var next = cropDraft else { return }
+                                guard var next = editorSession.cropDraft else { return }
                                 let c = next.normalizedCrop
                                 let rect = CGRect(x:c.x,y:c.y,width:c.width,height:c.height)
                                 if let target = EditorV3Geometry.presetWindow(rect, sourceAspect: next.photoAspect ?? 1, targetAspect: item.1) {
                                     next.crop = PhotoCrop(x:target.minX,y:target.minY,width:target.width,height:target.height)
-                                    cropDraft = next
+                                    editorSession.cropDraft = next
                                 } else { show("This ratio is unavailable for the original photo.") }
                             }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                         }
                     }
                     Button("Reset") {
-                        if var next = cropDraft {
+                        if var next = editorSession.cropDraft {
                             next.crop = nil
                             if next.displayPhotoShape.squareAspect {
                                 let w = next.effectivePhotoCrop
                                 let c = PhotoCrop(x:w.minX,y:w.minY,width:w.width,height:w.height)
                                 if c.valid { next.crop = c }
                             }
-                            cropDraft = next
+                            editorSession.cropDraft = next
                         }
                     }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                 }.buttonStyle(.plain)
@@ -2521,8 +2520,8 @@ struct PersonalRoot: View {
             .simultaneously(with: MagnifyGesture())
             .updating($cropGestureActive) { _, state, transaction in state = true; transaction.animation = nil }
             .onChanged { value in
-                if cropGestureStart == nil { cropGestureStart = cropDraft }
-                guard let start = cropGestureStart else { return }
+                if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
+                guard let start = editorSession.cropGestureStart else { return }
                 let c = start.normalizedCrop
                 let initial = CGRect(x:c.x,y:c.y,width:c.width,height:c.height)
                 let size = start.logicalSize()
@@ -2538,9 +2537,9 @@ struct PersonalRoot: View {
                 let rect = EditorV3Geometry.reframe(initial, dx:Double(-dx), dy:Double(-dy), zoom:Double(magnification),
                     minimum:min(0.1,min(initial.width,initial.height)/3))
                 next.crop = PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
-                cropDraft = next
+                editorSession.cropDraft = next
             }
-            .onEnded { _ in cropGestureStart = nil }
+            .onEnded { _ in editorSession.cropGestureStart = nil }
         return EditorV3CropArtwork(layer:layer,image:image,size:contentSize)
             .frame(width:contentSize.width,height:contentSize.height)
             .padding(.top,padding.side*scale)
@@ -2568,8 +2567,8 @@ struct PersonalRoot: View {
                                           y:top ? padding.side*scale : padding.side*scale+contentSize.height)
                                 .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.named("personalCapture"))
                                     .onChanged { value in
-                                        if cropGestureStart == nil { cropGestureStart = cropDraft }
-                                        guard let start = cropGestureStart else { return }
+                                        if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
+                                        guard let start = editorSession.cropGestureStart else { return }
                                         let a = start.angle * .pi/180
                                         let logical = start.logicalSize()
                                         let pad = start.photoPadding
@@ -2578,8 +2577,8 @@ struct PersonalRoot: View {
                                         let dy = (-value.translation.width*sin(a)+value.translation.height*cos(a))/max(1,(logical.height-(pad.side+pad.bottom)*start.displayScale)*board.unit)
                                         var next = start
                                         next.crop = c.resizing(corner,dx:Double(dx)*c.width,dy:Double(dy)*c.height)
-                                        cropDraft = next
-                                    }.onEnded { _ in cropGestureStart = nil })
+                                        editorSession.cropDraft = next
+                                    }.onEnded { _ in editorSession.cropGestureStart = nil })
                                 .accessibilityHidden(true)
                         }
                     }
@@ -2590,7 +2589,7 @@ struct PersonalRoot: View {
             .accessibilityLabel("Crop photo on paper")
             .accessibilityIdentifier("editor-crop-surface")
             .onChange(of:cropGestureActive) { was, active in
-                if was && !active { cropGestureStart = nil }
+                if was && !active { editorSession.cropGestureStart = nil }
             }
     }
 
@@ -2650,16 +2649,16 @@ struct PersonalRoot: View {
     }
     private func editorSectionButton(_ section: EditorV3Section, icon: String, label: String, day: String) -> some View {
         Button {
-            if editorInspector == section { closeEditorInspector(day) }
+            if editorSession.editorInspector == section { closeEditorInspector(day) }
             else {
                 guard commitEditorProposal(day) else { return }
-                editorInspector = section
-                inspectorReveal = UUID()
+                editorSession.editorInspector = section
+                editorSession.inspectorReveal = UUID()
             }
-        } label: { EditorV3DockGlyph(icon: icon, title: label, active: editorInspector == section, ink: theme.ink) }
+        } label: { EditorV3DockGlyph(icon: icon, title: label, active: editorSession.editorInspector == section, ink: theme.ink) }
             .buttonStyle(.plain).frame(maxWidth: .infinity)
             .accessibilityLabel(section == .paper ? "Paper finish" : label)
-            .accessibilityAddTraits(editorInspector == section ? .isSelected : [])
+            .accessibilityAddTraits(editorSession.editorInspector == section ? .isSelected : [])
             .accessibilityIdentifier("editor-tool-" + section.rawValue)
     }
 
@@ -2674,16 +2673,16 @@ struct PersonalRoot: View {
                         Button("Rotate sticker") { var next = layer; next.angle = (next.angle + 15).truncatingRemainder(dividingBy: 360); _ = commitEditorStyle(next, day: day) }
                     }
                     if layer.isText {
-                        Button("Style options") { editorInspector = .style; inspectorReveal = UUID() }
-                        Button("Layout options") { editorInspector = .layout; inspectorReveal = UUID() }
+                        Button("Style options") { editorSession.editorInspector = .style; editorSession.inspectorReveal = UUID() }
+                        Button("Layout options") { editorSession.editorInspector = .layout; editorSession.inspectorReveal = UUID() }
                         Button("Fit text") { var next = layer; next.autoTextWidth = true; commitEditorStyle(layer.anchoredLayout(next), day: day) }
                     }
                     if layer.isPhoto {
-                        Button("Adjust photo") { editorInspector = .adjust; inspectorReveal = UUID() }
+                        Button("Adjust photo") { editorSession.editorInspector = .adjust; editorSession.inspectorReveal = UUID() }
                         Button("Replace photo") { replacementID = layer.id; pickerDay = day; gallery = true }
                     }
                     Button("Precise transform and advanced style") {
-                        editorInspector = nil
+                        editorSession.editorInspector = nil
                         if layer.isSticker { stickerStyle = true }
                         else { objectStyleDetent = .large; objectStyle = true }
                     }
@@ -2701,7 +2700,7 @@ struct PersonalRoot: View {
                     }
                     Section("Arrange") {
                         Button("Layers") {
-                            if commitEditorProposal(day) { editorInspector = .layers; inspectorReveal = UUID() }
+                            if commitEditorProposal(day) { editorSession.editorInspector = .layers; editorSession.inspectorReveal = UUID() }
                         }
                         let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
                         ForEach([("Bring forward", "chevron.up", 1),
@@ -2735,27 +2734,27 @@ struct PersonalRoot: View {
     }
 
     private func closeEditorInspector(_ day: String) {
-        if commitEditorProposal(day) { editorInspector = nil }
+        if commitEditorProposal(day) { editorSession.editorInspector = nil }
     }
     private func stageEditorStyle(_ value: PersonalLayer, day: String) {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
-            ?? (value.isPrimary ? primaryStyleTemplate ?? blankPrimaryNote() : inlineText) ?? value
-        inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
-        inspectorFailed = false
+            ?? (value.isPrimary ? editorSession.primaryStyleTemplate ?? blankPrimaryNote() : inlineText) ?? value
+        editorSession.inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
+        editorSession.inspectorFailed = false
     }
     @discardableResult
     private func commitEditorProposal(_ day: String) -> Bool {
-        guard let next = inspectorProposal else { return true }
+        guard let next = editorSession.inspectorProposal else { return true }
         return commitEditorStyle(next, day: day)
     }
     @discardableResult
     private func commitEditorStyle(_ value: PersonalLayer, day: String) -> Bool {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
-        let baseline = previous ?? (value.isPrimary ? primaryStyleTemplate ?? blankPrimaryNote() : inlineText)
+        let baseline = previous ?? (value.isPrimary ? editorSession.primaryStyleTemplate ?? blankPrimaryNote() : inlineText)
         let next = value.isText ? (baseline?.anchoredLayout(value) ?? value) : value
         if next.isPrimary && typing && previous == nil {
-            primaryStyleTemplate = next
-            inspectorProposal = nil; inspectorFailed = false
+            editorSession.primaryStyleTemplate = next
+            editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false
             return true
         }
         do {
@@ -2767,10 +2766,10 @@ struct PersonalRoot: View {
                 try store.update(next, day: day)
             } else { throw PersonalStorageError.invalid }
             store.closeDraftGroup()
-            inspectorProposal = nil; inspectorFailed = false
+            editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false
             return true
         } catch {
-            inspectorProposal = next; inspectorFailed = true
+            editorSession.inspectorProposal = next; editorSession.inspectorFailed = true
             return false
         }
     }
@@ -3589,7 +3588,7 @@ struct PersonalRoot: View {
     }
 
     private func leavePaper(_ day: String) {
-        if cropOriginal != nil { cancelEditorCrop(); return }
+        if editorSession.cropOriginal != nil { cancelEditorCrop(); return }
         guard commitEditorProposal(day), finishInline(day) else { return }
         perform {
             try store.finish(day)
@@ -3612,7 +3611,7 @@ struct PersonalRoot: View {
     }
 
     private func finishPaper(_ day: String) {
-        if cropOriginal != nil { _ = commitEditorCrop(day); return }
+        if editorSession.cropOriginal != nil { _ = commitEditorCrop(day); return }
         guard commitEditorProposal(day), finishInline(day) else { return }
         perform {
             try store.finish(day)
@@ -3668,7 +3667,7 @@ struct PersonalRoot: View {
     }
 
     private func openPhoto(_ data: Data, day: String) {
-        guard cropOriginal == nil, commitEditorProposal(day), finishInline(day) else { return }
+        guard editorSession.cropOriginal == nil, commitEditorProposal(day), finishInline(day) else { return }
         let span = JournalTrace.begin("PhotoPreviewDecode")
         defer { JournalTrace.end(span) }
         guard data.count <= 40_000_000, let image = PersonalStore.previewImage(data) else {

@@ -66,7 +66,17 @@ for aspect in [0.01,0.02,0.05,0.1,10.0,20,50,100] {
     }
 }
 let small=CGRect(x:0.999,y:0.4,width:0.0002,height:0.1)
-let recovered=EditorV3Geometry.presetWindow(small,sourceAspect:100,targetAspect:1)!
-check(close(100*recovered.width/recovered.height,1),"preset fallback preserves ratio")
+check(EditorV3Geometry.ratioWindow(small,sourceAspect:0.01,targetAspect:1) == nil,"preset fallback necessary")
+let recovered=EditorV3Geometry.presetWindow(small,sourceAspect:0.01,targetAspect:1)!
+check(close(0.01*recovered.width/recovered.height,1),"preset fallback preserves ratio")
 check(PhotoCrop(x:recovered.minX,y:recovered.minY,width:recovered.width,height:recovered.height).valid,"preset fallback persists")
+for oldAspect in [0.01,0.5,1,2,100] {
+    for newAspect in [0.01,0.5,1,2,100] {
+        let prior=CGRect(x:0.15,y:0.22,width:0.45,height:0.55)
+        let target=oldAspect*prior.width/prior.height
+        let window=EditorV3Geometry.replacementWindow(prior,sourceAspect:newAspect,targetAspect:target)!
+        check(PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height).valid,"replacement crop valid")
+        check(close(newAspect*window.width/window.height,target),"replacement keeps visible ratio")
+    }
+}
 print("PASS \(count) assertions")
