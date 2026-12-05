@@ -2977,7 +2977,7 @@ struct PersonalRoot: View {
                 let focus = value.second?.startAnchor ?? .center
                 var next = start
                 next.crop = EditorV3Geometry.focusedCrop(start.normalizedCrop,dx:dx,dy:dy,
-                    zoom:value.second?.magnification ?? 1,anchor:CGPoint(x:focus.x,y:focus.y))
+                    zoom:Double(value.second?.magnification ?? 1),anchor:CGPoint(x:focus.x,y:focus.y))
                 editorSession.cropDraft = next
             }.onEnded { _ in editorSession.cropGestureStart = nil }
         return ZStack(alignment:.topLeading) {
