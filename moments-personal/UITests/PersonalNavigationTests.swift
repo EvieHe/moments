@@ -546,7 +546,7 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
         openLibrary(app, section: "Stickers")
         app.buttons["library-options"].tap()
-        app.buttons["New collection"].tap()
+        app.buttons["library-menu-new-collection"].tap()
         let name = app.alerts.textFields.firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.typeText("Cafe")
@@ -734,7 +734,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap(); name.typeText("Coffee")
         app.alerts.buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["Coffee"].waitForExistence(timeout: 5))
+        let renamed = app.staticTexts["sticker-detail-name"]
+        XCTAssertTrue(renamed.waitForExistence(timeout: 5))
+        XCTAssertEqual(renamed.label, "Coffee")
         app.buttons["sticker-close"].tap()
         let options = app.buttons["library-options"]
         XCTAssertTrue(options.waitForExistence(timeout: 5))
@@ -928,9 +930,19 @@ final class PersonalNavigationTests: XCTestCase {
     func testCustomNotebookCreatePageBrowseAndReopen() {
         let run = UUID().uuidString
         let app = app(run: run)
+        continueAfterFailure = false
         let create = app.buttons["notebook-create"]
-        for _ in 0..<4 where !create.isHittable { app.swipeUp() }
+        let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 5))
+        func createVisible() -> Bool {
+            guard create.exists, create.isHittable else { return false }
+            let frame = create.frame
+            return !frame.isEmpty && browse.frame.insetBy(dx: -1, dy: -1).contains(frame)
+                && frame.maxY <= app.buttons["write-today"].frame.minY
+        }
+        for _ in 0..<6 where !createVisible() { browse.swipeUp() }
         XCTAssertTrue(create.waitForExistence(timeout: 5))
+        XCTAssertTrue(createVisible(), "Create notebook must be fully visible above the tab bar")
         create.tap()
         let name = app.textFields["notebook-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))

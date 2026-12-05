@@ -64,6 +64,11 @@ struct StickerPreviewModal<Options: View>: View {
                         .accessibilityLabel("Close sticker")
                         .accessibilityIdentifier("sticker-close")
                     Spacer()
+                    if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(name).font(.footnote.weight(.medium)).lineLimit(1)
+                            .accessibilityIdentifier("sticker-detail-name")
+                        Spacer(minLength: 0)
+                    }
                     options().disabled(interacting || saving || framingFailed)
                 }.padding(.horizontal, 20)
                 Spacer(minLength: 8)
@@ -158,28 +163,6 @@ struct StickerPreviewModal<Options: View>: View {
                 let selected = choice == currentFormat
                 preview(image, choice: choice, width: width)
                     .frame(width: width, height: height)
-                    .overlay(alignment: .top) {
-                        if selected {
-                            // Only the hero owns page gestures on a composite.
-                            // The source photo's pan/pinch region is untouched.
-                            Color.clear
-                                .frame(width: width, height: choice == .composite ? width * StickerShareLayout.topRatio : height)
-                                .contentShape(Rectangle())
-                                .gesture(pageGesture(width: width))
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("Share format preview")
-                                .accessibilityValue(choice.rawValue)
-                                .accessibilityHint("Swipe to change format.")
-                                .accessibilityIdentifier("sticker-format-swipe-area")
-                                .accessibilityAdjustableAction { direction in
-                                    switch direction {
-                                    case .increment: movePage(1)
-                                    case .decrement: movePage(-1)
-                                    @unknown default: break
-                                    }
-                                }
-                        }
-                    }
                     .allowsHitTesting(selected)
                     .accessibilityHidden(!selected)
             }
@@ -188,6 +171,26 @@ struct StickerPreviewModal<Options: View>: View {
         .offset(x: -CGFloat(pageIndex) * stride + pageDrag)
         .frame(width: width, height: height, alignment: .leading)
         .clipped()
+        .overlay(alignment: .top) {
+            // The gesture surface is viewport-fixed, not on a moving page.
+            // Keep the source-photo pan/pinch region uncovered.
+            Color.clear
+                .frame(width: width, height: currentFormat == .composite ? width * StickerShareLayout.topRatio : height)
+                .contentShape(Rectangle())
+                .gesture(pageGesture(width: width))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Share format preview")
+                .accessibilityValue(currentFormat.rawValue)
+                .accessibilityHint("Swipe to change format.")
+                .accessibilityIdentifier("sticker-format-swipe-area")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: movePage(1)
+                    case .decrement: movePage(-1)
+                    @unknown default: break
+                    }
+                }
+        }
         .contentShape(Rectangle())
     }
 
