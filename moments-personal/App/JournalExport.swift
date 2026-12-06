@@ -196,8 +196,8 @@ struct JournalExportPreviewSheet: View {
                     Image(uiImage: preview.image).resizable().scaledToFit()
                         .frame(width: width, height: total)
                         .overlay(alignment: .topLeading) {
-                            if formatPDF {
-                                let pageHeight = width * 842 / 390
+                            if formatPDF || splitImages {
+                                let pageHeight = formatPDF ? width * 842 / 390 : width * 2.2
                                 let count = Int(ceil(total / max(1, pageHeight)))
                                 if count > 1 {
                                     ForEach(1..<count, id: \.self) { index in

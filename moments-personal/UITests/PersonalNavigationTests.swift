@@ -3,10 +3,11 @@ import UIKit
 import XCTest
 
 final class PersonalNavigationTests: XCTestCase {
-    private func app(run: String, backup: Data? = nil) -> XCUIApplication {
+    private func app(run: String, backup: Data? = nil, language: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["MOMENTS_UI_RUN"] = run
         app.launchEnvironment["MOMENTS_UI_BACKUP"] = backup?.base64EncodedString()
+        app.launchEnvironment["MOMENTS_UI_LANGUAGE"] = language
         app.launch()
         return app
     }
@@ -185,8 +186,19 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: fixture.data)
         let banner = app.buttons["notebook-diary"]
         XCTAssertTrue(banner.waitForExistence(timeout: 5))
-        if !banner.isHittable { app.swipeUp() }
-        XCTAssertTrue(banner.isHittable)
+        let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 5))
+        func fullyVisible() -> Bool {
+            guard banner.exists, banner.isHittable else { return false }
+            return browse.frame.insetBy(dx: -1, dy: -1).contains(banner.frame)
+                && banner.frame.maxY <= app.buttons["write-today"].frame.minY
+        }
+        for _ in 0..<6 where !fullyVisible() {
+            let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+        }
+        XCTAssertTrue(fullyVisible(), "Diary must be fully visible before testing a tap")
+        guard fullyVisible() else { return }
         // The banner now opens the Diary browser, not a duplicate date route.
         let before = banner.frame.midY
         XCTAssertTrue(banner.isHittable)
@@ -251,6 +263,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["Previous month"].exists)
         XCTAssertFalse(app.buttons["Next month"].exists)
         let before = month.frame
+        let selectedMonth = month.value as? String
         let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "day-")).firstMatch
         XCTAssertTrue(day.waitForExistence(timeout: 5))
         let id = day.identifier
@@ -263,7 +276,15 @@ final class PersonalNavigationTests: XCTestCase {
             app.buttons["Back"].tap()
             XCTAssertTrue(app.buttons["Back to journal"].waitForExistence(timeout: 5))
             app.buttons["Back to journal"].tap()
+            // The previous scroll anchor is the Diary row, not necessarily
+            // the calendar header. Reveal the calendar, then verify its month.
+            let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
+            for _ in 0..<6 where !app.buttons[id].isHittable {
+                let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+                start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
+            }
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
+            XCTAssertEqual(month.value as? String, selectedMonth)
             XCTAssertEqual(month.frame.height, before.height, accuracy: 1)
         }
     }
@@ -463,6 +484,67 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testChinesePreviewUsesStableNavigationAndDirectSearch() throws {
+        let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true), language: "zh-Hans")
+        XCTAssertTrue(app.staticTexts["手帐"].waitForExistence(timeout: 5))
+        let journalSearch = app.buttons["journal-search-direct"]
+        XCTAssertTrue(journalSearch.exists)
+        XCTAssertEqual(journalSearch.label, "搜索手帐")
+        app.buttons["tab-Stickers"].tap()
+        XCTAssertTrue(app.staticTexts["贴纸"].waitForExistence(timeout: 5))
+        let stickerSearch = app.buttons["library-search-direct"]
+        XCTAssertEqual(stickerSearch.label, "搜索贴纸")
+        stickerSearch.tap()
+        XCTAssertTrue(app.textFields["library-search"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["library-search"].placeholderValue, "搜索名称或日期")
+    }
+
+    @MainActor
+    func testAutoLayoutPreviewCancelApplyAndUndo() throws {
+        let fixture = try mixedJournalBackup()
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        tapEditorTool(app, "Auto layout")
+        let apply = app.buttons["apply-auto-layout"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 5))
+        app.buttons["layout-template-Photo story"].tap()
+        XCTAssertTrue(app.buttons["layout-template-Photo story"].isSelected)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        tapEditorTool(app, "Auto layout")
+        XCTAssertTrue(apply.waitForExistence(timeout: 5))
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: apply)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    @MainActor
+    func testNotebookFirstCoverIsCentered() throws {
+        let app = app(run: UUID().uuidString, backup: try photoBackup())
+        openLibrary(app, section: "Journals")
+        let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5))
+        let centered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            cover.exists && abs(cover.frame.midX - app.frame.midX) <= 2
+        }, object: cover)
+        XCTAssertEqual(XCTWaiter.wait(for: [centered], timeout: 5), .completed)
+        let identifier = cover.identifier
+        cover.tap()
+        XCTAssertTrue(app.buttons["journal-back"].waitForExistence(timeout: 5))
+        app.buttons["journal-back"].tap()
+        let returned = app.buttons[identifier]
+        let aligned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            returned.exists && abs(returned.frame.midX - app.frame.midX) <= 2
+        }, object: returned)
+        XCTAssertEqual(XCTWaiter.wait(for: [aligned], timeout: 5), .completed)
+    }
+
+    @MainActor
     func testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing() throws {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
@@ -485,7 +567,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["sticker-close"].exists, "No visible cross in sticker detail")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.5)).tap()
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            !app.buttons["sticker-save"].exists
+            let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
+            return !app.buttons["sticker-save"].exists && tile.exists && tile.isHittable
         }, object: app)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
     }

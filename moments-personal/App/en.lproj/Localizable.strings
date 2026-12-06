@@ -221,6 +221,7 @@
 "Language" = "Language";
 "Layers" = "Layers";
 "Layout" = "Layout";
+"Layout could not be applied." = "Layout could not be applied.";
 "Left" = "Left";
 "Letter spacing" = "Letter spacing";
 "Letters" = "Letters";
@@ -417,6 +418,7 @@
 "Solid" = "Solid";
 "Spacing" = "Spacing";
 "Spacing options" = "Spacing options";
+"Split long image" = "Split long image";
 "Square" = "Square";
 "Stamp" = "Stamp";
 "Stamp text" = "Stamp text";
@@ -512,5 +514,3 @@
 "Zoom out" = "Zoom out";
 "Zoom out canvas" = "Zoom out canvas";
 "↑ Other pages" = "↑ Other pages";
-"Split long image" = "Split long image";
-"Layout could not be applied." = "Layout could not be applied.";

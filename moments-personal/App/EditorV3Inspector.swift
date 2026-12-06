@@ -176,12 +176,12 @@ struct EditorV3Inspector: View {
                 sliderTracking = active
                 if !active { _ = finish() }
             })
-            .tint(ink).accessibilityLabel(title)
+            .tint(ink).accessibilityLabel(MomentL10n.text(title))
         }.frame(minHeight: 38)
     }
     private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.system(size: 12, weight: selected ? .semibold : .regular))
+            Text(MomentL10n.text(label)).font(.system(size: 12, weight: selected ? .semibold : .regular))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(selected ? ink.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
@@ -226,7 +226,7 @@ struct EditorV3Inspector: View {
                 .frame(width:28,height:28)
                 .overlay { Circle().fill(selected.color).padding(6) }
                 .frame(width:44,height:44)
-        }.buttonStyle(.plain).accessibilityLabel(title)
+        }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text(title))
     }
     private func stageColor(_ color:JournalRGB) {
         guard var next=customColorBaseline,let mutate=customColorMutation else { return }
@@ -251,7 +251,7 @@ struct EditorV3Inspector: View {
                         .frame(width:size.width*unit,height:size.height*unit)
                         .frame(width:44,height:36)
                 }.frame(width:44,height:36)
-                Text(label).font(.system(size:9)).lineLimit(1)
+                Text(MomentL10n.text(label)).font(.system(size:9)).lineLimit(1)
             }
             .padding(2)
             .frame(minWidth:48,minHeight:44)
@@ -283,7 +283,7 @@ struct EditorV3Inspector: View {
                                         Text(MomentL10n.text(face.rawValue)).font(.system(size:9)).lineLimit(1)
                                     }.frame(width:52).frame(minHeight:44)
                                         .background(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
-                                }.buttonStyle(.plain).accessibilityLabel(face.rawValue)
+                                }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text(face.rawValue))
                                     .accessibilityAddTraits(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? .isSelected : [])
                             }
                         }
@@ -327,7 +327,7 @@ struct EditorV3Inspector: View {
                         Button("Highlight") { subtab = 0 }
                         Button("Background") { subtab = 1 }
                     } label: { Image(systemName: subtab == 0 ? "highlighter" : "rectangle.fill").frame(width:44,height:44) }
-                    .accessibilityLabel(subtab == 0 ? "Highlight color" : "Text background color")
+                    .accessibilityLabel(MomentL10n.text(subtab == 0 ? "Highlight color" : "Text background color"))
                     swatches(selected:subtab == 0 ? layer.highlight : layer.textBackground,allowNone:true) { value,color in
                         if subtab == 0 { value.highlight=color } else { value.textBackground=color }
                     }
@@ -489,7 +489,7 @@ struct EditorV3Inspector: View {
                 HStack {
                     Button("Cancel") { customColorOpen=false }
                     Spacer()
-                    Text(customColorTitle).font(.system(size:14,weight:.semibold))
+                    Text(MomentL10n.text(customColorTitle)).font(.system(size:14,weight:.semibold))
                     Spacer()
                     Button("Apply") {
                         if let rgb=JournalRGB(color:customColor) {

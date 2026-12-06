@@ -86,7 +86,7 @@ struct StickerPreviewModal<Options: View>: View {
                                 .frame(minHeight: 44)
                         }
                         HStack(spacing: 9) {
-                            Button(saving ? "Saving…" : "Save") { save() }
+                            Button(MomentL10n.text(saving ? "Saving…" : "Save")) { save() }
                                 .buttonStyle(StickerDrawerAction(fill: paper.opacity(0.85), ink: ink))
                                 .accessibilityIdentifier("sticker-save")
                             Button("Share") { share() }
@@ -132,7 +132,7 @@ struct StickerPreviewModal<Options: View>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(choice.rawValue)
+                .accessibilityLabel(MomentL10n.text(choice.rawValue))
                 .accessibilityAddTraits(currentFormat == choice ? .isSelected : [])
                 .accessibilityIdentifier("sticker-format-" + choice.rawValue)
             }
@@ -177,7 +177,7 @@ struct StickerPreviewModal<Options: View>: View {
                 .gesture(pageGesture(width: width))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Share format preview")
-                .accessibilityValue(currentFormat.rawValue)
+                .accessibilityValue(MomentL10n.text(currentFormat.rawValue))
                 .accessibilityHint("Swipe to change format.")
                 .accessibilityIdentifier("sticker-format-swipe-area")
                 .accessibilityAdjustableAction { direction in
@@ -393,8 +393,8 @@ private struct StickerPhotoTouchSurface: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isAccessibilityElement = true
         view.accessibilityIdentifier = "sticker-view-original"
-        view.accessibilityLabel = "View original photo"
-        view.accessibilityHint = "Drag to reframe, pinch to zoom, or tap to view the original."
+        view.accessibilityLabel = MomentL10n.text("View original photo")
+        view.accessibilityHint = MomentL10n.text("Drag to reframe, pinch to zoom, or tap to view the original.")
         view.accessibilityTraits = .button
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
         pan.maximumNumberOfTouches = 2
@@ -405,14 +405,21 @@ private struct StickerPhotoTouchSurface: UIViewRepresentable {
         view.addGestureRecognizer(pan); view.addGestureRecognizer(pinch); view.addGestureRecognizer(tap)
         return view
     }
+    static func dismantleUIView(_ view: TouchView, coordinator: Coordinator) {
+        view.activate = nil
+        view.isAccessibilityElement = false
+        view.isUserInteractionEnabled = false
+        for gesture in view.gestureRecognizers ?? [] { view.removeGestureRecognizer(gesture) }
+    }
+
     func updateUIView(_ view: TouchView, context: Context) {
         context.coordinator.parent = self
         view.activate = onTap
         view.accessibilityValue = String(format: "%.3f,%.3f,%.3f", framing.zoom, framing.x, framing.y)
         view.accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: "Zoom in") { _ in onTransform(.zero, 1.25, nil); onInteraction(false); return true },
-            UIAccessibilityCustomAction(name: "Zoom out") { _ in onTransform(.zero, 0.8, nil); onInteraction(false); return true },
-            UIAccessibilityCustomAction(name: "Reset framing") { _ in onReset(); return true }
+            UIAccessibilityCustomAction(name: MomentL10n.text("Zoom in")) { _ in onTransform(.zero, 1.25, nil); onInteraction(false); return true },
+            UIAccessibilityCustomAction(name: MomentL10n.text("Zoom out")) { _ in onTransform(.zero, 0.8, nil); onInteraction(false); return true },
+            UIAccessibilityCustomAction(name: MomentL10n.text("Reset framing")) { _ in onReset(); return true }
         ]
     }
 

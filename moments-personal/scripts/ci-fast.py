@@ -102,6 +102,7 @@ def main():
     started = time.monotonic()
     self_check()
     run(["python3", P+"scripts/ci-native-scope.py", "--self-check"])
+    run(["python3", P+"scripts/verify-copy.py"])
     paths, full = changes()
     selected = selection(paths,full)
     # Checking all sources on control changes catches accidental syntax damage

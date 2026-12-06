@@ -221,6 +221,7 @@
 "Language" = "语言";
 "Layers" = "图层";
 "Layout" = "排版";
+"Layout could not be applied." = "无法应用排版。";
 "Left" = "左对齐";
 "Letter spacing" = "字间距";
 "Letters" = "字间距";
@@ -417,6 +418,7 @@
 "Solid" = "实线";
 "Spacing" = "间距";
 "Spacing options" = "间距设置";
+"Split long image" = "长图分段";
 "Square" = "方形";
 "Stamp" = "邮票";
 "Stamp text" = "印章文字";
@@ -512,5 +514,3 @@
 "Zoom out" = "缩小";
 "Zoom out canvas" = "缩小画布";
 "↑ Other pages" = "↑ 其他页面";
-"Split long image" = "长图分段";
-"Layout could not be applied." = "无法应用排版。";

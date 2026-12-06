@@ -54,7 +54,7 @@ enum JournalAutoLayout {
                 guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
                     throw PersonalStorageError.invalid
                 }
-                if Double(size.width) > cell {
+                if Double(size.width) > cell + 0.00001 {
                     layer.scale = max(0.25, layer.displayScale * cell / Double(size.width))
                 }
                 if Double(layer.rotatedSize(layer.logicalSize()).width) > cell + 0.01 {

@@ -271,7 +271,6 @@ struct PersonalRoot: View {
                     .zIndex(1)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: shown)
         .sheet(isPresented: $bookCreation, onDismiss: {
             guard let key = pendingCreatedBookPage else { return }
             pendingCreatedBookPage = nil
@@ -463,6 +462,7 @@ struct PersonalRoot: View {
             resetTransform()
             paperPreview = nil
             paperPinchAnchor = nil
+            paperPinching = false
             boardFitting = false
             stylePreview = nil
             editorSession.reset()
@@ -779,14 +779,17 @@ struct PersonalRoot: View {
         .foregroundStyle(browseInk).padding(.horizontal, 18).padding(.top, 4)
     }
 
-    private var libraryHome: some View { AnyView(collection { detail = $0 }) }
+    private var libraryHome: some View {
+        AnyView(collection { sticker in
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) { detail = sticker }
+        })
+    }
 
     private var navigation: some View {
         HStack(spacing: 8) {
             navigationItem(.time)
             Button { open(PersonalDay.today, edit: true) } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 24, weight: .semibold, design: .rounded))
+                MomentIcon("plus", size: 24)
                     .foregroundStyle(browseInk)
                     .frame(width: 54, height: 54)
                     .background(browseTile, in: Circle())
@@ -854,9 +857,9 @@ struct PersonalRoot: View {
         let displayedMonth = target ? targetMonth : month
         return VStack(spacing: 0) {
             if target {
-                bar("Place in journal", back: { capture.cancel() }) { EmptyView() }
-                Text(capture.selectingPlacement ? "Choose a page, then tap the paper." :
-                     "Hold over a date or page, or tap it with another finger.")
+                bar(MomentL10n.text("Place in journal"), back: { capture.cancel() }) { EmptyView() }
+                Text(MomentL10n.text(capture.selectingPlacement ? "Choose a page, then tap the paper." :
+                     "Hold over a date or page, or tap it with another finger."))
                     .font(.caption).foregroundStyle(.secondary).padding(.bottom, 8)
             }
             ScrollView {
@@ -972,7 +975,7 @@ struct PersonalRoot: View {
         return VStack(spacing: 5) {
             LazyVGrid(columns: columns, spacing: 0) {
                 ForEach(Array(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].enumerated()), id: \.offset) { _, label in
-                    Text(label).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
+                    Text(MomentL10n.text(label)).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
                 }
             }
             LazyVGrid(columns: columns, spacing: target ? 0 : 5) {
@@ -1243,7 +1246,7 @@ struct PersonalRoot: View {
                     activeBook = nil; currentCover = nil; bookFocusRequest = nil
                 }
                 Spacer(minLength: 0)
-                Text(activeBook.map { store.bookName($0) } ?? "Notebook")
+                Text(activeBook.map { store.bookName($0) } ?? MomentL10n.text("Notebook"))
                     .font(.system(size: 20, weight: .semibold)).foregroundStyle(browseInk).lineLimit(1)
                 Spacer(minLength: 0)
                 Menu {
@@ -1332,14 +1335,15 @@ struct PersonalRoot: View {
                     if density == 1 {
                         let size = JournalBrowseContent.coverSize(geometry.size)
                         ScrollView(.horizontal) {
-                            LazyHStack(spacing: 12) {
+                            LazyHStack(spacing: 0) {
                                 ForEach(keys, id: \.self) { key in
-                                    journalCover(key, size: size).contextMenu { pageActions(key) }.id(key)
+                                    journalCover(key, size: size).contextMenu { pageActions(key) }
                                         .background { notebookFrame(key) }
+                                        .frame(width: geometry.size.width)
+                                        .id(key)
                                 }
                             }.scrollTargetLayout().padding(.vertical, 8)
-                        }.contentMargins(.horizontal, 20, for: .scrollContent)
-                            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+                        }.scrollTargetBehavior(.paging)
                             .scrollPosition(id: bookScrollBinding(density), anchor: .center)
                             .scrollIndicators(.hidden).personalRegion(.coverViewport)
                     } else {
@@ -1355,7 +1359,7 @@ struct PersonalRoot: View {
                                                 .aspectRatio(0.75, contentMode: .fit)
                                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                                                 .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
-                                            Text(labels[key] ?? "Page").font(.caption2).lineLimit(1).foregroundStyle(browseInk)
+                                            Text(labels[key] ?? MomentL10n.text("Page")).font(.caption2).lineLimit(1).foregroundStyle(browseInk)
                                         }
                                     }.buttonStyle(CalendarTapOnlyStyle()).contextMenu { pageActions(key) }.id(key)
                                         .accessibilityIdentifier("notebook-grid-" + key)
@@ -1457,7 +1461,7 @@ struct PersonalRoot: View {
             Form {
                 TextField("Notebook name", text: $newBookName).accessibilityIdentifier("notebook-name")
                 Picker("Paper", selection: $newBookFinish) {
-                    ForEach(PaperFinish.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    ForEach(PaperFinish.allCases, id: \.self) { Text(MomentL10n.text($0.rawValue)).tag($0) }
                 }
             }.navigationTitle("New notebook").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -1541,7 +1545,7 @@ struct PersonalRoot: View {
                 if inTray { trayRecentOnly = false; trayAnchor = nil }
                 else { recentOnly = false; libraryAnchor = nil }
             } label: {
-                Label(groupID == nil ? "All stickers" : "All in collection", systemImage: recent ? "square.grid.2x2" : "checkmark")
+                Label(MomentL10n.text(groupID == nil ? "All stickers" : "All in collection"), systemImage: recent ? "square.grid.2x2" : "checkmark")
             }
             Button {
                 if inTray { trayRecentOnly = true; trayAnchor = nil }
@@ -1553,7 +1557,7 @@ struct PersonalRoot: View {
                 selectingLibrary.toggle()
                 librarySelection.removeAll()
             } label: {
-                Label(selectingLibrary ? "Cancel selection" : "Select stickers",
+                Label(MomentL10n.text(selectingLibrary ? "Cancel selection" : "Select stickers"),
                       systemImage: selectingLibrary ? "xmark" : "checkmark.circle")
             }
             if !inTray {
@@ -1602,7 +1606,7 @@ struct PersonalRoot: View {
                 if inTray { traySearchFocused = false; trayQuery = ""; traySearchVisible = false }
                 else { librarySearchFocused = false; libraryQuery = ""; librarySearchVisible = false }
             } label: {
-                Image(systemName: "xmark").frame(width: 44, height: 44)
+                MomentIcon("xmark", size: 18).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Close sticker search")
         }
@@ -1616,7 +1620,7 @@ struct PersonalRoot: View {
     private func collectionTabs(inTray: Bool) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                collectionTab(nil, name: "All", samples: [], inTray: inTray)
+                collectionTab(nil, name: MomentL10n.text("All"), samples: [], inTray: inTray)
                 ForEach(store.collections) { group in
                     let samples = Array(store.notebook.stickers.values.filter { $0.collectionID == group.id }
                         .sorted { $0.created > $1.created }.prefix(3))
@@ -1626,7 +1630,7 @@ struct PersonalRoot: View {
                     Button {
                         collectionEditID = nil; collectionName = ""; collectionNameOpen = true
                     } label: {
-                        Image(systemName: "plus").font(.system(size: 16, weight: .semibold, design: .rounded))
+                        MomentIcon("plus", size: 18)
                             .frame(width: 44, height: 46)
                             .background(browseTile, in: Capsule())
                     }.buttonStyle(.plain).accessibilityLabel("New collection").accessibilityIdentifier("library-new-collection")
@@ -1897,7 +1901,7 @@ struct PersonalRoot: View {
 
     private func empty(_ title: String, icon: String, create: Bool = true) -> some View {
         VStack(spacing: 15) {
-            Text(title).font(.system(.callout, design: .serif)).foregroundStyle(.secondary)
+            Text(MomentL10n.text(title)).font(.system(.callout, design: .serif)).foregroundStyle(.secondary)
             // Home always exposes the independent Write today action.
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2943,6 +2947,11 @@ struct PersonalRoot: View {
                                 editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                                 editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
                                 editorDockButton("sparkles", "Auto layout", "Auto layout") { requestAutoLayout(day) }
+                                editorDockButton("square.and.arrow.up", "Share", "Share journal") {
+                                    guard commitEditorProposal(day), finishInline(day) else { return }
+                                    typing = false
+                                    exportJournal(day, pdf: false)
+                                }
                                 editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
                             }
                         }
@@ -3263,7 +3272,7 @@ struct PersonalRoot: View {
 
     private func editorDockButton(_ icon: String, _ title: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { EditorV3DockGlyph(icon: icon, title: title, active: false, ink: theme.ink).frame(width: 58, height: 48).contentShape(Rectangle()) }
-            .buttonStyle(.plain).accessibilityLabel(label)
+            .buttonStyle(.plain).accessibilityLabel(MomentL10n.text(label))
     }
     private func editorSectionButton(_ section: EditorV3Section, icon: String, label: String, day: String) -> some View {
         Button {
@@ -3275,7 +3284,7 @@ struct PersonalRoot: View {
             }
         } label: { EditorV3DockGlyph(icon: icon, title: label, active: editorSession.editorInspector == section, ink: theme.ink).frame(width: 58, height: 48).contentShape(Rectangle()) }
             .buttonStyle(.plain)
-            .accessibilityLabel(section == .paper ? "Paper finish" : label)
+            .accessibilityLabel(MomentL10n.text(section == .paper ? "Paper finish" : label))
             .accessibilityAddTraits(editorSession.editorInspector == section ? .isSelected : [])
             .accessibilityIdentifier("editor-tool-" + section.rawValue)
     }
@@ -3445,11 +3454,11 @@ struct PersonalRoot: View {
                                     try store.arrangeLayer(layer.id, day: day, offset: action.2)
                                     show(MomentL10n.text("Order updated."), undo: { try store.replaceItems(page.items, day: day) })
                                 }
-                            } label: { Label(action.0, systemImage: action.1) }
+                            } label: { Label(MomentL10n.text(action.0), systemImage: action.1) }
                             .disabled(action.2 > 0 ? index == page.items.count - 1 : index == 0)
                         }
                     }
-                    Button(layer.locked == true ? "Unlock" : "Lock") {
+                    Button(MomentL10n.text(layer.locked == true ? "Unlock" : "Lock")) {
                         var revised = layer; revised.locked = !(layer.locked ?? false)
                         changeSticker(revised, previous: layer, day: day)
                     }
@@ -3565,9 +3574,9 @@ struct PersonalRoot: View {
                     AnyView(photoSourceStrip(photos, selected: key))
                 }
             }
-            Text(capture.matching ? "Finding subjects…" :
+            Text(MomentL10n.text(capture.matching ? "Finding subjects…" :
                  capture.recognitionFailed ? "Recognition failed. Try Add all again." :
-                 capture.detectedSubjectCount == 0 ? "No subjects found." : "Hold & drag to place.")
+                 capture.detectedSubjectCount == 0 ? "No subjects found." : "Hold & drag to place."))
                 .font(.caption2).foregroundStyle(theme.ink.opacity(0.68))
                 .frame(minHeight: 18)
                 .accessibilityIdentifier("photo-subject-status")
@@ -3623,7 +3632,7 @@ struct PersonalRoot: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 MomentIcon(icon, size: 21)
-                Text(title).font(.caption2.weight(primary ? .semibold : .medium))
+                Text(MomentL10n.text(title)).font(.caption2.weight(primary ? .semibold : .medium))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity, minHeight: 54)
@@ -3632,7 +3641,7 @@ struct PersonalRoot: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        .accessibilityLabel(MomentL10n.text(label))
     }
 
     private var batchImportProgress: some View {
@@ -3717,8 +3726,8 @@ struct PersonalRoot: View {
     private func reportBatchMessage(_ message: String) {
         // A multi-photo chooser covers the root toast. Keep the error in
         // the actual visible dialog so retry/keep photos remain discoverable.
-        if batchSelection != nil { batchImportMessage = message }
-        else { show(message) }
+        if batchSelection != nil { batchImportMessage = MomentL10n.text(message) }
+        else { show(MomentL10n.text(message)) }
     }
 
     private func photoSourceStrip(_ keys: [String], selected: String) -> some View {
@@ -3933,7 +3942,11 @@ struct PersonalRoot: View {
             initialFraming: current.sourceFraming ?? .initial,
             ink: browseInk, paper: ivory, reduceTransparency: reduceTransparency,
             saveFraming: { try store.saveStickerSourceFraming(sticker.id, framing: $0) },
-            close: { detail = nil }
+            close: {
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { detail = nil }
+            }
         ) {
             Menu {
                 Menu("Move to collection") {
@@ -4121,7 +4134,7 @@ struct PersonalRoot: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
                             browseDate(target)
-                            Text(page.hasContent ? "Existing journal" : "New journal")
+                            Text(MomentL10n.text(page.hasContent ? "Existing journal" : "New journal"))
                                 .font(.caption).foregroundStyle(.secondary)
                             if case .paper(let day) = capture.route, target == day {
                                 Text("Choose another date").font(.caption).foregroundStyle(.secondary)
@@ -4188,7 +4201,7 @@ struct PersonalRoot: View {
                         get: { store.notebook.theme },
                         set: { theme in perform { try store.theme(theme) } }
                     )) {
-                        ForEach(PaperTheme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(PaperTheme.allCases, id: \.self) { Text(MomentL10n.text($0.rawValue)).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     let sampleDay = orderedDays.first
@@ -4203,7 +4216,7 @@ struct PersonalRoot: View {
                         get: { store.notebook.defaultFinish ?? .fine },
                         set: { value in perform { try store.defaultPaper(value) } }
                     )) {
-                        ForEach(PaperFinish.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(PaperFinish.allCases, id: \.self) { Text(MomentL10n.text($0.rawValue)).tag($0) }
                     }
                 }
                 Section("Privacy") {
@@ -4314,7 +4327,7 @@ struct PersonalRoot: View {
                         .font(.callout).foregroundStyle(browseInk)
                     DatePicker("Restore to", selection: $restoreDeletedDate, in: ...Date(), displayedComponents: .date)
                         .datePickerStyle(.graphical)
-                    Text(occupied ? "This date already has a journal." : "This date is empty.")
+                    Text(MomentL10n.text(occupied ? "This date already has a journal." : "This date is empty."))
                         .font(.caption).foregroundStyle(.secondary)
                     if let recoveryMessage {
                         Text(recoveryMessage).font(.caption).foregroundStyle(.secondary)
@@ -4669,7 +4682,7 @@ struct PersonalRoot: View {
         do {
             let (snapshot, mediaDirectory) = try store.archiveSnapshot()
             settings = false
-            archiveLabel = "Exporting notebook…"; archiveProgress = 0; archiveBusy = true
+            archiveLabel = MomentL10n.text("Exporting notebook…"); archiveProgress = 0; archiveBusy = true
             archiveTask = Task { @MainActor in
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
                 let url = directory.appendingPathComponent("Moments-backup-" + PersonalDay.today + ".momentsarchive")
@@ -4696,7 +4709,7 @@ struct PersonalRoot: View {
     private func restore(_ url: URL) {
         guard !archiveBusy else { return }
         confirmRestore = nil
-        archiveLabel = "Validating backup…"; archiveProgress = 0; archiveBusy = true
+        archiveLabel = MomentL10n.text("Validating backup…"); archiveProgress = 0; archiveBusy = true
         let mediaDirectory = store.root.appendingPathComponent("Media", isDirectory: true)
         archiveTask = Task { @MainActor in
             let granted = url.startAccessingSecurityScopedResource()

@@ -532,3 +532,7 @@
 
 - Split long image → 长图分段（待审核）
 - Layout could not be applied. → 无法应用排版。（待审核）
+
+
+## 核对方法
+`python3 scripts/verify-copy.py` 验证候选 JSON、英中文资源及占位符一致。动态文字必须保持用户内容原样。R01 真机走查和用户审核仍开放。
