@@ -8,46 +8,46 @@ from pathlib import Path
 SHARDS = 4
 UI_TARGET = "MomentsPersonalUITests"
 UNIT_TARGET = "MomentsPersonalTests"
-# Measured run 47634144893, rounded seconds (including failed cases).
+# Measured 47648752075 / 47651669468, rounded seconds (including failed cases).
 # Unknown/new cases receive conservative 60s weight.
 WEIGHTS = {
-    "testAddIndependentTextUndoRedoAndRestart": 103,
-    "testAutoLayoutPreviewCancelApplyAndUndo": 26,
-    "testBlankSecondaryTextDoesNotCreateAStoredObject": 27,
-    "testCalendarBannerReturnRestoresBrowsePosition": 42,
-    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 48,
-    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 116,
-    "testChinesePreviewUsesStableNavigationAndDirectSearch": 14,
-    "testCollectionSearchRenameAndReuseToday": 80,
-    "testCustomNotebookCreatePageBrowseAndReopen": 84,
-    "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 88,
-    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 27,
-    "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 36,
-    "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 60,
-    "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing": 25,
-    "testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate": 45,
-    "testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone": 19,
-    "testNotebookFirstCoverIsCentered": 23,
-    "testPaperChoiceCommitsUndoAndRestart": 37,
-    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 60,
-    "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 99,
-    "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement": 20,
-    "testSearchResultReturnsToSameSearch": 19,
-    "testSourcePreviewHasUnifiedDockAndReturnsToSameJournal": 15,
-    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 67,
-    "testIterationColdLaunchWithPersistedLegacyPhotoJournal": 35,
-    "testStickerGridCanResizeAndOpenSameSticker": 48,
-    "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 27,
-    "testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing": 23,
+    "testAddIndependentTextUndoRedoAndRestart": 180,
+    "testAutoLayoutPreviewCancelApplyAndUndo": 38,
+    "testBlankSecondaryTextDoesNotCreateAStoredObject": 30,
+    "testCalendarBannerReturnRestoresBrowsePosition": 28,
+    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 44,
+    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 51,
+    "testChinesePreviewUsesStableNavigationAndDirectSearch": 26,
+    "testCollectionSearchRenameAndReuseToday": 58,
+    "testCustomNotebookCreatePageBrowseAndReopen": 100,
+    "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 84,
+    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 31,
+    "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 46,
+    "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 119,
+    "testIterationColdLaunchWithPersistedLegacyPhotoJournal": 62,
+    "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing": 22,
+    "testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate": 73,
+    "testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone": 23,
+    "testNotebookFirstCoverIsCentered": 24,
+    "testPaperChoiceCommitsUndoAndRestart": 34,
+    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 61,
+    "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 92,
+    "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement": 36,
+    "testSearchResultReturnsToSameSearch": 21,
+    "testSourcePreviewHasUnifiedDockAndReturnsToSameJournal": 18,
+    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 64,
+    "testStickerGridCanResizeAndOpenSameSticker": 72,
+    "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 38,
+    "testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing": 50,
     "testStickerShareFormatsPreserveDefaultAndSourceAccess": 18,
-    "testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal": 20,
-    "testSwipeAcrossJournalCoversDoesNotEnterEditor": 26,
-    "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen": 31,
-    "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter": 33,
-    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 87,
-    "testUnfinishedWritingAppearsInJournalsAfterRestart": 36,
-    "testV3PhotoShapeInspectorAndOnPaperCrop": 59,
-    "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 51,
+    "testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal": 29,
+    "testSwipeAcrossJournalCoversDoesNotEnterEditor": 42,
+    "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen": 30,
+    "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter": 24,
+    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 90,
+    "testUnfinishedWritingAppearsInJournalsAfterRestart": 48,
+    "testV3PhotoShapeInspectorAndOnPaperCrop": 33,
+    "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 66,
 }
 # One real restart for iteration feedback; keep the original three-restart
 # stress test in full inventory and strict affected analysis.
@@ -121,7 +121,10 @@ def main():
             if len(match) != 1:
                 raise SystemExit("Unknown or ambiguous checkpoint test: " + name)
             selected.add(match[0])
-        plan, loads = partition(sorted(selected), min(SHARDS, len(selected)))
+        # One to three selected UI tests stay on the build runner. Larger
+        # checkpoints use bounded parallelism; no extra simulators for smoke.
+        count = 1 if len(selected) <= 3 else min(SHARDS, (len(selected) + 3) // 4)
+        plan, loads = partition(sorted(selected), count)
         Path(sys.argv[3]).write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         print(f"{mode}: {len(selected)}/{len(inventory)} UI methods; estimated seconds {loads}")
     elif command == "plan-focus":

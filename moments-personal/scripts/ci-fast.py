@@ -138,7 +138,17 @@ def main():
             for bad in ("", "not-a-test"):
                 rejected = subprocess.run(["python3",planner,"plan-checkpoint",ui,tmp+"/bad.json","checkpoint",bad],cwd=ROOT)
                 assert rejected.returncode != 0
-            print("CI iteration/checkpoint inventory and invalid scope checks passed.")
+            names = ["testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation",
+                     "testCollectionSearchRenameAndReuseToday", "testCalendarBannerReturnRestoresBrowsePosition",
+                     "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks",
+                     "testStickerGridCanResizeAndOpenSameSticker", "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext"]
+            run(["python3",planner,"plan-checkpoint",ui,tmp+"/parallel.json","checkpoint",",".join(names)])
+            groups = json.loads(Path(tmp+"/parallel.json").read_text())
+            assert len(groups) == 2 and len(ids("parallel")) == 7
+            assert len(set(ids("parallel"))) == 7
+            assert set(ids("parallel")) == set(iteration_ids) | {t for t in full_ids if t.rsplit("/",1)[-1] in names}
+            assert len(json.loads(Path(tmp+"/iteration.json").read_text())) == 1
+            print("CI iteration/checkpoint inventory, parallel scope and invalid scope checks passed.")
     elapsed = time.monotonic()-started
     lines = [
         "### Fast feedback — partial validation only",

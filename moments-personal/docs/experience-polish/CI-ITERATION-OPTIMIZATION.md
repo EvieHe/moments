@@ -28,3 +28,6 @@ CI01–03 已修改 workflow、分片规划、脚本与 AGENTS；实际 CI 运�
 - 47648752075 / 8999a0b: 105/105 unit、34/36 UI；Diary 返回及封面横滑返回通过；月份日期节点和收藏菜单仍失败。第二轮修复仅普通首页日历采用有界 eager 42-cell 网格与日期键；目标取贴网格不改；详情关闭时重建首页菜单锚点、筛选用稳定 ID 或可见文案定位。保留严格日期、菜单、20 次循环断言。
 - CI04 P1: 日常 smoke 使用真实旧数据的单次冷重启与内容校验；原三次冷启动压力用例保留于 full/strict auto。20 次封面循环减少不必要的 XCUI 等待，但次数、断言不减少。新增 smoke 后完整清单为 37；新测试尚待执行。
 - CI05 P1 pilot: SDK module cache 仅 ModuleCache.noindex，按 Xcode/SDK/arch/image/path/project 指纹严格匹配，无 fallback、不缓存 App、测试包、DerivedData Products 或构建数据库；缓存失败不阻塞编译，每次重新 build，增加 Xcode build timing summary；需对比冷/热实际时间和命中率，不能先宣称提速。CI06 待办，不同时大规模拆分公共文件。
+
+## 第二轮实测及第三轮优化
+47651669468 / e04e70e: Linux 10.1s; 双 SDK 编译成功；105/105 unit、5/7 selected UI。日历原日期节点现已存在且月份值保持，但向上浏览后的可点击性断言失败；收藏菜单仍失败。不得关闭这两项。单次重启 smoke 62.147s，原重复冷启动压力测试未删除。7 UI 在同一个 runner 串行 353.342s，暴露 CI01 checkpoint 实际执行仍串行的问题。模拟器 SwiftCompile 224.949s（任务累计）、asset catalog 54.275s；设备 SwiftCompile 135.944s、asset catalog 61.149s。两种缓存首次均 miss，device cache 保存成功；simulator cache 因后续 UI fail 未保存。第三轮: 4+ checkpoint UI 分为 1–4 有界组（7 项为 2 组）+独立 unit，沿用同 SHA 编译包及精确覆盖校验；仅完整模式发布 verified artifact。SDK cache restore/save 分离，成功编译立即保存，不受后续测试影响；按最新两个真实运行更新 37 项权重。当前未修改产品代码或降低测试断言；CI04/05 部分完成，CI06 暂未重构。需要验证并发收益与 warm cache 命中率，不宣称完成。

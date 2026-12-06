@@ -107,7 +107,13 @@ jobs:
                 python3 scripts/ci-ui-shards.py plan UITests "$RUNNER_TEMP/ci-inputs/ui-shards.json"
                 python3 -c 'import json,sys; print("suites="+json.dumps(["unit"]+["ui-"+str(i) for i in range(len(json.load(open(sys.argv[1]))))],separators=(",",":")))' "$RUNNER_TEMP/ci-inputs/ui-shards.json" >> "$GITHUB_OUTPUT"
               else
-                echo 'suites=[]' >> "$GITHUB_OUTPUT"
+                COUNT="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/ci-inputs/ui-shards.json")"
+                if [[ "$MODE" == checkpoint && "$COUNT" -gt 1 ]]; then
+                  MODE=parallel-checkpoint
+                  python3 -c 'import json,sys; print("suites="+json.dumps(["unit"]+["ui-"+str(i) for i in range(len(json.load(open(sys.argv[1]))))],separators=(",",":")))' "$RUNNER_TEMP/ci-inputs/ui-shards.json" >> "$GITHUB_OUTPUT"
+                else
+                  echo 'suites=[]' >> "$GITHUB_OUTPUT"
+                fi
               fi
               python3 scripts/ci-ui-shards.py plan-unit Tests "$RUNNER_TEMP/ci-inputs/unit-tests.json"
               ;;
@@ -126,7 +132,7 @@ jobs:
           echo "### CI scope: $MODE" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$MODE" == affected ]]; then
             echo "Required affected native regression; not full release validation." >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$MODE" == iteration || "$MODE" == checkpoint ]]; then
+          elif [[ "$MODE" == iteration || "$MODE" == checkpoint || "$MODE" == parallel-checkpoint ]]; then
             echo "Native units and selected UI only; not a full release or strict affected baseline." >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$MODE" != full ]]; then
             echo "Diagnostic only; no feature or release acceptance." >> "$GITHUB_STEP_SUMMARY"
@@ -153,7 +159,8 @@ jobs:
           FINGERPRINT="$( { xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-path; xcrun --sdk iphonesimulator --show-sdk-version; uname -m; printf '%s\\n' "${ImageVersion:-unknown}" "$RUNNER_TEMP"; } | shasum -a 256 | cut -d' ' -f1)"
           echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
       - name: Restore SDK module cache only (pilot)
-        uses: actions/cache@v4
+        id: simulator-modules
+        uses: actions/cache/restore@v4
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/MomentsPersonal-build/ModuleCache.noindex
@@ -176,6 +183,13 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build" \
             ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
+      - name: Save SDK module cache after successful compilation
+        if: steps.simulator-modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/MomentsPersonal-build/ModuleCache.noindex
+          key: moments-sdk-modules-v1-simulator-${{ steps.simulator-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}
       - name: Prepare reusable test products and simulator candidate
         env:
           CI_MODE: ${{ steps.plan.outputs.mode }}
@@ -183,8 +197,8 @@ jobs:
           set -euo pipefail
           PRODUCTS="$RUNNER_TEMP/MomentsPersonal-build/Build/Products"
           test -d "$PRODUCTS/Debug-iphonesimulator/MomentsPersonal.app"
-          # Only full native validation needs cross-runner test product packaging.
-          if [[ "$CI_MODE" == full ]]; then
+          # Cross-runner validation uses exact products built for this SHA.
+          if [[ "$CI_MODE" == full || "$CI_MODE" == parallel-checkpoint ]]; then
             shopt -s nullglob
             RUNS=("$PRODUCTS"/*.xctestrun)
             [[ ${#RUNS[@]} -eq 1 ]]
@@ -193,7 +207,7 @@ jobs:
           ditto -c -k --keepParent "$PRODUCTS/Debug-iphonesimulator/MomentsPersonal.app" \
             "$RUNNER_TEMP/MomentsPersonal-simulator.zip"
       - name: Upload shared test inputs
-        if: steps.plan.outputs.mode == 'full'
+        if: steps.plan.outputs.mode == 'full' || steps.plan.outputs.mode == 'parallel-checkpoint'
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-test-products
@@ -276,7 +290,8 @@ jobs:
           FINGERPRINT="$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-path; xcrun --sdk iphoneos --show-sdk-version; uname -m; printf '%s\\n' "${ImageVersion:-unknown}" "$RUNNER_TEMP"; } | shasum -a 256 | cut -d' ' -f1)"
           echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
       - name: Restore device SDK module cache only (pilot)
-        uses: actions/cache@v4
+        id: device-modules
+        uses: actions/cache/restore@v4
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/MomentsPersonal-device-build/ModuleCache.noindex
@@ -291,6 +306,13 @@ jobs:
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-device-build.log"
           test -d "$RUNNER_TEMP/MomentsPersonal-device-build/Build/Products/Debug-iphoneos/MomentsPersonal.app"
+      - name: Save device SDK module cache after successful compilation
+        if: steps.device-modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/MomentsPersonal-device-build/ModuleCache.noindex
+          key: moments-sdk-modules-v1-device-${{ steps.device-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}
       - name: Attach device compile log
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
@@ -303,7 +325,7 @@ jobs:
   tests:
     name: Test (${{ matrix.suite }})
     needs: build
-    if: needs.build.outputs.mode == 'full'
+    if: needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint'
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
@@ -366,6 +388,22 @@ jobs:
             xcrun simctl shutdown "$MOMENTS_CI_UDID" || true
             xcrun simctl delete "$MOMENTS_CI_UDID" || true
           fi
+
+  checkpoint-gate:
+    name: Parallel checkpoint gate (not full release)
+    needs: [fast, build, device-build, tests]
+    if: needs.build.outputs.mode == 'parallel-checkpoint'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all assigned checks
+        env:
+          FAST: ${{ needs.fast.result }}
+          BUILD: ${{ needs.build.result }}
+          DEVICE: ${{ needs.device-build.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          test "$FAST" = success && test "$BUILD" = success && test "$DEVICE" = success && test "$TESTS" = success
+          echo "All native units and selected UI passed. Not a verified release or strict baseline." >> "$GITHUB_STEP_SUMMARY"
 
   verified-simulator:
     name: Full regression gate and verified simulator app
