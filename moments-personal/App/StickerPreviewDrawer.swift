@@ -201,9 +201,11 @@ struct StickerPreviewModal<Options: View>: View {
     private func formatSwipeStrip(width: CGFloat) -> some View {
         Text(MomentL10n.text(currentFormat.rawValue))
             .font(.caption2.weight(.medium)).foregroundStyle(ink.opacity(0.7))
-            .frame(width: width, height: 24)
+            .frame(width: width, height: 32)
+            .background(ink.opacity(0.025))
             .contentShape(Rectangle())
             .gesture(pageGesture(width: width))
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Share format preview")
             .accessibilityValue(MomentL10n.text(currentFormat.rawValue))
             .accessibilityHint("Swipe to change format.")
@@ -227,7 +229,7 @@ struct StickerPreviewModal<Options: View>: View {
                 appearances.removeValue(forKey:currentFormat)
                 if currentFormat == .composite { framing = .initial; commitFraming() }
             } label: {
-                Image(systemName:"arrow.counterclockwise").frame(width:44,height:44)
+                Image(systemName:"arrow.counterclockwise").frame(width:44,height:44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Reset").accessibilityIdentifier("sticker-studio-reset")
         }.disabled(saving || interacting || framingFailed)
     }
@@ -241,8 +243,9 @@ struct StickerPreviewModal<Options: View>: View {
                 Text(MomentL10n.text(value.rawValue)).font(.caption2)
             }
             .frame(maxWidth:.infinity,minHeight:44)
-            .background(tool == value ? ink.opacity(0.10) : Color.clear,
+            .background(tool == value ? ink.opacity(0.10) : ink.opacity(0.025),
                         in:RoundedRectangle(cornerRadius:12))
+            .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(tool == value ? .isSelected : [])
             .accessibilityIdentifier("sticker-studio-" + value.rawValue)
     }
@@ -270,7 +273,8 @@ struct StickerPreviewModal<Options: View>: View {
                             Text(MomentL10n.text(pattern.rawValue)).font(.caption.weight(.medium))
                                 .frame(maxWidth:.infinity,minHeight:36)
                                 .background((appearance(currentFormat).pattern ?? .solid) == pattern
-                                            ? ink.opacity(0.12) : Color.clear,in:Capsule())
+                                            ? ink.opacity(0.12) : ink.opacity(0.025),in:Capsule())
+                                .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                             .accessibilityIdentifier("sticker-outline-" + pattern.rawValue)
                             .accessibilityAddTraits((appearance(currentFormat).pattern ?? .solid) == pattern ? .isSelected : [])

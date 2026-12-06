@@ -469,6 +469,7 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
     var lastUsed: Date?
     var collectionID: UUID? = nil
     var sourceFraming: StickerSourceFraming? = nil
+    var receivedAppearance: WorkStickerAppearance? = nil
 }
 
 struct StickerCollection: Identifiable, Codable, Equatable {
@@ -489,8 +490,9 @@ struct PersonalNotebook: Codable, Equatable {
     var books: [JournalBook]? = nil
     var pageNames: [String: String]? = nil
     var diaryLastPage: String? = nil
+    var receivedWorkIDs: [UUID]? = nil
     var requiresV31Reader: Bool {
-        if !(books ?? []).isEmpty || !(pageNames ?? [:]).isEmpty { return true }
+        if !(books ?? []).isEmpty || !(pageNames ?? [:]).isEmpty || !(receivedWorkIDs ?? []).isEmpty || stickers.values.contains(where: { $0.receivedAppearance != nil }) { return true }
         return (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains { page in
             page.items.contains { item in
                 item.isDecoration || item.fontPostScriptName != nil || item.outlinePattern != nil ||
@@ -1297,6 +1299,7 @@ final class PersonalStore: ObservableObject {
     private func insert(_ key: String, source: String?, day: String, at: LayerPoint, id: UUID) throws -> Placement {
         var layer = PersonalLayer(id: id, sticker: key, at: at, sourcePhoto: source)
         layer.stickerAspect = mediaAspect(key).map { min(100, max(0.01, $0)) }
+        if let appearance = notebook.stickers[key]?.receivedAppearance { appearance.apply(to:&layer) }
         let newlyCollected = notebook.stickers[key] == nil
         try write {
             if newlyCollected { $0.stickers[key] = PersonalSticker(id: key, sourcePhoto: source, day: day, created: .now) }
@@ -1706,6 +1709,7 @@ final class PersonalStore: ObservableObject {
             for key in keys {
                 guard let item = $0.stickers[key], bytes(key) != nil else { throw PersonalStorageError.invalid }
                 var layer = PersonalLayer(sticker: key, at: .center, sourcePhoto: item.sourcePhoto)
+                item.receivedAppearance?.apply(to:&layer)
                 layer.stickerAspect = mediaAspect(key).map { min(100, max(0.01, $0)) }
                 inserted.append(layer)
                 $0.stickers[key]?.lastUsed = .now
@@ -1781,7 +1785,8 @@ final class PersonalStore: ObservableObject {
               (value.deletedPages ?? [:]).keys.allSatisfy({ storedKey($0, in: value) }),
               (value.draftFinishes ?? [:]).keys.allSatisfy({ storedKey($0, in: value) }),
               (value.pageNames ?? [:]).keys.allSatisfy({ storedKey($0, in: value) }),
-              value.stickers.allSatisfy({ $0.key == $0.value.id && ($0.value.sourceFraming?.valid ?? true) && ($0.value.sourceFraming == nil || $0.value.sourcePhoto != nil) }),
+              value.stickers.allSatisfy({ $0.key == $0.value.id && ($0.value.sourceFraming?.valid ?? true) && ($0.value.sourceFraming == nil || $0.value.sourcePhoto != nil) && ($0.value.receivedAppearance?.valid ?? true) }),
+              Set(value.receivedWorkIDs ?? []).count == (value.receivedWorkIDs ?? []).count,
               referencedKeys(value).allSatisfy({ $0.count == 64 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } })
         else { throw PersonalStorageError.invalid }
         for page in pages {
@@ -1818,6 +1823,124 @@ final class PersonalStore: ObservableObject {
     func archiveSnapshot() throws -> (PersonalNotebook, URL) {
         guard openingError == nil, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.unavailable }
         return (notebook, mediaDirectory)
+    }
+
+
+    /// Select only explicitly requested records. Related source images are opt-in;
+    /// authored photos actually placed on a page are necessary page media.
+    func workSelection(stickerIDs: [String] = [], pageKeys: [String] = [],
+                       appearances: [String:WorkStickerAppearance] = [:],
+                       includeSources: Bool = false) throws -> WorkSelection {
+        guard openingError == nil, pendingPlacement == nil, !stagingPlacement,
+              (1...WorkPackageCodec.maxRecords).contains(stickerIDs.count+pageKeys.count),
+              Set(stickerIDs).count == stickerIDs.count, Set(pageKeys).count == pageKeys.count
+        else { throw PersonalStorageError.invalid }
+        var manifest = WorkPackageManifest()
+        for key in stickerIDs {
+            guard let sticker=notebook.stickers[key] else { throw PersonalStorageError.invalid }
+            manifest.stickers.append(WorkStickerRecord(asset:key,name:sticker.name,
+                sourcePhoto:includeSources ? sticker.sourcePhoto : nil,
+                appearance:appearances[key] ?? sticker.receivedAppearance ?? WorkStickerAppearance()))
+        }
+        for key in pageKeys {
+            guard canOpen(key), hasVisibleContent(key) || PageRef.isCustom(key) else { throw PersonalStorageError.invalid }
+            var page=displayPage(key)
+            var representative: UUID?
+            for index in page.items.indices {
+                let id=UUID()
+                if page.items[index].id == page.representative { representative=id }
+                page.items[index].id=id
+                if !includeSources { page.items[index].sourcePhoto=nil }
+            }
+            page.representative=representative
+            manifest.pages.append(WorkPageRecord(title:String(pageLabel(key).prefix(100)),page:page))
+        }
+        return WorkSelection(manifest:manifest,mediaDirectory:mediaDirectory)
+    }
+
+    /// One durable additive transaction. Never invoke backup restore.
+    /// No import while an editor history session could undo another person's work.
+    func receiveWork(_ staged: WorkPackageCodec.Staged, destination: WorkDestination) throws -> WorkReceipt {
+        guard openingError == nil, pendingPlacement == nil, !stagingPlacement, !historyActive
+        else { throw PersonalStorageError.unavailable }
+        let work=staged.manifest
+        try WorkPackageCodec.validate(work)
+        if (notebook.receivedWorkIDs ?? []).contains(work.id) {
+            return WorkReceipt(alreadyReceived:true)
+        }
+        var next=notebook
+        var receipt=WorkReceipt()
+        if let id=destination.collectionID, !collections.contains(where:{$0.id==id}) {
+            throw PersonalStorageError.invalid
+        }
+        for record in work.stickers {
+            if next.stickers[record.asset] != nil { receipt.skippedStickers += 1; continue }
+            next.stickers[record.asset]=PersonalSticker(id:record.asset,sourcePhoto:record.sourcePhoto,
+                day:PersonalDay.today,created:.now,name:record.name,collectionID:destination.collectionID,
+                receivedAppearance:record.appearance)
+            receipt.stickers += 1
+        }
+        if !work.pages.isEmpty {
+            let bookID: UUID
+            if let id=destination.bookID {
+                guard books.contains(where:{$0.id==id}) else { throw PersonalStorageError.invalid }
+                bookID=id
+            } else {
+                let title=destination.newBookName.trimmingCharacters(in:.whitespacesAndNewlines)
+                guard !title.isEmpty else { throw PersonalStorageError.invalid }
+                let book=JournalBook(name:String(title.prefix(80)),finish:work.pages[0].page.finish)
+                bookID=book.id
+                next.books=(next.books ?? [])+[book]
+            }
+            guard let index=next.books?.firstIndex(where:{$0.id==bookID}) else { throw PersonalStorageError.invalid }
+            for record in work.pages {
+                let pageID=UUID(), key=PageRef.notebook(bookID:bookID,pageID:pageID).key
+                var page=record.page
+                var representative: UUID?
+                for i in page.items.indices {
+                    let newID=UUID()
+                    if page.items[i].id==page.representative { representative=newID }
+                    page.items[i].id=newID
+                }
+                page.representative=representative
+                next.pages[key]=page
+                if let title=record.title,!title.isEmpty {
+                    var names=next.pageNames ?? [:]; names[key]=title; next.pageNames=names
+                }
+                next.books?[index].pageOrder.append(pageID)
+                next.books?[index].lastPage=pageID
+                next.books?[index].updated = .now
+                receipt.pages += 1
+            }
+        }
+        next.receivedWorkIDs=(next.receivedWorkIDs ?? [])+[work.id]
+        try Self.validateNotebook(next)
+        // Stage only required live media and never replace an existing digest.
+        // On any failure remove only newly written, previously unreferenced files.
+        let required=Self.referencedKeys(next)
+        var created:[URL]=[]
+        do {
+            for asset in work.assets where required.contains(asset.digest) {
+                let url=staged.directory.appendingPathComponent(asset.digest)
+                let attrs=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+                guard attrs.fileSize==asset.bytes,attrs.isRegularFile==true,attrs.isSymbolicLink != true
+                else { throw PersonalStorageError.invalid }
+                let data=try Data(contentsOf:url,options:.mappedIfSafe)
+                guard try WorkPackageCodec.descriptor(data)==asset else { throw PersonalStorageError.invalid }
+                let target=mediaDirectory.appendingPathComponent(asset.digest)
+                if FileManager.default.fileExists(atPath:target.path) {
+                    guard let existing=bytes(asset.digest),Self.digest(existing)==asset.digest else { throw PersonalStorageError.invalid }
+                } else {
+                    try data.write(to:target,options:.atomic); created.append(target)
+                }
+            }
+            try write(record:false) { $0=next }
+        } catch {
+            let previous=Self.referencedKeys(notebook)
+            for url in created where !previous.contains(url.lastPathComponent) { try? FileManager.default.removeItem(at:url) }
+            throw error
+        }
+        return receipt
     }
 
     func commitArchive(_ value: PersonalNotebook) throws {
