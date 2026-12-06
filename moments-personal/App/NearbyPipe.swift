@@ -95,6 +95,7 @@ final class NearbyListenerGate {
         started=true
         try await withTaskCancellationHandler(operation:{
             try await withCheckedThrowingContinuation { (continuation:CheckedContinuation<Void,Error>) in
+                if stopped || Task.isCancelled { continuation.resume(throwing:CancellationError()); return }
                 ready=continuation
                 listener.stateUpdateHandler={ [weak self] state in
                     Task { @MainActor in
@@ -171,4 +172,5 @@ enum NearbyControl:Codable,Equatable {
     case accept
     case decline
     case receipt(UUID)
+    case receiptAcknowledged(UUID)
 }

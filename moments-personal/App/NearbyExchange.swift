@@ -44,10 +44,12 @@ final class NearbyExchange:ObservableObject {
         browser.browseResultsChangedHandler={ [weak self] results,_ in
             Task { @MainActor in
                 guard let self,self.generation==token,self.stage == .browsing else { return }
-                self.peers=results.compactMap { result in
+                let discovered:[Peer]=results.compactMap { result in
                     guard case .service(let name,_,_,_)=result.endpoint,let id=UUID(uuidString:name) else { return nil }
                     return Peer(id:id,endpoint:result.endpoint)
                 }.sorted{$0.id.uuidString<$1.id.uuidString}
+                var seen=Set<UUID>()
+                self.peers=discovered.filter { seen.insert($0.id).inserted }
             }
         }
         browser.stateUpdateHandler={ [weak self] state in
@@ -158,7 +160,9 @@ final class NearbyExchange:ObservableObject {
         guard (try file.read(upToCount:1) ?? Data()).isEmpty else { throw PersonalStorageError.invalid }
         stage = .waiting;arm(seconds:120,token:generation)
         guard try await channel.receiveControl() == .receipt(offer.id) else { throw PersonalStorageError.invalid }
-        receiverSaved=true;finish()
+        receiverSaved=true
+        try await channel.sendControl(.receiptAcknowledged(offer.id))
+        finish()
     }
 
     private func receive(_ session:UUID) async throws {
@@ -180,6 +184,7 @@ final class NearbyExchange:ObservableObject {
         do { try await decide(at:.offer) } catch {
             try? await channel.sendControl(.decline);throw error
         }
+        try await channel.sendControl(.accept)
         stage = .transferring;arm(seconds:300,token:generation)
         let url=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsIncoming-"+UUID().uuidString)
         guard FileManager.default.createFile(atPath:url.path,contents:nil) else { throw PersonalStorageError.unavailable }
@@ -202,6 +207,7 @@ final class NearbyExchange:ObservableObject {
         try await decide(at:.review)
         guard receiverSaved else { throw PersonalStorageError.invalid }
         try await channel.sendControl(.receipt(incoming.id))
+        guard try await channel.receiveControl() == .receiptAcknowledged(incoming.id) else { throw PersonalStorageError.invalid }
         finish()
     }
 
