@@ -1,0 +1,212 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import UIKit
+
+struct WorkSendRequest: Identifiable {
+    let id=UUID()
+    var stickerIDs:[String]=[]
+    var pageKeys:[String]=[]
+    var appearances:[String:WorkStickerAppearance]=[:]
+}
+
+/// This is the file-transport implementation of the common exchange workflow.
+/// No nearby transport is claimed by this view.
+@MainActor
+struct WorkSendSheet: View {
+    @ObservedObject var store:PersonalStore
+    let request:WorkSendRequest
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var includeSources=false
+    @State private var task:Task<Void,Never>?
+    @State private var shared:JournalSharedFile?
+    @State private var error:String?
+    private var busy:Bool { task != nil }
+
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:20) {
+                    HStack(spacing:12) {
+                        ForEach(Array(request.stickerIDs.prefix(4)),id:\.self) { id in
+                            if let image=store.image(id) {
+                                PersonalCutout(image:image,edge:.white,hasShadow:false)
+                                    .frame(width:60,height:70)
+                            }
+                        }
+                        if let key=request.pageKeys.first {
+                            VStack(alignment:.leading,spacing:6) {
+                                Image(systemName:"book.closed").font(.system(size:28,weight:.light))
+                                Text(store.pageLabel(key)).font(.subheadline).lineLimit(2)
+                            }.padding(12).background(.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
+                        }
+                    }.frame(maxWidth:.infinity)
+                    Text("\(request.stickerIDs.count) stickers · \(request.pageKeys.count) pages")
+                        .font(.title3.weight(.medium)).accessibilityIdentifier("work-send-count")
+                    Text("Send an editable copy. Your original work stays on your device.").font(.subheadline).foregroundStyle(.secondary)
+                    Toggle("Include source photos",isOn:$includeSources).accessibilityIdentifier("work-include-sources")
+                    Text("Photos already placed on selected pages are included. Unrelated originals and location metadata are not included by default.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if let error { Text(error).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("work-send-error") }
+                    if busy { ProgressView("Preparing work…").frame(maxWidth:.infinity) }
+                    Button { prepare() } label: {
+                        Label("Send as file",systemImage:"square.and.arrow.up")
+                            .frame(maxWidth:.infinity,minHeight:50)
+                    }.buttonStyle(.borderedProminent).tint(.black)
+                        .disabled(busy).accessibilityIdentifier("work-send-file")
+                }.padding(24)
+            }
+            .navigationTitle("Send work").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) {
+                    Button("Cancel") { task?.cancel(); dismiss() }
+                }
+            }
+        }
+        .interactiveDismissDisabled(busy)
+        .sheet(item:$shared) { JournalShareSheet(url:$0.url) }
+        .onChange(of:phase) { _,p in if p == .background { task?.cancel() } }
+        .onDisappear { task?.cancel() }
+    }
+
+    private func prepare() {
+        guard !busy else { return }
+        do {
+            let selection=try store.workSelection(stickerIDs:request.stickerIDs,pageKeys:request.pageKeys,
+                appearances:request.appearances,includeSources:includeSources)
+            error=nil
+            task=Task { @MainActor in
+                defer { task=nil }
+                let worker=Task.detached(priority:.userInitiated) {
+                    try WorkPackageBuilder.build(selection,in:FileManager.default.temporaryDirectory)
+                }
+                do {
+                    let url=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+                    if Task.isCancelled { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()); return }
+                    shared=JournalSharedFile(url:url)
+                } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
+            }
+        } catch { self.error=error.localizedDescription }
+    }
+}
+
+@MainActor
+struct WorkReceiveSheet: View {
+    @ObservedObject var store:PersonalStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var picker=false
+    @State private var task:Task<Void,Never>?
+    @State private var staged:WorkPackageCodec.Staged?
+    @State private var collectionID:UUID?
+    @State private var bookID:UUID?
+    @State private var newBookName="Received moments"
+    @State private var error:String?
+    @State private var receipt:WorkReceipt?
+    private var busy:Bool { task != nil }
+
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:18) {
+                    if let receipt {
+                        Image(systemName:"checkmark.circle").font(.system(size:46,weight:.light)).frame(maxWidth:.infinity)
+                        Text(receipt.alreadyReceived ? "Already received" : "Received").font(.title2.weight(.medium))
+                        if !receipt.alreadyReceived {
+                            Text("\(receipt.stickers) stickers · \(receipt.pages) pages")
+                            if receipt.skippedStickers>0 {
+                                Text("\(receipt.skippedStickers) existing stickers kept unchanged.").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        Button("Done") { dismiss() }.buttonStyle(.borderedProminent).tint(.black)
+                    } else if let staged {
+                        let work=staged.manifest
+                        Text("\(work.stickers.count) stickers · \(work.pages.count) pages").font(.title3.weight(.medium))
+                        Text("Import a copy without replacing your journals or existing stickers.").font(.footnote).foregroundStyle(.secondary)
+                        HStack(spacing:8) {
+                            ForEach(Array(work.stickers.prefix(4))) { item in
+                                if let data=try? Data(contentsOf:staged.directory.appendingPathComponent(item.asset),options:.mappedIfSafe),
+                                   let image=PersonalStore.previewImage(data) {
+                                    PersonalCutout(image:image,edge:.original,hasShadow:false).frame(width:56,height:56)
+                                }
+                            }
+                        }
+                        ForEach(Array(work.pages.prefix(5))) { entry in
+                            Label(entry.title ?? "Page",systemImage:"book.closed").font(.subheadline)
+                        }
+                        if !work.stickers.isEmpty {
+                            Picker("Collection",selection:$collectionID) {
+                                Text("Unfiled").tag(UUID?.none)
+                                ForEach(store.collections) { Text($0.name).tag(Optional($0.id)) }
+                            }
+                        }
+                        if !work.pages.isEmpty {
+                            Picker("Notebook",selection:$bookID) {
+                                Text("New notebook").tag(UUID?.none)
+                                ForEach(store.books) { Text($0.name).tag(Optional($0.id)) }
+                            }
+                            if bookID==nil { TextField("Notebook name",text:$newBookName).textFieldStyle(.roundedBorder) }
+                        }
+                        Button { receive(staged) } label: {
+                            Text("Receive").frame(maxWidth:.infinity,minHeight:48)
+                        }.buttonStyle(.borderedProminent).tint(.black)
+                            .accessibilityIdentifier("work-receive-confirm")
+                            .disabled(!work.pages.isEmpty && bookID==nil && newBookName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        Button("Choose another file") { clearStage(); picker=true }
+                    } else {
+                        Image(systemName:"gift").font(.system(size:48,weight:.light)).frame(maxWidth:.infinity)
+                        Text("Receive a moment").font(.title2.weight(.medium))
+                        Text("Open a Moments work file to preview and choose where to keep it.").font(.subheadline).foregroundStyle(.secondary)
+                        Button("Choose file") { picker=true }.buttonStyle(.borderedProminent).tint(.black)
+                            .accessibilityIdentifier("work-receive-file").disabled(busy)
+                    }
+                    if busy { ProgressView("Checking work…").frame(maxWidth:.infinity) }
+                    if let error { Text(error).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("work-receive-error") }
+                }.padding(24)
+            }
+            .navigationTitle("Receive work").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) {
+                    Button("Cancel") { task?.cancel(); clearStage(); dismiss() }
+                }
+            }
+        }
+        .interactiveDismissDisabled(busy)
+        .fileImporter(isPresented:$picker,allowedContentTypes:[.data]) { result in
+            switch result {
+            case .success(let url): open(url)
+            case .failure(let e): error=e.localizedDescription
+            }
+        }
+        .onChange(of:phase) { _,p in if p == .background { task?.cancel() } }
+        .onDisappear { task?.cancel(); clearStage() }
+    }
+
+    private func clearStage() { staged?.discard(); staged=nil }
+
+    private func open(_ url:URL) {
+        guard !busy else { return }
+        error=nil; receipt=nil; clearStage()
+        task=Task { @MainActor in
+            defer { task=nil }
+            let worker=Task.detached(priority:.userInitiated) {
+                let scoped=url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try WorkPackageCodec.read(url,stagingRoot:FileManager.default.temporaryDirectory)
+            }
+            do {
+                let value=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+                if Task.isCancelled { value.discard(); return }
+                staged=value
+            } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
+        }
+    }
+
+    private func receive(_ staged:WorkPackageCodec.Staged) {
+        do {
+            receipt=try store.receiveWork(staged,destination:WorkDestination(collectionID:collectionID,
+                bookID:bookID,newBookName:newBookName))
+            clearStage(); error=nil
+        } catch { self.error=error.localizedDescription }
+    }
+}

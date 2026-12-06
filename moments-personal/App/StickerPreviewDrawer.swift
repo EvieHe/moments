@@ -16,6 +16,8 @@ struct StickerPreviewModal<Options: View>: View {
     let original: UIImage?
     let loadStickerBytes: () -> Data?
     let loadOriginalBytes: () -> Data?
+    let receivedAppearance: WorkStickerAppearance?
+    let sendWork: (WorkStickerAppearance) -> Void
     let name: String?
     let created: Date
     let initialFraming: StickerSourceFraming
@@ -42,7 +44,13 @@ struct StickerPreviewModal<Options: View>: View {
     @State private var appearances: [StickerExportFormat: StickerShareStyle] = [:]
 
     private func appearance(_ choice: StickerExportFormat) -> StickerShareStyle {
-        appearances[choice] ?? (choice == .transparent ? .transparent : StickerShareStyle())
+        if let style=appearances[choice] { return style }
+        if choice == .transparent { return .transparent }
+        if let receivedAppearance {
+            return StickerShareStyle(pattern:receivedAppearance.pattern,color:receivedAppearance.color.color,
+                thickness:receivedAppearance.thickness,gap:receivedAppearance.gap)
+        }
+        return StickerShareStyle()
     }
     private func appearanceBinding<T>(_ key: WritableKeyPath<StickerShareStyle, T>) -> Binding<T> {
         let choice = currentFormat
@@ -224,6 +232,14 @@ struct StickerPreviewModal<Options: View>: View {
             if currentFormat != .transparent { toolButton(.size, icon: "arrow.up.left.and.arrow.down.right") }
             toolButton(.outline, icon: "scribble")
             if currentFormat != .transparent { toolButton(.background, icon: "paintpalette") }
+            Button {
+                let style=appearance(currentFormat)
+                sendWork(WorkStickerAppearance(pattern:style.pattern ?? .solid,
+                    color:JournalRGB(color:style.color) ?? JournalRGB(r:1,g:1,b:1),
+                    thickness:style.thickness,gap:style.gap))
+            } label: {
+                Image(systemName:"gift").frame(width:44,height:44).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Send work").accessibilityIdentifier("sticker-send-work")
             Button {
                 placements[currentFormat] = .initial
                 appearances.removeValue(forKey:currentFormat)

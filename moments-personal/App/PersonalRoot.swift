@@ -95,6 +95,8 @@ struct PersonalRoot: View {
     @State private var authenticationBusy = false
     @State private var privacyMessage: String?
     @State private var sharedFile: JournalSharedFile?
+    @State private var workSend: WorkSendRequest?
+    @State private var workReceive = false
     @State private var journalExportPreview: JournalExportPreview?
     @State private var layoutReview: JournalLayoutRequest?
     @State private var readingPhoto: JournalReadingPhoto?
@@ -613,7 +615,9 @@ struct PersonalRoot: View {
         AnyView(notebookPresentation)
         .sheet(isPresented: $settings) { settingsView }
         .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
-        .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview) }
+        .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
+        .sheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
+        .sheet(isPresented:$workReceive) { WorkReceiveSheet(store:store) }
         .sheet(item: $layoutReview) { request in
             JournalLayoutReview(request: request, store: store, theme: theme) { proposed in
                 try store.applyAutoLayout(proposed, source: request.source, day: request.day)
@@ -773,6 +777,7 @@ struct PersonalRoot: View {
                 tool("magnifyingglass", "Search journals") { searchText = ""; searchAnchor = nil; searchOpen = true }
                     .accessibilityIdentifier("journal-search-direct")
                 Menu {
+                    Button("Receive work") { workReceive = true }.accessibilityIdentifier("journal-receive-work")
                     Button("Settings") { settings = true }
                 } label: { MomentIcon("ellipsis", size: 21).frame(width: 44, height: 44) }
                 .accessibilityLabel("More")
@@ -1554,9 +1559,14 @@ struct PersonalRoot: View {
         let groupID = store.collections.contains { $0.id == requestedID } ? requestedID : nil
         return Menu {
             if !inTray {
+                Button("Receive work") { workReceive = true }.accessibilityIdentifier("library-receive-work")
                 Button("New collection") { collectionEditID = nil; collectionName = ""; collectionNameOpen = true }
                     .accessibilityIdentifier("library-menu-new-collection")
                 if let id = collectionID, let group = store.collections.first(where: { $0.id == id }) {
+                    Button("Send collection") {
+                        let keys=store.notebook.stickers.values.filter{$0.collectionID==id}.map(\.id).sorted()
+                        if !keys.isEmpty { workSend=WorkSendRequest(stickerIDs:keys) }
+                    }.accessibilityIdentifier("library-send-collection")
                     Button("Add stickers") { collectionAddID = id }
                     Button("Rename collection") { collectionEditID = id; collectionName = group.name; collectionNameOpen = true }
                     Button("Delete collection", role: .destructive) { collectionDeleteOpen = true }
@@ -1830,6 +1840,10 @@ struct PersonalRoot: View {
                         }
                         .accessibilityLabel("Move selected")
                         .disabled(librarySelection.isEmpty)
+                        Button { workSend=WorkSendRequest(stickerIDs:librarySelection.sorted()) } label: {
+                            MomentIcon("gift",size:21).frame(width:44,height:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("Send selected stickers")
+                            .accessibilityIdentifier("library-send-selected").disabled(librarySelection.isEmpty)
                         Button(role: .destructive) { batchRemove = true } label: {
                             MomentIcon("trash", size: 21).frame(width: 44, height: 44)
                         }
@@ -1991,6 +2005,8 @@ struct PersonalRoot: View {
                                 .accessibilityIdentifier("journal-share-direct")
                             Menu {
                                 Button("Auto layout") { store.beginHistory(); editing = true; requestAutoLayout(day) }
+                                Button("Send work") { workSend=WorkSendRequest(pageKeys:[day]) }
+                                    .accessibilityIdentifier("journal-send-work")
                                 Button("Export PDF") { exportJournal(day, pdf: true) }
                                 Button("Delete journal", role: .destructive) { deleteDay = day }
                             } label: { MomentIcon("ellipsis", size: 20).frame(width: 44, height: 44) }
@@ -2178,7 +2194,7 @@ struct PersonalRoot: View {
                 images[key] = image
             }
             let image = try JournalExport.render(day: day, page: page, theme: theme, images: images, pageTitle: PageRef.isCustom(day) ? store.pageLabel(day) : nil)
-            journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image: image, pdf: pdf)
+            journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image: image, pdf: pdf, workPageKey:day)
         }
     }
 
@@ -3971,6 +3987,11 @@ struct PersonalRoot: View {
             original: sticker.sourcePhoto.flatMap { store.image($0) },
             loadStickerBytes: { store.bytes(sticker.id) },
             loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
+            receivedAppearance:current.receivedAppearance,
+            sendWork: { appearance in
+                detail=nil; libraryOptionsEpoch=UUID()
+                workSend=WorkSendRequest(stickerIDs:[sticker.id],appearances:[sticker.id:appearance])
+            },
             name: current.name,
             created: sticker.created,
             initialFraming: current.sourceFraming ?? .initial,

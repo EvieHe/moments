@@ -159,11 +159,14 @@ struct JournalExportPreview: Identifiable {
     let day: String
     let image: UIImage
     let pdf: Bool
+    var workPageKey: String? = nil
 }
 
 @MainActor
 struct JournalExportPreviewSheet: View {
     let preview: JournalExportPreview
+    var workStore: PersonalStore? = nil
+    @State private var sendWorkOpen = false
     @Environment(\.dismiss) private var dismiss
     @State private var formatPDF = false
     @State private var splitImages = false
@@ -227,6 +230,12 @@ struct JournalExportPreviewSheet: View {
             }
             if let error { Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal) }
             if let savedMessage { Text(savedMessage).font(.footnote).foregroundStyle(.secondary) }
+            if workStore != nil && preview.workPageKey != nil {
+                Button { sendWorkOpen=true } label: {
+                    Label("Send work",systemImage:"gift").font(.subheadline.weight(.medium))
+                        .frame(minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("journal-preview-send-work")
+            }
             HStack(spacing: 10) {
                 if !formatPDF {
                     Button(saving ? MomentL10n.text("Saving…") : MomentL10n.text("Save image")) {
@@ -261,6 +270,11 @@ struct JournalExportPreviewSheet: View {
         .background(ivory.ignoresSafeArea())
         .onAppear { formatPDF = preview.pdf }
         .sheet(item: $shared) { JournalShareSheet(url: $0.url, additionalURLs: $0.additionalURLs) }
+        .sheet(isPresented:$sendWorkOpen) {
+            if let store=workStore,let key=preview.workPageKey {
+                WorkSendSheet(store:store,request:WorkSendRequest(pageKeys:[key]))
+            }
+        }
     }
 
     private func saveImages() {
