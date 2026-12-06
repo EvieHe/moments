@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 struct MomentsPersonalApp: App {
     @StateObject private var store: PersonalStore
+    @AppStorage(MomentL10n.preference) private var language = "en"
 
     init() {
         let files = FileManager.default
@@ -32,6 +33,7 @@ struct MomentsPersonalApp: App {
     var body: some Scene {
         WindowGroup {
             PersonalRoot(store: store)
+                .environment(\.locale, MomentL10n.locale)
                 .preferredColorScheme(.light)
         }
     }

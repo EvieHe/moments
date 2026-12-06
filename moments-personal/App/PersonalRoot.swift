@@ -55,6 +55,7 @@ struct PersonalRoot: View {
     @StateObject private var targetListScroll = PaperBoardScroll()
     @GestureState private var paperMagnification: CGFloat = 1
     @State private var paperPinchAnchor: LayerPoint?
+    @State private var paperPinchVisualAnchor: UnitPoint = .center
     @State private var boardFitting = false
     @GestureState private var objectGestureActive = false
     @GestureState private var objectHandleActive = false
@@ -163,6 +164,7 @@ struct PersonalRoot: View {
     @State private var transferMoving = false
     @State private var detail: PersonalSticker?
     @State private var settings = false
+    @AppStorage(MomentL10n.preference) private var language = "en"
     @State private var confirmingSource = false
     @State private var gallery = false
     @State private var picker: [PhotosPickerItem] = []
@@ -265,7 +267,7 @@ struct PersonalRoot: View {
             if let sticker = detail {
                 AnyView(stickerDetail(sticker))
                     .id(sticker.id)
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .zIndex(1)
             }
         }
@@ -273,7 +275,7 @@ struct PersonalRoot: View {
         .sheet(isPresented: $bookCreation, onDismiss: {
             guard let key = pendingCreatedBookPage else { return }
             pendingCreatedBookPage = nil
-            guard store.canOpen(key) else { show("This page is unavailable."); return }
+            guard store.canOpen(key) else { show(MomentL10n.text("This page is unavailable.")); return }
             enterBook(store.bookRef(key))
             currentCover = key
             open(key)
@@ -287,7 +289,7 @@ struct PersonalRoot: View {
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
             authenticationBusy = false
-            privacyMessage = "Device authentication is unavailable. Set up a device passcode in Settings."
+            privacyMessage = MomentL10n.text("Device authentication is unavailable. Set up a device passcode in Settings.")
             return
         }
         Task { @MainActor in
@@ -297,7 +299,7 @@ struct PersonalRoot: View {
                 guard success, scenePhase != .background else { return }
                 unlocked = true
                 if let enable { privacyEnabled = enable }
-            } catch { privacyMessage = "Authentication was not completed. Try again." }
+            } catch { privacyMessage = MomentL10n.text("Authentication was not completed. Try again.") }
         }
     }
 
@@ -674,11 +676,11 @@ struct PersonalRoot: View {
         auxiliaryPresentation
         .fileExporter(isPresented: $exporting, document: backupFile, contentType: .json,
                       defaultFilename: "Moments-backup") { result in
-            if case .failure = result { show("Could not export the backup.") }
+            if case .failure = result { show(MomentL10n.text("Could not export the backup.")) }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .data]) { result in
             if case .success(let url) = result { confirmRestore = url }
-            if case .failure = result { show("Could not open this file.") }
+            if case .failure = result { show(MomentL10n.text("Could not open this file.")) }
         }
     }
 
@@ -705,7 +707,7 @@ struct PersonalRoot: View {
                             currentCover = bookKeys.isEmpty ? nil : bookKeys[min(previousIndex, bookKeys.count - 1)]
                         }
                         deleteDay = nil
-                        show("Journal deleted. Restore in Settings → Recently deleted.")
+                        show(MomentL10n.text("Journal deleted. Restore in Settings → Recently deleted."))
                     }
                 }
             } message: { _ in
@@ -747,14 +749,21 @@ struct PersonalRoot: View {
 
     private var browseHeader: some View {
         HStack(spacing: 6) {
-            Text(tab == .time ? "Journal" : "Stickers")
+            Text(MomentL10n.text(tab.rawValue))
                 .font(.system(size: 29, weight: .semibold)).foregroundStyle(browseInk)
             Spacer(minLength: 0)
             if tab == .library {
+                tool("magnifyingglass", "Search stickers") {
+                    librarySearchVisible = true; librarySearchFocused = true
+                }.accessibilityIdentifier("library-search-direct")
                 libraryOptions(includeSettings: true)
             } else {
                 tool("magnifyingglass", "Search journals") { searchText = ""; searchAnchor = nil; searchOpen = true }
-                tool("slider.horizontal.3", "Settings") { settings = true }
+                    .accessibilityIdentifier("journal-search-direct")
+                Menu {
+                    Button("Settings") { settings = true }
+                } label: { MomentIcon("ellipsis", size: 21).frame(width: 44, height: 44) }
+                .accessibilityLabel("More")
             }
         }
         .foregroundStyle(browseInk).padding(.horizontal, 18).padding(.top, 4)
@@ -794,7 +803,7 @@ struct PersonalRoot: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(item.rawValue)
+        .accessibilityLabel(MomentL10n.text(item.rawValue))
         .accessibilityAddTraits(tab == item ? .isSelected : [])
         .accessibilityIdentifier("tab-\(item.rawValue)")
     }
@@ -818,7 +827,7 @@ struct PersonalRoot: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(browseInk)
             if let date = PersonalDay.date(day) {
-                Text(date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "en_US"))))
+                Text(date.formatted(.dateTime.weekday(.abbreviated).locale(MomentL10n.locale)))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(browseInk.opacity(0.6))
             } else if PageRef.isCustom(day) {
@@ -852,9 +861,9 @@ struct PersonalRoot: View {
                                 monthJump = true
                             } label: {
                                 VStack(spacing: 4) {
-                                    Text(displayedMonth.formatted(.dateTime.month(.wide).locale(Locale(identifier: "en_US"))))
+                                    Text(displayedMonth.formatted(.dateTime.month(.wide).locale(MomentL10n.locale)))
                                         .font(.system(size: target ? 20 : 30, weight: .semibold))
-                                    Text(displayedMonth.formatted(.dateTime.year().locale(Locale(identifier: "en_US"))))
+                                    Text(displayedMonth.formatted(.dateTime.year().locale(MomentL10n.locale)))
                                         .font(.subheadline).foregroundStyle(.secondary)
                                 }.foregroundStyle(browseInk)
                             }
@@ -925,10 +934,10 @@ struct PersonalRoot: View {
                 monthJump = true
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text(date.formatted(.dateTime.month(.wide).locale(Locale(identifier: "en_US"))))
+                    Text(date.formatted(.dateTime.month(.wide).locale(MomentL10n.locale)))
                         .font(.system(size: 30, weight: .semibold))
                         .tracking(-0.8)
-                    Text(date.formatted(.dateTime.year().locale(Locale(identifier: "en_US"))))
+                    Text(date.formatted(.dateTime.year().locale(MomentL10n.locale)))
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(browseInk.opacity(0.62))
                 }
@@ -940,7 +949,7 @@ struct PersonalRoot: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Go to month")
-            .accessibilityValue(date.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "en_US"))))
+            .accessibilityValue(date.formatted(.dateTime.month(.wide).year().locale(MomentL10n.locale)))
             .accessibilityAction(named: Text("Previous month")) { shiftMonth(-1, target: false) }
             .accessibilityAction(named: Text("Next month")) { shiftMonth(1, target: false) }
             Spacer(minLength: 0)
@@ -1016,7 +1025,7 @@ struct PersonalRoot: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(store.bookName(ref)).font(.system(size: 17, weight: .semibold)).lineLimit(2)
-                    Text("\(keys.count) " + (keys.count == 1 ? "page" : "pages"))
+                    Text(MomentL10n.format(keys.count == 1 ? "%lld page" : "%lld pages", Int64(keys.count)))
                         .font(.system(size: 12, weight: .medium)).foregroundStyle(browseInk.opacity(0.58))
                 }.foregroundStyle(browseInk).frame(maxWidth: .infinity, alignment: .leading)
                 if !art.isEmpty {
@@ -1031,7 +1040,7 @@ struct PersonalRoot: View {
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityIdentifier("notebook-" + ref.id)
-            .accessibilityLabel(store.bookName(ref) + ", \(keys.count) pages")
+            .accessibilityLabel(MomentL10n.format("%@, %lld pages", store.bookName(ref), Int64(keys.count)))
     }
 
     private func notebookArt(_ keys: [String]) -> [PersonalLayer] {
@@ -1252,7 +1261,7 @@ struct PersonalRoot: View {
             HStack {
                 Menu {
                     ForEach(1...4, id: \.self) { count in
-                        Button(count == 1 ? "Single page" : "\(count) columns") {
+                        Button(count == 1 ? MomentL10n.text("Single page") : MomentL10n.format("%lld columns", Int64(count))) {
                             changeBookDensity(count)
                         }
                     }
@@ -1260,7 +1269,7 @@ struct PersonalRoot: View {
                     .accessibilityLabel("Page layout")
                 Spacer()
                 Button { bookJump = true } label: {
-                    Text(bookKeys.isEmpty ? "0 pages" : "\((currentCover.flatMap { bookKeys.firstIndex(of: $0) } ?? 0)+1) / \(bookKeys.count)")
+                    Text(bookKeys.isEmpty ? MomentL10n.text("0 pages") : "\((currentCover.flatMap { bookKeys.firstIndex(of: $0) } ?? 0)+1) / \(bookKeys.count)")
                         .font(.system(size: 14, weight: .medium)).monospacedDigit().frame(minHeight: 44)
                 }.buttonStyle(.plain).disabled(bookKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
                 Spacer()
@@ -1318,8 +1327,9 @@ struct PersonalRoot: View {
                                     journalCover(key, size: size).contextMenu { pageActions(key) }.id(key)
                                         .background { notebookFrame(key) }
                                 }
-                            }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 8)
-                        }.scrollTargetBehavior(.viewAligned)
+                            }.scrollTargetLayout().padding(.vertical, 8)
+                        }.contentMargins(.horizontal, 20, for: .scrollContent)
+                            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
                             .scrollPosition(id: bookScrollBinding(density), anchor: .center)
                             .scrollIndicators(.hidden).personalRegion(.coverViewport)
                     } else {
@@ -1359,11 +1369,25 @@ struct PersonalRoot: View {
                     }
                     await Task.yield()
                     guard !Task.isCancelled, bookFocusRequest == request else { return }
-                    bookFocusRequest = nil
+                    if let frame = notebookThumbnailFrames[request.key],
+                       density != 1 || abs(frame.midX - geometry.size.width / 2) <= 2 {
+                        bookFocusRequest = nil
+                    }
                 }
                 .coordinateSpace(name: "notebookViewport")
-                .onPreferenceChange(NotebookThumbnailFrames.self) { notebookThumbnailFrames = $0 }
+                .onPreferenceChange(NotebookThumbnailFrames.self) { frames in
+                    notebookThumbnailFrames = frames
+                    guard let request = bookFocusRequest, request.density == density,
+                          let frame = frames[request.key] else { return }
+                    if density != 1 || abs(frame.midX - geometry.size.width / 2) <= 2 {
+                        bookFocusRequest = nil
+                    }
+                }
                 .scaleEffect(reduceMotion ? 1 : bookPinchFeedback.scale, anchor: bookPinchFeedback.anchor)
+                .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in
+                    // User navigation always takes precedence over initial focus.
+                    if bookFocusRequest != nil { bookFocusRequest = nil }
+                })
                 .simultaneousGesture(MagnifyGesture()
                     .updating($bookPinchFeedback) { value, state, transaction in
                         transaction.animation = nil
@@ -1498,10 +1522,11 @@ struct PersonalRoot: View {
                 }
                 Divider()
             }
-            Button {
-                if inTray { traySearchVisible = true; traySearchFocused = true }
-                else { librarySearchVisible = true; librarySearchFocused = true }
-            } label: { Label("Search stickers", systemImage: "magnifyingglass") }
+            if inTray {
+                Button {
+                    traySearchVisible = true; traySearchFocused = true
+                } label: { Label("Search stickers", systemImage: "magnifyingglass") }
+            }
             Button {
                 if inTray { trayRecentOnly = false; trayAnchor = nil }
                 else { recentOnly = false; libraryAnchor = nil }
@@ -1734,7 +1759,7 @@ struct PersonalRoot: View {
                                     perform {
                                         try store.assignCollection(librarySelection, to: nil)
                                         librarySelection.removeAll(); selectingLibrary = false
-                                        show("Moved out of collection.")
+                                        show(MomentL10n.text("Moved out of collection."))
                                     }
                                 }
                             } else {
@@ -1742,7 +1767,7 @@ struct PersonalRoot: View {
                                     perform {
                                         try store.assignCollection(librarySelection, to: nil)
                                         librarySelection.removeAll(); selectingLibrary = false
-                                        show("Stickers unfiled.")
+                                        show(MomentL10n.text("Stickers unfiled."))
                                     }
                                 }
                             }
@@ -1776,7 +1801,7 @@ struct PersonalRoot: View {
                             perform {
                                 try store.removeStickers(librarySelection)
                                 librarySelection.removeAll(); selectingLibrary = false
-                                show("Stickers removed from library.")
+                                show(MomentL10n.text("Stickers removed from library."))
                             }
                         }
                     } message: { Text("Existing placements stay in your journals.") }
@@ -1788,7 +1813,7 @@ struct PersonalRoot: View {
                             let inserted = try store.reuseBatch(items.map(\.id).filter { librarySelection.contains($0) }, day: day)
                             librarySelection.removeAll(); selectingLibrary = false; palette = false
                             selection = inserted.last?.id
-                            show("Stickers added.", undo: { try store.replaceLayers(previous, day: day) })
+                            show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })
                         }
                     }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty)
                 }
@@ -1893,7 +1918,7 @@ struct PersonalRoot: View {
             Group {
             if activePaper {
             bar(capture.held != nil && !capture.selectingPlacement
-                ? "↑ Other pages" : store.pageLabel(day),
+                ? MomentL10n.text("↑ Other pages") : store.pageLabel(day),
                 emphasize: capture.held != nil && !capture.selectingPlacement, back: {
                 if capture.held != nil { capture.cancel() }
                 else { leavePaper(day) }
@@ -1903,11 +1928,11 @@ struct PersonalRoot: View {
                         HStack(spacing: 0) {
                             tool("arrow.uturn.backward", "Undo edit") {
                                 guard finishInline(day) else { return }
-                                perform { try store.undoEdit(); selection = nil; show("Undone.") }
+                                perform { try store.undoEdit(); selection = nil; show(MomentL10n.text("Undone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
                             tool("arrow.uturn.forward", "Redo edit") {
                                 guard finishInline(day) else { return }
-                                perform { try store.redoEdit(); selection = nil; show("Redone.") }
+                                perform { try store.redoEdit(); selection = nil; show(MomentL10n.text("Redone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
                             Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
                                 .frame(minHeight: 44).accessibilityIdentifier("journal-done")
@@ -1941,8 +1966,9 @@ struct PersonalRoot: View {
                     let extentItems = page.items.map { item in
                         editorSession.cropOriginal?.id == item.id ? (editorSession.cropOriginal ?? item) : item
                     }
-                    let extent = PaperBoardGeometry.extent(extentItems, reserve: paperViewDay == day ? boardReserve : nil)
-                    let board = PaperBoardGeometry(extent: extent, unit: width / 340 * displayedPaperZoom)
+                    let extent = PaperBoardGeometry.extent(extentItems, reserve: editing && paperViewDay == day ? boardReserve : nil)
+                    let basisWidth = editing ? PaperBoardGeometry.basis : max(1, extent.width)
+                    let board = PaperBoardGeometry(extent: extent, unit: width / basisWidth * paperZoom)
                     paperContent(day, page: page, board: board, baseWidth: width)
                         .onAppear { boardViewport = geometry.size }
                         .onChange(of: geometry.size) { _, value in boardViewport = value }
@@ -2050,7 +2076,14 @@ struct PersonalRoot: View {
             if editorSession.editorInspector != .layers || next == nil { editorSession.editorInspector = nil }
         }
         .onChange(of: editing) { _, active in
-            if !active { editorSession.reset() }
+            if !active {
+                editorSession.reset()
+                boardFitting = true
+                boardScroll.cancelRebase()
+                boardReserve = nil
+                paperZoom = 1
+                fitRequest = UUID()
+            }
         }
         .offset(x: reduceMotion ? 0 : edgeBackProgress)
         .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .named("personalCapture"))
@@ -2108,10 +2141,11 @@ struct PersonalRoot: View {
         boardFitting = true
         boardScroll.cancelRebase()
         paperPinchAnchor = nil
-        let extent = PaperBoardGeometry.fitted(store.displayPage(day).items)
-        paperViewDay = day; boardReserve = extent
-        paperZoom = PaperBoardGeometry.fitZoom(extent: extent, viewport: boardViewport,
+        let extent = editing ? PaperBoardGeometry.fitted(store.displayPage(day).items) : PaperBoardGeometry.extent(store.displayPage(day).items)
+        paperViewDay = day; boardReserve = editing ? extent : nil
+        let fitted = PaperBoardGeometry.fitZoom(extent: extent, viewport: boardViewport,
                                                 baseWidth: max(100, boardViewport.width - 50))
+        paperZoom = editing ? fitted : min(4, max(0.00001, fitted * extent.width / PaperBoardGeometry.basis))
         fitRequest = UUID()
     }
 
@@ -2132,9 +2166,7 @@ struct PersonalRoot: View {
 
     private func paperContent(_ day: String, page: PersonalPage, board: PaperBoardGeometry, baseWidth: CGFloat) -> some View {
         ScrollView([.vertical, .horizontal]) {
-            VStack(alignment: .leading, spacing: 12) {
-                JournalPaperHeader(day: day, theme: theme, finish: paperPreview ?? page.finish,
-                                   blank: editing && !page.hasContent, pageTitle: PageRef.isCustom(day) ? store.pageLabel(day) : nil)
+            VStack(alignment: .center, spacing: 12) {
                 if capture.selectingPlacement {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
                 }
@@ -2145,7 +2177,7 @@ struct PersonalRoot: View {
                         .accessibilityHidden(true)
                 }
             }
-            .frame(width: max(baseWidth, board.size.width), alignment: .leading)
+            .frame(width: max(baseWidth, board.size.width), alignment: .center)
             .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
             .id("board-top")
             .background {
@@ -2186,13 +2218,18 @@ struct PersonalRoot: View {
                         .onChanged { value in
                             guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, editorSession.cropOriginal == nil else { return }
                             if paperPinchAnchor == nil {
+                                paperPinchVisualAnchor = value.startAnchor
                                 paperPinchAnchor = board.logical(CGPoint(x: value.startAnchor.x * board.size.width,
                                                                           y: value.startAnchor.y * board.size.height))
                             }
                         }
                         .onEnded { value in
                             guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, editorSession.cropOriginal == nil else { return }
-                            paperZoom = min(4, max(0.00001, paperZoom * value.magnification))
+                            var transaction = Transaction(animation: nil)
+                            transaction.disablesAnimations = true
+                            withTransaction(transaction) {
+                                paperZoom = min(4, max(0.00001, paperZoom * value.magnification))
+                            }
                             Task { @MainActor in await Task.yield(); paperPinchAnchor = nil }
                         })
                     .onChange(of: paperMagnification) { old, new in
@@ -2264,6 +2301,7 @@ struct PersonalRoot: View {
         }
         .frame(width: board.size.width, height: board.size.height)
         .personalBoard(day, board: board)
+        .scaleEffect(displayedPaperZoom / max(0.00001, paperZoom), anchor: paperPinchVisualAnchor)
     }
 
     private func emptyNote() -> PersonalLayer {
@@ -2763,7 +2801,7 @@ struct PersonalRoot: View {
         do {
             let next = revised.isText && revised.at == previous.at && revised.scale == previous.scale && revised.angle == previous.angle ? previous.anchoredLayout(revised) : revised
             try store.update(next, day: day)
-            show("Updated.", undo: { try store.update(previous, day: day) })
+            show(MomentL10n.text("Updated."), undo: { try store.update(previous, day: day) })
             return true
         } catch {
             show(error.localizedDescription)
@@ -2796,7 +2834,7 @@ struct PersonalRoot: View {
                                         } label: {
                                             VStack(spacing:4) {
                                                 JournalDecorationArt(value:value,unit:0.38).frame(width:44,height:38)
-                                                Text(kind.rawValue).font(.caption2)
+                                                Text(MomentL10n.text(kind.rawValue)).font(.caption2)
                                             }.frame(width:58).frame(minHeight:44)
                                         }.buttonStyle(.plain).accessibilityIdentifier("decor-add-"+kind.rawValue)
                                     }
@@ -2813,7 +2851,7 @@ struct PersonalRoot: View {
                                         VStack(spacing: 3) {
                                             PersonalPaper(theme: theme, finish: finish)
                                                 .frame(height: 35).clipShape(RoundedRectangle(cornerRadius: 7))
-                                            Text(finish.rawValue).font(.system(size: 10)).lineLimit(1)
+                                            Text(MomentL10n.text(finish.rawValue)).font(.system(size: 10)).lineLimit(1)
                                         }.frame(maxWidth: .infinity, minHeight: 44)
                                     }.buttonStyle(.plain)
                                     .accessibilityIdentifier("paper-" + finish.rawValue)
@@ -3004,7 +3042,7 @@ struct PersonalRoot: View {
                                     next.crop = PhotoCrop(x:target.minX,y:target.minY,width:target.width,height:target.height)
                                     editorSession.cropDraft = next
                                     editorSession.cropDisplayWindow = EditorV3Geometry.cropDisplayWindow(next.normalizedCrop,sourceAspect:next.photoAspect ?? 1)
-                                } else { show("This ratio is unavailable for the original photo.") }
+                                } else { show(MomentL10n.text("This ratio is unavailable for the original photo.")) }
                             }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                         }
                     }
@@ -3236,7 +3274,7 @@ struct PersonalRoot: View {
             perform {
                 let copy = try store.duplicateLayer(layer, day: day)
                 selection = copy.id
-                show("Duplicated.", undo: { try store.remove(copy.id, day: day) })
+                show(MomentL10n.text("Duplicated."), undo: { try store.remove(copy.id, day: day) })
             }
         }
     }
@@ -3287,7 +3325,7 @@ struct PersonalRoot: View {
             let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
             perform {
                 try store.remove(layer.id, day: day); selection = nil; editorSession.editorInspector = nil
-                show("Removed.", undo: { try store.restoreRemovedLayer(layer, day: day, index: index) })
+                show(MomentL10n.text("Removed."), undo: { try store.restoreRemovedLayer(layer, day: day, index: index) })
             }
         }
     }
@@ -3372,7 +3410,7 @@ struct PersonalRoot: View {
                     perform {
                         try store.remove(layer.id, day: day)
                         selection = nil
-                        show("Removed.", undo: {
+                        show(MomentL10n.text("Removed."), undo: {
                             try store.restoreRemovedLayer(layer, day: day, index: index)
                         })
                     }
@@ -3382,7 +3420,7 @@ struct PersonalRoot: View {
                         perform {
                             let copy = try store.duplicateLayer(layer, day: day)
                             selection = copy.id
-                            show("Duplicated.", undo: { try store.remove(copy.id, day: day) })
+                            show(MomentL10n.text("Duplicated."), undo: { try store.remove(copy.id, day: day) })
                         }
                     }
                     Section("Arrange") {
@@ -3394,7 +3432,7 @@ struct PersonalRoot: View {
                             Button {
                                 perform {
                                     try store.arrangeLayer(layer.id, day: day, offset: action.2)
-                                    show("Order updated.", undo: { try store.replaceItems(page.items, day: day) })
+                                    show(MomentL10n.text("Order updated."), undo: { try store.replaceItems(page.items, day: day) })
                                 }
                             } label: { Label(action.0, systemImage: action.1) }
                             .disabled(action.2 > 0 ? index == page.items.count - 1 : index == 0)
@@ -3482,12 +3520,12 @@ struct PersonalRoot: View {
     }
 
     private func tool(_ image: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { MomentIcon(image, size: 20).frame(width: 44, height: 44) }.accessibilityLabel(label)
+        Button(action: action) { MomentIcon(image, size: 20).frame(width: 44, height: 44) }.accessibilityLabel(MomentL10n.text(label))
     }
 
     private var photo: some View {
         VStack(spacing: 8) {
-            bar("Photo", backLabel: "Back to journal", backID: "photo-back", back: { capture.closePhoto() }) {
+            bar(MomentL10n.text("Photo"), backLabel: "Back to journal", backID: "photo-back", back: { capture.closePhoto() }) {
                 Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
             if let source = capture.source {
@@ -3530,7 +3568,7 @@ struct PersonalRoot: View {
                 .disabled(capture.matching || capture.subjectOptions.isEmpty)
                 .opacity(capture.matching || capture.subjectOptions.isEmpty ? 0.42 : 1)
                 .accessibilityIdentifier("photo-choose-subject")
-                photoDockButton(capture.detectedSubjectCount > 0 ? "Add all · \(capture.detectedSubjectCount)" : "Add all",
+                photoDockButton(capture.detectedSubjectCount > 0 ? MomentL10n.format("Add all · %lld", Int64(capture.detectedSubjectCount)) : MomentL10n.text("Add all"),
                                 icon: "square.stack", label: "Add all stickers", primary: true) {
                     guard let source = capture.source, let day = capture.origin else { return }
                     startBatch(day: day, sourceID: source.id, count: 1) { _ in source.data }
@@ -3546,8 +3584,8 @@ struct PersonalRoot: View {
                         if let item = added.last {
                             selection = item.id
                             revealPaperEnd = UUID()
-                            show("Original photo saved.")
-                        } else { show("Photo already in this journal.") }
+                            show(MomentL10n.text("Original photo saved."))
+                        } else { show(MomentL10n.text("Photo already in this journal.")) }
                     }
                 }
                 .accessibilityIdentifier("photo-keep")
@@ -3616,7 +3654,7 @@ struct PersonalRoot: View {
         batchImportMessage = nil
         batchCompleted = 0
         batchTotal = count
-        batchProgress = "Finding subjects…"
+        batchProgress = MomentL10n.text("Finding subjects…")
         batchTask = Task { @MainActor in
             let workspace = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsBatch-" + UUID().uuidString, isDirectory: true)
             defer {
@@ -3628,7 +3666,7 @@ struct PersonalRoot: View {
                 var sources: [JournalBatchSource] = []
                 for index in 0..<count {
                     try Task.checkCancellation()
-                    batchProgress = "Photo \(index + 1) of \(count)"
+                    batchProgress = MomentL10n.format("Photo %lld of %lld", Int64(index + 1), Int64(count))
                     let data = try await load(index)
                     try Task.checkCancellation()
                     if let source = try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)")) {
@@ -3641,7 +3679,7 @@ struct PersonalRoot: View {
                     guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
                 } else { guard capture.route == .paper(day) else { return } }
                 guard !sources.isEmpty else { reportBatchMessage("No separate subjects found."); return }
-                batchProgress = "Adding stickers…"
+                batchProgress = MomentL10n.text("Adding stickers…")
                 store.beginHistory()
                 let result = try await store.placeExtractedBatch(sources, day: day, workspace: workspace)
                 if sourceID != nil { capture.closePhoto() }
@@ -3655,7 +3693,7 @@ struct PersonalRoot: View {
                     editorSession.inspectorReveal = UUID()
                 }
                 let skipped = count - sources.count
-                show("Added \(result.layers.count) · \(result.collected) new" + (skipped > 0 ? " · \(skipped) without subjects" : ""))
+                show(MomentL10n.format("Added %lld · %lld new", Int64(result.layers.count), Int64(result.collected)) + (skipped > 0 ? " · " + MomentL10n.format("%lld without subjects", Int64(skipped)) : ""))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch is CancellationError {
                 reportBatchMessage("Import cancelled.")
@@ -3714,7 +3752,7 @@ struct PersonalRoot: View {
               store.displayPage(sourceDay).photos.contains(key) else { return }
         guard let data = store.bytes(key), data.count <= 40_000_000,
               let image = PersonalStore.previewImage(data) else {
-            show("Could not open this photo.")
+            show(MomentL10n.text("Could not open this photo."))
             return
         }
         photoBrowseKey = key
@@ -3750,7 +3788,7 @@ struct PersonalRoot: View {
         HStack(spacing: 10) {
             tool("chevron.left", backLabel, action: back).accessibilityIdentifier(backID)
             Spacer(minLength: 0)
-            Text(text).font(.callout.weight(.semibold))
+            Text(text).font(.callout.weight(.semibold)).lineLimit(1)
                 .padding(.horizontal, emphasize ? 14 : 0)
                 .padding(.vertical, emphasize ? 8 : 0)
                 .background(emphasize ? browseTile : Color.clear, in: Capsule())
@@ -4016,7 +4054,7 @@ struct PersonalRoot: View {
                                             .strokeBorder(browseInk.opacity(0.07), lineWidth: 0.5)
                                             .allowsHitTesting(false)
                                     }
-                                Text(finish.rawValue)
+                                Text(MomentL10n.text(finish.rawValue))
                                 Spacer()
                                 if (paperPreview ?? store.displayPage(day).finish) == finish { MomentIcon("checkmark", size: 18) }
                             }
@@ -4111,10 +4149,10 @@ struct PersonalRoot: View {
                                 // Both pages are covered by the same existing
                                 // history snapshot, not two independent writes.
                                 if store.historyActive && store.canUndoEdit {
-                                    show(moving ? "Moved to \(store.pageLabel(target))." : "Copied to \(store.pageLabel(target)).",
+                                    show(moving ? MomentL10n.format("Moved to %@.", store.pageLabel(target)) : MomentL10n.format("Copied to %@.", store.pageLabel(target)),
                                          undo: { try store.undoEdit() })
                                 } else {
-                                    show(moving ? "Moved to \(store.pageLabel(target))." : "Copied to \(store.pageLabel(target)).")
+                                    show(moving ? MomentL10n.format("Moved to %@.", store.pageLabel(target)) : MomentL10n.format("Copied to %@.", store.pageLabel(target)))
                                 }
                             }
                         }.disabled({ if case .paper(let day) = capture.route { return day == (transferBookPage ?? PersonalDay.key(transferDate)) }; return true }())
@@ -4126,6 +4164,14 @@ struct PersonalRoot: View {
     private var settingsView: some View {
         NavigationStack {
             Form {
+                Section("Language") {
+                    Picker("Language", selection: $language) {
+                        Text("English").tag("en")
+                        Text("Chinese (preview)").tag("zh-Hans")
+                        Text("System").tag("system")
+                    }
+                    .accessibilityIdentifier("app-language")
+                }
                 Section("Appearance") {
                     Picker("Theme", selection: Binding(
                         get: { store.notebook.theme },
@@ -4162,7 +4208,7 @@ struct PersonalRoot: View {
                             Button("Clean", role: .destructive) {
                                 do {
                                     let freed = try store.cleanUnusedMedia()
-                                    storageMessage = "Freed \(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file))."
+                                    storageMessage = MomentL10n.format("Freed %@.", ByteCountFormatter.string(fromByteCount: freed, countStyle: .file))
                                 } catch { storageMessage = error.localizedDescription }
                             }
                         } message: { Text("Photos, stickers, saved journals and recently deleted pages remain intact.") }
@@ -4184,7 +4230,7 @@ struct PersonalRoot: View {
                                     restoreDeletedDate = PersonalDay.date(day) ?? .now
                                     restoreDeletedDay = day
                                 } else {
-                                    do { try store.restorePage(day); recoveryMessage = "Journal restored." }
+                                    do { try store.restorePage(day); recoveryMessage = MomentL10n.text("Journal restored.") }
                                     catch { recoveryMessage = error.localizedDescription }
                                 }
                             }
@@ -4234,7 +4280,7 @@ struct PersonalRoot: View {
                     do {
                         try store.permanentlyDeletePage(day)
                         permanentlyDeleteDay = nil
-                        recoveryMessage = "Journal permanently deleted."
+                        recoveryMessage = MomentL10n.text("Journal permanently deleted.")
                     }
                     catch { recoveryMessage = error.localizedDescription }
                 }
@@ -4276,7 +4322,7 @@ struct PersonalRoot: View {
                         do {
                             try store.restorePage(day, to: target)
                             restoreDeletedDay = nil
-                            recoveryMessage = "Journal restored to " + PersonalDay.label(target) + "."
+                            recoveryMessage = MomentL10n.text("Journal restored to ") + PersonalDay.label(target) + "."
                         } catch { recoveryMessage = error.localizedDescription }
                     }
                     .disabled(occupied)
@@ -4296,9 +4342,9 @@ struct PersonalRoot: View {
                         do {
                             if store.historyActive && store.canUndoEdit { try store.undoEdit(); selection = nil }
                             else { try undoAction() }
-                            show("Undone.")
+                            show(MomentL10n.text("Undone."))
                         } catch {
-                            show("Could not undo. Try again.", undo: undoAction)
+                            show(MomentL10n.text("Could not undo. Try again."), undo: undoAction)
                         }
                     }
                     .font(.caption.weight(.semibold))
@@ -4332,8 +4378,8 @@ struct PersonalRoot: View {
                             try store.discardPending()
                             self.pendingDrop = nil
                             pendingArt = nil
-                            show("Placement discarded.")
-                        } catch { show("Could not discard. Try again.") }
+                            show(MomentL10n.text("Placement discarded."))
+                        } catch { show(MomentL10n.text("Could not discard. Try again.")) }
                     }
                     Button("Retry", action: pendingDrop)
                         .buttonStyle(.borderedProminent)
@@ -4386,7 +4432,7 @@ struct PersonalRoot: View {
     }
 
     private func open(_ day: String, edit: Bool = true) {
-        guard store.canOpen(day) else { show("This page is unavailable."); return }
+        guard store.canOpen(day) else { show(MomentL10n.text("This page is unavailable.")); return }
         if capture.route == .home && tab == .time && activeBook == nil { calendarScrollMemory.remember() }
         if !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
             activeBook = store.bookRef(day); currentCover = day
@@ -4451,20 +4497,20 @@ struct PersonalRoot: View {
                 typing = false
                 if !store.page(day).hasContent && !PageRef.isCustom(day) { capture.reset() }
             }
-            if store.page(day).hasContent { show("Journal saved.") }
+            if store.page(day).hasContent { show(MomentL10n.text("Journal saved.")) }
         }
     }
 
     private func takePhoto() {
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-            show("Camera unavailable. Choose a photo from your library.")
+            show(MomentL10n.text("Camera unavailable. Choose a photo from your library."))
             gallery = true
             return
         }
         Task { @MainActor in
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
             if allowed { camera = true }
-            else { show("Camera access is off. Choose a photo instead."); gallery = true }
+            else { show(MomentL10n.text("Camera access is off. Choose a photo instead.")); gallery = true }
         }
     }
 
@@ -4494,10 +4540,10 @@ struct PersonalRoot: View {
                     if let item = added.last {
                         selection = item.id
                         revealPaperEnd = UUID()
-                        show("Photos added.")
-                    } else { show("Photos already in this journal.") }
+                        show(MomentL10n.text("Photos added."))
+                    } else { show(MomentL10n.text("Photos already in this journal.")) }
                 }
-            } catch { show("Could not open these photos.") }
+            } catch { show(MomentL10n.text("Could not open these photos.")) }
         }
     }
 
@@ -4506,7 +4552,7 @@ struct PersonalRoot: View {
         let span = JournalTrace.begin("PhotoPreviewDecode")
         defer { JournalTrace.end(span) }
         guard data.count <= 40_000_000, let image = PersonalStore.previewImage(data) else {
-            show("Could not open this photo.")
+            show(MomentL10n.text("Could not open this photo."))
             return
         }
         store.beginHistory()
@@ -4547,7 +4593,7 @@ struct PersonalRoot: View {
             }
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        show("Placed on \(store.pageLabel(receipt.day)).", undo: {
+        show(MomentL10n.format("Placed on %@.", store.pageLabel(receipt.day)), undo: {
             try store.undo(receipt)
             if selection == receipt.layer.id { selection = nil }
         })
@@ -4629,8 +4675,8 @@ struct PersonalRoot: View {
                     sharedFile = JournalSharedFile(url: url)
                 } catch {
                     try? FileManager.default.removeItem(at: directory)
-                    if error is CancellationError { show("Backup export canceled.") }
-                    else { show("Could not export backup.", retry: { exportArchive() }) }
+                    if error is CancellationError { show(MomentL10n.text("Backup export canceled.")) }
+                    else { show(MomentL10n.text("Could not export backup."), retry: { exportArchive() }) }
                 }
             }
         } catch { storageMessage = error.localizedDescription }
@@ -4670,10 +4716,10 @@ struct PersonalRoot: View {
                 searchText = ""; searchAnchor = nil; returnToSearch = false
                 calendarScrollMemory.forget()
                 activeBook = nil
-                show("Notebook restored.")
+                show(MomentL10n.text("Notebook restored."))
             } catch {
-                if error is CancellationError { show("Restore canceled. Existing journals were kept.") }
-                else { show("Could not restore backup. Existing journals were kept.") }
+                if error is CancellationError { show(MomentL10n.text("Restore canceled. Existing journals were kept.")) }
+                else { show(MomentL10n.text("Could not restore backup. Existing journals were kept.")) }
             }
         }
     }
@@ -4760,7 +4806,7 @@ private struct StickerStyleEditor: View {
                                 VStack(spacing: 4) {
                                     PersonalCutout(image: image, edge: edge, width: 2, hasShadow: false)
                                         .frame(width: 36, height: 44)
-                                    Text(edge.rawValue).font(.caption2).lineLimit(2)
+                                    Text(MomentL10n.text(edge.rawValue)).font(.caption2).lineLimit(2)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 76)
                                 .background(layer.displayEdge == edge ? Color.secondary.opacity(0.17) : Color.secondary.opacity(0.05),

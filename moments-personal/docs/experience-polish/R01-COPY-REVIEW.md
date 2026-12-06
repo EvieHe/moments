@@ -520,3 +520,12 @@
 | Edge width · %lld | 边缘宽度 · %lld |
 
 注意：这是当前静态源码文案的人工候选，仍需扫描所有条件表达式、动态文本、系统权限和运行时页面确认遗漏；不能在完成前宣布完整中文支持。新增文案必须同步更新此表。
+
+
+## 补充动态候选
+
+- %lld page → %lld 页（待审核）
+- 0 pages → 0 页（待审核）
+- Decoration %@ → 装饰：%@（待审核）
+- %@, %lld pages → %@，%lld 页（待审核）
+- %@  Restoring replaces your current journals, drafts, sticker collections and notebook settings. Export a backup first if you want to keep them. The file is checked before replacement. → %@  恢复将替换当前手帐、草稿、贴纸收藏夹及手帐设置。如需保留，请先导出备份。替换前会检查文件。（待审核）

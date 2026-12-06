@@ -30,7 +30,7 @@ enum PaperFinish: String, CaseIterable, Codable {
 }
 
 enum PersonalDay {
-    static let displayLocale = Locale(identifier: "en_US")
+    static var displayLocale: Locale { MomentL10n.locale }
 
     static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -52,7 +52,7 @@ enum PersonalDay {
     }
 
     static func label(_ key: String) -> String {
-        date(key)?.formatted(.dateTime.month(.abbreviated).day().locale(displayLocale)) ?? (key.hasPrefix("book:") ? "Page" : key)
+        date(key)?.formatted(.dateTime.month(.abbreviated).day().locale(displayLocale)) ?? (key.hasPrefix("book:") ? MomentL10n.text("Page") : key)
     }
 
     static var today: String { key(.now) }
@@ -772,8 +772,8 @@ final class PersonalStore: ObservableObject {
 
     func bookName(_ ref: NotebookRef) -> String {
         switch ref {
-        case .diary: return "Diary"
-        case .custom(let id): return notebook.books?.first { $0.id == id }?.name ?? "Notebook"
+        case .diary: return MomentL10n.text("Diary")
+        case .custom(let id): return notebook.books?.first { $0.id == id }?.name ?? MomentL10n.text("Notebook")
         }
     }
 
@@ -791,7 +791,7 @@ final class PersonalStore: ObservableObject {
     func browserLabels(_ keys: [String]) -> [String: String] {
         Dictionary(keys.enumerated().map { index, key in
             let named = notebook.pageNames?[key]
-            let fallback = PageRef.isCustom(key) ? "Page \(index + 1)" : PersonalDay.label(key)
+            let fallback = PageRef.isCustom(key) ? MomentL10n.format("Page %lld", Int64(index + 1)) : PersonalDay.label(key)
             return (key, named.flatMap { $0.isEmpty ? nil : $0 } ?? fallback)
         }, uniquingKeysWith: { first, _ in first })
     }
@@ -800,10 +800,10 @@ final class PersonalStore: ObservableObject {
         if let name = notebook.pageNames?[key], !name.isEmpty { return name }
         if PageRef.isCustom(key) {
             let liveIndex = pageKeys(bookRef(key)).firstIndex(of: key)
-            if let liveIndex { return "Page \(liveIndex + 1)" }
+            if let liveIndex { return MomentL10n.format("Page %lld", Int64(liveIndex + 1)) }
             if case .notebook(let bookID, let pageID)? = PageRef(key: key),
-               let index = notebook.books?.first(where: { $0.id == bookID })?.pageOrder.firstIndex(of: pageID) { return "Page \(index + 1)" }
-            return "Page"
+               let index = notebook.books?.first(where: { $0.id == bookID })?.pageOrder.firstIndex(of: pageID) { return MomentL10n.format("Page %lld", Int64(index + 1)) }
+            return MomentL10n.text("Page")
         }
         return PersonalDay.label(key)
     }

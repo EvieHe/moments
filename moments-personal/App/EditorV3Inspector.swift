@@ -86,7 +86,7 @@ struct EditorV3DockGlyph: View {
         VStack(spacing: 3) {
             MomentIcon(icon, size: 22)
                 .frame(height: 24)
-            Text(title).font(.system(size: 10, weight: .medium))
+            Text(MomentL10n.text(title)).font(.system(size: 10, weight: .medium))
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundStyle(ink)
@@ -104,7 +104,7 @@ struct EditorV3Panel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))
                     .accessibilityIdentifier("editor-inspector-" + title)
                 Spacer()
                 Button(action: close) {
@@ -168,7 +168,7 @@ struct EditorV3Inspector: View {
     private func knob(_ title: String, value: Double, range: ClosedRange<Double>, step: Double = 0.01,
                       setValue: @escaping (inout PersonalLayer, Double) -> Void) -> some View {
         HStack(spacing: 8) {
-            Text(title).font(.caption).frame(minWidth: 55, alignment: .leading)
+            Text(MomentL10n.text(title)).font(.caption).frame(minWidth: 55, alignment: .leading)
             Slider(value: Binding(get: { value }, set: { v in
                 var next = layer; setValue(&next, v)
                 if sliderTracking { preview(next) } else { _ = change(next) }
@@ -256,7 +256,7 @@ struct EditorV3Inspector: View {
             .padding(2)
             .frame(minWidth:48,minHeight:44)
             .background(selected ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
-        }.buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
+        }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text(label)).accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("editor-sample-" + label)
     }
 
@@ -280,7 +280,7 @@ struct EditorV3Inspector: View {
                                 Button { set { $0.typeface=face; $0.fontPostScriptName=nil } } label: {
                                     VStack(spacing:1) {
                                         Text("Aa").font(Font(JournalTextMetrics.font(size:22,typeface:face,bold:false)))
-                                        Text(face.rawValue).font(.system(size:9)).lineLimit(1)
+                                        Text(MomentL10n.text(face.rawValue)).font(.system(size:9)).lineLimit(1)
                                     }.frame(width:52).frame(minHeight:44)
                                         .background(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
                                 }.buttonStyle(.plain).accessibilityLabel(face.rawValue)

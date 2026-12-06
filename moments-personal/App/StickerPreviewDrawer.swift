@@ -42,7 +42,7 @@ struct StickerPreviewModal<Options: View>: View {
     }
     private var currentFormat: StickerExportFormat { formats.contains(format) ? format : .card }
     private var caption: String {
-        let time = created.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(Locale(identifier: "en_US")))
+        let time = created.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(MomentL10n.locale))
         let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return title.isEmpty ? time : title + " · " + time
     }
@@ -253,7 +253,7 @@ struct StickerPreviewModal<Options: View>: View {
             feedback = nil
         } catch {
             framingFailed = true
-            feedback = "Could not save framing."
+            feedback = MomentL10n.text("Could not save framing.")
         }
     }
 
@@ -294,7 +294,7 @@ struct StickerPreviewModal<Options: View>: View {
             shared = JournalSharedFile(url: url)
         } catch {
             try? FileManager.default.removeItem(at: folder)
-            feedback = "Could not prepare the image."
+            feedback = MomentL10n.text("Could not prepare the image.")
         }
     }
 
@@ -309,14 +309,14 @@ struct StickerPreviewModal<Options: View>: View {
                 let data = try renderedPNG(choice)
                 let authorization = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 guard authorization == .authorized || authorization == .limited else {
-                    feedback = "Allow photo access in Settings to save."
+                    feedback = MomentL10n.text("Allow photo access in Settings to save.")
                     return
                 }
                 try await PHPhotoLibrary.shared().performChanges {
                     PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
                 }
-                feedback = "Saved to Photos."
-            } catch { feedback = "Could not save the image." }
+                feedback = MomentL10n.text("Saved to Photos.")
+            } catch { feedback = MomentL10n.text("Could not save the image.") }
         }
     }
 }
