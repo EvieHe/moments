@@ -25,8 +25,11 @@ jobs:
         with:
           gradle-version: '8.13'
       - uses: android-actions/setup-android@v3
-      - name: Install SDK
-        run: sdkmanager 'platforms;android-36' 'platform-tools'
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Verify SDK
+        run: test -f "$ANDROID_HOME/platforms/android-36/android.jar"
       - name: Build and lint
         run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - uses: actions/upload-artifact@v4
