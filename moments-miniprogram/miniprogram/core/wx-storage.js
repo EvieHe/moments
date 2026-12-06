@@ -11,13 +11,13 @@ function createStorage(wx){
  async function importImage(src){
   const image=await imageInfo(src),source=await info(src);
   const ext=({jpeg:'jpg',jpg:'jpg',png:'png',webp:'webp',gif:'gif',bmp:'bmp',heic:'heic'})[String(image.type).toLowerCase()];
-  if(!ext||!source.size||source.size>12*1024*1024||!/^[a-f0-9]{32}$/i.test(source.digest))throw Error('unsupported image or exceeds 12 MiB spike budget');
+  if(!Number.isFinite(image.width)||!Number.isFinite(image.height)||image.width<=0||image.height<=0||image.width*image.height>40000000||!ext||!source.size||source.size>12*1024*1024||!/^[a-f0-9]{32}$/i.test(source.digest))throw Error('unsupported image or exceeds 12 MiB spike budget');
   const id='m_'+source.digest.toLowerCase()+'_'+ext,dest=assetPath(id);
   if(!exists(dest))fs.copyFileSync(src,dest);
   const copy=await info(dest);if(copy.size!==source.size||copy.digest!==source.digest)throw Error('media copy verification failed; preserve files for recovery');
   return {id,path:dest,width:image.width,height:image.height};
  }
- function verifyRefs(scene){for(const l of scene.layers)if(l.kind!=='text'&&!exists(assetPath(l.asset)))throw Error('missing asset: '+l.asset);}
+ function verifyRefs(scene){for(const l of scene.layers){if(l.kind!=='text'&&!exists(assetPath(l.asset)))throw Error('missing asset: '+l.asset);if(l.sourceAsset&&!exists(assetPath(l.sourceAsset)))throw Error('missing original: '+l.sourceAsset);}}
  const current=db.get();if(current)verifyRefs(current);
  return {get:db.get,revision:db.revision,recovered:db.recovered,importImage,assetPath,commit(scene){verifyRefs(scene);return db.commit(scene);},root};
 }
