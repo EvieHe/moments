@@ -504,3 +504,6 @@ User selected the final organic M/ghost silhouette and dark charcoal/cream color
 
 ### SH09 — typed file opening and inbound privacy hardening
 - Register .momentspage/.momentsstickers UTTypes/document types in generated plist; typed picker and OS Open In preview, defer inbound URL while privacy locked or editor active, explicit confirmation and destination only. Pending presentation while other sheets are open remains a device case. Codec pixel-only PNG chunk allowlist rejects text/EXIF/time/unknown chunks and trailing bytes; known free-space gate before staging. Native privacy regression added. Source candidate only; full gate and physical Files/WeChat opening remain pending. No scheduled task.
+
+### SH06/07/09/12 integration gate
+- Added actual unrelated TLS pairing key rejection test, nearby incoming disk space check before accept, social template and batch flat-share UI regressions. Final [ci:full] intentionally tests all native unit/UI paths on one exact SHA; earlier focus/iteration results are historical evidence, not verified release. Nearby remains Debug-only pending physical two-phone and security review. SH08 recap deferred; long-page tiled HD, source/outline device quality and Chinese copy review remain open. No new scheduled task; no assertion removed.

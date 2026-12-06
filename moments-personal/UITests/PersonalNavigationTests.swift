@@ -596,6 +596,57 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testJournalShareSocialCardTemplateAndBrandStayInPreview() throws {
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        app.buttons["journal-done"].tap()
+        app.buttons["journal-share-direct"].tap()
+        let layout=app.segmentedControls["journal-share-template"]
+        XCTAssertTrue(layout.waitForExistence(timeout:10))
+        layout.buttons["1:1"].tap()
+        let brand=app.switches["journal-share-brand"]
+        XCTAssertTrue(brand.waitForExistence(timeout:5))
+        XCTAssertEqual(brand.value as? String,"0")
+        brand.tap()
+        XCTAssertEqual(brand.value as? String,"1")
+        layout.buttons["4:5"].tap()
+        XCTAssertTrue(layout.buttons["4:5"].isSelected)
+        XCTAssertTrue(app.buttons["journal-export-share"].isEnabled)
+        layout.buttons["Original"].tap()
+        XCTAssertFalse(brand.exists)
+        app.buttons["Close preview"].tap()
+        XCTAssertTrue(app.buttons["Edit journal"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testSelectedStickerFlatShareIsSeparateFromEditableGift() throws {
+        let app=app(run:UUID().uuidString,backup:try stickerBackup(includeSource:true))
+        openLibrary(app,section:"Stickers")
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout:5))
+        app.buttons["library-options"].tap()
+        app.buttons["Select stickers"].tap()
+        sticker.tap()
+        let action=app.buttons["library-share-selected"]
+        XCTAssertTrue(action.waitForExistence(timeout:5));action.tap()
+        app.buttons["library-share-selected-images"].tap()
+        let count=app.staticTexts["batch-share-count"]
+        XCTAssertTrue(count.waitForExistence(timeout:5))
+        XCTAssertEqual(count.label,"1 stickers")
+        let formats=app.segmentedControls["batch-share-format"]
+        XCTAssertTrue(formats.buttons["PNG"].isSelected)
+        formats.buttons["Outlined"].tap()
+        XCTAssertTrue(formats.buttons["Outlined"].isSelected)
+        XCTAssertTrue(app.buttons["batch-share-images"].exists)
+        XCTAssertTrue(app.buttons["batch-save-images"].exists)
+        XCTAssertFalse(app.switches["work-include-sources"].exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(sticker.waitForExistence(timeout:5))
+    }
+
+    @MainActor
     private func dismissStickerDetail(_ app: XCUIApplication) {
         XCTAssertFalse(app.buttons["sticker-close"].exists, "No visible cross in sticker detail")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.5)).tap()

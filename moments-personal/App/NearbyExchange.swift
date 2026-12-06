@@ -193,6 +193,13 @@ final class NearbyExchange:ObservableObject {
         do { try await decide(at:.offer) } catch {
             try? await channel.sendControl(.decline);throw error
         }
+        // The incoming file and staged assets coexist until commit.
+        let temporary=FileManager.default.temporaryDirectory
+        if let available=try? temporary.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
+           available < Int64(incoming.bytes)*2+32*1024*1024 {
+            try? await channel.sendControl(.decline)
+            throw PersonalStorageError.unavailable
+        }
         try await channel.sendControl(.accept)
         stage = .transferring;arm(seconds:300,token:generation)
         let url=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsIncoming-"+UUID().uuidString)

@@ -25,6 +25,50 @@ final class NearbyTransportTests:XCTestCase {
         XCTAssertFalse(NearbyOffer(id:UUID(),bytes:1,stickers:1,pages:0).matches(manifest))
     }
 
+    func testTLSRejectsUnrelatedPairingKey() async throws {
+        func key() throws -> NearbyPairing.VerifiedKey {
+            let id=UUID()
+            var a=NearbyPairing(role:.sender,sessionID:id),b=NearbyPairing(role:.receiver,sessionID:id)
+            let ac=a.commitment,bc=b.commitment
+            try a.acceptCommitment(bc);try b.acceptCommitment(ac)
+            let ar=try a.reveal(),br=try b.reveal()
+            try a.acceptReveal(br);try b.acceptReveal(ar)
+            return try a.confirmMatchingCode()
+        }
+        let listenerKey=try key(),unrelated=try key()
+        XCTAssertNotEqual(listenerKey.identity,unrelated.identity)
+        let parameters=NearbyWorkNetwork.encryptedParameters(listenerKey)
+        parameters.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:.any)
+        let gate=NearbyListenerGate(try NWListener(using:parameters))
+        let gateDeadline=Task { @MainActor in
+            try? await Task.sleep(for:.seconds(10))
+            if !Task.isCancelled { gate.cancel() }
+        }
+        defer { gateDeadline.cancel();gate.cancel() }
+        try await gate.start()
+        let port=try XCTUnwrap(gate.port)
+        let client=NearbyPipe(NWConnection(host:"127.0.0.1",port:port,using:NearbyWorkNetwork.encryptedParameters(unrelated)))
+        let clientDeadline=Task { @MainActor in
+            try? await Task.sleep(for:.seconds(10))
+            if !Task.isCancelled { client.cancel() }
+        }
+        defer { clientDeadline.cancel();client.cancel() }
+        let attempted=Task { @MainActor in
+            do { try await client.start();return true } catch { return false }
+        }
+        let server=NearbyPipe(try await gate.take())
+        let serverDeadline=Task { @MainActor in
+            try? await Task.sleep(for:.seconds(10))
+            if !Task.isCancelled { server.cancel() }
+        }
+        defer { serverDeadline.cancel();server.cancel() }
+        var serverReady=false
+        do { try await server.start();serverReady=true } catch {}
+        let clientReady=await attempted.value
+        XCTAssertFalse(clientReady,"Unrelated key must not reach authenticated ready")
+        XCTAssertFalse(serverReady,"Listener must not authenticate an unrelated key")
+    }
+
     func testEncryptedLoopbackConfirmationAndBoundedFraming() async throws {
         let id=UUID()
         var a=NearbyPairing(role:.sender,sessionID:id),b=NearbyPairing(role:.receiver,sessionID:id)
