@@ -106,11 +106,24 @@ final class CalendarBrowseScrollMemory: ObservableObject {
     private var needsRestore = false
     private var scheduled = false
     private var generation = 0
+    private var attempts = 0
+    private var stableSamples = 0
+    private var lastGeometry: Geometry?
+
+    private struct Geometry: Equatable {
+        let content: CGSize
+        let viewport: CGSize
+        let top: CGFloat
+        let bottom: CGFloat
+    }
 
     func connect(_ view: UIScrollView) {
         if scroll !== view {
             generation += 1
             scheduled = false
+            attempts = 0
+            stableSamples = 0
+            lastGeometry = nil
             scroll = view
         }
         scheduleRestore()
@@ -121,11 +134,17 @@ final class CalendarBrowseScrollMemory: ObservableObject {
         generation += 1
         scheduled = false
         needsRestore = false
-        savedY = max(0, scroll.contentOffset.y + scroll.adjustedContentInset.top)
+        let inset = scroll.adjustedContentInset
+        let limit = max(0, scroll.contentSize.height - scroll.bounds.height + inset.top + inset.bottom)
+        savedY = min(limit, max(0, scroll.contentOffset.y + inset.top))
+        self.scroll = nil
     }
 
     func resume() {
         needsRestore = savedY != nil
+        attempts = 0
+        stableSamples = 0
+        lastGeometry = nil
         scheduleRestore()
     }
 
@@ -134,30 +153,50 @@ final class CalendarBrowseScrollMemory: ObservableObject {
         scheduled = false
         needsRestore = false
         savedY = nil
+        lastGeometry = nil
     }
 
     private func scheduleRestore() {
         guard needsRestore, !scheduled, let view = scroll, view.window != nil else { return }
         scheduled = true
         let ticket = generation
-        DispatchQueue.main.async { [weak self, weak view] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self, weak view] in
             guard let self, self.generation == ticket else { return }
             self.scheduled = false
             guard let view, self.scroll === view, view.window != nil,
                   self.needsRestore, let y = self.savedY else { return }
-            view.layoutIfNeeded()
-            guard view.bounds.height > 0, view.contentSize.height > 0 else { return }
-            // Do not take a user's fresh gesture away from them.
+            // A fresh touch always wins; never fight native scrolling.
             guard !view.isTracking, !view.isDragging, !view.isDecelerating else {
                 self.forget()
                 return
             }
+            view.layoutIfNeeded()
             let inset = view.adjustedContentInset
+            let geometry = Geometry(content: view.contentSize, viewport: view.bounds.size,
+                                    top: inset.top, bottom: inset.bottom)
+            self.attempts += 1
+            self.stableSamples = self.lastGeometry == geometry ? self.stableSamples + 1 : 0
+            self.lastGeometry = geometry
+            guard geometry.viewport.height > 0, geometry.content.height > 0 else {
+                if self.attempts < 20 { self.scheduleRestore() }
+                else { self.forget() }
+                return
+            }
             let low = -inset.top
-            let high = max(low, view.contentSize.height - view.bounds.height + inset.bottom)
-            self.savedY = nil
-            self.needsRestore = false
-            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: min(high, max(low, y - inset.top))), animated: false)
+            let high = max(low, geometry.content.height - geometry.viewport.height + inset.bottom)
+            let requested = y - inset.top
+            let target = min(high, max(low, requested))
+            // Retain the desired offset across provisional safe-area changes.
+            if self.stableSamples >= 2 || self.attempts >= 20 {
+                if abs(view.contentOffset.y - target) > 0.5 {
+                    view.setContentOffset(CGPoint(x: view.contentOffset.x, y: target), animated: false)
+                } else if (requested <= high + 0.5 && self.attempts >= 8) || self.attempts >= 20 {
+                    self.forget()
+                    return
+                }
+            }
+            if self.attempts >= 20 { self.forget() }
+            else { self.scheduleRestore() }
         }
     }
 }

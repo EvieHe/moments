@@ -119,6 +119,7 @@ struct CaptureTouchHost: UIViewRepresentable {
 
 
 struct CaptureScrollProbe: UIViewRepresentable {
+    var tracksLayout = false
     let connect: (UIScrollView) -> Void
 
     func makeUIView(context: Context) -> Probe {
@@ -129,11 +130,18 @@ struct CaptureScrollProbe: UIViewRepresentable {
 
     func updateUIView(_ view: Probe, context: Context) {
         view.connect = connect
+        view.tracksLayout = tracksLayout
         view.findScrollView()
     }
 
     final class Probe: UIView {
         var connect: ((UIScrollView) -> Void)?
+        var tracksLayout = false
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if tracksLayout { findScrollView() }
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()

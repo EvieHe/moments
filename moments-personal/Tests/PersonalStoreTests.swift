@@ -60,6 +60,63 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.notebook.stickers.count, 2)
     }
 
+    func testBatchExtractionInvalidInputAndCancelledCommitLeaveJournalUnchanged() async throws {
+        let root = directory(), workspace = directory()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: workspace) }
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let store = PersonalStore(root: root)
+        let day = try store.createBook(name: "Vision failure", finish: .fine)
+        let before = store.notebook
+        do {
+            _ = try await JournalSubjectLiftService.extractAll(Data([0, 1, 2]), into: workspace.appendingPathComponent("invalid"))
+            XCTFail("Malformed photo must fail before any commit")
+        } catch JournalLiftError.invalidPhoto {}
+        XCTAssertEqual(store.notebook, before)
+        let original = workspace.appendingPathComponent("original")
+        let cutout = workspace.appendingPathComponent("cutout.png")
+        try png(.white).write(to: original)
+        try png(.red).write(to: cutout)
+        let task = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await store.placeExtractedBatch([JournalBatchSource(original: original, cutouts: [cutout])], day: day, workspace: workspace)
+        }
+        do {
+            _ = try await task.value
+            XCTFail("A cancelled batch must not commit")
+        } catch is CancellationError {}
+        XCTAssertEqual(store.notebook, before)
+        XCTAssertEqual(PersonalStore(root: root).notebook, before)
+    }
+
+    func testDistinctBatchSourcesKeepTheirOriginalsAcrossRestart() async throws {
+        let root = directory(), workspace = directory()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: workspace) }
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let store = PersonalStore(root: root)
+        let day = try store.createBook(name: "Two sources", finish: .fine)
+        let a = workspace.appendingPathComponent("a"), b = workspace.appendingPathComponent("b")
+        let red = workspace.appendingPathComponent("red.png"), blue = workspace.appendingPathComponent("blue.png")
+        let aBytes = try png(.white), bBytes = try png(.brown)
+        try aBytes.write(to: a); try bBytes.write(to: b)
+        try png(.red).write(to: red); try png(.blue).write(to: blue)
+        store.beginHistory()
+        let receipt = try await store.placeExtractedBatch([
+            JournalBatchSource(original: a, cutouts: [red]),
+            JournalBatchSource(original: b, cutouts: [blue])
+        ], day: day, workspace: workspace)
+        XCTAssertEqual(receipt.layers.count, 2)
+        XCTAssertEqual(receipt.collected, 2)
+        XCTAssertEqual(store.notebook.stickers.count, 2)
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.page(day).layers.count, 2)
+        XCTAssertTrue(reopened.page(day).photos.isEmpty, "No raw photo is placed by Add stickers")
+        let sourceBytes = try reopened.page(day).layers.map { try XCTUnwrap(reopened.bytes(try XCTUnwrap($0.sourcePhoto))) }
+        XCTAssertEqual(Set(sourceBytes), Set([aBytes, bBytes]))
+        try store.undoEdit()
+        XCTAssertTrue(store.page(day).layers.isEmpty)
+        XCTAssertEqual(store.notebook.stickers.count, 2)
+    }
+
     func testCustomBooksShareEditorStoreAndKeepDailyDateIndexSeparate() throws {
         let root = directory(), other = directory()
         defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: other) }

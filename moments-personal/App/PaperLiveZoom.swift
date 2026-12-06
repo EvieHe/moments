@@ -1,8 +1,35 @@
 import SwiftUI
 
-/// Only this subtree observes the high-frequency gesture. Logical paper
-/// geometry, scroll rebase, thumbnails and store stay at the committed zoom
-/// until release. This is intentionally not a replacement UIScrollView yet.
+/// High-frequency samples invalidate only the visual projection modifier,
+/// not the gesture-owning canvas builder or committed paper geometry.
+private final class PaperZoomFeedback: ObservableObject {
+    struct Sample: Equatable {
+        var scale: CGFloat = 1
+        var anchor: UnitPoint = .center
+    }
+    @Published private(set) var sample = Sample()
+
+    func update(zoom: CGFloat, magnification: CGFloat, anchor: UnitPoint) {
+        guard zoom.isFinite, magnification.isFinite, zoom > 0, magnification > 0 else { return }
+        let effective = min(4, max(0.00001, zoom * magnification))
+        let next = Sample(scale: effective / zoom, anchor: anchor)
+        if next != sample { sample = next }
+    }
+
+    func reset() {
+        if sample != Sample() { sample = Sample() }
+    }
+}
+
+private struct PaperZoomProjection: ViewModifier {
+    @ObservedObject var feedback: PaperZoomFeedback
+    func body(content: Content) -> some View {
+        content.scaleEffect(feedback.sample.scale, anchor: feedback.sample.anchor)
+    }
+}
+
+/// The gesture stays on blank paper. Object transforms and held-sticker
+/// placement keep their original owners; layout commits once on release.
 struct PaperLiveZoom<Content: View>: View {
     let zoom: CGFloat
     let enabled: Bool
@@ -11,38 +38,58 @@ struct PaperLiveZoom<Content: View>: View {
     let cancel: () -> Void
     @ViewBuilder let content: (AnyGesture<MagnifyGesture.Value>) -> Content
 
-    private struct Feedback {
-        var scale: CGFloat = 1
-        var anchor: UnitPoint = .center
-        var active = false
-    }
-    @GestureState private var feedback = Feedback()
+    @State private var feedback = PaperZoomFeedback()
+    @GestureState private var active = false
     @State private var tracking = false
+    @State private var span: JournalTrace.Span?
+
+    private func endSession() {
+        if let span { JournalTrace.end(span) }
+        span = nil
+        tracking = false
+        feedback.reset()
+    }
 
     var body: some View {
         let gesture = MagnifyGesture()
-            .updating($feedback) { value, state, transaction in
+            .updating($active) { _, state, transaction in
                 guard enabled else { return }
                 transaction.animation = nil
-                let effective = min(4, max(0.00001, zoom * value.magnification))
-                state = Feedback(scale: effective / max(0.00001, zoom),
-                                 anchor: value.startAnchor, active: true)
+                state = true
             }
             .onChanged { value in
-                guard enabled, !tracking else { return }
-                tracking = true
-                begin(value.startAnchor)
+                guard enabled else { return }
+                if !tracking {
+                    tracking = true
+                    span = JournalTrace.begin("PaperPinchSession")
+                    begin(value.startAnchor)
+                }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    feedback.update(zoom: zoom, magnification: value.magnification, anchor: value.startAnchor)
+                }
             }
             .onEnded { value in
                 guard tracking else { return }
-                tracking = false
-                if enabled { finish(value.magnification) }
-                else { cancel() }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    endSession()
+                    if enabled { finish(value.magnification) }
+                    else { cancel() }
+                }
             }
         return content(AnyGesture(gesture))
-            .scaleEffect(feedback.scale, anchor: feedback.anchor)
-            .onChange(of: feedback.active) { was, active in
-                if was && !active && tracking { tracking = false; cancel() }
+            .modifier(PaperZoomProjection(feedback: feedback))
+            .onChange(of: active) { was, isActive in
+                if was && !isActive && tracking { endSession(); cancel() }
+            }
+            .onChange(of: enabled) { _, isEnabled in
+                if !isEnabled && tracking { endSession(); cancel() }
+            }
+            .onDisappear {
+                if tracking { endSession(); cancel() }
             }
     }
 }

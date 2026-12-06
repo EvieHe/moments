@@ -135,7 +135,13 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         app.buttons["journal-back"].tap()
         XCTAssertTrue(second.waitForExistence(timeout: 5))
-        XCTAssertTrue(second.isHittable)
+        let centered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard second.exists, !second.frame.isEmpty,
+                  abs(second.frame.midX - app.frame.midX) <= 2 else { return false }
+            return second.isHittable
+        }, object: second)
+        XCTAssertEqual(XCTWaiter.wait(for: [centered], timeout: 5), .completed,
+                       "Returning must settle on the same centered, tappable cover")
     }
 
     @MainActor
@@ -279,12 +285,14 @@ final class PersonalNavigationTests: XCTestCase {
             // The previous scroll anchor is the Diary row, not necessarily
             // the calendar header. Reveal the calendar, then verify its month.
             let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
-            for _ in 0..<6 where !app.buttons[id].isHittable {
-                let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-                start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
+            XCTAssertTrue(browse.waitForExistence(timeout: 5))
+            // Use the scroll margin outside the horizontal month-swipe recognizer.
+            for _ in 0..<6 where !(app.buttons[id].exists && app.buttons[id].isHittable) {
+                let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25))
+                start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.8)))
             }
-            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
             XCTAssertEqual(month.value as? String, selectedMonth)
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
             XCTAssertEqual(month.frame.height, before.height, accuracy: 1)
         }
     }
@@ -919,10 +927,14 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.textFields["library-search"].exists)
         XCTAssertFalse(app.segmentedControls["Library filter"].exists)
         options.tap()
-        app.buttons["Recently used"].tap()
+        let recent = app.descendants(matching: .any)["library-filter-recent"].firstMatch
+        XCTAssertTrue(recent.waitForExistence(timeout: 5), "The actual options menu must appear")
+        recent.tap()
         XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout: 5))
         options.tap()
-        app.buttons["All stickers"].tap()
+        let all = app.descendants(matching: .any)["library-filter-all"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        all.tap()
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         options.tap()
         app.buttons["Select stickers"].tap()

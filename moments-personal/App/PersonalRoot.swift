@@ -922,7 +922,10 @@ struct PersonalRoot: View {
                     if target {
                         CaptureScrollProbe { scroll in targetListScroll.connect(scroll) }
                     } else {
-                        CaptureScrollProbe { scroll in calendarScrollMemory.connect(scroll) }
+                        CaptureScrollProbe(tracksLayout: true) { scroll in
+                            guard capture.route == .home, activeBook == nil, tab == .time else { return }
+                            calendarScrollMemory.connect(scroll)
+                        }
                     }
                 }
             }
@@ -1547,12 +1550,14 @@ struct PersonalRoot: View {
             } label: {
                 Label(MomentL10n.text(groupID == nil ? "All stickers" : "All in collection"), systemImage: recent ? "square.grid.2x2" : "checkmark")
             }
+            .accessibilityIdentifier(inTray ? "tray-filter-all" : "library-filter-all")
             Button {
                 if inTray { trayRecentOnly = true; trayAnchor = nil }
                 else { recentOnly = true; libraryAnchor = nil }
             } label: {
                 Label("Recently used", systemImage: recent ? "checkmark" : "clock")
             }
+            .accessibilityIdentifier(inTray ? "tray-filter-recent" : "library-filter-recent")
             Button {
                 selectingLibrary.toggle()
                 librarySelection.removeAll()
@@ -1579,6 +1584,7 @@ struct PersonalRoot: View {
         } label: {
             MomentIcon("ellipsis", size: 21)
                 .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
                 .overlay(alignment: .topTrailing) {
                     if recent || !query.isEmpty || selectingLibrary {
                         Circle().fill(theme.ink).frame(width: 5, height: 5).padding(8)
@@ -2227,7 +2233,7 @@ struct PersonalRoot: View {
 
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> some View {
         PaperLiveZoom(zoom: paperZoom,
-                      enabled: capture.held == nil && transformOwner == nil && inlineText == nil && !typing && editorSession.cropOriginal == nil,
+                      enabled: capture.held == nil && transformOwner == nil && !objectHandleActive && widthProposal == nil && !cropGestureActive && inlineText == nil && !typing && editorSession.cropOriginal == nil,
                       begin: { anchor in
                           paperPinching = true
                           paperPinchAnchor = board.logical(CGPoint(x: anchor.x * board.size.width, y: anchor.y * board.size.height))
@@ -4485,6 +4491,9 @@ struct PersonalRoot: View {
             if activeBook != nil, store.pageKeys(store.bookRef(day)).contains(day) {
                 try store.rememberPage(day)
                 currentCover = day
+                // Restore the exact page when the cover hierarchy remounts.
+                notebookThumbnailFrames = [:]
+                bookFocusRequest = NotebookFocusRequest(key: day, density: bookDensity)
             }
             let origin = coverOrigin
             coverOrigin = nil
