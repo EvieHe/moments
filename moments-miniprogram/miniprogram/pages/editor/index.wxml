@@ -1,12 +1,15 @@
 <view class="editor">
- <view class="header"><view class="title">{{title}}</view><view class="header-tools"><view class="small {{undoable?'':'dim'}}" bindtap="undo">↶</view><view class="small {{redoable?'':'dim'}}" bindtap="redo">↷</view><view class="small" bindtap="exportImage">导出</view></view></view>
+ <view class="header"><view class="title">{{title}}</view><view class="header-tools"><view class="small {{undoable?'':'dim'}}" bindtap="undo">↶</view><view class="small {{redoable?'':'dim'}}" bindtap="redo">↷</view><view class="small" bindtap="fitPage">适合</view><view class="small" bindtap="exportImage">导出</view></view></view>
  <canvas type="2d" id="paper" class="canvas" disable-scroll="true" bindtouchstart="start" catchtouchmove="move" bindtouchend="end" bindtouchcancel="cancel"/>
  <view class="status">{{status}}</view>
- <scroll-view scroll-x class="dock" enhanced show-scrollbar="{{false}}">
+ <view wx:if="{{layoutPreview}}" class="preview-actions"><button bindtap="cancelLayout">取消</button><button bindtap="applyLayout">应用排版</button></view>
+ <scroll-view wx:else scroll-x class="dock" enhanced show-scrollbar="{{false}}">
   <view class="tools">
    <view class="tool" bindtap="text"><text class="symbol">Aa</text><text>{{selection==='text'?'编辑':'文字'}}</text></view>
    <view class="tool" bindtap="pick"><text class="symbol">▧</text><text>照片</text></view>
    <view class="tool" bindtap="tray"><text class="symbol">✳</text><text>贴纸</text></view>
+   <view class="tool" bindtap="previewLayout"><text class="symbol">▦</text><text>排版</text></view>
+   <view wx:if="{{selection==='sticker'}}" class="tool" bindtap="source"><text class="symbol">↗</text><text>原图</text></view>
    <block wx:if="{{selection}}">
     <view class="tool" data-op="copy" bindtap="mutate"><text class="symbol">▣</text><text>复制</text></view>
     <view class="tool" data-op="front" bindtap="mutate"><text class="symbol">↑</text><text>置顶</text></view>
@@ -16,7 +19,7 @@
    </block>
   </view>
  </scroll-view>
- <view class="lab" bindtap="engineering">工程验证 {{engineering?'−':'+'}}</view>
- <view wx:if="{{engineering}}" class="lab-tools"><button size="mini" bindtap="chooseModel" disabled="{{!ready||busy}}">{{modelReady?'重新加载模型':'加载本地模型'}}</button><button size="mini" bindtap="cut" disabled="{{!modelReady||selection!=='photo'||busy}}">测试主体取贴</button></view>
+ <view wx:if="{{!layoutPreview}}" class="lab" bindtap="engineering">工程验证 {{engineering?'−':'+'}}</view>
+ <view wx:if="{{engineering && !layoutPreview}}" class="lab-tools"><button size="mini" bindtap="chooseModel" disabled="{{!ready||busy}}">{{modelReady?'重新加载模型':'加载本地模型'}}</button><button size="mini" bindtap="cut" disabled="{{!modelReady||selection!=='photo'||busy}}">测试主体取贴</button></view>
  <view wx:if="{{tray}}" class="shade" bindtap="closeTray"><view class="tray" catchtap="noop"><view class="tray-title">贴纸收藏</view><view wx:if="{{!stickers.length}}" class="empty">还没有收藏的贴纸</view><scroll-view scroll-y class="tray-scroll"><view class="grid"><view wx:for="{{stickers}}" wx:key="id" data-id="{{item.id}}" bindtap="useSticker"><image src="{{item.src}}" mode="aspectFit"/></view></view></scroll-view></view></view>
 </view>
