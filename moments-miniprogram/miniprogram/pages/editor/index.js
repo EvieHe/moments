@@ -20,7 +20,7 @@ Page({
    if(this.dead)return;this.fit();this.setData({ready:true,status:this.repo.recovered?'已恢复本地记录':''});this.refresh();this.draw();
   }catch(e){if(!this.dead)this.setData({status:'无法打开记录，原数据未清除：'+describe(e)});}
  });},
- onHide(){this.cancel();},onUnload(){this.dead=true;this.abortLift();if(this.engine)this.engine.close();},
+ onHide(){this.cancel();if(this.proposal)this.cancelLayout();},onUnload(){this.dead=true;this.abortLift();if(this.engine)this.engine.close();},
  fit(){this.vp=V.fit(this.w,this.h,this.scene);},
  fitPage(){if(this.data.busy||this.lift||this.proposal)return;this.cancel();this.fit();this.draw();},
  selected(){return this.scene&&this.scene.layers.find(l=>l.id===this.selectedId);},
@@ -46,7 +46,7 @@ Page({
  points(e){return this.screenPoints(e.touches).map(p=>({...V.point(this.vp,p),id:p.id}));},
  previewLayout(){if(!this.data.ready||this.data.busy||this.lift||!this.scene.layers.length)return;this.cancel();try{this.proposal=L.layout(this.scene);this.setData({layoutPreview:true,status:'预览排版，尚未保存'});this.draw();}catch(e){this.setData({status:'无法排版：'+describe(e)});}},
  cancelLayout(){this.proposal=null;this.setData({layoutPreview:false,status:''});this.draw();},
- applyLayout(){if(!this.proposal)return;const next=this.proposal;this.proposal=null;this.setData({layoutPreview:false});try{this.change(next);this.fit();this.draw();this.setData({status:''});}catch(e){this.draw();}},
+ applyLayout(){if(!this.proposal)return;const next=this.proposal;this.proposal=null;this.setData({layoutPreview:false,status:''});try{this.change(next);this.fit();this.draw();this.setData({status:''});}catch(e){this.setData({status:'排版未确认保存：'+describe(e)});this.draw();}},
  source(){const l=this.selected();if(l&&l.sourceAsset&&!this.lift&&!this.proposal)wx.previewImage({urls:[this.repo.assetPath(l.sourceAsset)]});},
  rail(){const current=N.page(this.value,this.key),arr=[{key:this.key,label:'当前页'}];const today=N.dateKey();if(today!==this.key)arr.push({key:today,label:'今天'});const pages=Object.values(this.value.pages).filter(p=>p.bookId&&p.id!==current.id).sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,4);
   for(const p of pages){const b=this.value.books.find(b=>b.id===p.bookId);if(b)arr.push({key:p.id,label:b.name.slice(0,5)+' '+(b.pages.indexOf(p.id)+1)});}return arr;},
@@ -56,16 +56,16 @@ Page({
  inside(p){const q=V.point(this.activeViewport(),p),s=this.activePaper();return p.x>=0&&p.x<this.w&&p.y>=0&&p.y<this.h-58&&q.x>=0&&q.x<=s.width&&q.y>=0&&q.y<=s.height;},
  armLift(p,l){const token=++this.liftSerial;this.lift=Lift.start(p,l.id,token);this.armTimer=setTimeout(()=>this.loadLift(token),450);},
  clearLiftTimers(){clearTimeout(this.armTimer);clearTimeout(this.dwellTimer);this.armTimer=null;this.dwellTimer=null;},
- abortLift(){this.clearLiftTimers();this.lift=null;this.targetScene=null;this.targetVp=null;this.targetLoading=false;this.liftSerial++;if(this.data.lifting&&!this.dead)this.setData({lifting:false});},
+ abortLift(){this.clearLiftTimers();this.lift=null;this.targetScene=null;this.targetVp=null;this.targetLoading=false;this.targetRequest=(this.targetRequest||0)+1;this.liftSerial++;if(this.data.lifting&&!this.dead)this.setData({lifting:false});},
  async loadLift(token){const state=this.lift;if(!state||state.token!==token||state.phase!=='arming'||!this.engine)return;const photo=this.scene.layers.find(l=>l.id===state.source);if(!photo){this.abortLift();return;}
   if(this.before)this.scene=this.before;this.before=null;this.gesture=null;this.lift={...state,phase:'loading'};this.setData({lifting:true,status:'正在取贴…'});this.draw();
   try{const result=await this.engine.run(this.assets[photo.asset]);if(!this.lift||this.lift.token!==token||this.dead)return;const path=await this.png(result.canvas);if(!this.lift||this.lift.token!==token||this.dead)return;const a=await this.repo.importImage(path);if(!this.lift||this.lift.token!==token||this.dead)return;const l=await this.mediaLayer(a,'sticker',photo.asset);const asset={sticker:{asset:a.id,sourceAsset:photo.asset,width:a.width,height:a.height,name:''},layer:l};const next=Lift.ready(this.lift,token,asset);if(!next||this.dead)return;this.lift=next;this.setData({status:'拖到纸面或手帐'});this.draw();
   }catch(e){if(this.lift&&this.lift.token===token){this.abortLift();this.setData({status:'取贴未完成：'+describe(e)});this.draw();}}
  },
  scheduleTarget(){clearTimeout(this.dwellTimer);const s=this.lift;if(!s||s.phase!=='held'||!s.target||s.target===s.opened)return;const token=s.token,key=s.target;this.dwellTimer=setTimeout(()=>this.openTarget(token,key),Math.max(0,1000-(Date.now()-s.since)));},
- async openTarget(token,key){const s=this.lift;if(!s||s.token!==token||s.target!==key||!Lift.dwell(s,Date.now()))return;this.targetLoading=true;
-  try{const scene=N.page(this.value,key).scene;for(const l of scene.layers)if(l.kind!=='text')await this.decode(l.asset,this.repo.assetPath(l.asset));if(!this.lift||this.lift.token!==token||this.lift.target!==key)return;this.targetScene=scene;this.targetVp=V.fit(this.w,this.h-58,scene);this.lift=Lift.opened(this.lift,key);this.draw();}
-  catch(e){if(this.lift&&this.lift.token===token)this.setData({status:'无法打开目标手帐'});}finally{if(this.lift&&this.lift.token===token)this.targetLoading=false;}
+ async openTarget(token,key){const s=this.lift;if(!s||s.token!==token||s.target!==key||!Lift.dwell(s,Date.now()))return;const request=this.targetRequest=(this.targetRequest||0)+1;this.targetLoading=true;
+  try{const scene=N.page(this.value,key).scene;for(const l of scene.layers)if(l.kind!=='text')await this.decode(l.asset,this.repo.assetPath(l.asset));if(!this.lift||this.lift.token!==token||this.lift.target!==key||request!==this.targetRequest)return;this.targetScene=scene;this.targetVp=V.fit(this.w,this.h-58,scene);this.lift=Lift.opened(this.lift,key);this.draw();}
+  catch(e){if(this.lift&&this.lift.token===token)this.setData({status:'无法打开目标手帐'});}finally{if(this.lift&&this.lift.token===token&&request===this.targetRequest)this.targetLoading=false;}
  },
  start(e){if(!this.data.ready||this.data.busy||this.data.tray||this.proposal)return;const raw=this.screenPoints(e.touches);if(!raw.length)return;
   if(this.lift&&raw.length>1){const was=this.lift.phase;this.abortLift();if(was!=='arming'){this.draw();return;}}
@@ -84,7 +84,7 @@ Page({
    const arming=s.phase==='arming';this.abortLift();if(!arming){this.setData({status:''});this.draw();return;}
   }
   if(this.viewGesture){if(raw.length){this.viewGesture=V.begin(this.vp,raw);}else{this.viewGesture=null;this.viewBefore=null;}return;}
-  if(!this.gesture)return;const p=this.points(e),l=this.selected();if(p.length&&l){this.gesture=begin(l,p);return;}const next=N.clone(this.scene),prior=this.before;this.gesture=null;this.before=null;this.scene=prior;try{this.change(V.extend(next));}catch(e){this.draw();this.setData({status:'保存未确认：'+describe(e)});}
+  if(!this.gesture)return;const p=this.points(e),l=this.selected();if(p.length&&l){this.gesture=begin(l,p);return;}const next=N.clone(this.scene),prior=this.before;this.gesture=null;this.before=null;this.scene=prior;try{if(JSON.stringify(next)!==JSON.stringify(prior))this.change(V.extend(next));}catch(e){this.draw();this.setData({status:'保存未确认：'+describe(e)});}
  },
  cancel(){this.abortLift();if(this.before)this.scene=this.before;if(this.viewBefore)this.vp=this.viewBefore;this.before=null;this.gesture=null;this.viewBefore=null;this.viewGesture=null;this.draw();},
  draw(){if(!this.ctx||!this.vp||!this.scene)return;const c=this.ctx;c.clearRect(0,0,this.w,this.h);try{
