@@ -823,6 +823,47 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(image.cgImage?.width,2160)
     }
 
+    func testSocialCardPlanIncludesEverySourceRowAndRespectsBudget() throws {
+        for template in [JournalShareTemplate.square,.portrait] {
+            for size in [(2160,1600),(1080,12000),(360,12000),(600,900)] {
+                let plan=try JournalSocialCards.plan(sourceWidth:size.0,sourceHeight:size.1,template:template,brand:true)
+                XCTAssertEqual(plan.slices.first?.lowerBound,0)
+                XCTAssertEqual(plan.slices.last?.upperBound,size.1)
+                XCTAssertEqual(plan.slices.reduce(0){$0+$1.count},size.1)
+                for (a,b) in zip(plan.slices,plan.slices.dropFirst()) { XCTAssertEqual(a.upperBound,b.lowerBound) }
+                XCTAssertLessThanOrEqual(plan.width*plan.height*plan.slices.count,24_000_000)
+                XCTAssertEqual(Double(plan.height)/Double(plan.width),Double(template.ratio),accuracy:0.01)
+            }
+        }
+        let image=UIGraphicsImageRenderer(size:CGSize(width:200,height:600)).image { c in
+            UIColor.red.setFill();c.fill(CGRect(x:0,y:0,width:200,height:600))
+        }
+        let cards=try JournalSocialCards.render(image,template:.square,brand:false)
+        XCTAssertGreaterThan(cards.count,1)
+        XCTAssertTrue(cards.allSatisfy { $0.cgImage?.width == $0.cgImage?.height })
+    }
+
+    func testBatchImageExportKeepsRawBytesAndExcludesOriginals() async throws {
+        let root=directory()
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root)
+        let a=try store.place(png(.red),original:png(.blue),day:PersonalDay.today,at:.center).layer
+        let b=try store.place(png(.green),original:nil,day:PersonalDay.today,at:.center).layer
+        let before=store.notebook
+        let selection=try store.workSelection(stickerIDs:[a.sticker,b.sticker])
+        let output=try await BatchStickerImageExport.make(selection,format:.original,root:root)
+        let urls=[output.url]+output.additionalURLs
+        XCTAssertEqual(urls.count,2)
+        for (url,key) in zip(urls,[a.sticker,b.sticker]) {
+            XCTAssertEqual(try Data(contentsOf:url),try XCTUnwrap(store.bytes(key)))
+        }
+        XCTAssertEqual(store.notebook,before)
+        let outlined=try await BatchStickerImageExport.make(selection,format:.outline,root:root)
+        XCTAssertEqual(outlined.additionalURLs.count,1)
+        XCTAssertNotNil(UIImage(data:try Data(contentsOf:outlined.url)))
+        XCTAssertEqual(store.notebook,before)
+    }
+
     func testExportProducesPNGAndPDFWithJournalContent() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

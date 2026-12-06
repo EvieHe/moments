@@ -96,6 +96,7 @@ struct PersonalRoot: View {
     @State private var privacyMessage: String?
     @State private var sharedFile: JournalSharedFile?
     @State private var workSend: WorkSendRequest?
+    @State private var batchStickerShare:BatchStickerShareRequest?
     @State private var workReceive = false
     @State private var journalExportPreview: JournalExportPreview?
     @State private var layoutReview: JournalLayoutRequest?
@@ -617,6 +618,7 @@ struct PersonalRoot: View {
         .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
         .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
         .sheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
+        .sheet(item:$batchStickerShare) { request in BatchStickerShareSheet(store:store,request:request) }
         .sheet(isPresented:$workReceive) { WorkReceiveSheet(store:store) }
         .sheet(item: $layoutReview) { request in
             JournalLayoutReview(request: request, store: store, theme: theme) { proposed in
@@ -1579,6 +1581,10 @@ struct PersonalRoot: View {
                         let keys=store.notebook.stickers.values.filter{$0.collectionID==id}.map(\.id).sorted()
                         if !keys.isEmpty { workSend=WorkSendRequest(stickerIDs:keys) }
                     }.accessibilityIdentifier("library-send-collection")
+                    Button("Share collection images") {
+                        let keys=store.notebook.stickers.values.filter{$0.collectionID==id}.map(\.id).sorted()
+                        if !keys.isEmpty { batchStickerShare=BatchStickerShareRequest(keys:keys) }
+                    }.accessibilityIdentifier("library-share-collection-images")
                     Button("Add stickers") { collectionAddID = id }
                     Button("Rename collection") { collectionEditID = id; collectionName = group.name; collectionNameOpen = true }
                     Button("Delete collection", role: .destructive) { collectionDeleteOpen = true }
@@ -1852,10 +1858,17 @@ struct PersonalRoot: View {
                         }
                         .accessibilityLabel("Move selected")
                         .disabled(librarySelection.isEmpty)
-                        Button { workSend=WorkSendRequest(stickerIDs:librarySelection.sorted()) } label: {
-                            MomentIcon("gift",size:21).frame(width:44,height:44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel("Send selected stickers")
-                            .accessibilityIdentifier("library-send-selected").disabled(librarySelection.isEmpty)
+                        Menu {
+                            Button("Share images") {
+                                batchStickerShare=BatchStickerShareRequest(keys:librarySelection.sorted())
+                            }.accessibilityIdentifier("library-share-selected-images")
+                            Button("Send work") {
+                                workSend=WorkSendRequest(stickerIDs:librarySelection.sorted())
+                            }.accessibilityIdentifier("library-send-selected")
+                        } label: {
+                            MomentIcon("square.and.arrow.up",size:21).frame(width:44,height:44).contentShape(Rectangle())
+                        }.accessibilityLabel("Share selected stickers")
+                            .accessibilityIdentifier("library-share-selected").disabled(librarySelection.isEmpty)
                         Button(role: .destructive) { batchRemove = true } label: {
                             MomentIcon("trash", size: 21).frame(width: 44, height: 44)
                         }

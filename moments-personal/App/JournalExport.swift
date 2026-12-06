@@ -109,7 +109,11 @@ enum JournalExport {
     }
 
     static func makeSplit(day: String, image: UIImage) throws -> JournalSharedFile {
-        let parts = try split(image)
+        try makeImages(try split(image))
+    }
+
+    static func makeImages(_ parts:[UIImage]) throws ->JournalSharedFile {
+        guard !parts.isEmpty,parts.count<=100 else { throw PersonalStorageError.invalid }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         do {
@@ -177,6 +181,10 @@ struct JournalExportPreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var formatPDF = false
     @State private var splitImages = false
+    @State private var template:JournalShareTemplate = .original
+    @State private var includeBrand=false
+    @State private var socialImages:[UIImage]=[]
+    @State private var socialError=false
     @State private var saving = false
     @State private var savedMessage: String?
     @State private var shared: JournalSharedFile?
@@ -198,6 +206,15 @@ struct JournalExportPreviewSheet: View {
                 Color.clear.frame(width: 44, height: 44)
             }.padding(.horizontal, 16)
             ScrollView {
+                if !formatPDF && template != .original {
+                    LazyVStack(spacing:10) {
+                        ForEach(Array(socialImages.enumerated()),id:\.offset) { index,image in
+                            Image(uiImage:image).resizable().scaledToFit()
+                                .accessibilityLabel("Share card \(index+1)")
+                        }
+                    }.frame(maxWidth:360).padding(12).frame(maxWidth:.infinity)
+                        .accessibilityIdentifier("journal-social-preview")
+                } else {
                 // Use the same raster, with PDF page boundaries where applicable.
                 // No full-page shrink: long journals remain vertically scrollable.
                 GeometryReader { geometry in
@@ -226,8 +243,9 @@ struct JournalExportPreviewSheet: View {
                 .padding(12)
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("Journal export preview")
+                }
             }.scrollIndicators(.hidden)
-            if let raster=preview.image.cgImage {
+            if let raster=(formatPDF || template == .original ? preview.image : socialImages.first)?.cgImage {
                 Text("\(raster.width) × \(raster.height) px")
                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                     .accessibilityIdentifier("journal-export-pixel-dimensions")
@@ -237,8 +255,20 @@ struct JournalExportPreviewSheet: View {
                 Text("PDF").tag(true)
             }.pickerStyle(.segmented).padding(.horizontal, 24)
                 .accessibilityIdentifier("journal-export-format")
-            if !formatPDF && preview.image.size.height > preview.image.size.width * 2.2 {
-                Toggle("Split long image", isOn: $splitImages).font(.caption).padding(.horizontal, 24)
+            if !formatPDF {
+                Picker("Layout",selection:$template) {
+                    ForEach(JournalShareTemplate.allCases) { Text(MomentL10n.text($0.rawValue)).tag($0) }
+                }.pickerStyle(.segmented).padding(.horizontal,24)
+                    .accessibilityIdentifier("journal-share-template").disabled(saving)
+                if template != .original {
+                    Toggle("Include Moments mark",isOn:$includeBrand).font(.caption).padding(.horizontal,24)
+                        .accessibilityIdentifier("journal-share-brand").disabled(saving)
+                    if socialImages.count>1 {
+                        Text("\(socialImages.count) cards · full journal included").font(.caption2).foregroundStyle(.secondary)
+                    }
+                } else if preview.image.size.height > preview.image.size.width * 2.2 {
+                    Toggle("Split long image", isOn: $splitImages).font(.caption).padding(.horizontal, 24)
+                }
             }
             if let error { Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal) }
             if let savedMessage { Text(savedMessage).font(.footnote).foregroundStyle(.secondary) }
@@ -255,12 +285,14 @@ struct JournalExportPreviewSheet: View {
                     }.font(.system(size: 15, weight: .semibold))
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 17))
-                        .disabled(saving)
+                        .disabled(saving || (template != .original && socialError))
                         .accessibilityIdentifier("journal-save-image")
                 }
             Button {
                 do {
-                    if !formatPDF && splitImages {
+                    if !formatPDF && template != .original {
+                        shared=try JournalExport.makeImages(socialImages)
+                    } else if !formatPDF && splitImages {
                         shared = try JournalExport.makeSplit(day: preview.day, image: preview.image)
                     } else {
                         let url = try JournalExport.make(day: preview.day, image: preview.image, pdf: formatPDF)
@@ -275,12 +307,15 @@ struct JournalExportPreviewSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("journal-export-share")
+            .disabled(saving || (!formatPDF && template != .original && socialError))
             }.padding(.horizontal, 24).padding(.bottom, 12)
         }
         .padding(.top, 14)
         .foregroundStyle(ink)
         .background(ivory.ignoresSafeArea())
         .onAppear { formatPDF = preview.pdf }
+        .onChange(of:template) { _,_ in refreshSocial() }
+        .onChange(of:includeBrand) { _,_ in refreshSocial() }
         .sheet(item: $shared) { JournalShareSheet(url: $0.url, additionalURLs: $0.additionalURLs) }
         .sheet(isPresented:$sendWorkOpen) {
             if let store=workStore,let key=preview.workPageKey {
@@ -289,13 +324,21 @@ struct JournalExportPreviewSheet: View {
         }
     }
 
+    private func refreshSocial() {
+        socialImages=[];socialError=false;error=nil;savedMessage=nil
+        guard template != .original else { return }
+        do { socialImages=try JournalSocialCards.render(preview.image,template:template,brand:includeBrand) }
+        catch { socialError=true;self.error=error.localizedDescription }
+    }
+
     private func saveImages() {
-        guard !saving else { return }
+        guard !saving,template == .original || !socialError else { return }
         saving = true; error = nil; savedMessage = nil
         Task { @MainActor in
             defer { saving = false }
             do {
-                let images = splitImages ? try JournalExport.split(preview.image) : [preview.image]
+                let images = template != .original ? socialImages : (splitImages ? try JournalExport.split(preview.image) : [preview.image])
+                guard !images.isEmpty else { throw PersonalStorageError.invalid }
                 let data = try images.map { image -> Data in
                     guard let bytes = image.pngData() else { throw PersonalStorageError.invalid }
                     return bytes
