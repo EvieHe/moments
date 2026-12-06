@@ -1,0 +1,43 @@
+name: WeChat development upload
+on:
+  push:
+    branches: [feat/moments-miniprogram]
+    paths:
+      - 'moments-miniprogram/miniprogram/**'
+      - 'moments-miniprogram/project.config.json'
+      - 'moments-miniprogram/scripts/upload-wechat.cjs'
+      - '.github/workflows/miniprogram-wechat-upload.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: moments-wechat-development-upload
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/feat/moments-miniprogram'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: moments-miniprogram
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Portable regression gate
+        run: |
+          find miniprogram tests -name '*.js' -print0 | xargs -0 -n1 node --check
+          node --check scripts/upload-wechat.cjs
+          for test in tests/*.test.js; do node "$test"; done
+          node -e 'for (const p of ["project.config.json","miniprogram/app.json"]) JSON.parse(require("fs").readFileSync(p,"utf8"))'
+      - name: Install pinned WeChat compiler outside project
+        run: npm install --prefix "$RUNNER_TEMP/moments-wechat-ci" --no-audit --no-fund --save-exact miniprogram-ci@2.1.31
+      - name: Compile and upload development version only
+        env:
+          WECHAT_UPLOAD_PRIVATE_KEY: ${{ secrets.WECHAT_UPLOAD_PRIVATE_KEY }}
+          NODE_PATH: ${{ runner.temp }}/moments-wechat-ci/node_modules
+        run: node scripts/upload-wechat.cjs
