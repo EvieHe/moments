@@ -12,6 +12,19 @@ final class WorkPackageCodecTests: XCTestCase {
         return try WorkPackageCodec.sanitize(XCTUnwrap(image.pngData()))
     }
 
+    func testIncomingPNGRejectsMetadataAndTrailingPayload() throws {
+        let (bytes,_)=try fixture()
+        XCTAssertTrue(WorkPackageCodec.pixelOnlyPNG(bytes))
+        var trailing=bytes;trailing.append(0)
+        XCTAssertFalse(WorkPackageCodec.pixelOnlyPNG(trailing))
+        XCTAssertThrowsError(try WorkPackageCodec.descriptor(trailing))
+        var metadata=bytes
+        let range=try XCTUnwrap(metadata.range(of:Data("IDAT".utf8)))
+        metadata.replaceSubrange(range,with:Data("tEXt".utf8))
+        XCTAssertFalse(WorkPackageCodec.pixelOnlyPNG(metadata))
+        XCTAssertThrowsError(try WorkPackageCodec.descriptor(metadata))
+    }
+
     func testSelectiveRoundTripAndStagingIsolation() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)

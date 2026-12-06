@@ -150,8 +150,30 @@ enum WorkPackageCodec {
         return (bytes,try descriptor(bytes))
     }
 
+    /// Reject metadata-bearing or trailing chunks before ImageIO decoding.
+    /// Only standard pixel and color-management chunks are allowed.
+    static func pixelOnlyPNG(_ data:Data)->Bool {
+        let allowed:Set<String>=["IHDR","PLTE","IDAT","IEND","tRNS","iCCP","sRGB","gAMA","cHRM","pHYs","sBIT","bKGD"]
+        return data.withUnsafeBytes { raw in
+            guard raw.count>=33,Array(raw.prefix(8))==[137,80,78,71,13,10,26,10] else { return false }
+            var offset=8,count=0,hasPixels=false
+            while offset<=raw.count-12 {
+                let length=Int(raw[offset..<offset+4].reduce(UInt32(0)){($0<<8)|UInt32($1)})
+                guard length<=raw.count-offset-12,
+                      let type=String(bytes:raw[offset+4..<offset+8],encoding:.ascii),
+                      allowed.contains(type) else { return false }
+                count+=1
+                guard count<=4096,(count==1 ? (type=="IHDR" && length==13) : type != "IHDR") else { return false }
+                if type=="IDAT" { hasPixels=true }
+                offset+=12+length
+                if type=="IEND" { return length==0 && hasPixels && offset==raw.count }
+            }
+            return false
+        }
+    }
+
     static func descriptor(_ data: Data) throws -> WorkAssetDescriptor {
-        guard (1...maxAsset).contains(data.count),
+        guard (1...maxAsset).contains(data.count),pixelOnlyPNG(data),
               let source = CGImageSourceCreateWithData(data as CFData,nil),
               CGImageSourceGetCount(source) == 1,
               CGImageSourceGetStatus(source) == .statusComplete,
@@ -242,6 +264,9 @@ enum WorkPackageCodec {
               size == magic.count+8+length+8+manifest.assets.reduce(0,{$0+72+$1.bytes})
         else { throw PersonalStorageError.invalid }
         let expected = Dictionary(uniqueKeysWithValues:manifest.assets.map { ($0.digest,$0) })
+        let requiredBytes=manifest.assets.reduce(Int64(0)){$0+Int64($1.bytes)}
+        if let available=try? stagingRoot.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
+           available < requiredBytes+16*1024*1024 { throw PersonalStorageError.unavailable }
         let directory = stagingRoot.appendingPathComponent("MomentsWork-"+UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:false)
         var accepted = false

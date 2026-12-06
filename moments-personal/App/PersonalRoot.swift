@@ -98,6 +98,8 @@ struct PersonalRoot: View {
     @State private var workSend: WorkSendRequest?
     @State private var batchStickerShare:BatchStickerShareRequest?
     @State private var workReceive = false
+    @State private var pendingWorkOpen:WorkOpenRequest?
+    @State private var workOpen:WorkOpenRequest?
     @State private var journalExportPreview: JournalExportPreview?
     @State private var layoutReview: JournalLayoutRequest?
     @State private var readingPhoto: JournalReadingPhoto?
@@ -251,12 +253,30 @@ struct PersonalRoot: View {
                 ivory.ignoresSafeArea()
             }
         }
+        .onOpenURL { url in
+            guard WorkOpenRequest.accepts(url) else { return }
+            pendingWorkOpen=WorkOpenRequest(url:url)
+            presentPendingWork()
+        }
+        .onChange(of:unlocked) { _,_ in presentPendingWork() }
+        .onChange(of:capture.route) { _,_ in presentPendingWork() }
+        .onChange(of:detail?.id) { _,_ in presentPendingWork() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background && privacyEnabled {
                 if capture.held != nil { capture.cancel() }
                 unlocked = false
             }
         }
+    }
+
+    private func presentPendingWork() {
+        // Preserve an active edit/lock; never auto-import an inbound URL.
+        guard let request=pendingWorkOpen,(!privacyEnabled || unlocked),
+              capture.route == .home,!store.historyActive,!archiveBusy,
+              detail==nil,workOpen==nil,!workReceive,workSend==nil,sharedFile==nil,
+              batchStickerShare==nil,!settings,!searchOpen
+        else { return }
+        pendingWorkOpen=nil;workOpen=request
     }
 
     /// Keep the library mounted under one root overlay; no system sheet
@@ -619,7 +639,8 @@ struct PersonalRoot: View {
         .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
         .sheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
         .sheet(item:$batchStickerShare) { request in BatchStickerShareSheet(store:store,request:request) }
-        .sheet(isPresented:$workReceive) { WorkReceiveSheet(store:store) }
+        .sheet(isPresented:$workReceive,onDismiss:{presentPendingWork()}) { WorkReceiveSheet(store:store) }
+        .sheet(item:$workOpen,onDismiss:{presentPendingWork()}) { request in WorkReceiveSheet(store:store,initialURL:request.url) }
         .sheet(item: $layoutReview) { request in
             JournalLayoutReview(request: request, store: store, theme: theme) { proposed in
                 try store.applyAutoLayout(proposed, source: request.source, day: request.day)

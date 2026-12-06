@@ -2,6 +2,19 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
+extension UTType {
+    static let momentsStickers=UTType(exportedAs:"com.eviehe.moments.stickers",conformingTo:.data)
+    static let momentsPage=UTType(exportedAs:"com.eviehe.moments.page",conformingTo:.data)
+}
+
+struct WorkOpenRequest:Identifiable {
+    let id=UUID()
+    let url:URL
+    static func accepts(_ url:URL)->Bool {
+        url.isFileURL && ["momentsstickers","momentspage"].contains(url.pathExtension.lowercased())
+    }
+}
+
 struct WorkSendRequest: Identifiable {
     let id=UUID()
     var stickerIDs:[String]=[]
@@ -107,6 +120,8 @@ struct WorkSendSheet: View {
 @MainActor
 struct WorkReceiveSheet: View {
     @ObservedObject var store:PersonalStore
+    var initialURL:URL? = nil
+    @State private var openedInitial=false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var picker=false
@@ -192,13 +207,16 @@ struct WorkReceiveSheet: View {
         }
         .interactiveDismissDisabled(busy)
         .sheet(isPresented:$nearbyOpen) { NearbyExchangeSheet(store:store) }
-        .fileImporter(isPresented:$picker,allowedContentTypes:[.data]) { result in
+        .fileImporter(isPresented:$picker,allowedContentTypes:[.momentsStickers,.momentsPage]) { result in
             switch result {
             case .success(let url): open(url)
             case .failure(let e): error=e.localizedDescription
             }
         }
         .onChange(of:phase) { _,p in if p == .background { task?.cancel() } }
+        .onAppear {
+            if !openedInitial,let initialURL { openedInitial=true;open(initialURL) }
+        }
         .onDisappear { task?.cancel(); clearStage() }
     }
 

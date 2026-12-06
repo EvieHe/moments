@@ -22,6 +22,22 @@ targets:
         NSNearbyInteractionUsageDescription: Optional close-phone feedback during an explicitly paired Moments exchange.
         NSBonjourServices:
           - _moments-share._tcp
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.eviehe.moments.stickers
+            UTTypeDescription: Moments sticker collection
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [momentsstickers]
+          - UTTypeIdentifier: com.eviehe.moments.page
+            UTTypeDescription: Moments editable journal
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [momentspage]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Moments work
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.eviehe.moments.stickers, com.eviehe.moments.page]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.moments.personal
