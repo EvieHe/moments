@@ -529,3 +529,6 @@
 - Decoration %@ → 装饰：%@（待审核）
 - %@, %lld pages → %@，%lld 页（待审核）
 - %@  Restoring replaces your current journals, drafts, sticker collections and notebook settings. Export a backup first if you want to keep them. The file is checked before replacement. → %@  恢复将替换当前手帐、草稿、贴纸收藏夹及手帐设置。如需保留，请先导出备份。替换前会检查文件。（待审核）
+
+- Split long image → 长图分段（待审核）
+- Layout could not be applied. → 无法应用排版。（待审核）

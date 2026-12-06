@@ -19,3 +19,7 @@
 
 ## 基线
 328d342：模拟器与 iPhoneOS arm64 构建成功，101 单测通过；UI 29/33（四个失败：Diary 入口、月浏览恢复、收藏列切换测试、贴纸详情关闭后再次点击），不能隐去。R02/R08 修复时重点覆盖这些路径。全部原生测试保留，失败不标记完成。
+
+
+## Implementation checkpoint (2026-12-06)
+R01 draft language catalog/resources and selectable Chinese preview, default English; some runtime dynamic copy and visual coverage still require audit/user approval. R02 direct search in both tabs, shared MomentIcon header. R06 duplicate paper header removed; R07 saved content uses width projection and resets reading zoom; R08 horizontal content margins and actual frame-based initial focus. R03 deterministic template preview/apply using existing history and atomic manifest; locked objects kept; three modes, rejects stale proposal, no schema change. R04 direct share, existing PNG/PDF, save to Photos, raster long-image slices (not semantic page breaks). R05 high-frequency visual pinch isolated to local view, stable committed layout until release; NOT yet native UIScrollView replacement, no measured physical-device performance claim. Existing four UI failures remain until actual rerun. Tests added for template undo/restart and long-image slicing; no tests removed. Pending native builds, regression and user copy approval. Preserve existing signing and data.

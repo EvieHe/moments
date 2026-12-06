@@ -361,6 +361,7 @@ final class PersonalNavigationTests: XCTestCase {
     func testThemePersistsAndCancelPhotoSourceKeepsEditorOpen() {
         let run = UUID().uuidString
         let first = app(run: run)
+        first.buttons["More"].tap()
         first.buttons["Settings"].tap()
         let moss = first.segmentedControls.buttons["Moss"].firstMatch
         XCTAssertTrue(moss.waitForExistence(timeout: 5))
@@ -369,6 +370,7 @@ final class PersonalNavigationTests: XCTestCase {
         first.terminate()
 
         let reopened = app(run: run)
+        reopened.buttons["More"].tap()
         reopened.buttons["Settings"].tap()
         XCTAssertTrue(reopened.segmentedControls.buttons["Moss"].firstMatch.isSelected)
         captureScreenshot(reopened, name: "Settings-moss")
@@ -467,8 +469,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["day-\(fixture.day)"].tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         app.buttons["journal-done"].tap()
-        app.buttons["Journal actions"].tap()
-        app.buttons["Export image"].tap()
+        app.buttons["journal-share-direct"].tap()
         let share = app.buttons["journal-export-share"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         let format = app.segmentedControls["journal-export-format"]
@@ -846,8 +847,7 @@ final class PersonalNavigationTests: XCTestCase {
         options.tap()
         app.buttons["Cancel selection"].tap()
         XCTAssertFalse(app.buttons["Remove selected (0)"].exists)
-        options.tap()
-        app.buttons["Search stickers"].tap()
+        app.buttons["library-search-direct"].tap()
         let search = app.textFields["library-search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap(); search.typeText("Coffee")

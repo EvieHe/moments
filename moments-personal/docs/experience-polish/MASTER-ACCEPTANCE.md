@@ -426,3 +426,7 @@ User reports batch import collapses into single centered objects after initial r
 
 ## R01–R08 (2026-12-06)
 See [R01–R08 requirements and acceptance](R01-R08-EXPERIENCE.md) and [Chinese review ledger](R01-COPY-REVIEW.md). All eight pending implementation/verification; do not mark accepted until matching evidence; R01 requires user copy approval and R05 device performance.
+
+
+## Implementation checkpoint (2026-12-06)
+R01 draft language catalog/resources and selectable Chinese preview, default English; some runtime dynamic copy and visual coverage still require audit/user approval. R02 direct search in both tabs, shared MomentIcon header. R06 duplicate paper header removed; R07 saved content uses width projection and resets reading zoom; R08 horizontal content margins and actual frame-based initial focus. R03 deterministic template preview/apply using existing history and atomic manifest; locked objects kept; three modes, rejects stale proposal, no schema change. R04 direct share, existing PNG/PDF, save to Photos, raster long-image slices (not semantic page breaks). R05 high-frequency visual pinch isolated to local view, stable committed layout until release; NOT yet native UIScrollView replacement, no measured physical-device performance claim. Existing four UI failures remain until actual rerun. Tests added for template undo/restart and long-image slicing; no tests removed. Pending native builds, regression and user copy approval. Preserve existing signing and data.

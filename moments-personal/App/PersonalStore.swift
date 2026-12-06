@@ -1334,6 +1334,26 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// A preview is read-only. Apply once through the existing atomic
+    /// manifest/history path; reject a stale proposal rather than overwrite edits.
+    func applyAutoLayout(_ proposed: PersonalPage, source: PersonalPage, day: String) throws {
+        try write {
+            let current = Self.openPage(day, in: $0)
+            guard current == source,
+                  proposed.items.map(\.id) == source.items.map(\.id),
+                  proposed.finish == source.finish, proposed.representative == source.representative else {
+                throw PersonalStorageError.invalid
+            }
+            for (before, after) in zip(source.items, proposed.items) {
+                var expected = before
+                expected.at = after.at
+                expected.scale = after.scale
+                guard expected == after, before.locked != true || before == after else { throw PersonalStorageError.invalid }
+            }
+            try Self.save(proposed, day: day, in: &$0)
+        }
+    }
+
     func update(_ layer: PersonalLayer, day: String) throws {
         try write {
             var page = Self.openPage(day, in: $0)

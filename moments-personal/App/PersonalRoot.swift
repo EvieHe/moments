@@ -53,9 +53,8 @@ struct PersonalRoot: View {
     @State private var fitRequest = UUID()
     @StateObject private var boardScroll = PaperBoardScroll()
     @StateObject private var targetListScroll = PaperBoardScroll()
-    @GestureState private var paperMagnification: CGFloat = 1
+    @State private var paperPinching = false
     @State private var paperPinchAnchor: LayerPoint?
-    @State private var paperPinchVisualAnchor: UnitPoint = .center
     @State private var boardFitting = false
     @GestureState private var objectGestureActive = false
     @GestureState private var objectHandleActive = false
@@ -97,6 +96,7 @@ struct PersonalRoot: View {
     @State private var privacyMessage: String?
     @State private var sharedFile: JournalSharedFile?
     @State private var journalExportPreview: JournalExportPreview?
+    @State private var layoutReview: JournalLayoutRequest?
     @State private var readingPhoto: JournalReadingPhoto?
     @State private var archiveTask: Task<Void, Never>?
     @State private var archiveBusy = false
@@ -613,6 +613,16 @@ struct PersonalRoot: View {
         .sheet(isPresented: $settings) { settingsView }
         .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
         .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview) }
+        .sheet(item: $layoutReview) { request in
+            JournalLayoutReview(request: request, store: store, theme: theme) { proposed in
+                try store.applyAutoLayout(proposed, source: request.source, day: request.day)
+                selection = nil
+                boardReserve = nil
+                paperZoom = 1
+                boardFitting = true
+                fitRequest = UUID()
+            }
+        }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
         .sheet(isPresented: $searchOpen) { searchView }
         .sheet(isPresented: $monthJump) {
@@ -1942,8 +1952,10 @@ struct PersonalRoot: View {
                             Button { store.beginHistory(); editing = true } label: {
                                 MomentIcon("pencil", size: 20).frame(width: 44, height: 44)
                             }.accessibilityLabel("Edit journal")
+                            tool("square.and.arrow.up", "Share journal") { exportJournal(day, pdf: false) }
+                                .accessibilityIdentifier("journal-share-direct")
                             Menu {
-                                Button("Export image") { exportJournal(day, pdf: false) }
+                                Button("Auto layout") { store.beginHistory(); editing = true; requestAutoLayout(day) }
                                 Button("Export PDF") { exportJournal(day, pdf: true) }
                                 Button("Delete journal", role: .destructive) { deleteDay = day }
                             } label: { MomentIcon("ellipsis", size: 20).frame(width: 44, height: 44) }
@@ -2112,6 +2124,15 @@ struct PersonalRoot: View {
             }, including: editing ? .none : .all)
     }
 
+    private func requestAutoLayout(_ day: String) {
+        guard capture.held == nil, transformOwner == nil, editorSession.cropOriginal == nil,
+              commitEditorProposal(day), finishInline(day) else { return }
+        let page = store.displayPage(day)
+        guard page.hasContent else { return }
+        typing = false; selection = nil
+        layoutReview = JournalLayoutRequest(day: day, source: page)
+    }
+
     private func exportJournal(_ day: String, pdf: Bool) {
         perform {
             let page = store.displayPage(day)
@@ -2127,7 +2148,7 @@ struct PersonalRoot: View {
     }
 
     private var displayedPaperZoom: CGFloat {
-        min(4, max(0.00001, paperZoom * paperMagnification))
+        paperZoom
     }
 
     private func setBoardZoom(_ zoom: CGFloat) {
@@ -2190,7 +2211,7 @@ struct PersonalRoot: View {
         }
         .defaultScrollAnchor(.topLeading)
         .scrollBounceBehavior(.always)
-        .scrollDisabled(transformOwner != nil || objectHandleActive || widthProposal != nil || cropGestureActive || paperMagnification != 1 || capture.held != nil)
+        .scrollDisabled(transformOwner != nil || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
         .scrollDismissesKeyboard(inlineText != nil || typing ? .never : .interactively)
         .task(id: day) {
             // Visible paper items load independently first. Only a bounded
@@ -2201,6 +2222,22 @@ struct PersonalRoot: View {
     }
 
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> some View {
+        PaperLiveZoom(zoom: paperZoom,
+                      enabled: capture.held == nil && transformOwner == nil && inlineText == nil && !typing && editorSession.cropOriginal == nil,
+                      begin: { anchor in
+                          paperPinching = true
+                          paperPinchAnchor = board.logical(CGPoint(x: anchor.x * board.size.width, y: anchor.y * board.size.height))
+                      },
+                      finish: { magnification in
+                          var transaction = Transaction(animation: nil)
+                          transaction.disablesAnimations = true
+                          withTransaction(transaction) {
+                              paperZoom = min(4, max(0.00001, paperZoom * magnification))
+                              paperPinching = false
+                          }
+                          Task { @MainActor in await Task.yield(); if !paperPinching { paperPinchAnchor = nil } }
+                      },
+                      cancel: { paperPinching = false; paperPinchAnchor = nil }) { pinch in
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
@@ -2209,34 +2246,7 @@ struct PersonalRoot: View {
                         if capture.selectingPlacement { capture.choosePoint(point) }
                         else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { selection = nil; editorSession.editorInspector = nil }
                     }
-                    .gesture(MagnifyGesture()
-                        .updating($paperMagnification) { value, state, transaction in
-                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, editorSession.cropOriginal == nil else { return }
-                            transaction.animation = nil
-                            state = value.magnification
-                        }
-                        .onChanged { value in
-                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, editorSession.cropOriginal == nil else { return }
-                            if paperPinchAnchor == nil {
-                                paperPinchVisualAnchor = value.startAnchor
-                                paperPinchAnchor = board.logical(CGPoint(x: value.startAnchor.x * board.size.width,
-                                                                          y: value.startAnchor.y * board.size.height))
-                            }
-                        }
-                        .onEnded { value in
-                            guard capture.held == nil, transformOwner == nil, inlineText == nil, !typing, editorSession.cropOriginal == nil else { return }
-                            var transaction = Transaction(animation: nil)
-                            transaction.disablesAnimations = true
-                            withTransaction(transaction) {
-                                paperZoom = min(4, max(0.00001, paperZoom * value.magnification))
-                            }
-                            Task { @MainActor in await Task.yield(); paperPinchAnchor = nil }
-                        })
-                    .onChange(of: paperMagnification) { old, new in
-                        if old != 1 && new == 1 {
-                            Task { @MainActor in await Task.yield(); if paperMagnification == 1 { paperPinchAnchor = nil } }
-                        }
-                    }
+                    .gesture(pinch)
                     .accessibilityLabel("Paper canvas")
                     .accessibilityAction(named: Text("Zoom in")) {
                         setBoardZoom(paperZoom * 1.35)
@@ -2301,7 +2311,7 @@ struct PersonalRoot: View {
         }
         .frame(width: board.size.width, height: board.size.height)
         .personalBoard(day, board: board)
-        .scaleEffect(displayedPaperZoom / max(0.00001, paperZoom), anchor: paperPinchVisualAnchor)
+        }
     }
 
     private func emptyNote() -> PersonalLayer {
@@ -2932,6 +2942,7 @@ struct PersonalRoot: View {
                                 editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
                                 editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                                 editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
+                                editorDockButton("sparkles", "Auto layout", "Auto layout") { requestAutoLayout(day) }
                                 editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
                             }
                         }

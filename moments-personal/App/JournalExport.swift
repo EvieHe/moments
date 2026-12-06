@@ -1,15 +1,18 @@
 import SwiftUI
 import UIKit
+import Photos
 
 struct JournalSharedFile: Identifiable {
     let url: URL
+    var additionalURLs: [URL] = []
     var id: URL { url }
 }
 
 struct JournalShareSheet: UIViewControllerRepresentable {
     let url: URL
+    var additionalURLs: [URL] = []
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: [url] + additionalURLs, applicationActivities: nil)
         controller.completionWithItemsHandler = { _, _, _, _ in
             let folder = url.deletingLastPathComponent()
             if folder.lastPathComponent.hasPrefix("MomentsExport-") {
@@ -81,6 +84,42 @@ enum JournalExport {
         try make(day: day, image: render(day: day, page: page, theme: theme, images: images), pdf: pdf)
     }
 
+    static func split(_ image: UIImage) throws -> [UIImage] {
+        guard let raster = image.cgImage, raster.width > 0, raster.height > 0 else { throw PersonalStorageError.invalid }
+        let limit = max(1, Int(Double(raster.width) * 2.2))
+        guard raster.height > limit else { return [image] }
+        var result: [UIImage] = []
+        var y = 0
+        while y < raster.height {
+            let height = min(limit, raster.height - y)
+            guard let part = raster.cropping(to: CGRect(x: 0, y: y, width: raster.width, height: height)) else {
+                throw PersonalStorageError.invalid
+            }
+            result.append(UIImage(cgImage: part, scale: image.scale, orientation: .up))
+            y += height
+        }
+        return result
+    }
+
+    static func makeSplit(day: String, image: UIImage) throws -> JournalSharedFile {
+        let parts = try split(image)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        do {
+            let urls = try parts.enumerated().map { index, part -> URL in
+                let url = dir.appendingPathComponent(String(format: "Moment-%03d.png", index + 1))
+                guard let data = part.pngData() else { throw PersonalStorageError.invalid }
+                try data.write(to: url, options: .atomic)
+                return url
+            }
+            guard let first = urls.first else { throw PersonalStorageError.invalid }
+            return JournalSharedFile(url: first, additionalURLs: Array(urls.dropFirst()))
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
+        }
+    }
+
     static func make(day: String, image: UIImage, pdf: Bool) throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -127,6 +166,9 @@ struct JournalExportPreviewSheet: View {
     let preview: JournalExportPreview
     @Environment(\.dismiss) private var dismiss
     @State private var formatPDF = false
+    @State private var splitImages = false
+    @State private var saving = false
+    @State private var savedMessage: String?
     @State private var shared: JournalSharedFile?
     @State private var error: String?
     private let ivory = Color(red: 254.0/255, green: 253.0/255, blue: 250.0/255)
@@ -180,11 +222,29 @@ struct JournalExportPreviewSheet: View {
                 Text("PDF").tag(true)
             }.pickerStyle(.segmented).padding(.horizontal, 24)
                 .accessibilityIdentifier("journal-export-format")
+            if !formatPDF && preview.image.size.height > preview.image.size.width * 2.2 {
+                Toggle("Split long image", isOn: $splitImages).font(.caption).padding(.horizontal, 24)
+            }
             if let error { Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal) }
+            if let savedMessage { Text(savedMessage).font(.footnote).foregroundStyle(.secondary) }
+            HStack(spacing: 10) {
+                if !formatPDF {
+                    Button(saving ? MomentL10n.text("Saving…") : MomentL10n.text("Save image")) {
+                        saveImages()
+                    }.font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 17))
+                        .disabled(saving)
+                        .accessibilityIdentifier("journal-save-image")
+                }
             Button {
                 do {
-                    let url = try JournalExport.make(day: preview.day, image: preview.image, pdf: formatPDF)
-                    shared = JournalSharedFile(url: url)
+                    if !formatPDF && splitImages {
+                        shared = try JournalExport.makeSplit(day: preview.day, image: preview.image)
+                    } else {
+                        let url = try JournalExport.make(day: preview.day, image: preview.image, pdf: formatPDF)
+                        shared = JournalSharedFile(url: url)
+                    }
                 } catch { self.error = error.localizedDescription }
             } label: {
                 Text("Share").font(.system(size: 15, weight: .semibold))
@@ -194,12 +254,38 @@ struct JournalExportPreviewSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("journal-export-share")
-            .padding(.horizontal, 24).padding(.bottom, 12)
+            }.padding(.horizontal, 24).padding(.bottom, 12)
         }
         .padding(.top, 14)
         .foregroundStyle(ink)
         .background(ivory.ignoresSafeArea())
         .onAppear { formatPDF = preview.pdf }
-        .sheet(item: $shared) { JournalShareSheet(url: $0.url) }
+        .sheet(item: $shared) { JournalShareSheet(url: $0.url, additionalURLs: $0.additionalURLs) }
+    }
+
+    private func saveImages() {
+        guard !saving else { return }
+        saving = true; error = nil; savedMessage = nil
+        Task { @MainActor in
+            defer { saving = false }
+            do {
+                let images = splitImages ? try JournalExport.split(preview.image) : [preview.image]
+                let data = try images.map { image -> Data in
+                    guard let bytes = image.pngData() else { throw PersonalStorageError.invalid }
+                    return bytes
+                }
+                let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                guard access == .authorized || access == .limited else {
+                    error = MomentL10n.text("Allow photo access in Settings to save.")
+                    return
+                }
+                try await PHPhotoLibrary.shared().performChanges {
+                    for bytes in data {
+                        PHAssetCreationRequest.forAsset().addResource(with: .photo, data: bytes, options: nil)
+                    }
+                }
+                savedMessage = MomentL10n.text("Saved to Photos.")
+            } catch { self.error = error.localizedDescription }
+        }
     }
 }

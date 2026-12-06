@@ -992,6 +992,49 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(shifted.width, crop.width)
     }
 
+    func testAutoLayoutAtomicIdentityLockedAndUndo() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        try store.draft("A quiet afternoon and coffee.", day: day)
+        try store.finish(day)
+        let a = try store.place(png(.red), original: png(.white), day: day, at: .center)
+        _ = try store.place(png(.blue), original: png(.black), day: day, at: .center)
+        var locked = a.layer
+        locked.locked = true
+        try store.update(locked, day: day)
+        let source = store.displayPage(day)
+        store.beginHistory()
+        for template in JournalLayoutTemplate.allCases {
+            let proposed = try JournalAutoLayout.preview(source, template: template)
+            XCTAssertEqual(proposed.items.map(\.id), source.items.map(\.id))
+            XCTAssertEqual(proposed.items.first(where: { $0.id == locked.id }), locked)
+            XCTAssertEqual(store.displayPage(day), source, "Preview must not mutate storage")
+            XCTAssertEqual(try JournalAutoLayout.preview(proposed, template: template), proposed)
+        }
+        let proposed = try JournalAutoLayout.preview(source, template: .everyday)
+        try store.applyAutoLayout(proposed, source: source, day: day)
+        XCTAssertEqual(store.displayPage(day), proposed)
+        XCTAssertEqual(PersonalStore(root: root).displayPage(day), proposed)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day), source)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day), proposed)
+        XCTAssertThrowsError(try store.applyAutoLayout(proposed, source: source, day: day))
+    }
+
+    func testLongExportSplitRetainsEveryRasterRow() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 701)).image { context in
+            UIColor.red.setFill()
+            context.cgContext.fill(CGRect(x: 0, y: 0, width: 100, height: 701))
+        }
+        let parts = try JournalExport.split(image)
+        XCTAssertGreaterThan(parts.count, 1)
+        let raster = try XCTUnwrap(image.cgImage)
+        XCTAssertEqual(parts.compactMap { $0.cgImage?.height }.reduce(0, +), raster.height)
+        XCTAssertTrue(parts.allSatisfy { $0.cgImage?.width == raster.width })
+    }
+
     func testLongBatchRowsStayMultiColumnAndPreserveExisting() throws {
         let page = PersonalPage()
         let incoming = (0..<37).map { index -> PersonalLayer in
