@@ -14,6 +14,8 @@ private enum StickerExportFormat: String, CaseIterable, Identifiable {
 struct StickerPreviewModal<Options: View>: View {
     let image: UIImage?
     let original: UIImage?
+    let loadStickerBytes: () -> Data?
+    let loadOriginalBytes: () -> Data?
     let name: String?
     let created: Date
     let initialFraming: StickerSourceFraming
@@ -34,6 +36,25 @@ struct StickerPreviewModal<Options: View>: View {
     @State private var interacting = false
     @State private var framingFailed = false
     @State private var discardPrompt = false
+    private enum StudioTool: String { case size = "Size", outline = "Outline", background = "Background" }
+    @State private var tool: StudioTool?
+    @State private var placements: [StickerExportFormat: StickerSharePlacement] = [:]
+    @State private var appearances: [StickerExportFormat: StickerShareStyle] = [:]
+
+    private func appearance(_ choice: StickerExportFormat) -> StickerShareStyle {
+        appearances[choice] ?? (choice == .transparent ? .transparent : StickerShareStyle())
+    }
+    private func appearanceBinding<T>(_ key: WritableKeyPath<StickerShareStyle, T>) -> Binding<T> {
+        let choice = currentFormat
+        return Binding(get: { appearance(choice)[keyPath:key] }, set: { newValue in
+            var value = appearance(choice)
+            value[keyPath:key] = newValue
+            appearances[choice] = value
+        })
+    }
+    private func placement(_ choice: StickerExportFormat) -> StickerSharePlacement {
+        placements[choice] ?? .initial
+    }
     @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.23))) private var pageDrag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -49,8 +70,9 @@ struct StickerPreviewModal<Options: View>: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let extra: CGFloat = tool == .outline ? 172 : tool == nil ? 0 : 62
             let width = min(400, geometry.size.width * StickerShareLayout.widthFraction,
-                            max(1, (geometry.size.height - (framingFailed ? 246 : feedback == nil ? 188 : 212)) / StickerShareLayout.compositeHeightRatio))
+                            max(1, (geometry.size.height - (framingFailed ? 318 : feedback == nil ? 260 : 284) - extra) / StickerShareLayout.compositeHeightRatio))
             ZStack {
                 paper.opacity(reduceTransparency ? 1 : 0.20)
                     .contentShape(Rectangle())
@@ -72,9 +94,11 @@ struct StickerPreviewModal<Options: View>: View {
                 Spacer(minLength: 8)
                 if let image {
                     VStack(spacing: 0) {
+                        formatSwipeStrip(width: width)
                         previewPager(image, width: width)
                         pager
-                            .padding(.top, 12)
+                        studioTools
+                        if let tool { studioPanel(tool) }
                         if let feedback {
                             Text(feedback).font(.footnote).multilineTextAlignment(.center)
                                 .foregroundStyle(ink.opacity(0.88))
@@ -95,7 +119,7 @@ struct StickerPreviewModal<Options: View>: View {
                         }
                         .disabled(saving || interacting || framingFailed)
                         .padding(.top, 12)
-                    }.frame(width: width)
+                    }.frame(width: max(width, min(geometry.size.width - 32, 340)))
                 } else {
                     ContentUnavailableView("Sticker unavailable", systemImage: "photo")
                 }
@@ -143,6 +167,7 @@ struct StickerPreviewModal<Options: View>: View {
         guard !interacting, !saving, !framingFailed else { return }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.23)) {
             format = choice
+            if choice == .transparent && tool != .outline { tool = nil }
             feedback = nil
         }
     }
@@ -168,27 +193,114 @@ struct StickerPreviewModal<Options: View>: View {
         .offset(x: -CGFloat(pageIndex) * stride + pageDrag)
         .frame(width: width, height: height, alignment: .leading)
         .clipped()
-        .overlay(alignment: .top) {
-            // The gesture surface is viewport-fixed, not on a moving page.
-            // Keep the source-photo pan/pinch region uncovered.
-            Color.clear
-                .frame(width: width, height: currentFormat == .composite ? width * StickerShareLayout.topRatio : height)
-                .contentShape(Rectangle())
-                .gesture(pageGesture(width: width))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Share format preview")
-                .accessibilityValue(MomentL10n.text(currentFormat.rawValue))
-                .accessibilityHint("Swipe to change format.")
-                .accessibilityIdentifier("sticker-format-swipe-area")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: movePage(1)
-                    case .decrement: movePage(-1)
-                    @unknown default: break
+        .contentShape(Rectangle())
+    }
+
+    /// The narrow, separate format track preserves paging without consuming
+    /// the sticker or the photograph's direct-manipulation surface.
+    private func formatSwipeStrip(width: CGFloat) -> some View {
+        Text(MomentL10n.text(currentFormat.rawValue))
+            .font(.caption2.weight(.medium)).foregroundStyle(ink.opacity(0.7))
+            .frame(width: width, height: 24)
+            .contentShape(Rectangle())
+            .gesture(pageGesture(width: width))
+            .accessibilityLabel("Share format preview")
+            .accessibilityValue(MomentL10n.text(currentFormat.rawValue))
+            .accessibilityHint("Swipe to change format.")
+            .accessibilityIdentifier("sticker-format-swipe-area")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: movePage(1)
+                case .decrement: movePage(-1)
+                @unknown default: break
+                }
+            }
+    }
+
+    private var studioTools: some View {
+        HStack(spacing: 6) {
+            if currentFormat != .transparent { toolButton(.size, icon: "arrow.up.left.and.arrow.down.right") }
+            toolButton(.outline, icon: "scribble")
+            if currentFormat != .transparent { toolButton(.background, icon: "paintpalette") }
+            Button {
+                placements[currentFormat] = .initial
+                appearances.removeValue(forKey:currentFormat)
+                if currentFormat == .composite { framing = .initial; commitFraming() }
+            } label: {
+                Image(systemName:"arrow.counterclockwise").frame(width:44,height:44)
+            }.buttonStyle(.plain).accessibilityLabel("Reset").accessibilityIdentifier("sticker-studio-reset")
+        }.disabled(saving || interacting || framingFailed)
+    }
+
+    private func toolButton(_ value: StudioTool, icon: String) -> some View {
+        Button {
+            tool = tool == value ? nil : value
+        } label: {
+            VStack(spacing:3) {
+                Image(systemName:icon).font(.system(size:16))
+                Text(MomentL10n.text(value.rawValue)).font(.caption2)
+            }
+            .frame(maxWidth:.infinity,minHeight:44)
+            .background(tool == value ? ink.opacity(0.10) : Color.clear,
+                        in:RoundedRectangle(cornerRadius:12))
+        }.buttonStyle(.plain).accessibilityAddTraits(tool == value ? .isSelected : [])
+            .accessibilityIdentifier("sticker-studio-" + value.rawValue)
+    }
+
+    @ViewBuilder
+    private func studioPanel(_ value: StudioTool) -> some View {
+        VStack(spacing:4) {
+            switch value {
+            case .size:
+                HStack {
+                    Text("Size").font(.caption)
+                    Slider(value: Binding(get:{ placement(currentFormat).zoom },set:{ zoom in
+                        var p = placement(currentFormat); p.zoom = zoom; placements[currentFormat] = p
+                    }),in:0.4...1.25)
+                    .accessibilityIdentifier("sticker-size-slider")
+                    Text("\(Int(placement(currentFormat).zoom*100))%").font(.caption.monospacedDigit())
+                }.frame(minHeight:44)
+            case .outline:
+                HStack(spacing:4) {
+                    ForEach(JournalStrokePattern.allCases,id:\.self) { pattern in
+                        Button {
+                            var style = appearance(currentFormat); style.pattern = pattern
+                            appearances[currentFormat] = style
+                        } label: {
+                            Text(MomentL10n.text(pattern.rawValue)).font(.caption.weight(.medium))
+                                .frame(maxWidth:.infinity,minHeight:36)
+                                .background((appearance(currentFormat).pattern ?? .solid) == pattern
+                                            ? ink.opacity(0.12) : Color.clear,in:Capsule())
+                        }.buttonStyle(.plain)
+                            .accessibilityIdentifier("sticker-outline-" + pattern.rawValue)
+                            .accessibilityAddTraits((appearance(currentFormat).pattern ?? .solid) == pattern ? .isSelected : [])
                     }
                 }
-        }
-        .contentShape(Rectangle())
+                ColorPicker("Edge color",selection:appearanceBinding(\.color),supportsOpacity:false)
+                    .font(.caption).frame(minHeight:32).accessibilityIdentifier("sticker-outline-color")
+                HStack {
+                    Text("Width").font(.caption)
+                    Slider(value:appearanceBinding(\.thickness),in:1...6,step:0.25)
+                        .accessibilityIdentifier("sticker-outline-width")
+                }.frame(minHeight:32)
+                HStack {
+                    Text("Gap").font(.caption)
+                    Slider(value:appearanceBinding(\.gap),in:0...6,step:0.5)
+                        .accessibilityIdentifier("sticker-outline-gap")
+                }.frame(minHeight:32)
+                .onChange(of: appearance(currentFormat).gap) { _, _ in enableExplicitOutline() }
+                .onChange(of: appearance(currentFormat).thickness) { _, _ in enableExplicitOutline() }
+                .onChange(of: appearance(currentFormat).color) { _, _ in enableExplicitOutline() }
+            case .background:
+                ColorPicker("Background",selection:appearanceBinding(\.background),supportsOpacity:false)
+                    .font(.caption).frame(minHeight:44)
+            }
+        }.padding(.horizontal,4).disabled(saving || interacting || framingFailed)
+    }
+
+    private func enableExplicitOutline() {
+        var style = appearance(currentFormat)
+        if style.pattern == nil { style.pattern = .solid; appearances[currentFormat] = style }
     }
 
     private func pageGesture(width: CGFloat) -> some Gesture {
@@ -215,16 +327,39 @@ struct StickerPreviewModal<Options: View>: View {
     @ViewBuilder
     private func preview(_ image: UIImage, choice: StickerExportFormat, width: CGFloat) -> some View {
         if choice == .transparent {
-            Image(uiImage: image).resizable().scaledToFit()
-                .padding(width * 0.22)
-                .frame(width: width, height: width)
+            let style = appearance(choice)
+            PersonalCutout(image:image,edge:.original,width:style.thickness,hasShadow:false,
+                customTint:style.color,outlinePattern:style.pattern,outlineGap:style.gap,
+                outlineUnit:width/320)
+                .frame(width:width*0.65,height:width*0.65)
+                .frame(width:width,height:width)
                 .accessibilityLabel("Transparent sticker preview")
         } else {
             let source = choice == .composite ? original : nil
             StickerShareArtwork(image: image, original: source, caption: caption,
                                 framing: framing, width: width,
-                                editSource: source != nil && choice == currentFormat ? sourceControls(width: width) : nil)
+                                editSource: source != nil && choice == currentFormat ? sourceControls(width: width) : nil,
+                                placement: placement(choice), appearance: appearance(choice),
+                                editSticker: choice == currentFormat ? stickerControls(width:width, composite:source != nil) : nil)
         }
+    }
+
+    private func stickerControls(width: CGFloat, composite: Bool) -> AnyView {
+        let choice = currentFormat
+        let area = StickerShareArtwork.heroArea(width:width, composite:composite)
+        return AnyView(StickerPhotoTouchSurface(
+            framing: .initial,
+            onInteraction: { interacting = $0 },
+            onTransform: { delta, multiplier, anchor in
+                placements[choice] = placement(choice).adjusted(in:area,delta:delta,multiplier:multiplier,anchor:anchor)
+            },
+            onTap: {},
+            onReset: { placements[choice] = .initial },
+            identifier: "sticker-hero-transform",
+            label: "Size",
+            hint: "Drag or pinch to adjust the sticker.",
+            transformValue: "\(placement(choice).zoom),\(placement(choice).x),\(placement(choice).y)"
+        ))
     }
 
     private func sourceControls(width: CGFloat) -> AnyView {
@@ -267,18 +402,22 @@ struct StickerPreviewModal<Options: View>: View {
     }
 
     private func renderedPNG(_ choice: StickerExportFormat) throws -> Data {
-        guard let image else { throw PersonalStorageError.invalid }
-        if choice == .transparent {
-            guard let data = image.pngData() else { throw PersonalStorageError.invalid }
-            return data
+        guard let bytes = loadStickerBytes() else { throw PersonalStorageError.invalid }
+        let style = appearance(choice)
+        if choice == .transparent && style.pattern == JournalStrokePattern.none {
+            return try StickerShareExport.rawPNG(bytes)
         }
-        let renderer = ImageRenderer(content:
-            StickerShareArtwork(image: image, original: choice == .composite ? original : nil,
-                                caption: caption, framing: framing, width: StickerShareLayout.canvasWidth)
-        )
-        renderer.scale = 3
-        guard let data = renderer.uiImage?.pngData() else { throw PersonalStorageError.invalid }
-        return data
+        let full = try StickerShareExport.decode(bytes)
+        if choice == .transparent {
+            return try StickerShareExport.styledPNG(image: full, style: style)
+        }
+        let fullOriginal: UIImage?
+        if choice == .composite {
+            guard let data = loadOriginalBytes() else { throw PersonalStorageError.invalid }
+            fullOriginal = try StickerShareExport.decode(data)
+        } else { fullOriginal = nil }
+        return try StickerShareExport.card(image:full,original:fullOriginal,caption:caption,
+            framing:framing,placement:placement(choice),style:style)
     }
 
     private func share() {
@@ -335,23 +474,37 @@ struct StickerShareArtwork: View {
     let framing: StickerSourceFraming
     let width: CGFloat
     var editSource: AnyView? = nil
+    var placement: StickerSharePlacement = .initial
+    var appearance = StickerShareStyle()
+    var editSticker: AnyView? = nil
+
+    static func heroArea(width: CGFloat, composite: Bool) -> CGSize {
+        CGSize(width:width,height:width*(composite ? StickerShareLayout.topRatio : 0.87))
+    }
 
     private var heroHeight: CGFloat { width * (original == nil ? 1 : StickerShareLayout.topRatio) }
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Self.sand
-                VStack(spacing: 8) {
-                    PersonalCutout(image: image, edge: .white, width: 3 * width / 320, hasShadow: false)
+            ZStack(alignment:.top) {
+                appearance.background
+                let area = Self.heroArea(width:width,composite:original != nil)
+                let rect = placement.frame(in:area)
+                ZStack(alignment:.topLeading) {
+                    PersonalCutout(image: image, edge: .white, width: appearance.pattern == nil ? appearance.thickness * width / 320 : appearance.thickness,
+                        hasShadow:false,customTint:appearance.color,outlinePattern:appearance.pattern,
+                        outlineGap:appearance.gap,outlineUnit:width/320)
                         .compositingGroup()
                         .shadow(color: .black.opacity(0.19), radius: 4 * width / 320, x: 0, y: 4 * width / 320)
-                        .frame(width: width * 0.65, height: heroHeight * 0.72)
-                    if original == nil {
-                        Text(caption).font(.system(size: width * 0.028, weight: .medium))
-                            .foregroundStyle(Color(red: 0.24, green: 0.19, blue: 0.15))
-                            .lineLimit(1).padding(.horizontal, 12)
-                    }
+                        .frame(width:rect.width,height:rect.height)
+                        .position(x:rect.midX,y:rect.midY)
+                    if let editSticker { editSticker.frame(width:area.width,height:area.height) }
+                }.frame(width:area.width,height:area.height)
+                if original == nil {
+                    Text(caption).font(.system(size: width * 0.028, weight: .medium))
+                        .foregroundStyle(Color(red: 0.24, green: 0.19, blue: 0.15))
+                        .lineLimit(1).padding(.horizontal,12)
+                        .position(x:width/2,y:width*0.93)
                 }
             }
             .frame(width: width, height: heroHeight)
@@ -367,7 +520,7 @@ struct StickerShareArtwork: View {
             }
         }
         .frame(width: width, height: width * (original == nil ? 1 : StickerShareLayout.compositeHeightRatio))
-        .background(Self.sand)
+        .background(appearance.background)
         .clipShape(RoundedRectangle(cornerRadius: width * StickerShareLayout.cornerRatio, style: .continuous))
     }
 }
@@ -381,6 +534,10 @@ private struct StickerPhotoTouchSurface: UIViewRepresentable {
     let onTransform: (CGSize, CGFloat, CGPoint?) -> Void
     let onTap: () -> Void
     let onReset: () -> Void
+    var identifier = "sticker-view-original"
+    var label = "View original photo"
+    var hint = "Drag to reframe, pinch to zoom, or tap to view the original."
+    var transformValue: String? = nil
 
     final class TouchView: UIView {
         var activate: (() -> Void)?
@@ -392,9 +549,9 @@ private struct StickerPhotoTouchSurface: UIViewRepresentable {
         let view = TouchView()
         view.backgroundColor = .clear
         view.isAccessibilityElement = true
-        view.accessibilityIdentifier = "sticker-view-original"
-        view.accessibilityLabel = MomentL10n.text("View original photo")
-        view.accessibilityHint = MomentL10n.text("Drag to reframe, pinch to zoom, or tap to view the original.")
+        view.accessibilityIdentifier = identifier
+        view.accessibilityLabel = MomentL10n.text(label)
+        view.accessibilityHint = MomentL10n.text(hint)
         view.accessibilityTraits = .button
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
         pan.maximumNumberOfTouches = 2
@@ -415,7 +572,7 @@ private struct StickerPhotoTouchSurface: UIViewRepresentable {
     func updateUIView(_ view: TouchView, context: Context) {
         context.coordinator.parent = self
         view.activate = onTap
-        view.accessibilityValue = String(format: "%.3f,%.3f,%.3f", framing.zoom, framing.x, framing.y)
+        view.accessibilityValue = transformValue ?? String(format: "%.3f,%.3f,%.3f", framing.zoom, framing.x, framing.y)
         view.accessibilityCustomActions = [
             UIAccessibilityCustomAction(name: MomentL10n.text("Zoom in")) { _ in onTransform(.zero, 1.25, nil); onInteraction(false); return true },
             UIAccessibilityCustomAction(name: MomentL10n.text("Zoom out")) { _ in onTransform(.zero, 0.8, nil); onInteraction(false); return true },

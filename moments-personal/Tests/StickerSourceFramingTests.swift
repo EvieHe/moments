@@ -77,6 +77,53 @@ final class StickerSourceFramingTests: XCTestCase {
         }
     }
 
+    func testSharePlacementClampedAndResolutionIndependent() {
+        for w in [220.0,320,390,400] {
+            let area = CGSize(width:w,height:w*0.78)
+            for zoom in [0.4,1,1.25] {
+                let initial = StickerSharePlacement(zoom:zoom,x:0,y:0)
+                let p = initial.adjusted(in:area,delta:CGSize(width:999,height:-999),multiplier:2)
+                let rect = p.frame(in:area)
+                XCTAssertGreaterThanOrEqual(rect.minX, w*0.04-0.001)
+                XCTAssertLessThanOrEqual(rect.maxX,w*0.96+0.001)
+                XCTAssertGreaterThanOrEqual(rect.minY,area.height*0.03-0.001)
+                let bigger = p.frame(in:CGSize(width:w*3,height:area.height*3))
+                XCTAssertEqual(bigger.minX,rect.minX*3,accuracy:0.001)
+                XCTAssertEqual(bigger.width,rect.width*3,accuracy:0.001)
+            }
+        }
+    }
+
+    func testShareExportRetainsRawHighResolutionAndTransparentCorners() throws {
+        let format = UIGraphicsImageRendererFormat(); format.scale=1; format.opaque=false
+        let sticker = UIGraphicsImageRenderer(size:CGSize(width:1800,height:1000),format:format).image { ctx in
+            UIColor.red.setFill(); ctx.cgContext.fillEllipse(in:CGRect(x:40,y:40,width:1720,height:920))
+        }
+        let bytes = try XCTUnwrap(sticker.pngData())
+        XCTAssertEqual(try StickerShareExport.rawPNG(bytes),bytes)
+        let full = try StickerShareExport.decode(bytes)
+        XCTAssertEqual(full.cgImage?.width,1800)
+        let png = try StickerShareExport.card(image:full,original:nil,caption:"",framing:.initial,
+            placement:.initial,style:StickerShareStyle(),pixelWidth:1080)
+        let cg = try XCTUnwrap(UIImage(data:png)?.cgImage)
+        XCTAssertEqual(cg.width,1080); XCTAssertEqual(cg.height,1080)
+        func alpha(_ x:Int,_ y:Int) throws -> UInt8 {
+            let sample = try XCTUnwrap(cg.cropping(to:CGRect(x:x,y:y,width:1,height:1)))
+            var rgba=[UInt8](repeating:0,count:4)
+            rgba.withUnsafeMutableBytes { buffer in
+                CGContext(data:buffer.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)?
+                    .draw(sample,in:CGRect(x:0,y:0,width:1,height:1))
+            }
+            return rgba[3]
+        }
+        XCTAssertEqual(try alpha(0,0),0)
+        XCTAssertEqual(try alpha(cg.width-1,0),0)
+        XCTAssertEqual(try alpha(0,cg.height-1),0)
+        XCTAssertEqual(try alpha(cg.width-1,cg.height-1),0)
+        XCTAssertEqual(try alpha(cg.width/2,cg.height/2),255)
+    }
+
     func testFramingIsResolutionIndependentAndClamped() {
         let image = CGSize(width: 400, height: 600)
         let window = CGSize(width: 320, height: 180)

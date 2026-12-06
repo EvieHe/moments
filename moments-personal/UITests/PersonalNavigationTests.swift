@@ -699,6 +699,29 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testStickerShareStudioChangesOutlineAndSizeWithoutSwitchingFormat() throws {
+        let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
+        openLibrary(app, section:"Stickers")
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout:5)); sticker.tap()
+        let composite=app.buttons["sticker-format-Original + Sticker"]
+        XCTAssertTrue(composite.waitForExistence(timeout:5)); XCTAssertTrue(composite.isSelected)
+        let outline=app.buttons["sticker-studio-Outline"]
+        XCTAssertTrue(outline.waitForExistence(timeout:5)); outline.tap()
+        let dot=app.buttons["sticker-outline-Dot"]
+        XCTAssertTrue(dot.waitForExistence(timeout:5)); dot.tap(); XCTAssertTrue(dot.isSelected)
+        app.buttons["sticker-studio-Size"].tap()
+        let slider=app.sliders["sticker-size-slider"]
+        XCTAssertTrue(slider.waitForExistence(timeout:5)); slider.adjust(toNormalizedSliderPosition:0.15)
+        XCTAssertTrue(composite.isSelected)
+        app.buttons["sticker-format-PNG"].tap()
+        XCTAssertTrue(app.buttons["sticker-format-PNG"].isSelected)
+        app.buttons["sticker-format-Original + Sticker"].tap()
+        app.buttons["sticker-studio-Outline"].tap()
+        XCTAssertTrue(dot.waitForExistence(timeout:5)); XCTAssertTrue(dot.isSelected)
+    }
+
+    @MainActor
     func testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal() throws {
         let run = UUID().uuidString
         let app = app(run: run, backup: try stickerBackup(includeSource: true))
