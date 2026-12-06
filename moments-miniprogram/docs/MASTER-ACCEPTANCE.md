@@ -57,3 +57,6 @@
 实施合同：[CREATION-V2.md](CREATION-V2.md)。WX05/06/08 P：空白单指 pan、双指焦点 zoom、fit、纵向纸面内容扩展（上限32768逻辑像素；非无限二维）、原画布 object transform 和取消回滚。照片长按450ms、同触点8px阈值、真实模型就绪后异步蒙版、同 Canvas held overlay/原图缩角/目标栏；1s dwell 打开目标纸面，展开后主动移动才允许落点，收藏+目标写入一次 manifest；过期 token、取消、静止松手无作品写入，可能保留孤立暂存媒体。当前/今天/最多4个最近独立页，非完整目标列表。跨页保存不改原页，返回原页，原图快捷入口可查看；当前页 undo/redo，跨页撤销未实现。显著性模型需先手动加载，真实微信推理未验证，尚非多主体实例识别；原图缩角为叠层预览，未完整复刻 iOS 过渡。自动布局保留锁定、单/双列、预览/取消/应用一次 undo；批量导入附加在旧内容后，不覆盖已有对象。文字真实排版、完整缩略图、透明轮廓及分享仍未完成。画布触点坐标、实际性能/长纸渲染、模型、触感和视觉全部待设备验证；新增中文候选在 CREATION-V2，未审批。
 ### 实际 CI
 [47668814175](https://github.com/EvieHe/moments/actions/runs/47668814175) SHA ee041052aaaf3eae5109c99869dd0aff75a4e288 通过初次 V2 逻辑测试；[47668976194](https://github.com/EvieHe/moments/actions/runs/47668976194) SHA 1c0f1559dc68245b55f9951b2e7e954908dfc41d，job 146143395491 成功且日志确认 PASS 1300+1558+413+1332=4603 断言、adapter/renderer mock PASS、editor page mock integration PASS（pan/cancel/undo/redo/layout preview/cross-page atomic drop）；JS语法、JSON同一步成功。不是微信原生编译、真实抠图或真机验收。新增测试模拟 Page 与存储，不证明平台 touch/Canvas API。WX05/08 由 N 升为 P，所有完整验收项仍开放。后续优先真实模型权重与设备运行、完整目标日历/手帐本、原图连续回访、原位文字、统一纸面缩略图与分享。此提交仅文档。
+
+## 正式 AppID 配置
+用户提供的小程序 AppID 已写入 project.config.json，项目名 Moments；配置提交 bfa18fac489bb1520ce9f8e9bbb22ee587b3f203，回读 JSON 确认。WX01/WX13 仍为开放项：账号关联权限、备案/名称/类目审核状态、微信原生编译、体验版上传、真机与发布尚未验证。未使用 AppSecret、上传密钥或提交审核。
