@@ -130,7 +130,9 @@ final class CalendarBrowseScrollMemory: ObservableObject {
     }
 
     func remember() {
-        guard let scroll, scroll.window != nil else { return }
+        // A route can leave again before the first remount has settled. Keep
+        // the previous authoritative anchor, not the provisional offset.
+        guard !needsRestore,let scroll, scroll.window != nil else { return }
         generation += 1
         scheduled = false
         needsRestore = false
@@ -199,4 +201,90 @@ final class CalendarBrowseScrollMemory: ObservableObject {
             else { self.scheduleRestore() }
         }
     }
+}
+
+
+/// Observe horizontal drags on the enclosing native scroll view, without an
+/// overlay intercepting taps. The grid's background probe defines the region.
+/// Vertical scroll remains native; only a horizontal, grid-originating pan
+/// begins. This avoids nested SwiftUI DragGesture recognition competing with
+/// CalendarTapOnlyStyle's movement check on each date.
+struct CalendarHorizontalPan:UIViewRepresentable {
+    var enabled:Bool
+    var changed:(CGSize)->Void
+    var ended:(CGSize)->Void
+
+    final class Probe:UIView {
+        weak var coordinator:Coordinator?
+        override func didMoveToWindow() {
+            super.didMoveToWindow(); coordinator?.attach(from:self)
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews(); coordinator?.attach(from:self)
+        }
+    }
+    @MainActor
+    final class Coordinator:NSObject,UIGestureRecognizerDelegate {
+        var owner:CalendarHorizontalPan
+        weak var scroll:UIScrollView?
+        weak var probe:Probe?
+        private var pan:UIPanGestureRecognizer?
+        init(_ owner:CalendarHorizontalPan) { self.owner=owner }
+        func attach(from view:Probe) {
+            probe=view
+            guard view.window != nil else { detach();return }
+            var ancestor=view.superview
+            while let candidate=ancestor, !(candidate is UIScrollView) { ancestor=candidate.superview }
+            guard let target=ancestor as? UIScrollView else { return }
+            if target === scroll { pan?.isEnabled=owner.enabled;return }
+            detach()
+            let recognizer=UIPanGestureRecognizer(target:self,action:#selector(handle(_:)))
+            recognizer.maximumNumberOfTouches=1
+            recognizer.cancelsTouchesInView=true
+            recognizer.delegate=self
+            recognizer.isEnabled=owner.enabled
+            target.addGestureRecognizer(recognizer)
+            scroll=target;pan=recognizer
+        }
+        func detach() {
+            if let pan { scroll?.removeGestureRecognizer(pan) }
+            pan=nil;scroll=nil
+        }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
+            guard owner.enabled,let pan=gestureRecognizer as? UIPanGestureRecognizer,
+                  let scroll,let probe,probe.window != nil else { return false }
+            let velocity=pan.velocity(in:scroll)
+            guard abs(velocity.x)>abs(velocity.y)*1.4 else { return false }
+            let location=pan.location(in:probe)
+            let delta=pan.translation(in:probe)
+            let start=CGPoint(x:location.x-delta.x,y:location.y-delta.y)
+            return probe.bounds.contains(start)
+        }
+        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {
+            // The native scroll view may observe the same touch, but does not
+            // own the month switch. Date taps still reject moved touches.
+            true
+        }
+        @objc private func handle(_ recognizer:UIPanGestureRecognizer) {
+            let delta=recognizer.translation(in:scroll)
+            let value=CGSize(width:delta.x,height:delta.y)
+            switch recognizer.state {
+            case .began,.changed: owner.changed(value)
+            case .ended: owner.ended(value)
+            case .cancelled,.failed: owner.ended(.zero)
+            default: break
+            }
+        }
+    }
+    func makeCoordinator()->Coordinator { Coordinator(self) }
+    func makeUIView(context:Context)->Probe {
+        let view=Probe();view.isUserInteractionEnabled=false
+        view.coordinator=context.coordinator;return view
+    }
+    func updateUIView(_ view:Probe,context:Context) {
+        context.coordinator.owner=self
+        context.coordinator.attach(from:view)
+    }
+    static func dismantleUIView(_ view:Probe,coordinator:Coordinator) { coordinator.detach() }
 }

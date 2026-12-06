@@ -23,7 +23,7 @@ struct PersonalRoot: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var capture = PersonalCapture()
     @GestureState private var edgeBackProgress: CGFloat = 0
-    @GestureState private var monthDrag = CalendarSwipeState()
+    @State private var monthDrag = CalendarSwipeState()
     @StateObject private var calendarScrollMemory = CalendarBrowseScrollMemory()
     @State private var libraryAnchor: String?
     @AppStorage("momentsStickerColumns") private var libraryColumns = 4
@@ -771,8 +771,15 @@ struct PersonalRoot: View {
                 tool("magnifyingglass", "Search stickers") {
                     librarySearchVisible = true; librarySearchFocused = true
                 }.accessibilityIdentifier("library-search-direct")
-                libraryOptions(includeSettings: true)
-                    .id(libraryOptionsEpoch)
+                // The obscured native Menu must not coexist with the detail's
+                // own UIKit menu/rename presentation. Retain its layout slot,
+                // but remount the real control only after detail closes.
+                if detail == nil {
+                    libraryOptions(includeSettings: true).id(libraryOptionsEpoch)
+                } else {
+                    MomentIcon("ellipsis",size:21).frame(width:44,height:44)
+                        .accessibilityHidden(true).allowsHitTesting(false)
+                }
             } else {
                 tool("magnifyingglass", "Search journals") { searchText = ""; searchAnchor = nil; searchOpen = true }
                     .accessibilityIdentifier("journal-search-direct")
@@ -900,17 +907,22 @@ struct PersonalRoot: View {
                     calendarGrid(displayedMonth, target: target)
                         .offset(x: target || reduceMotion ? 0 : monthDrag.offset)
                         .clipped()
-                        .simultaneousGesture(DragGesture(minimumDistance: 10)
-                            .updating($monthDrag) { value, state, transaction in
-                                guard !target else { return }
-                                transaction.animation = nil
-                                state = CalendarSwipeState(translation: value.translation)
+                        .background {
+                            if !target {
+                                CalendarHorizontalPan(
+                                    enabled:capture.route == .home && activeBook == nil && tab == .time,
+                                    changed:{ translation in
+                                        var transaction=Transaction(animation:nil)
+                                        transaction.disablesAnimations=true
+                                        withTransaction(transaction) { monthDrag=CalendarSwipeState(translation:translation) }
+                                    },
+                                    ended:{ translation in
+                                        let direction=JournalMotion.monthDirection(translation)
+                                        withAnimation(JournalMotion.local(reduced:reduceMotion)) { monthDrag=CalendarSwipeState() }
+                                        if direction != 0 { shiftMonth(direction,target:false) }
+                                    })
                             }
-                            .onEnded { value in
-                                guard !target else { return }
-                                let direction = JournalMotion.monthDirection(value.translation)
-                                if direction != 0 { shiftMonth(direction, target: false) }
-                            }, including: target ? .none : .all)
+                        }
                     if target { AnyView(notebookTargets) }
                     Button("Today") {
                         if target {
@@ -941,7 +953,7 @@ struct PersonalRoot: View {
             .background {
                 if target { Color.clear.personalRegion(.targetsViewport) }
             }
-            .onDisappear { if target { targetListScroll.stopHeldPan() } }
+            .onDisappear { if target { targetListScroll.stopHeldPan() } else { monthDrag=CalendarSwipeState() } }
             .onAppear { if !target { calendarScrollMemory.resume() } }
             .onChange(of: month) { _, _ in
                 if !target { calendarScrollMemory.forget() }
