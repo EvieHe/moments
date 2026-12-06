@@ -7,10 +7,11 @@ function validDate(k){if(!/^\d{4}-\d{2}-\d{2}$/.test(k))return false;const [y,m,
 function empty(){return {schema:1,books:[],pages:{},stickers:[]};}
 function emptyScene(){return {width:360,height:480,layers:[]};}
 function validate(v){
- if(!v||v.schema!==1||!Array.isArray(v.books)||!v.pages||Array.isArray(v.pages)||typeof v.pages!=='object'||!Array.isArray(v.stickers))throw Error('unsupported notebook schema');
+ if(!v||v.schema!==1)throw Error('unsupported notebook schema');
+ if(!Array.isArray(v.books)||!v.pages||Array.isArray(v.pages)||typeof v.pages!=='object'||!Array.isArray(v.stickers))throw Error('invalid notebook');
  const seen=new Set();
  for(const book of v.books){if(!book||!/^b_[a-z0-9_]+$/.test(book.id)||seen.has(book.id)||typeof book.name!=='string'||!book.name.trim()||book.name.length>60||!Array.isArray(book.pages))throw Error('invalid book');seen.add(book.id);for(const key of book.pages){if(!/^p_[a-z0-9_]+$/.test(key)||seen.has(key)||!own(v.pages,key)||v.pages[key].bookId!==book.id)throw Error('invalid book page');seen.add(key);}}
- for(const [key,p] of Object.entries(v.pages)){if(!p||p.id!==key||!validDate(p.date)||!(p.bookId===null?key===p.date:seen.has(key))||typeof p.updatedAt!=='number'||!Number.isFinite(p.updatedAt))throw Error('invalid page');validateScene(p.scene);}
+ for(const [key,p] of Object.entries(v.pages)){if(!p||p.id!==key||!validDate(p.date)||!(p.bookId===null?key===p.date:/^p_[a-z0-9_]+$/.test(key)&&v.books.some(b=>b.id===p.bookId&&b.pages.includes(key)))||typeof p.updatedAt!=='number'||!Number.isFinite(p.updatedAt))throw Error('invalid page');validateScene(p.scene);}
  const stickers=new Set();
  for(const s of v.stickers){if(!s||!/^s_[a-z0-9_]+$/.test(s.id)||stickers.has(s.id)||!/^m_[a-z0-9_-]{1,100}$/.test(s.asset)||!/^m_[a-z0-9_-]{1,100}$/.test(s.sourceAsset)||!Number.isFinite(s.width)||!Number.isFinite(s.height)||s.width<=0||s.height<=0||typeof s.name!=='string')throw Error('invalid sticker');stickers.add(s.id);}
  return v;
