@@ -4,7 +4,7 @@ function storeModule(validate){
  function decode(raw){const e=JSON.parse(raw);if(e.version!==1)throw Error('unsupported manifest version');if(!Number.isSafeInteger(e.revision)||e.revision<1||typeof e.payload!=='string'||checksum(e.revision+':'+e.payload)!==e.checksum)throw Error('corrupt snapshot');return {revision:e.revision,value:validate(JSON.parse(e.payload))};}
  function open(io){
   let active=-1,revision=0,value=null;let faults=0,found=0;
-  for(let i=0;i<2;i++){const raw=io.read(i);if(raw===null)continue;found++;try{const parsed=decode(raw);if(parsed.revision>revision){active=i;revision=parsed.revision;value=parsed.value;}}catch(e){if(e.message==='unsupported manifest version')throw e;faults++;}}
+  for(let i=0;i<2;i++){const raw=io.read(i);if(raw===null)continue;found++;try{const parsed=decode(raw);if(parsed.revision>revision){active=i;revision=parsed.revision;value=parsed.value;}}catch(e){if(e.message==='unsupported manifest version'||e.message==='unsupported notebook schema')throw e;faults++;}}
   if(found&&active===-1)throw Error('no valid snapshot; preserve both files');
   let uncertain=false;
   return {get:()=>value===null?null:clone(value),revision:()=>revision,recovered:faults>0,commit(next){
