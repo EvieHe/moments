@@ -12,6 +12,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      MOMENTS_CI_MAVEN_MIRROR: '1'
     defaults:
       run:
         working-directory: moments-android
@@ -24,6 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+          cache-read-only: false
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
@@ -50,7 +53,7 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          target: google_apis
+          target: default
           disable-animations: true
           working-directory: moments-android
           script: gradle --no-daemon :app:connectedDebugAndroidTest

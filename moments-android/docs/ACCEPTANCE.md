@@ -24,3 +24,5 @@ Portable checks passed at afe08cbc4d09a5f542f116ab2bafcb52880bd05f, Actions run 
 
 ## M1 source checkpoint
 SDK CI failures: missing sdkmanager at ea526c1; obsolete default tools package at cc708e9; explicitly install platform-tools/android-36/build-tools 36.0.0 at 9b756cc. Latest portable check at ea526c1 passed (47658683142). M1 source adds Photo Picker/immutable bytes, real model adapter and alpha processing, Room media placement+collection and schema migration. The explicit photo/subject preview is a diagnostic path, not continuous drag. A01/A02/A03/A04/A05/A07 remain OPEN. No SDK or inference result claimed. See SEGMENTATION-SPIKE.md.
+
+CI update: SDK installation and verification succeeded at 9b756cc; Gradle configuration failed because Maven Central returned HTTP 429 for multiple pinned dependencies (run 47662002548); no Kotlin/native compile occurred. Added CI-only Google Cloud Maven Central mirror per https://docs.cloud.google.com/docs/buildpacks/java, enabled branch Gradle cache, selected AOSP emulator (no GMS) and added database transaction test. Dependency versions and normal local repositories unchanged. Build remains unverified.
