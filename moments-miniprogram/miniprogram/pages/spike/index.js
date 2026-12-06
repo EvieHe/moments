@@ -25,16 +25,16 @@ Page({
  onUnload(){this.dead=true;if(this.engine)this.engine.close();},
  refresh(){const l=this.selected();this.setData({hasImage:this.scene.layers.length>0,canCut:!!l&&l.kind==='photo'});},
  selected(){return this.scene.layers.find(l=>l.id===this.selectedId);},
- async job(fn){if(!this.data.ready||this.data.busy)return;this.setData({busy:true});try{await fn();}catch(e){if(!this.dead)this.setData({status:'操作未确认成功：'+describe(e)});}finally{if(!this.dead)this.setData({busy:false});}},
+ async job(fn){if(!this.data.ready||this.data.busy)return;this.cancel();this.setData({busy:true});try{await fn();}catch(e){if(!this.dead)this.setData({status:'操作未确认成功：'+describe(e)});}finally{if(!this.dead)this.setData({busy:false});}},
  decode(id,path){return new Promise((resolve,reject)=>{const im=this.canvas.createImage();im.onload=()=>{this.assets[id]=im;resolve(im);};im.onerror=()=>reject(Error('image decode failed'));im.src=path;});},
  commit(next){try{this.db.commit(next);}catch(e){this.setData({ready:false,status:'保存状态不确定，请重新进入验证页恢复；原始文件保留'});throw e;}this.scene=next;this.refresh();this.draw();},
  async addImage(path,kind){const asset=await this.db.importImage(path);const im=await this.decode(asset.id,asset.path);const ratio=Math.min(216/im.width,300/im.height);const id='l_'+Date.now()+'_'+Math.random().toString(36).slice(2);const l={id,kind,asset:asset.id,x:180,y:240,width:im.width*ratio,height:im.height*ratio,scale:1,angle:0};if(kind==='sticker'){const from=this.selected();if(from)l.sourceAsset=from.asset;l.x=210;l.y=260;}
-  const next=clone(this.scene);next.layers.push(l);this.selectedId=id;this.commit(next);
+  if(this.dead)throw Error('page closed; asset retained without a scene commit');const next=clone(this.scene);next.layers.push(l);this.selectedId=id;this.commit(next);
  },
  pick(){return this.job(async()=>{const r=await api(wx.chooseMedia,{count:1,mediaType:['image'],sourceType:['album','camera']});if(!r.tempFiles||!r.tempFiles[0])return;await this.addImage(r.tempFiles[0].tempFilePath,'photo');this.setData({status:'照片已写入本地验证库'});});},
  chooseModel(){return this.job(async()=>{const r=await api(wx.chooseMessageFile,{count:1,type:'file',extension:['onnx']});const f=r.tempFiles&&r.tempFiles[0];if(!f)return;const next=await createEngine(wx,f.path);if(this.dead){next.close();return;}if(this.engine)this.engine.close();this.engine=next;this.setData({modelReady:true,status:'真实模型加载成功 '+next.loadMs+' ms'});});},
  cut(){return this.job(async()=>{if(!this.engine)throw Error('load verified ONNX first');const l=this.selected();if(!l||l.kind!=='photo')throw Error('select original photo');const result=await this.engine.run(this.assets[l.asset]);const path=await this.png(result.canvas);await this.addImage(path,'sticker');this.setData({status:'主体蒙版已生成；推理 '+result.inferMs+' ms / 总计 '+result.totalMs+' ms（单次，非多物件）'});});},
- async png(canvas){const r=await api(wx.canvasToTempFilePath,{canvas,fileType:'png'});return r.tempFilePath;},
+ async png(canvas){const r=await api(wx.canvasToTempFilePath,{canvas,fileType:'png'});if(!r.tempFilePath)throw Error('PNG export returned no file');return r.tempFilePath;},
  points(e){return (e.touches||[]).map(t=>{const x=Number.isFinite(t.x)?t.x:t.clientX-this.left,y=Number.isFinite(t.y)?t.y:t.clientY-this.top;return {id:t.identifier,x:(x-this.vp.x)/this.zoom,y:(y-this.vp.y)/this.zoom};});},
  start(e){if(!this.data.ready||this.data.busy)return;const p=this.points(e);if(!p.length)return;if(!this.before){const l=hit(this.scene,p[0]);this.selectedId=l&&l.id;this.refresh();this.draw();if(!l||l.locked)return;this.before=clone(this.scene);}const l=this.selected();if(l)this.gesture=begin(l,p);},
  move(e){if(!this.gesture)return;const p=this.points(e),l=this.selected();if(!p.length||!l)return;Object.assign(l,step(this.gesture,p));this.draw();},
