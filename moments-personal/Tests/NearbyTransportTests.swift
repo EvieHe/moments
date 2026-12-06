@@ -4,6 +4,18 @@ import Network
 
 @MainActor
 final class NearbyTransportTests:XCTestCase {
+    func testApproachRequiresStableSamplesAndNeverInventsDistance() {
+        var filter=NearbyApproachFilter()
+        XCTAssertFalse(filter.observe(0.29));XCTAssertFalse(filter.observe(0.29))
+        XCTAssertFalse(filter.observe(nil))
+        XCTAssertFalse(filter.observe(0.2));XCTAssertFalse(filter.observe(0.25))
+        XCTAssertTrue(filter.observe(0.30))
+        XCTAssertTrue(filter.observe(0.42))
+        XCTAssertFalse(filter.observe(0.46))
+        XCTAssertFalse(filter.observe(.nan))
+        XCTAssertFalse(filter.observe(-1))
+    }
+
     func testOfferBoundsAndExactManifestIdentity() {
         let manifest=WorkPackageManifest(stickers:[WorkStickerRecord(asset:String(repeating:"a",count:64))])
         let offer=NearbyOffer(id:manifest.id,bytes:1024,stickers:1,pages:0)
@@ -50,6 +62,13 @@ final class NearbyTransportTests:XCTestCase {
         try await client.sendControl(.confirmed)
         let first=try await server.receiveControl()
         XCTAssertEqual(first,.confirmed)
+        // Unsupported/disabled ranging is a normal bilateral capability exchange.
+        try await client.sendControl(.rangingToken(nil))
+        let noRanging=try await server.receiveControl()
+        XCTAssertEqual(noRanging,.rangingToken(nil))
+        try await server.sendControl(.rangingToken(nil))
+        let remote=try await client.receiveControl()
+        XCTAssertEqual(remote,.rangingToken(nil))
         let offer=NearbyOffer(id:id,bytes:3,stickers:1,pages:0)
         try await client.sendControl(.offer(offer))
         let proposed=try await server.receiveControl()

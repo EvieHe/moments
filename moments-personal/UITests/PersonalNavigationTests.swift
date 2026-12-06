@@ -722,6 +722,24 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testWorkSendShowsSelectedStickerAndSourceOptInDefaultsOff() throws {
+        let app=app(run:UUID().uuidString,backup:try stickerBackup(includeSource:true))
+        openLibrary(app,section:"Stickers")
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout:5));sticker.tap()
+        let gift=app.buttons["sticker-send-work"]
+        XCTAssertTrue(gift.waitForExistence(timeout:5));gift.tap()
+        let count=app.staticTexts["work-send-count"]
+        XCTAssertTrue(count.waitForExistence(timeout:5))
+        XCTAssertEqual(count.label,"1 stickers · 0 pages")
+        let toggle=app.switches["work-include-sources"]
+        XCTAssertTrue(toggle.exists);XCTAssertEqual(toggle.value as? String,"0")
+        XCTAssertTrue(app.buttons["work-send-file"].exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(sticker.waitForExistence(timeout:10))
+    }
+
+    @MainActor
     func testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal() throws {
         let run = UUID().uuidString
         let app = app(run: run, backup: try stickerBackup(includeSource: true))

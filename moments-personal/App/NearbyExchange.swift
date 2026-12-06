@@ -28,6 +28,9 @@ final class NearbyExchange:ObservableObject {
     @Published private(set) var error:String?
     @Published private(set) var receipt:WorkReceipt?
     @Published private(set) var receiverSaved=false
+    @Published var proximityOptIn=false
+    @Published private(set) var phonesClose=false
+    private let proximity=NearbyProximity()
     private var browser:NWBrowser?
     private var listener:NearbyListenerGate?
     private var pipe:NearbyPipe?
@@ -130,6 +133,11 @@ final class NearbyExchange:ObservableObject {
         try await channel.start()
         try await channel.sendControl(.confirmed)
         guard try await channel.receiveControl() == .confirmed else { throw PersonalStorageError.invalid }
+        let token=proximityOptIn ? proximity.prepare { [weak self] close in self?.phonesClose=close } : nil
+        try await channel.sendControl(.rangingToken(token))
+        guard case .rangingToken(let remote)=try await channel.receiveControl() else { throw PersonalStorageError.invalid }
+        if token != nil,remote != nil { proximity.run(peer:remote) }
+        else { proximity.stop() }
     }
 
     private func send(_ peer:Peer,outgoing:NearbyOutgoing) async throws {
@@ -161,7 +169,8 @@ final class NearbyExchange:ObservableObject {
         stage = .waiting;arm(seconds:120,token:generation)
         guard try await channel.receiveControl() == .receipt(offer.id) else { throw PersonalStorageError.invalid }
         receiverSaved=true
-        try await channel.sendControl(.receiptAcknowledged(offer.id))
+        // The persisted remote receipt is authoritative even if the final acknowledgement is lost.
+        try? await channel.sendControl(.receiptAcknowledged(offer.id))
         finish()
     }
 
@@ -223,6 +232,7 @@ final class NearbyExchange:ObservableObject {
 
     private func finish() {
         deadline?.cancel();deadline=nil
+        proximity.stop();phonesClose=false
         stage = .done;code=nil
         pipe?.cancel();pipe=nil;bootstrap?.cancel();bootstrap=nil
     }
@@ -234,6 +244,7 @@ final class NearbyExchange:ObservableObject {
     }
     private func stop() {
         generation=UUID()
+        proximity.stop();phonesClose=false
         deadline?.cancel();deadline=nil
         operation?.cancel();operation=nil
         browser?.cancel();browser=nil

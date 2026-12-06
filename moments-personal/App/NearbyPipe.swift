@@ -168,6 +168,7 @@ enum NearbyControl:Codable,Equatable {
     case reveal(NearbyPairing.Reveal)
     case secureReady
     case confirmed
+    case rangingToken(Data?)
     case offer(NearbyOffer)
     case accept
     case decline

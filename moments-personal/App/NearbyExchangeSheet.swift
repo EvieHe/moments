@@ -26,11 +26,25 @@ struct NearbyExchangeSheet:View {
                         ForEach(0..<3) { index in
                             Circle().stroke(tint.opacity(0.24+Double(index)*0.12),lineWidth:1)
                                 .frame(width:CGFloat(100+index*44),height:CGFloat(100+index*44))
+                                .scaleEffect(exchange.phonesClose ? 0.78 : 1)
+                                .animation(reduceMotion ? nil : .easeInOut(duration:0.35),value:exchange.phonesClose)
                         }
-                        Image(systemName:exchange.stage == .done ? "checkmark" : "gift")
-                            .font(.system(size:36,weight:.light)).foregroundStyle(ink)
+                        if exchange.stage == .done {
+                            Image(systemName:"checkmark").font(.system(size:36,weight:.light)).foregroundStyle(ink)
+                        } else {
+                            MomentIcon("brand",size:52).foregroundStyle(ink)
+                        }
                     }.frame(height:200).accessibilityHidden(true)
+                    if exchange.phonesClose {
+                        Label("Phones are close",systemImage:"checkmark.circle").font(.caption.weight(.medium))
+                            .foregroundStyle(ink).accessibilityIdentifier("nearby-phones-close")
+                    }
                     content
+                    if NearbyProximity.supported && (exchange.stage == .browsing || exchange.stage == .listening || exchange.stage == .compare) {
+                        Toggle("Enable proximity feedback",isOn:$exchange.proximityOptIn).font(.footnote)
+                        Text("Optional. Bring the phones close after pairing. You still confirm every transfer.")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                     if let error=exchange.error {
                         Text(error).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -52,6 +66,9 @@ struct NearbyExchangeSheet:View {
         }
         .onChange(of:exchange.stage) { _,stage in
             if stage == .compare || stage == .done { UIImpactFeedbackGenerator(style:.soft).impactOccurred() }
+        }
+        .onChange(of:exchange.phonesClose) { _,close in
+            if close { UIImpactFeedbackGenerator(style:.soft).impactOccurred() }
         }
     }
     private func restart() {

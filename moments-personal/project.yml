@@ -19,6 +19,7 @@ targets:
       path: GeneratedInfo.plist
       properties:
         NSLocalNetworkUsageDescription: Discover nearby Moments devices only when you choose to send or receive work.
+        NSNearbyInteractionUsageDescription: Optional close-phone feedback during an explicitly paired Moments exchange.
         NSBonjourServices:
           - _moments-share._tcp
     settings:
