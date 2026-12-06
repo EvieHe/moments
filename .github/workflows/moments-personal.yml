@@ -146,6 +146,18 @@ jobs:
           UDID="$(xcrun simctl create MomentsPersonal-CI "$DEVICE" "$RUNTIME")"
           echo "MOMENTS_CI_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
+      - name: Fingerprint simulator SDK module cache
+        id: simulator-cache
+        run: |
+          set -euo pipefail
+          FINGERPRINT="$( { xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-path; xcrun --sdk iphonesimulator --show-sdk-version; uname -m; printf '%s\\n' "${ImageVersion:-unknown}" "$RUNNER_TEMP"; } | shasum -a 256 | cut -d' ' -f1)"
+          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
+      - name: Restore SDK module cache only (pilot)
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/MomentsPersonal-build/ModuleCache.noindex
+          key: moments-sdk-modules-v1-simulator-${{ steps.simulator-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}
       - name: Build app and both test bundles
         if: steps.plan.outputs.mode != 'build'
         run: |
@@ -153,7 +165,7 @@ jobs:
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build" \
-            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO build-for-testing \
+            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build-for-testing \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
       - name: Build only app for rapid preview
         if: steps.plan.outputs.mode == 'build'
@@ -162,7 +174,7 @@ jobs:
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build" \
-            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO build \
+            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
       - name: Prepare reusable test products and simulator candidate
         env:
@@ -257,6 +269,18 @@ jobs:
           set -euo pipefail
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
+      - name: Fingerprint device SDK module cache
+        id: device-cache
+        run: |
+          set -euo pipefail
+          FINGERPRINT="$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-path; xcrun --sdk iphoneos --show-sdk-version; uname -m; printf '%s\\n' "${ImageVersion:-unknown}" "$RUNNER_TEMP"; } | shasum -a 256 | cut -d' ' -f1)"
+          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
+      - name: Restore device SDK module cache only (pilot)
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/MomentsPersonal-device-build/ModuleCache.noindex
+          key: moments-sdk-modules-v1-device-${{ steps.device-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}
       - name: Compile iPhoneOS Debug for arm64 without signing
         run: |
           set -euo pipefail
@@ -264,7 +288,7 @@ jobs:
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
             -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-device-build" \
-            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-device-build.log"
           test -d "$RUNNER_TEMP/MomentsPersonal-device-build/Build/Products/Debug-iphoneos/MomentsPersonal.app"
       - name: Attach device compile log

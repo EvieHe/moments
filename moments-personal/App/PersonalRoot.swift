@@ -163,6 +163,7 @@ struct PersonalRoot: View {
     @State private var transferOpen = false
     @State private var transferMoving = false
     @State private var detail: PersonalSticker?
+    @State private var libraryOptionsEpoch = UUID()
     @State private var settings = false
     @AppStorage(MomentL10n.preference) private var language = "en"
     @State private var confirmingSource = false
@@ -767,6 +768,7 @@ struct PersonalRoot: View {
                     librarySearchVisible = true; librarySearchFocused = true
                 }.accessibilityIdentifier("library-search-direct")
                 libraryOptions(includeSettings: true)
+                    .id(libraryOptionsEpoch)
             } else {
                 tool("magnifyingglass", "Search journals") { searchText = ""; searchAnchor = nil; searchOpen = true }
                     .accessibilityIdentifier("journal-search-direct")
@@ -981,15 +983,37 @@ struct PersonalRoot: View {
                     Text(MomentL10n.text(label)).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
                 }
             }
-            LazyVGrid(columns: columns, spacing: target ? 0 : 5) {
-                ForEach(Array(calendarCells(for: date).enumerated()), id: \.offset) { _, value in
-                    if let value { dayCell(PersonalDay.key(value), target: target) }
-                    else { Color.clear.frame(height: target ? 49 : 63) }
+            if target {
+                // Preserve the existing held-sticker target geometry and lazy grid.
+                LazyVGrid(columns: columns, spacing: 0) {
+                    ForEach(Array(calendarCells(for: date).enumerated()), id: \.offset) { _, value in
+                        if let value { dayCell(PersonalDay.key(value), target: true) }
+                        else { Color.clear.frame(height: 49) }
+                    }
                 }
-            }
-            .overlay {
-                if target { CalendarWeekRules(ink: theme.ink)
+                .overlay { CalendarWeekRules(ink: theme.ink)
                     .allowsHitTesting(false).accessibilityHidden(true) }
+            } else {
+                // A month is at most 42 cells. Mount the complete calendar
+                // rather than recycling positional lazy-grid accessibility nodes.
+                let cells = calendarCells(for: date)
+                VStack(spacing: 5) {
+                    ForEach(0..<6, id: \.self) { week in
+                        HStack(spacing: 3) {
+                            ForEach(0..<7, id: \.self) { column in
+                                let index = week * 7 + column
+                                if cells.indices.contains(index), let value = cells[index] {
+                                    let key = PersonalDay.key(value)
+                                    dayCell(key, target: false).id(key)
+                                        .frame(maxWidth: .infinity)
+                                } else {
+                                    Color.clear.frame(maxWidth: .infinity).frame(height: 63)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         .padding(target ? 0 : 8)
@@ -1588,6 +1612,7 @@ struct PersonalRoot: View {
                 .overlay(alignment: .topTrailing) {
                     if recent || !query.isEmpty || selectingLibrary {
                         Circle().fill(theme.ink).frame(width: 5, height: 5).padding(8)
+                            .allowsHitTesting(false)
                     }
                 }
         }
@@ -3951,7 +3976,13 @@ struct PersonalRoot: View {
             close: {
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
-                withTransaction(transaction) { detail = nil }
+                withTransaction(transaction) {
+                    detail = nil
+                    // The detail owns a native menu/rename alert. Recreate
+                    // only the underlying menu anchor after dismissal so no
+                    // stale presentation coordinator survives the modal.
+                    libraryOptionsEpoch = UUID()
+                }
             }
         ) {
             Menu {

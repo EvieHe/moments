@@ -35,6 +35,7 @@ WEIGHTS = {
     "testSearchResultReturnsToSameSearch": 19,
     "testSourcePreviewHasUnifiedDockAndReturnsToSameJournal": 15,
     "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 67,
+    "testIterationColdLaunchWithPersistedLegacyPhotoJournal": 35,
     "testStickerGridCanResizeAndOpenSameSticker": 48,
     "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 27,
     "testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing": 23,
@@ -48,7 +49,9 @@ WEIGHTS = {
     "testV3PhotoShapeInspectorAndOnPaperCrop": 59,
     "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 51,
 }
-SMOKE = 'testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch'
+# One real restart for iteration feedback; keep the original three-restart
+# stress test in full inventory and strict affected analysis.
+SMOKE = 'testIterationColdLaunchWithPersistedLegacyPhotoJournal'
 
 def discover(directory, target):
     tests = []

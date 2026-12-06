@@ -40,6 +40,24 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testIterationColdLaunchWithPersistedLegacyPhotoJournal() throws {
+        continueAfterFailure = false
+        let run = UUID().uuidString
+        let initial = app(run: run, backup: try photoBackup())
+        XCTAssertTrue(initial.buttons["tab-Journal"].waitForExistence(timeout: 10))
+        initial.terminate()
+        let reopened = app(run: run)
+        XCTAssertTrue(reopened.buttons["tab-Journal"].waitForExistence(timeout: 10))
+        openLibrary(reopened, section: "Journals")
+        let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5))
+        cover.tap()
+        XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A photo memory")
+        XCTAssertTrue(reopened.buttons["Placed photo"].exists)
+    }
+
+    @MainActor
     func testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch() throws {
         continueAfterFailure = false
         let run = UUID().uuidString
@@ -155,11 +173,13 @@ final class PersonalNavigationTests: XCTestCase {
         let source = cover.frame
         for index in 0..<20 {
             app.buttons[id].tap()
-            XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+            let done = app.buttons["journal-done"]
+            XCTAssertTrue(done.exists || done.waitForExistence(timeout: 5))
             XCTAssertEqual(app.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A photo memory")
             XCTAssertTrue(app.buttons["journal-back"].isHittable)
             app.buttons["journal-back"].tap()
-            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
+            let returned = app.buttons[id]
+            XCTAssertTrue(returned.exists || returned.waitForExistence(timeout: 5))
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).count, 1)
             XCTAssertEqual(app.buttons[id].frame.minX, source.minX, accuracy: 3, "cycle \(index)")
             XCTAssertEqual(app.buttons[id].frame.minY, source.minY, accuracy: 3, "cycle \(index)")
@@ -286,13 +306,14 @@ final class PersonalNavigationTests: XCTestCase {
             // the calendar header. Reveal the calendar, then verify its month.
             let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
             XCTAssertTrue(browse.waitForExistence(timeout: 5))
-            // Use the scroll margin outside the horizontal month-swipe recognizer.
+            // Use a native vertical swipe on the actual scroll viewport,
+            // not the near-screen-edge back-gesture region.
             for _ in 0..<6 where !(app.buttons[id].exists && app.buttons[id].isHittable) {
-                let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25))
-                start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.8)))
+                browse.swipeDown()
             }
             XCTAssertEqual(month.value as? String, selectedMonth)
-            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5), "Exact date must survive calendar remount: \(id)")
+            XCTAssertTrue(app.buttons[id].isHittable, "Original day must remain reachable")
             XCTAssertEqual(month.frame.height, before.height, accuracy: 1)
         }
     }
@@ -927,12 +948,12 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.textFields["library-search"].exists)
         XCTAssertFalse(app.segmentedControls["Library filter"].exists)
         options.tap()
-        let recent = app.descendants(matching: .any)["library-filter-recent"].firstMatch
+        let recent = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "library-filter-recent", "Recently used")).firstMatch
         XCTAssertTrue(recent.waitForExistence(timeout: 5), "The actual options menu must appear")
         recent.tap()
         XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout: 5))
         options.tap()
-        let all = app.descendants(matching: .any)["library-filter-all"].firstMatch
+        let all = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "library-filter-all", "All stickers")).firstMatch
         XCTAssertTrue(all.waitForExistence(timeout: 5))
         all.tap()
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
