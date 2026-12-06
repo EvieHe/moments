@@ -1,0 +1,8 @@
+<view class="page">
+  <view class="eyebrow">MOMENTS / ENGINEERING</view>
+  <view class="heading">Canvas spike</view>
+  <view class="note">临时验证页 · 不保存作品 · 不上传照片</view>
+  <canvas type="2d" id="paper" class="paper" disable-scroll="true" bindtouchstart="start" catchtouchmove="move" bindtouchend="end" bindtouchcancel="cancel"></canvas>
+  <view class="actions"><button bindtap="pick" disabled="{{!ready}}">选择照片</button><button bindtap="exportImage" disabled="{{!hasImage}}">预览导出</button></view>
+  <view class="note">{{status}}</view>
+</view>
