@@ -1,0 +1,11 @@
+{
+  "appid": "touristappid",
+  "projectname": "Moments Mini Program Spike",
+  "miniprogramRoot": "miniprogram/",
+  "compileType": "miniprogram",
+  "setting": {
+    "es6": true,
+    "minified": false
+  },
+  "libVersion": "3.8.7"
+}
