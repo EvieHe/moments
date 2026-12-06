@@ -2943,6 +2943,7 @@ struct PersonalRoot: View {
                             } else {
                                 editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
                                 editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
+                                editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
                                 editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
                                 editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                                 editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
@@ -2952,7 +2953,6 @@ struct PersonalRoot: View {
                                     typing = false
                                     exportJournal(day, pdf: false)
                                 }
-                                editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
                             }
                         }
                         .padding(.horizontal, 4)
