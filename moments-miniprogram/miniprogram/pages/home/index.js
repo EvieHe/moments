@@ -1,11 +1,11 @@
 const N=require('../../core/notebook');
 const {openRepository}=require('../../core/repository');
 Page({
- data:{tab:'journal',year:0,month:0,days:[],books:[],stickers:[],diaryCount:0,bookInput:false,name:'',error:''},
+ data:{weekdays:['一','二','三','四','五','六','日'],tab:'journal',year:0,month:0,days:[],books:[],stickers:[],diaryCount:0,bookInput:false,name:'',error:''},
  onLoad(){const d=new Date();this.setData({year:d.getFullYear(),month:d.getMonth()+1});},
  onShow(){this.reload();},
  reload(){try{this.repo=openRepository(wx);this.value=this.repo.get();this.refresh();this.setData({error:this.repo.recovered?'已恢复上一代本地记录':''});}catch(e){this.repo=null;this.setData({error:'本地记录暂时无法读取，原数据未清除。'});}},
- refresh(){const v=this.value;const url=id=>id?this.repo.assetPath(id):'';const days=N.monthGrid(this.data.year,this.data.month,v).map(d=>({...d,src:url(d.asset)}));const books=v.books.map(b=>{const media=b.pages.flatMap(k=>v.pages[k].scene.layers).filter(l=>l.kind==='sticker'||l.kind==='photo').slice(0,3).map(l=>url(l.asset));return {...b,count:b.pages.length,media};});const stickers=v.stickers.map(s=>({...s,src:url(s.asset)}));this.setData({days,books,stickers,diaryCount:Object.values(v.pages).filter(p=>p.bookId===null&&p.scene.layers.length).length});},
+ refresh(){const v=this.value;const url=id=>id?this.repo.assetPath(id):'';const days=N.monthGrid(this.data.year,this.data.month,v).map(d=>({...d,src:url(d.asset)}));const books=v.books.map(b=>{const media=b.pages.flatMap(k=>v.pages[k].scene.layers).filter(l=>l.kind==='sticker'||l.kind==='photo').slice(0,3).map(l=>({id:l.id,src:url(l.asset)}));return {...b,count:b.pages.length,media};});const stickers=v.stickers.map(s=>({...s,src:url(s.asset)}));this.setData({days,books,stickers,diaryCount:Object.values(v.pages).filter(p=>p.bookId===null&&p.scene.layers.length).length});},
  changeMonth(e){const d=new Date(this.data.year,this.data.month-1+Number(e.currentTarget.dataset.step),1);this.setData({year:d.getFullYear(),month:d.getMonth()+1});if(this.repo)this.refresh();},
  tab(e){this.setData({tab:e.currentTarget.dataset.tab});},
  openDay(e){this.open(e.currentTarget.dataset.key);},
