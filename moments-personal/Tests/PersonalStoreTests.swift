@@ -797,6 +797,32 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.notebook, store.notebook)
     }
 
+    func testSharedPaletteStrictHEXAndBoundedRecents() throws {
+        let color=try XCTUnwrap(JournalColorPalette.parse("#AABBCC"))
+        XCTAssertEqual(JournalColorPalette.hex(color),"#AABBCC")
+        for value in ["#AA#BBC","12345","abcdefg","-12345","##123456"] {
+            XCTAssertNil(JournalColorPalette.parse(value))
+        }
+        var data=Data()
+        for value in ["#112233","#223344","#334455","#445566","#556677"] {
+            data=JournalColorPalette.remember(try XCTUnwrap(JournalColorPalette.parse(value)),in:data)
+        }
+        let recents=try JSONDecoder().decode([JournalRGB].self,from:data)
+        XCTAssertEqual(recents.count,4)
+        XCTAssertEqual(JournalColorPalette.hex(try XCTUnwrap(recents.first)),"#556677")
+        data=JournalColorPalette.remember(try XCTUnwrap(recents.last),in:data)
+        XCTAssertEqual(try JSONDecoder().decode([JournalRGB].self,from:data).count,4)
+    }
+
+    func testJournalExportResolutionBudgetAndActualPixelWidth() throws {
+        XCTAssertEqual(JournalExport.renderScale(logicalHeight:600)*390,2160,accuracy:0.01)
+        let tall:CGFloat=12000, scale=JournalExport.renderScale(logicalHeight:tall)
+        XCTAssertLessThanOrEqual(tall*scale,12000.001)
+        XCTAssertLessThanOrEqual(390*tall*scale*scale,24_000_001)
+        let image=try JournalExport.render(day:PersonalDay.today,page:PersonalPage(),theme:.coffee,images:[:])
+        XCTAssertEqual(image.cgImage?.width,2160)
+    }
+
     func testExportProducesPNGAndPDFWithJournalContent() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

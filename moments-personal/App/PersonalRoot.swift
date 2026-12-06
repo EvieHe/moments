@@ -2189,9 +2189,12 @@ struct PersonalRoot: View {
             let page = store.displayPage(day)
             let keys = Set(page.items.filter(\.hasMedia).map(\.sticker))
             var images: [String: UIImage] = [:]
+            // Original immutable media is export authority. Bound aggregate
+            // decode to roughly 64 MiB of RGBA, independent of collection size.
+            let maxSide=min(2160,max(128,Int(sqrt(16_000_000.0/Double(max(1,keys.count))))))
             for key in keys {
-                guard let image = store.image(key) else { throw PersonalStorageError.invalid }
-                images[key] = image
+                guard let bytes=store.bytes(key) else { throw PersonalStorageError.invalid }
+                images[key]=try StickerShareExport.decode(bytes,maximum:maxSide)
             }
             let image = try JournalExport.render(day: day, page: page, theme: theme, images: images, pageTitle: PageRef.isCustom(day) ? store.pageLabel(day) : nil)
             journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image: image, pdf: pdf, workPageKey:day)

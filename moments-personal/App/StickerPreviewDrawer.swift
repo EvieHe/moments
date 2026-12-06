@@ -40,6 +40,12 @@ struct StickerPreviewModal<Options: View>: View {
     @State private var discardPrompt = false
     private enum StudioTool: String { case size = "Size", outline = "Outline", background = "Background" }
     @State private var tool: StudioTool?
+    private struct ColorRequest:Identifiable {
+        let id=UUID()
+        let format:StickerExportFormat
+        let background:Bool
+    }
+    @State private var colorRequest:ColorRequest?
     @State private var placements: [StickerExportFormat: StickerSharePlacement] = [:]
     @State private var appearances: [StickerExportFormat: StickerShareStyle] = [:]
 
@@ -147,6 +153,19 @@ struct StickerPreviewModal<Options: View>: View {
             Button("Keep editing", role: .cancel) {}
         } message: { Text("The previously saved framing will be kept.") }
         .sheet(item: $shared) { JournalShareSheet(url: $0.url) }
+        .sheet(item:$colorRequest) { request in
+            let value=appearance(request.format)
+            ShareColorPicker(title:request.background ? "Background" : "Edge color",
+                initial:request.background ? value.background : value.color) { rgb in
+                var style=appearance(request.format)
+                if request.background { style.background=rgb.color }
+                else {
+                    style.color=rgb.color
+                    if style.pattern == nil { style.pattern = .solid }
+                }
+                appearances[request.format]=style
+            }
+        }
         .sheet(isPresented: $originalOpen) {
             if let original {
                 JournalReadingPhotoView(photo: JournalReadingPhoto(id: "sticker-original", image: original))
@@ -296,8 +315,8 @@ struct StickerPreviewModal<Options: View>: View {
                             .accessibilityAddTraits((appearance(currentFormat).pattern ?? .solid) == pattern ? .isSelected : [])
                     }
                 }
-                ColorPicker("Edge color",selection:appearanceBinding(\.color),supportsOpacity:false)
-                    .font(.caption).frame(minHeight:32).accessibilityIdentifier("sticker-outline-color")
+                shareColorButton(background:false)
+                    .accessibilityIdentifier("sticker-outline-color")
                 HStack {
                     Text("Width").font(.caption)
                     Slider(value:appearanceBinding(\.thickness),in:1...6,step:0.25)
@@ -312,10 +331,26 @@ struct StickerPreviewModal<Options: View>: View {
                 .onChange(of: appearance(currentFormat).thickness) { _, _ in enableExplicitOutline() }
                 .onChange(of: appearance(currentFormat).color) { _, _ in enableExplicitOutline() }
             case .background:
-                ColorPicker("Background",selection:appearanceBinding(\.background),supportsOpacity:false)
-                    .font(.caption).frame(minHeight:44)
+                shareColorButton(background:true)
             }
         }.padding(.horizontal,4).disabled(saving || interacting || framingFailed)
+    }
+
+    private func shareColorButton(background:Bool)->some View {
+        let style=appearance(currentFormat)
+        let color=background ? style.background : style.color
+        return Button {
+            colorRequest=ColorRequest(format:currentFormat,background:background)
+        } label: {
+            HStack {
+                Text(MomentL10n.text(background ? "Background" : "Edge color")).font(.caption)
+                Spacer()
+                Text(JournalColorPalette.hex(JournalRGB(color:color) ?? JournalRGB(r:1,g:1,b:1)))
+                    .font(.caption.monospacedDigit())
+                Circle().fill(color).overlay { Circle().strokeBorder(ink.opacity(0.2),lineWidth:1) }
+                    .frame(width:24,height:24)
+            }.frame(minHeight:32).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     private func enableExplicitOutline() {

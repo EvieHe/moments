@@ -146,20 +146,9 @@ struct EditorV3Inspector: View {
     @State private var customColorTitle = "Custom color"
     @State private var customColorOpen = false
     @AppStorage("moments.editor.recent-colors") private var recentColorData = Data()
-    private let colors: [JournalRGB] = [
-        .init(r:0.18,g:0.17,b:0.16), .init(r:0.47,g:0.30,b:0.22),
-        .init(r:0.30,g:0.41,b:0.29), .init(r:0.56,g:0.36,b:0.48),
-        .init(r:0.72,g:0.53,b:0.25), .init(r:0.21,g:0.38,b:0.52)
-    ]
-    private var paletteColors: [JournalRGB] {
-        let recent = (try? JSONDecoder().decode([JournalRGB].self,from:recentColorData)) ?? []
-        return Array((recent.filter { $0.valid && !colors.contains($0) } + colors).prefix(10))
-    }
+    private var paletteColors: [JournalRGB] { JournalColorPalette.colors(recentColorData) }
     private func remember(_ color: JournalRGB) {
-        var recent = (try? JSONDecoder().decode([JournalRGB].self,from:recentColorData)) ?? []
-        recent.removeAll { $0 == color }
-        recent.insert(color,at:0)
-        recentColorData = (try? JSONEncoder().encode(Array(recent.prefix(4)))) ?? Data()
+        recentColorData=JournalColorPalette.remember(color,in:recentColorData)
     }
 
     private func set(_ update: (inout PersonalLayer) -> Void) {
@@ -233,14 +222,8 @@ struct EditorV3Inspector: View {
         mutate(&next,color)
         preview(next)
     }
-    private func hex(_ value:JournalRGB) -> String {
-        String(format:"#%02X%02X%02X",Int((value.r*255).rounded()),Int((value.g*255).rounded()),Int((value.b*255).rounded()))
-    }
-    private func parseHex(_ value:String) -> JournalRGB? {
-        let digits=value.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:"#",with:"")
-        guard digits.count == 6, let number=UInt32(digits,radix:16) else { return nil }
-        return JournalRGB(r:Double((number>>16)&255)/255,g:Double((number>>8)&255)/255,b:Double(number&255)/255)
-    }
+    private func hex(_ value:JournalRGB)->String { JournalColorPalette.hex(value) }
+    private func parseHex(_ value:String)->JournalRGB? { JournalColorPalette.parse(value) }
     private func sample(_ value: PersonalLayer, label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {

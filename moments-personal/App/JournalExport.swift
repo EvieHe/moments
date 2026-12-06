@@ -71,11 +71,18 @@ private struct JournalExportPaper: View {
 
 @MainActor
 enum JournalExport {
+    /// Bounds the total raster allocation; long pages use their actual
+    /// available resolution rather than crop. Preview reports actual pixels.
+    static func renderScale(logicalHeight:CGFloat,targetWidth:CGFloat=2160)->CGFloat {
+        let height=max(1,logicalHeight)
+        return min(targetWidth/390,12000/height,sqrt(24_000_000/(390*height)))
+    }
+
     static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil) throws -> UIImage {
         let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images, pageTitle: pageTitle))
         let extent = PaperBoardGeometry.extent(page.items)
         let height = extent.height * 340 / max(1, extent.width)
-        renderer.scale = min(2, 12000 / max(1, height + 150))
+        renderer.scale = renderScale(logicalHeight:height+150)
         guard let image = renderer.uiImage else { throw PersonalStorageError.invalid }
         return image
     }
@@ -220,6 +227,11 @@ struct JournalExportPreviewSheet: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("Journal export preview")
             }.scrollIndicators(.hidden)
+            if let raster=preview.image.cgImage {
+                Text("\(raster.width) × \(raster.height) px")
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("journal-export-pixel-dimensions")
+            }
             Picker("Format", selection: $formatPDF) {
                 Text("Image").tag(false)
                 Text("PDF").tag(true)
