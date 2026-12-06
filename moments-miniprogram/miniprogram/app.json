@@ -1,0 +1,11 @@
+{
+  "pages": [
+    "pages/spike/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "Moments · Spike",
+    "navigationBarBackgroundColor": "#faf7f1",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#faf7f1"
+  }
+}
