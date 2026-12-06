@@ -60,3 +60,6 @@
 
 ## 正式 AppID 配置
 用户提供的小程序 AppID 已写入 project.config.json，项目名 Moments；配置提交 bfa18fac489bb1520ce9f8e9bbb22ee587b3f203，回读 JSON 确认。WX01/WX13 仍为开放项：账号关联权限、备案/名称/类目审核状态、微信原生编译、体验版上传、真机与发布尚未验证。未使用 AppSecret、上传密钥或提交审核。
+
+## 微信开发版远程交付
+用户已配置 repository secret WECHAT_UPLOAD_PRIVATE_KEY（用户确认；不读取密钥）。新增 upload-wechat.cjs 与独立 WeChat development upload 工作流，固定 AppID/分支/机器人1，仅开发版，先执行全部软件测试再安装固定版本 miniprogram-ci@2.1.31；密钥仅注入上传步骤，临时文件不进入包，结束删除。首次运行 [47673140978](https://github.com/EvieHe/moments/actions/runs/47673140978)，代码 SHA 630bc149fe8117f40948661d1d474230322d9f41；已确认 portable regression 与编译器安装步骤 success，实际微信上传结果尚待日志确认。操作与风险见 [WECHAT-RELEASE.md](WECHAT-RELEASE.md)。不自动提审或发布。WX01/WX13仍开放。
