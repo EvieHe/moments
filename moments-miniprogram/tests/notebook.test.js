@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict');
+const N=require('../miniprogram/core/notebook');
+const {forValidator}=require('../miniprogram/core/snapshot');
+const {openRepository}=require('../miniprogram/core/repository');
+const a='m_'+'a'.repeat(32)+'_jpg',s='m_'+'b'.repeat(32)+'_png';
+const date='2026-12-06';
+let checks=0;const eq=(a,b)=>{checks++;assert.deepEqual(a,b);};const bad=f=>{checks++;assert.throws(f);};
+const photo={id:'l_photo',kind:'photo',asset:a,x:180,y:240,width:80,height:60,scale:1,angle:0};
+const scene={...N.emptyScene(),layers:[photo]};
+let v=N.empty();eq(N.page(v,date).scene,N.emptyScene());eq(N.savePage(v,date,N.emptyScene()),v);eq(Object.keys(v.pages).length,0);
+v=N.savePage(v,date,scene,1);eq(N.page(v,date).scene,scene);v=N.savePage(v,date,scene,2);eq(Object.keys(v.pages).length,1);
+const b=N.createBook(v,'旅行',()=> 'travel');v=b.value;const p1=N.createPage(v,b.book.id,()=> 'one',date);v=p1.value;const p2=N.createPage(v,b.book.id,()=> 'two',date);v=p2.value;
+eq(v.books[0].pages,[p1.key,p2.key]);eq(N.page(v,p1.key).date,date);eq(N.page(v,p2.key).date,date);eq(Object.keys(v.pages).length,3);
+v=N.savePage(v,p1.key,scene,3);eq(N.page(v,p2.key).scene,N.emptyScene());eq(N.page(v,date).scene,scene);
+const sticker={asset:s,sourceAsset:a,width:20,height:30,name:''};const c=N.addSticker(v,sticker,()=> 'one');v=c.value;eq(N.addSticker(v,sticker,()=> 'two').value,v);eq(N.references(v).some(x=>x.asset===s&&x.sourceAsset===a),true);
+const withSticker={...scene,layers:[photo,{...photo,id:'l_cut',kind:'sticker',asset:s,sourceAsset:a}]};v=N.savePage(v,p2.key,withSticker,4);eq(N.page(v,p2.key).scene.layers.length,2);eq(v.stickers.length,1);
+for(let y=2024;y<2032;y++)for(let m=1;m<=12;m++){const grid=N.monthGrid(y,m,v,date);eq(grid.length,42);eq(new Set(grid.map(d=>d.key)).size,42);eq(grid.filter(d=>d.current).length,new Date(y,m,0).getDate());const first=grid[0].key.split('-').map(Number);eq(new Date(first[0],first[1]-1,first[2]).getDay(),1);}
+eq(N.monthGrid(2026,12,v,date).find(x=>x.key===date).asset,a);bad(()=>N.page(v,'2026-02-30'));bad(()=>N.createPage(v,'b_unknown'));bad(()=>N.createBook(v,' '));bad(()=>N.validate({...v,schema:2}));bad(()=>N.validate({...v,pages:{...v.pages,b_travel:{...v.pages[p1.key],id:'b_travel'}}}));
+let slots=[null,null];let db=forValidator(N.validate).open({read:i=>slots[i],write:(i,s)=>{slots[i]=s;}});db.commit(v);eq(db.get(),v);db.commit({...v,stickers:[]});slots[1]='broken';db=forValidator(N.validate).open({read:i=>slots[i],write:(i,s)=>{slots[i]=s;}});eq(db.recovered,true);eq(db.get(),v);
+const files=new Map([['/tmp/photo','original']]),dirs=new Set(['/user']);const fs={accessSync(p){if(!files.has(p)&&!dirs.has(p))throw Error('ENOENT');},mkdirSync(p){dirs.add(p);},readFileSync(p){if(!files.has(p))throw Error('ENOENT');return files.get(p);},writeFileSync(p,v){files.set(p,v);},copyFileSync(a,b){files.set(b,this.readFileSync(a));},getFileInfo({filePath,success}){success({size:files.get(filePath).length,digest:'a'.repeat(32)});}};
+const wx={env:{USER_DATA_PATH:'/user'},getFileSystemManager:()=>fs,getImageInfo({success}){success({width:100,height:100,type:'jpeg'});}};
+(async()=>{let repo=openRepository(wx);eq(repo.get(),N.empty());await repo.importImage('/tmp/photo');const saved=N.savePage(repo.get(),date,scene,1);repo.commit(saved);repo=openRepository(wx);eq(repo.get(),saved);eq([...files.keys()].some(p=>p.includes('moments-spike-v1')),false);bad(()=>repo.commit(v));eq(repo.get(),saved);console.log('PASS '+checks+' notebook, calendar, references and repository assertions');})().catch(e=>{console.error(e);process.exitCode=1;});
