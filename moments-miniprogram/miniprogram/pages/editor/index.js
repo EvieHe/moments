@@ -9,7 +9,7 @@ const Lift=require('../../core/lift');
 const api=(fn,opts)=>new Promise((resolve,reject)=>fn({...opts,success:resolve,fail:reject}));
 const describe=e=>String(e.errMsg||e.message||e);
 Page({
- data:{title:'',ready:false,busy:false,selection:'',locked:false,undoable:false,redoable:false,tray:false,stickers:[],status:'',modelReady:false,engineering:false,layoutPreview:false,lifting:false},
+ data:{title:'',ready:false,busy:false,selection:'',locked:false,undoable:false,redoable:false,tray:false,stickers:[],status:'',modelReady:false,engineering:false,layoutPreview:false,lifting:false,sourceThumb:''},
  onLoad(o){this.key=o.key;this.assets={};this.undoStack=[];this.redoStack=[];this.dead=false;this.liftSerial=0;},
  onReady(){wx.createSelectorQuery().in(this).select('#paper').fields({node:true,size:true,rect:true}).exec(async result=>{
   try{const c=result&&result[0];if(!c||!c.node)throw Error('Canvas 2D unavailable');this.canvas=c.node;this.ctx=c.node.getContext('2d');this.w=c.width;this.h=c.height;this.left=c.left;this.top=c.top;
@@ -47,7 +47,8 @@ Page({
  previewLayout(){if(!this.data.ready||this.data.busy||this.lift||!this.scene.layers.length)return;this.cancel();try{this.proposal=L.layout(this.scene);this.setData({layoutPreview:true,status:'预览排版，尚未保存'});this.draw();}catch(e){this.setData({status:'无法排版：'+describe(e)});}},
  cancelLayout(){this.proposal=null;this.setData({layoutPreview:false,status:''});this.draw();},
  applyLayout(){if(!this.proposal)return;const next=this.proposal;this.proposal=null;this.setData({layoutPreview:false,status:''});try{this.change(next);this.fit();this.draw();this.setData({status:''});}catch(e){this.setData({status:'排版未确认保存：'+describe(e)});this.draw();}},
- source(){const l=this.selected();if(l&&l.sourceAsset&&!this.lift&&!this.proposal)wx.previewImage({urls:[this.repo.assetPath(l.sourceAsset)]});},
+ source(){const l=this.selected(),asset=l&&l.sourceAsset||this.lastSource;if(asset&&!this.lift&&!this.proposal&&!this.data.busy)wx.previewImage({urls:[this.repo.assetPath(asset)]});},
+ sourceCorner(){if(this.lastSource&&!this.lift&&!this.proposal&&!this.data.busy)wx.previewImage({urls:[this.repo.assetPath(this.lastSource)]});},
  rail(){const current=N.page(this.value,this.key),arr=[{key:this.key,label:'当前页'}];const today=N.dateKey();if(today!==this.key)arr.push({key:today,label:'今天'});const pages=Object.values(this.value.pages).filter(p=>p.bookId&&p.id!==current.id).sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,4);
   for(const p of pages){const b=this.value.books.find(b=>b.id===p.bookId);if(b)arr.push({key:p.id,label:b.name.slice(0,5)+' '+(b.pages.indexOf(p.id)+1)});}return arr;},
  overRail(p){if(p.y<this.h-58||p.y>this.h||p.x<0||p.x>=this.w)return null;const targets=this.rail();return targets[Math.min(targets.length-1,Math.floor(p.x/this.w*targets.length))].key;},
@@ -80,7 +81,7 @@ Page({
  },
  end(e){const raw=this.screenPoints(e.touches);
   if(this.lift){const s=this.lift;if(raw.some(p=>p.id===s.touch))return;const p=this.screenPoints(e.changedTouches).find(p=>p.id===s.touch);
-   if(s.phase==='held'&&p&&!this.targetLoading&&Lift.canDrop(s,p,this.inside(p),!!this.overRail(p))){const key=s.opened||this.key,pos=V.point(this.activeViewport(),p),asset=s.asset;this.abortLift();try{const result=Lift.place(this.value,key,asset.sticker,asset.layer,pos);if(key===this.key){this.selectedId=result.layer.id;this.change(result.scene,result.value);}else{this.repo.commit(result.value);this.value=result.value;this.refresh();this.draw();}this.setData({status:'已保存至目标页'});}catch(err){this.setData({ready:false,status:'保存未确认，请重新进入。'+describe(err)});this.draw();}return;}
+   if(s.phase==='held'&&p&&!this.targetLoading&&Lift.canDrop(s,p,this.inside(p),!!this.overRail(p))){const key=s.opened||this.key,pos=V.point(this.activeViewport(),p),asset=s.asset;this.abortLift();try{const result=Lift.place(this.value,key,asset.sticker,asset.layer,pos);if(key===this.key){this.selectedId=result.layer.id;this.change(result.scene,result.value);}else{this.repo.commit(result.value);this.value=result.value;this.refresh();this.draw();}this.lastSource=asset.sticker.sourceAsset;this.setData({status:'已保存至目标页',sourceThumb:this.repo.assetPath(this.lastSource)});}catch(err){this.setData({ready:false,status:'保存未确认，请重新进入。'+describe(err)});this.draw();}return;}
    const arming=s.phase==='arming';this.abortLift();if(!arming){this.setData({status:''});this.draw();return;}
   }
   if(this.viewGesture){if(raw.length){this.viewGesture=V.begin(this.vp,raw);}else{this.viewGesture=null;this.viewBefore=null;}return;}
