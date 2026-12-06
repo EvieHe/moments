@@ -1,0 +1,50 @@
+name: Moments Android native checkpoint
+on:
+  push:
+    branches: ['feat/moments-android']
+    paths: ['moments-android/**', '.github/workflows/moments-android-native.yml']
+permissions:
+  contents: read
+concurrency:
+  group: moments-android-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: moments-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Install SDK
+        run: sdkmanager 'platforms;android-36'
+      - name: Build and lint
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moments-android-debug
+          path: |
+            moments-android/app/build/outputs/apk/debug/*.apk
+            moments-android/app/build/outputs/apk/androidTest/debug/*.apk
+            moments-android/app/schemas/**
+      - name: Enable emulator KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          working-directory: moments-android
+          script: gradle --no-daemon :app:connectedDebugAndroidTest

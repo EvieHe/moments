@@ -2,9 +2,9 @@ package moments.core
 
 fun main() {
     fun ready(): LiftSession = LiftSession("tx","photo",7).also {
-        check(!it.maskReady("old","photo","subject"))
-        check(!it.maskReady("tx","other","subject"))
-        check(it.maskReady("tx","photo","subject"))
+        check(!it.maskReady("old","photo","subject",0))
+        check(!it.maskReady("tx","other","subject",0))
+        check(it.maskReady("tx","photo","subject",0))
         check(!it.crossEdge(8))
         check(it.crossEdge(7))
     }
@@ -26,10 +26,10 @@ fun main() {
     check(b.release(7,Point(10.0,10.0))==null)
     val c=ready(); open(c); check(c.acceptFrame(frame(c)))
     check(c.release(7,Point(100.0,10.0))==null)
-    val d=ready(); d.cancel(); check(!d.maskReady("tx","photo","subject")); check(d.release(7,Point(10.0,10.0))==null)
+    val d=ready(); d.cancel(); check(!d.maskReady("tx","photo","subject",0)); check(d.release(7,Point(10.0,10.0))==null)
     val e=ready(); check(!e.hoverTarget(7,e.epoch,"first",0)); check(!e.hoverTarget(7,e.epoch,"second",999))
     check(!e.hoverTarget(7,e.epoch,"second",1000)); check(e.hoverTarget(7,e.epoch,"second",1999))
-    check(e.returnToSource(7)); check(e.route==Route.PHOTO); check(e.subject==null)
+    check(e.returnToSource(7)); check(e.route==Route.PHOTO); check(e.subject==null); check(!e.maskReady("tx","photo","stale",0)); check(e.maskReady("tx","photo","new",e.maskGeneration))
     check(e.release(7,Point(10.0,10.0))==null)
     val f=ready(); check(!f.hoverTarget(7,f.epoch,"day",0)); f.invalidateLayout()
     check(!f.hoverTarget(7,f.epoch-1,"day",1000)); check(!f.hoverTarget(7,f.epoch,"day",1000))

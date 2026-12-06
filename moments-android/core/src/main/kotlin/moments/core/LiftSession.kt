@@ -27,6 +27,7 @@ class LiftSession(val id: String, val source: String, private val pointer: Long)
     init { require(id.isNotBlank() && source.isNotBlank()) }
     var route = Route.PHOTO; private set
     var epoch = 0L; private set
+    var maskGeneration = 0L; private set
     var subject: String? = null; private set
     var page: String? = null; private set
     private var hover: String? = null
@@ -35,8 +36,8 @@ class LiftSession(val id: String, val source: String, private val pointer: Long)
     private fun transition(to: Route) {
         route = to; epoch++; frame = null; hover = null; page = null
     }
-    fun maskReady(session: String, sourceId: String, subjectId: String): Boolean {
-        if (route != Route.PHOTO || session != id || sourceId != source ||
+    fun maskReady(session: String, sourceId: String, subjectId: String, generation: Long): Boolean {
+        if (route != Route.PHOTO || session != id || sourceId != source || generation != maskGeneration ||
             subjectId.isBlank() || subject != null) return false
         subject = subjectId
         return true
@@ -62,7 +63,7 @@ class LiftSession(val id: String, val source: String, private val pointer: Long)
     fun invalidateLayout() { if (route != Route.FINISHED) { epoch++; frame = null; hover = null } }
     fun returnToSource(pointerId: Long): Boolean {
         if (pointerId != pointer || route !in setOf(Route.PAPER,Route.TARGETS)) return false
-        transition(Route.PHOTO); subject = null; return true
+        transition(Route.PHOTO); subject = null; maskGeneration++; return true
     }
     fun release(pointerId: Long, point: Point): CommitIntent? {
         if (pointerId != pointer || route == Route.FINISHED) return null

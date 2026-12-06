@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Moments Dev</string>
+    <string name="journal">Journal</string>
+    <string name="today">Today</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="back">Back</string>
+    <string name="save">Save</string>
+    <string name="note_accessibility">Journal text</string>
+    <string name="loading">Loading…</string>
+    <string name="saving">Saving…</string>
+    <string name="save_failed">Could not save. Your text is still here. Try again.</string>
+    <string name="load_failed">Could not open this page.</string>
+    <string name="retry">Retry</string>
+</resources>
