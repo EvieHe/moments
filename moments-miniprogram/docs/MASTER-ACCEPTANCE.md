@@ -1,0 +1,32 @@
+# Moments 微信小程序 — 产品与工程基线
+日期：2026-12-06；iOS 参考 SHA bdfde80d9f695096ffd3d3e5fb75dbe1638693c8。独立分支 feat/moments-miniprogram，仅在 moments-miniprogram/ 与未来明确隔离的 CI 路径开发；不得更改 iOS/Android 代码、数据或工作流。
+## 已读基线
+根 AGENTS、MASTER-ACCEPTANCE、Notebook V1 requirements/UX/technical/acceptance/tasks/device/integration、Editor V3.1、CI policy，以及 PersonalStore/PersonalRoot/PersonalArchive/App 部分源码。未完成全仓源码审计；本地 git DNS 不通，使用 GitHub API 按 SHA 读取。iOS 仍有开放验收项，不继承其 PASS。
+## 产品决策
+本地优先、无强制账号、无默认上传、无公开社区；首页为日历+手帐本，底部左手帐、中间+、右贴纸。+ 默认今天，空白页只浏览不持久化；独立本允许多页同日。编辑器空纸不显示 Write here。照片为真实原色素材、轻纸感、克制留白；Coffee/Moss/Rose 为当前源代码色系，颜色、中文、标志待核对及用户审查。不得使用临时品牌资产冒充正式资产。
+微信独有闭环：从分享进入可直接体验创作，完成后导出图片或透明 PNG 贴纸（实例描边线型/宽度/间距/颜色），支持好友分享小程序入口；可选分享可编辑创作包/模板接收须独立设计、主动授权与限期撤回；不将私有页面 ID 放入公开路径。不假定本地文件能跨设备访问。朋友圈卡片与图片保存分别验证，不做诱导分享。留存优先：本地回看、复用、备份。商业化候选为高级主题或模板，首版不接支付；先核对主体资格、类目、虚拟商品规则。
+## 技术选型（暂定，须 spike）
+原生 WXML/WXSS/JS（JSDoc 类型契约，后续可迁 TS），减少画布与跨端抽象开销。Canvas 2D 同一 scene renderer 用于编辑/预览/导出；高频手势局部绘制，持久化仅在有效松手/确认；单页 overlay 保持 touch identifier，照片缩角/悬停目标/落纸均在同一页面，不依赖跨 navigateTo 手势。两指以中心缩放旋转，取消不保存，工具栏不抢事件。长纸视口分块，导出按像素预算分段，不承诺任意尺寸。
+分割：优先 wx.createInferenceSession + 小型 ONNX 候选（U2NetP、其他轻量显著性/实例分割模型），查许可证、权重体积、算子兼容、预热、内存、透明孔洞、实例区分。显著性 mask 不等同于多物件实例分割；必须证明点选主体和批量提取才支持连续取贴。无模型或设备不支持时仅可明示原照片导入，不冒充抠图。云端仅作为评估候选：明确上传提示、保留期限、删除、传输加密、按次成本及预算，默认关闭。不得把服务密钥放客户端。
+资料：Taro ONNX inference https://nervjs.github.io/taro-docs/docs/3.x/apis/ai/inference/createInferenceSession/；Canvas 2D 实践 https://github.com/ChrisChan13/wxml2canvas-2d；微信官方开发文档入口 https://developers.weixin.qq.com/miniprogram/dev/framework/ 。本轮官方细页抓取未成功；API 版本、额度、包体和分享资格需在开发者工具/后台重新确认。
+存储：wx.env.USER_DATA_PATH 持久文件存媒体和 manifest；wx storage 仅小型索引/设置。原图不可变；文件先写入验证再提交 manifest，双代快照及恢复；配额预检、空间不足保持草稿，引用计数和垃圾回收保守；清除小程序/换机可能丢数据，明确备份。iOS LayerPoint 归一化，PersonalLayer UUID、kind、sourcePhoto、sticker、scale、angle、edge、crop、photoShape 等字段与 PersonalNotebook/PersonalPage 逐一映射，日历采用本地 YYYY-MM-DD，独立本 UUID，原始角度单位及 Swift Date 编码需完整审计。MOMENTS3/4 是 magic+64-bit BE manifest length+JSON+count+SHA256 digest/length/raw bytes；未通过跨端 fixture 前禁止声称兼容，未知字段不静默丢弃。
+## 验收台账（N未实现/I源实现待验证/P部分/PASS证据完整/BLOCKED环境）
+| ID | 优先级 | 验收合同 | 状态 |
+|---|---|---|---|
+| WX01 | P0 | 工程隔离、开发者工具可导入、iOS diff 零 | P |
+| WX02 | P0 | 首页日历同日同页、手帐本、收藏、全局+及空页无写入；三屏真机截图 | N |
+| WX03 | P0 | 相册/相机、拒绝/取消、持久化原图、20次重启与配额失败无丢失 | N |
+| WX04 | P0 | 20张授权真实图/三机型，真实 alpha、多个物件/透明孔洞，记录模型许可证、体积、冷/热 P50/P95、内存和失败率；候选目标热 P95 1.5s，不是实测 | N |
+| WX05 | P0 | 同指长按取贴、缩角、1s悬停展开、跨日/本、有效落点、取消零写入、原图返回20次 | N |
+| WX06 | P0 | 单指移动、双指焦点缩放旋转、画布平移缩放、撤销、层级、锁定；坐标误差≤2逻辑像素，真机录屏，候选目标≥50fps | N |
+| WX07 | P0 | 统一读编导出、文字混排、照片形状/裁剪、真实 alpha 描边、批量贴纸、样式实例隔离 | N |
+| WX08 | P0 | 一键非破坏布局，保留原作，预览/应用/取消/撤销、长纸导出图片、透明PNG无伪背景 | N |
+| WX09 | P0 | 好友入口、图片保存及合法分享、接收方无本地数据时正常进入；私有内容不意外上传 | N |
+| WX10 | P0 | 双代恢复、删除/恢复、版本升级、备份导入导出、跨端 fixture，损坏/未知版本拒绝且原数据不变 | N |
+| WX11 | P0 | 真实 iOS/Android 微信低中高端、冷启动、内存、帧时、导出峰值、前后台/断网恢复 | N |
+| WX12 | P0 | 统一图标/字体/品牌和中文审查、对照 Demo、空态/错误/键盘/安全区、无方框贴纸列表 | N |
+| WX13 | P0 | 主体资质、名称/类目、备案、隐私指引与授权、域名/HTTPS（如使用）、内容审核适用性、体验版审核发布；实际后台核验 | N |
+| WX14 | P1 | 可选创作交换：接收预览/复制不覆盖/撤回与到期/举报及安全审查；无隐式分享 | N |
+| WX15 | P1 | 观察留存/导出/分享漏斗，匿名可选统计；支付及高级模板另行评审 | N |
+## 顺序与门禁
+先 WX01/04/06/10 技术 spike 并行验证，再 WX02/03/05 核心链路，再 WX07–09 创作分享，最后 WX11–13 发布。P1 不阻塞首版但不得静默删除。每项记录 SHA、设备/基础库、输入/步骤/实际结果/日志或录屏；单元通过不等于微信运行、视觉或发布。普通迭代自主推进，重大视觉/交互或隐私/成本取舍须评审。中文候选清单须用户审核；AppID、主体、备案、真实设备及发布授权为外部依赖，不虚构。不得修改其他端 CI；小程序 CI 仅路径/分支过滤。
