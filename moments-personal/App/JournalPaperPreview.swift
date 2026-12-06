@@ -13,8 +13,8 @@ struct JournalPaperHeader: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(pageTitle.map { $0.uppercased() } ?? (day == PersonalDay.today ? "TODAY" : PersonalDay.label(day).uppercased()))
                 .font(.caption2.weight(.semibold)).tracking(2).foregroundStyle(theme.ink)
-            if pageTitle == nil || blank {
-                InkTitle(text: blank ? "Write here" :
+            if pageTitle == nil && !blank {
+                InkTitle(text:
                     (PersonalDay.date(day)?.formatted(.dateTime.weekday(.wide).locale(PersonalDay.displayLocale)) ?? PersonalDay.label(day)),
                     finish: finish)
                     .accessibilityAddTraits(.isHeader)

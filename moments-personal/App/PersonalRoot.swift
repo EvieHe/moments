@@ -2367,7 +2367,7 @@ struct PersonalRoot: View {
         let unit = board.unit
         let logical = layer.logicalSize()
         let showArtwork = !typing && !(layer.content ?? "").isEmpty
-        return TextField("Write here", text: Binding(
+        return TextField("", text: Binding(
             get: { store.text(day) },
             set: { value in
                 guard commitEditorProposal(day) else { return }
@@ -2393,6 +2393,7 @@ struct PersonalRoot: View {
         }
         .rotationEffect(.degrees(layer.angle))
         .position(x:board.local(layer.at).x + (transformOwner == layer.id ? move.width : 0),y:board.local(layer.at).y + (transformOwner == layer.id ? move.height : 0))
+        .accessibilityLabel(Text("Write here"))
         .accessibilityIdentifier("journal-text")
         .contextMenu {
             if !(layer.content ?? "").isEmpty {

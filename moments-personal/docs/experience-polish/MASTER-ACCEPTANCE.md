@@ -450,3 +450,7 @@ Source `5712af4dd68d9c46a474cf23add2e9ae9adf143d`, [run 47633751471](https://git
 
 ## E-20261206-CI04 — checkpoint failure and CI optimization
 47651669468 (e04e70e): both SDK builds successful, Linux 10.1s; 105/105 units, 5/7 UI. Calendar selected month and exact day node survive but original day remains non-hittable after vertical swipes; collection menu still not appearing after rename/dismiss. Q11/A07 FAIL, both defects remain open. No product changes this iteration. CI04/05: larger explicit checkpoints now use separate bounded UI shards and unit job after one build; cache save after successful compile even if later tests fail; updated real UI weights. Full gate unchanged and selected checkpoint cannot publish verified release. Need native run evidence. CI06 pending.
+
+
+## E-20261206-EMPTY — blank paper placeholder (F09/C11/V02, V31-03, N04)
+User reported that the visible “Write here” on new notebook paper jumps while zooming. User-approved behavior: blank paper contains no writing prompt; preserve direct first-note editing, draft binding, input focus, accessibility name and paper geometry. Remove the visible primary input placeholder and the obsolete blank header prompt, keep date headers for existing nonblank export. Add placeholder assertions to empty editor and notebook create UI paths, retain existing typing/relaunch/no-empty-diary checks. Native simulator, iPhoneOS build, UI regression and device pinch visual verification pending; no assertion of zoom engine repair or final acceptance. No storage/signing changes.

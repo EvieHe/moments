@@ -401,6 +401,10 @@ final class PersonalNavigationTests: XCTestCase {
         captureScreenshot(app, name: "Collection-empty")
         app.buttons["write-today"].tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        let field = app.descendants(matching: .any)["journal-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "Blank paper must still expose the editable first note")
+        XCTAssertTrue((field.placeholderValue ?? "").isEmpty, "Blank paper must not render a writing prompt")
+        XCTAssertFalse(app.staticTexts["Write here"].exists)
         captureScreenshot(app, name: "Editor-empty")
         app.buttons["journal-done"].tap()
         openLibrary(app, section: "Journals")
@@ -1164,6 +1168,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Create"].tap()
         let field = app.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue((field.placeholderValue ?? "").isEmpty, "A new notebook page must be visually blank")
         field.tap(); field.typeText("Espresso")
         app.buttons["journal-done"].tap()
         let add = app.buttons["notebook-new-page"]
