@@ -25,4 +25,5 @@ jobs:
           node tests/adapters.test.js
           node tests/notebook.test.js
           node tests/creation.test.js
+          node tests/editor-page.test.js
           node -e 'for (const p of ["project.config.json","miniprogram/app.json"]) JSON.parse(require("fs").readFileSync(p,"utf8"))'
