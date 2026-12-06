@@ -7,6 +7,7 @@ function sceneModule(){
    if(!l||typeof l.id!=='string'||!l.id||ids.has(l.id)||!['photo','sticker','text'].includes(l.kind)||![l.x,l.y,l.width,l.height,l.scale,l.angle].every(finite)||l.width<=0||l.height<=0||l.scale<.2||l.scale>8||Math.abs(l.x)>1e5||Math.abs(l.y)>1e5||l.width>32768||l.height>32768)throw Error('invalid layer');
    if(l.kind==='text'){if(typeof l.text!=='string'||l.text.length>10000)throw Error('invalid text');}
    else if(typeof l.asset!=='string'||!/^m_[a-z0-9_-]{1,100}$/.test(l.asset))throw Error('invalid asset');
+   if(l.sourceAsset!==undefined&&(typeof l.sourceAsset!=='string'||!/^m_[a-z0-9_-]{1,100}$/.test(l.sourceAsset)))throw Error('invalid source asset');
    ids.add(l.id);
   }return scene;
  }
