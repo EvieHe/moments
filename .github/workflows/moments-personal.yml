@@ -81,7 +81,10 @@ jobs:
             MODE=full
           elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* ]]; then
             FOCUS="$(sed -n 's/^CI-Tests: //p' <<< "$COMMIT_MESSAGE")"
-            [[ -n "$FOCUS" ]] || { echo "Missing CI-Tests"; exit 2; }
+            if [[ -z "${FOCUS//[[:space:]]/}" ]]; then
+              echo "Missing CI-Tests; using full native regression."
+              MODE=full
+            fi
           elif [[ "$COMMIT_MESSAGE" == *"[ci:build]"* ]]; then
             echo "Preview requested on a push; required auto regression remains enabled."
           fi
