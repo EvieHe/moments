@@ -109,7 +109,7 @@
 | Q08 | M-E,E2 | 触摸反馈P95≤100ms，热开页P95≤300ms，热识别长按阈值后P95≤100ms；持久保存P95≤500ms或明确pending（>150ms提示）；帧预算60Hz16.7ms/120Hz8.3ms | 测量点及工具明确；模拟器不能冒充真机，未达标记录原因和修复 | P/D | N | — |
 | Q09 | ENGINEERING stress | 365天/1000摆放与>180MB独立图片归档；另外1000张不同素材滚动/检索/备份，记录内存、耗时、取消与损坏恢复 | 已有两个规模fixture仅覆盖前两项；新增独立素材压力与异常，保留摘要 | S/P/U | P | B0部分覆盖 |
 | Q10 | M-D | VoiceOver语义/替代入口、Reduce Motion、44pt主控、对比度、长文字与系统键盘 | 模拟器可测无障碍树/几何；实体 VoiceOver/触感另验 | U/V/D | P | — |
-| Q11 | cross-cutting | 最低iOS17、无非授权SDK/云传输、不破坏已认可路径；真实原生构建、回归全部通过 | 最低版本兼容/代码检查；全套CI和产物，新增测试覆盖正常与异常 | S/C/U | BLOCKED | E-20261204-16：CI runner 未执行；E-20261204-17：真机构建/启动通过 |
+| Q11 | cross-cutting | 最低iOS17、无非授权SDK/云传输、不破坏已认可路径；真实原生构建、回归全部通过 | 最低版本兼容/代码检查；全套CI和产物，新增测试覆盖正常与异常 | S/C/U | FAIL | E-20261206-CI01：47633751471 设备SDK编译通过；原生测试规划退出2；修复2f10d2d待完整CI |
 
 ## 6. 最终验收（A）
 
@@ -430,3 +430,7 @@ See [R01–R08 requirements and acceptance](R01-R08-EXPERIENCE.md) and [Chinese 
 
 ## Implementation checkpoint (2026-12-06)
 R01 draft language catalog/resources and selectable Chinese preview, default English; some runtime dynamic copy and visual coverage still require audit/user approval. R02 direct search in both tabs, shared MomentIcon header. R06 duplicate paper header removed; R07 saved content uses width projection and resets reading zoom; R08 horizontal content margins and actual frame-based initial focus. R03 deterministic template preview/apply using existing history and atomic manifest; locked objects kept; three modes, rejects stale proposal, no schema change. R04 direct share, existing PNG/PDF, save to Photos, raster long-image slices (not semantic page breaks). R05 high-frequency visual pinch isolated to local view, stable committed layout until release; NOT yet native UIScrollView replacement, no measured physical-device performance claim. Existing four UI failures remain until actual rerun. Tests added for template undo/restart and long-image slicing; no tests removed. Pending native builds, regression and user copy approval. Preserve existing signing and data.
+
+
+## E-20261206-CI01 — required native planning recovery (Q11/A07)
+Source `5712af4dd68d9c46a474cf23add2e9ae9adf143d`, [run 47633751471](https://github.com/EvieHe/moments/actions/runs/47633751471): Linux fast and unsigned iPhoneOS arm64 build succeeded; macOS job 146031987122 generated the project, then exited 2 with `Missing CI-Tests` because the commit supplied `[ci:focus]` without names. No simulator compile or native test execution. This is not the prior runner-startup blocker. Fix `2f10d2d0976331cbc4a071158308d9e69c5030d2`: absent/whitespace-only focus metadata on push selects full regression; explicit valid focus, conflicting-mode rejection, manual diagnostic behavior and device/coverage gates preserved. Local Bash isolated policy check: seven scenarios passed (missing, valid, whitespace, full, build, default, conflict); not native verification. Full CI pending; Q11 FAIL, A07 open; Q07 observability unchanged (commit message reference to Q07 was a typo). No Swift/product/storage changes, no tests removed, no scheduled task.
