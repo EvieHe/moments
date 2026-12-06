@@ -17,4 +17,4 @@ function storeModule(validate){
  }
  return {open,checksum};
 }
-module.exports=storeModule(require('./scene').validate);
+module.exports={...storeModule(require('./scene').validate),forValidator:storeModule};
