@@ -124,6 +124,21 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             run(["python3",P+"scripts/ci-ui-shards.py","plan",P+"UITests",tmp+"/ui.json"])
             run(["python3",P+"scripts/ci-ui-shards.py","plan-unit",P+"Tests",tmp+"/unit.json"])
+            planner = P+"scripts/ci-ui-shards.py"
+            ui = P+"UITests"
+            run(["python3",planner,"plan-checkpoint",ui,tmp+"/iteration.json","iteration",""])
+            run(["python3",planner,"plan-checkpoint",ui,tmp+"/checkpoint.json","checkpoint","testCustomNotebookCreatePageBrowseAndReopen"])
+            import json
+            def ids(name):
+                return [t for group in json.loads(Path(tmp+"/"+name+".json").read_text()) for t in group]
+            full_ids, iteration_ids, checkpoint_ids = ids("ui"), ids("iteration"), ids("checkpoint")
+            assert len(full_ids) == len(set(full_ids))
+            assert len(iteration_ids) == 1 and len(checkpoint_ids) == 2
+            assert set(iteration_ids) < set(checkpoint_ids) < set(full_ids)
+            for bad in ("", "not-a-test"):
+                rejected = subprocess.run(["python3",planner,"plan-checkpoint",ui,tmp+"/bad.json","checkpoint",bad],cwd=ROOT)
+                assert rejected.returncode != 0
+            print("CI iteration/checkpoint inventory and invalid scope checks passed.")
     elapsed = time.monotonic()-started
     lines = [
         "### Fast feedback — partial validation only",
@@ -132,7 +147,7 @@ def main():
         f"- Validation elapsed: {elapsed:.1f}s (120s target; excludes runner queue)",
         "- Native SwiftUI/UIKit type checking, app build, XCTest and real-device acceptance NOT covered.",
         "- Native UI/storage failures from prior commits remain open until rerun successfully.",
-        "- Ordinary pushes also require native compilation and affected tests; manual build/focus are diagnostics; release: [ci:full].",
+        "- Ordinary pushes require both SDK builds, all native units and startup UI smoke. Explicit checkpoint adds feature UI; release: [ci:full].",
     ]
     print("\n".join(lines),flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

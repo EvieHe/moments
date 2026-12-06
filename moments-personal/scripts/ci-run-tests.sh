@@ -13,7 +13,7 @@ RUNS=("$INPUTS"/Products/*.xctestrun)
 FLAGS=()
 case "$MOMENTS_CI_SUITE" in
   unit) FLAGS+=("-only-testing:MomentsPersonalTests") ;;
-  ui-0|ui-1|ui-2)
+  ui-0|ui-1|ui-2|ui-3)
     INDEX="${MOMENTS_CI_SUITE#ui-}"
     python3 scripts/ci-ui-shards.py list "$INPUTS/ui-shards.json" "$INDEX" > "$INPUTS/assigned.txt"
     while IFS= read -r test_id; do FLAGS+=("-only-testing:$test_id"); done < "$INPUTS/assigned.txt"

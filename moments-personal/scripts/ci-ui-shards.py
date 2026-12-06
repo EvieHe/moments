@@ -5,43 +5,50 @@ import re
 import sys
 from pathlib import Path
 
-SHARDS = 3
+SHARDS = 4
 UI_TARGET = "MomentsPersonalUITests"
 UNIT_TARGET = "MomentsPersonalTests"
-# Measured serial run 47472595870; unknown/new tests use a conservative 30s weight.
+# Measured run 47634144893, rounded seconds (including failed cases).
+# Unknown/new cases receive conservative 60s weight.
 WEIGHTS = {
-    "testAddIndependentTextUndoRedoAndRestart": 35,
-    "testBlankSecondaryTextDoesNotCreateAStoredObject": 28,
-    "testCalendarBannerReturnRestoresBrowsePosition": 14,
-    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 23,
-    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 42,
-    "testCollectionSearchRenameAndReuseToday": 38,
-    "testCustomNotebookCreatePageBrowseAndReopen": 21,
-    "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 59,
-    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 13,
-    "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 24,
-    "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 22,
-    "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing": 38,
-    "testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate": 34,
-    "testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone": 25,
-    "testPaperChoiceCommitsUndoAndRestart": 19,
-    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 57,
-    "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 51,
-    "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement": 15,
-    "testSearchResultReturnsToSameSearch": 26,
-    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 53,
-    "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 39,
-    "testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing": 20,
-    "testStickerShareFormatsPreserveDefaultAndSourceAccess": 16,
+    "testAddIndependentTextUndoRedoAndRestart": 103,
+    "testAutoLayoutPreviewCancelApplyAndUndo": 26,
+    "testBlankSecondaryTextDoesNotCreateAStoredObject": 27,
+    "testCalendarBannerReturnRestoresBrowsePosition": 42,
+    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 48,
+    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 116,
+    "testChinesePreviewUsesStableNavigationAndDirectSearch": 14,
+    "testCollectionSearchRenameAndReuseToday": 80,
+    "testCustomNotebookCreatePageBrowseAndReopen": 84,
+    "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 88,
+    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 27,
+    "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 36,
+    "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 60,
+    "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing": 25,
+    "testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate": 45,
+    "testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone": 19,
+    "testNotebookFirstCoverIsCentered": 23,
+    "testPaperChoiceCommitsUndoAndRestart": 37,
+    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 60,
+    "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 99,
+    "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement": 20,
+    "testSearchResultReturnsToSameSearch": 19,
+    "testSourcePreviewHasUnifiedDockAndReturnsToSameJournal": 15,
+    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 67,
+    "testStickerGridCanResizeAndOpenSameSticker": 48,
+    "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 27,
+    "testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing": 23,
+    "testStickerShareFormatsPreserveDefaultAndSourceAccess": 18,
     "testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal": 20,
-    "testSwipeAcrossJournalCoversDoesNotEnterEditor": 18,
-    "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen": 26,
-    "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter": 23,
-    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 79,
-    "testUnfinishedWritingAppearsInJournalsAfterRestart": 29,
-    "testV3PhotoShapeInspectorAndOnPaperCrop": 25,
+    "testSwipeAcrossJournalCoversDoesNotEnterEditor": 26,
+    "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen": 31,
+    "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter": 33,
+    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 87,
+    "testUnfinishedWritingAppearsInJournalsAfterRestart": 36,
+    "testV3PhotoShapeInspectorAndOnPaperCrop": 59,
     "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 51,
 }
+SMOKE = 'testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch'
 
 def discover(directory, target):
     tests = []
@@ -65,10 +72,10 @@ def partition(tests, count=SHARDS):
         raise SystemExit("Fewer UI tests than shards")
     shards = [[] for _ in range(count)]
     loads = [0] * count
-    for test in sorted(tests, key=lambda t: (-WEIGHTS.get(t.rsplit("/", 1)[-1], 30), t)):
+    for test in sorted(tests, key=lambda t: (-WEIGHTS.get(t.rsplit("/", 1)[-1], 60), t)):
         index = min(range(count), key=lambda i: (loads[i], i))
         shards[index].append(test)
-        loads[index] += WEIGHTS.get(test.rsplit("/", 1)[-1], 30)
+        loads[index] += WEIGHTS.get(test.rsplit("/", 1)[-1], 60)
     assert sorted(test for shard in shards for test in shard) == sorted(tests)
     assert all(shards)
     return [sorted(shard) for shard in shards], loads
@@ -99,6 +106,21 @@ def main():
         shards, loads = partition(discover(sys.argv[2], UI_TARGET))
         Path(sys.argv[3]).write_text(json.dumps(shards, indent=2) + "\n", encoding="utf-8")
         print(f"Complete UI plan: {sum(map(len, shards))} tests, shard sizes {list(map(len, shards))}, estimated seconds {loads}")
+    elif command == "plan-checkpoint":
+        inventory = discover(sys.argv[2], UI_TARGET)
+        mode, extra = sys.argv[4:6]
+        names = [n.strip() for n in extra.split(",") if n.strip()]
+        if mode not in {"iteration", "checkpoint"} or (mode == "checkpoint" and not names) or len(names) != len(set(names)):
+            raise SystemExit("Invalid iteration/checkpoint request")
+        selected = set()
+        for name in names + [SMOKE]:
+            match = [t for t in inventory if t == name or t.rsplit("/", 1)[-1] == name]
+            if len(match) != 1:
+                raise SystemExit("Unknown or ambiguous checkpoint test: " + name)
+            selected.add(match[0])
+        plan, loads = partition(sorted(selected), min(SHARDS, len(selected)))
+        Path(sys.argv[3]).write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+        print(f"{mode}: {len(selected)}/{len(inventory)} UI methods; estimated seconds {loads}")
     elif command == "plan-focus":
         all_tests = discover(sys.argv[2], UI_TARGET)
         requested = [name.strip() for name in sys.argv[4].split(",") if name.strip()]

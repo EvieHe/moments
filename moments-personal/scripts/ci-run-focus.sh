@@ -22,7 +22,7 @@ test -d "$RESULT"
 python3 scripts/ci-ui-shards.py verify-focus "$PLAN" "$LOG"
 if [[ -f "$UNIT_PLAN" ]]; then
   python3 scripts/ci-ui-shards.py verify-unit "$UNIT_PLAN" "$LOG"
-  echo "Required affected native UI and all native units passed; not full release validation." >> "$GITHUB_STEP_SUMMARY"
+  echo "Native ${MOMENTS_CI_MODE:-selected}: assigned UI and all native units passed; not full release validation." >> "$GITHUB_STEP_SUMMARY"
 else
   echo "Diagnostic UI selection passed; not feature or release acceptance." >> "$GITHUB_STEP_SUMMARY"
 fi

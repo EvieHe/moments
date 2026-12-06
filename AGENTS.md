@@ -15,3 +15,6 @@ Every normal in-scope push must compile iOS and pass automatically selected nati
 
 ## Device SDK gate
 Every native workflow also compiles Debug iPhoneOS arm64 (unsigned) in parallel. Require device compilation for a trusted baseline and verified release; distinguish signed install and actual device testing. Preserve signing and personal data.
+
+## CI iteration/checkpoint/release policy (2026-12-06; supersedes required quality gate above)
+Read moments-personal/docs/experience-polish/CI-ITERATION-OPTIMIZATION.md. Ordinary pushes run Linux, simulator and unsigned iPhoneOS builds, all native units and startup UI smoke (iteration feedback, NOT feature acceptance). A feature/defect checkpoint uses [ci:focus] and explicit CI-Tests: names including impacted/open relevant tests, plus all units and smoke. Missing or invalid scope falls back to full. Use [ci:full] or manual full for shared unknown behavior, persistence/migration/global routing or delivery; only the full successful gate publishes verified simulator artifact. Manual auto retains strict affected baseline policy; iteration/checkpoint cannot qualify as a strict baseline. Manual fast/build/focus remain diagnostic. Preserve full inventory and exact execution proof. Do not mark failed or unrun UI tests passed. No scheduled tasks.
