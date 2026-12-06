@@ -93,10 +93,13 @@ class MainActivity : ComponentActivity() {
 private fun JournalScreen(model: JournalModel) {
     var month by remember { mutableStateOf(YearMonth.now()) }
     val state=model.state
+    var capture by remember { mutableStateOf(false) }
     val keys by model.keys.collectAsState(initial=emptyList())
-    BackHandler(enabled=state.selected!=null) { model.close() }
+    BackHandler(enabled=state.selected!=null && !capture) { model.close() }
     Column(Modifier.fillMaxSize().background(Ivory).safeDrawingPadding().imePadding().padding(horizontal=24.dp)) {
-        if (state.selected!=null) {
+        if (capture && state.selected!=null) {
+            PhotoCapturePanel(state.selected.toString(),onClose={capture=false},onSaved={capture=false})
+        } else if (state.selected!=null) {
             val day=state.selected
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                 TextButton(onClick=model::close,enabled=!state.saving) { Text(stringResource(R.string.back)) }
@@ -113,6 +116,8 @@ private fun JournalScreen(model: JournalModel) {
                 }
                 else -> {
                     if(state.failed) Text(stringResource(R.string.save_failed),color=MaterialTheme.colorScheme.error)
+                    TextButton(onClick={capture=true},enabled=!state.saving){Text("Add photo")}
+                    PageMedia(day.toString())
                     val label=stringResource(R.string.note_accessibility)
                     BasicTextField(value=state.text,onValueChange=model::edit,enabled=!state.saving,
                         textStyle=TextStyle(color=Ink,fontSize=18.sp,lineHeight=27.sp),

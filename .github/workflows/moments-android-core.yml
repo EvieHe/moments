@@ -22,5 +22,5 @@ jobs:
           echo "$RUNNER_TEMP/kotlin/kotlinc/bin" >> "$GITHUB_PATH"
       - name: Compile and run portable checks
         run: |
-          kotlinc moments-android/core/src/main/kotlin/moments/core/LiftSession.kt moments-android/core/src/test/kotlin/moments/core/LiftSessionCheck.kt -include-runtime -d "$RUNNER_TEMP/lift-check.jar"
+          kotlinc moments-android/core/src/main/kotlin/moments/core/*.kt moments-android/core/src/test/kotlin/moments/core/*.kt -include-runtime -d "$RUNNER_TEMP/lift-check.jar"
           java -jar "$RUNNER_TEMP/lift-check.jar"

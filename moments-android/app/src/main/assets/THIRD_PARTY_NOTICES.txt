@@ -1,0 +1,4 @@
+MediaPipe Tasks Vision and Google MagicTouch V2 model, version interactive_segmenter_v2/magic_touch/int8/1, SHA-256 38431bc66b883404e8397f74c3579404315b9b52b04a46c6346fe906a7309b03.
+Copyright Google / The MediaPipe Authors. Apache License 2.0.
+Model redistribution clarification: https://github.com/google-ai-edge/mediapipe/issues/6400
+License text: see LICENSE-APACHE-2.0.txt. Release gate must inspect original model bundle and SDK dependency notices; retain all required notices. Model is downloaded only by developer/build script, not at runtime.

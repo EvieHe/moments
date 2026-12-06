@@ -30,6 +30,8 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: Verify SDK
         run: test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+      - name: Prepare checksum-pinned offline model
+        run: bash scripts/prepare-model.sh
       - name: Build and lint
         run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - uses: actions/upload-artifact@v4

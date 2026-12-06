@@ -1,6 +1,7 @@
 package moments.core
 
 fun main() {
+    checkAlphaCutout()
     fun ready(): LiftSession = LiftSession("tx","photo",7).also {
         check(!it.maskReady("old","photo","subject",0))
         check(!it.maskReady("tx","other","subject",0))
