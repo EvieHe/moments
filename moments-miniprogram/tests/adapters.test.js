@@ -1,0 +1,33 @@
+const assert=require('node:assert/strict');
+const S=require('../miniprogram/core/scene');
+const {createStorage}=require('../miniprogram/core/wx-storage');
+const {createEngine}=require('../miniprogram/core/wx-inference');
+const digest='a'.repeat(32),modelDigest='8e83ca70e441ab06c318d82300c84806';
+const files=new Map([['/tmp/photo','photo bytes'],['/tmp/model','model bytes']]),dirs=new Set(['/user']);
+const missing=()=>{throw Error('ENOENT');};
+const fs={accessSync(p){if(!files.has(p)&&!dirs.has(p))missing();},mkdirSync(p){dirs.add(p);},readFileSync(p){if(!files.has(p))missing();return files.get(p);},writeFileSync(p,v){files.set(p,v);},copyFileSync(a,b){files.set(b,this.readFileSync(a));},getFileInfo({filePath,success,fail}){if(!files.has(filePath))return fail(Error('ENOENT'));success({size:files.get(filePath).length,digest:filePath==='/tmp/model'?modelDigest:digest});}};
+const wx={env:{USER_DATA_PATH:'/user'},getFileSystemManager:()=>fs,getImageInfo({success}){success({width:100,height:200,type:'jpeg'});}};
+async function main(){
+ let s=createStorage(wx);
+ const a=await s.importImage('/tmp/photo');
+ assert.equal(a.id,'m_'+digest+'_jpg');
+ assert.equal(await fs.readFileSync(a.path),'photo bytes');
+ const l={id:'photo1',kind:'photo',asset:a.id,x:50,y:50,width:20,height:40,scale:1,angle:0};
+ const scene={width:100,height:100,layers:[l]};
+ s.commit(scene);s=createStorage(wx);assert.deepEqual(s.get(),scene);
+ assert.throws(()=>s.commit({...scene,layers:[{...l,sourceAsset:'../bad'}]}));
+ assert.throws(()=>s.commit({...scene,layers:[{...l,sourceAsset:'m_'+'b'.repeat(32)+'_jpg'}]}));
+ const ops=[];const ctx=new Proxy({}, {get(t,k){return t[k]||((...a)=>ops.push([k,...a]));},set(t,k,v){t[k]=v;return true;}});
+ S.render(ctx,scene,{[l.asset]:'decoded'},undefined,l.id);
+ assert(ops.some(x=>x[0]==='strokeRect'));ops.length=0;
+ S.render(ctx,scene,{[l.asset]:'decoded'});assert(!ops.some(x=>x[0]==='strokeRect'));
+ assert(ops.some(x=>x[0]==='drawImage'&&x[1]==='decoded'));
+ assert.throws(()=>S.render(ctx,scene,{}));
+ await assert.rejects(()=>createEngine(wx,'/tmp/model'),/lacks inference/);
+ let destroyed=0;const fake={...wx,createOffscreenCanvas(){throw Error('not invoked');},createInferenceSession(opts){assert.equal(opts.model,'/tmp/model');return {onError(){},onLoad(f){f();},destroy(){destroyed++;}};}};
+ const engine=await createEngine(fake,'/tmp/model');engine.close();engine.close();assert.equal(destroyed,1);
+ await assert.rejects(()=>engine.run({}),/unavailable/);
+ await assert.rejects(()=>createEngine(fake,'/tmp/photo'),/checksum mismatch/);
+ console.log('PASS mock adapter and renderer contract (not a WeChat runtime)');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
