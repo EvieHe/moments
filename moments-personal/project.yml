@@ -15,6 +15,12 @@ targets:
     platform: iOS
     sources:
       - path: App
+    info:
+      path: GeneratedInfo.plist
+      properties:
+        NSLocalNetworkUsageDescription: Discover nearby Moments devices only when you choose to send or receive work.
+        NSBonjourServices:
+          - _moments-share._tcp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.moments.personal

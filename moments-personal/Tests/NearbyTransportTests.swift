@@ -1,0 +1,57 @@
+import XCTest
+import Network
+@testable import MomentsPersonal
+
+@MainActor
+final class NearbyTransportTests:XCTestCase {
+    func testOfferBoundsAndExactManifestIdentity() {
+        let manifest=WorkPackageManifest(stickers:[WorkStickerRecord(asset:String(repeating:"a",count:64))])
+        let offer=NearbyOffer(id:manifest.id,bytes:1024,stickers:1,pages:0)
+        XCTAssertTrue(offer.valid);XCTAssertTrue(offer.matches(manifest))
+        XCTAssertFalse(NearbyOffer(id:manifest.id,bytes:WorkPackageCodec.maxPackage+1,stickers:1,pages:0).valid)
+        XCTAssertFalse(NearbyOffer(id:manifest.id,bytes:1,stickers:101,pages:0).valid)
+        XCTAssertFalse(NearbyOffer(id:UUID(),bytes:1,stickers:1,pages:0).matches(manifest))
+    }
+
+    func testEncryptedLoopbackConfirmationAndBoundedFraming() async throws {
+        let id=UUID()
+        var a=NearbyPairing(role:.sender,sessionID:id),b=NearbyPairing(role:.receiver,sessionID:id)
+        let ac=a.commitment,bc=b.commitment
+        try a.acceptCommitment(bc);try b.acceptCommitment(ac)
+        let ar=try a.reveal(),br=try b.reveal()
+        try a.acceptReveal(br);try b.acceptReveal(ar)
+        let ak=try a.confirmMatchingCode(),bk=try b.confirmMatchingCode()
+        let parameters=NearbyWorkNetwork.encryptedParameters(bk)
+        parameters.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:.any)
+        let gate=NearbyListenerGate(try NWListener(using:parameters))
+        let deadline=Task { @MainActor in
+            try? await Task.sleep(for:.seconds(12))
+            if !Task.isCancelled { gate.cancel() }
+        }
+        defer { deadline.cancel();gate.cancel() }
+        try await gate.start()
+        let port=try XCTUnwrap(gate.port)
+        let client=NearbyPipe(NWConnection(host:"127.0.0.1",port:port,using:NearbyWorkNetwork.encryptedParameters(ak)))
+        defer { client.cancel() }
+        let clientDeadline=Task { @MainActor in
+            try? await Task.sleep(for:.seconds(12))
+            if !Task.isCancelled { client.cancel() }
+        }
+        defer { clientDeadline.cancel() }
+        async let started:Void=client.start()
+        let server=NearbyPipe(try await gate.take())
+        defer { server.cancel() }
+        let serverDeadline=Task { @MainActor in
+            try? await Task.sleep(for:.seconds(12))
+            if !Task.isCancelled { server.cancel() }
+        }
+        defer { serverDeadline.cancel() }
+        try await server.start();try await started
+        try await client.sendControl(.confirmed)
+        let first=try await server.receiveControl()
+        XCTAssertEqual(first,.confirmed)
+        try await server.sendControl(.receipt(id))
+        let second=try await client.receiveControl()
+        XCTAssertEqual(second,.receipt(id))
+    }
+}

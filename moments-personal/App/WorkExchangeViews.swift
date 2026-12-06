@@ -20,6 +20,7 @@ struct WorkSendSheet: View {
     @State private var includeSources=false
     @State private var task:Task<Void,Never>?
     @State private var shared:JournalSharedFile?
+    @State private var nearby:NearbyOutgoing?
     @State private var error:String?
     private var busy:Bool { task != nil }
 
@@ -49,6 +50,13 @@ struct WorkSendSheet: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     if let error { Text(error).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("work-send-error") }
                     if busy { ProgressView("Preparing work…").frame(maxWidth:.infinity) }
+                    #if DEBUG
+                    Button { prepare(nearby:true) } label: {
+                        Label("Send nearby",systemImage:"iphone.radiowaves.left.and.right")
+                            .frame(maxWidth:.infinity,minHeight:50)
+                    }.buttonStyle(.borderedProminent).tint(.black)
+                        .disabled(busy).accessibilityIdentifier("work-send-nearby")
+                    #endif
                     Button { prepare() } label: {
                         Label("Send as file",systemImage:"square.and.arrow.up")
                             .frame(maxWidth:.infinity,minHeight:50)
@@ -65,11 +73,15 @@ struct WorkSendSheet: View {
         }
         .interactiveDismissDisabled(busy)
         .sheet(item:$shared) { JournalShareSheet(url:$0.url) }
+        .sheet(item:$nearby) { value in
+            NearbyExchangeSheet(store:store,outgoing:value)
+                .onDisappear { try? FileManager.default.removeItem(at:value.file.deletingLastPathComponent()) }
+        }
         .onChange(of:phase) { _,p in if p == .background { task?.cancel() } }
         .onDisappear { task?.cancel() }
     }
 
-    private func prepare() {
+    private func prepare(nearby useNearby:Bool = false) {
         guard !busy else { return }
         do {
             let selection=try store.workSelection(stickerIDs:request.stickerIDs,pageKeys:request.pageKeys,
@@ -83,7 +95,9 @@ struct WorkSendSheet: View {
                 do {
                     let url=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
                     if Task.isCancelled { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()); return }
-                    shared=JournalSharedFile(url:url)
+                    if useNearby {
+                        nearby=NearbyOutgoing(id:selection.manifest.id,file:url,stickers:selection.manifest.stickers.count,pages:selection.manifest.pages.count)
+                    } else { shared=JournalSharedFile(url:url) }
                 } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
             }
         } catch { self.error=error.localizedDescription }
@@ -96,6 +110,7 @@ struct WorkReceiveSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var picker=false
+    @State private var nearbyOpen=false
     @State private var task:Task<Void,Never>?
     @State private var staged:WorkPackageCodec.Staged?
     @State private var collectionID:UUID?
@@ -157,6 +172,10 @@ struct WorkReceiveSheet: View {
                         Image(systemName:"gift").font(.system(size:48,weight:.light)).frame(maxWidth:.infinity)
                         Text("Receive a moment").font(.title2.weight(.medium))
                         Text("Open a Moments work file to preview and choose where to keep it.").font(.subheadline).foregroundStyle(.secondary)
+                        #if DEBUG
+                        Button("Receive nearby") { nearbyOpen=true }.buttonStyle(.borderedProminent).tint(.black)
+                            .accessibilityIdentifier("work-receive-nearby").disabled(busy)
+                        #endif
                         Button("Choose file") { picker=true }.buttonStyle(.borderedProminent).tint(.black)
                             .accessibilityIdentifier("work-receive-file").disabled(busy)
                     }
@@ -172,6 +191,7 @@ struct WorkReceiveSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
+        .sheet(isPresented:$nearbyOpen) { NearbyExchangeSheet(store:store) }
         .fileImporter(isPresented:$picker,allowedContentTypes:[.data]) { result in
             switch result {
             case .success(let url): open(url)
