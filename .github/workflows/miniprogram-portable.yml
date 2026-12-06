@@ -1,0 +1,26 @@
+name: Mini program portable checks
+on:
+  push:
+    branches: [feat/moments-miniprogram]
+    paths: ['moments-miniprogram/**', '.github/workflows/miniprogram-portable.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    if: github.ref == 'refs/heads/feat/moments-miniprogram'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: moments-miniprogram
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and portable contracts
+        run: |
+          node --version
+          find miniprogram tests -name '*.js' -print0 | xargs -0 -n1 node --check
+          node tests/gesture.test.js
+          node tests/foundation.test.js
+          node tests/adapters.test.js
+          node -e 'for (const p of ["project.config.json","miniprogram/app.json"]) JSON.parse(require("fs").readFileSync(p,"utf8"))'
