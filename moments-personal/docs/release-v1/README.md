@@ -7,7 +7,7 @@ DRAFT=文档/候选已写；PARTIAL=部分证据；OPEN=未完成；USER=本人�
 | ID | 级别 | 交付/依赖 | 验收 | 状态 |
 |---|---|---|---|---|
 | REL01 | P0 | 完整隐私源/二进制审计 | 所有 SDK、API、网络、日志、文件、权限逐项追踪，实际运行证据 | PARTIAL |
-| REL02 | P0 | Privacy Manifest / REL01 | 必要 API reason 正确；archive 内存在；Xcode privacy report 检查 | OPEN |
+| REL02 | P0 | Privacy Manifest / REL01 | 必要 API reason 正确；archive 内存在；Xcode privacy report 检查 | PARTIAL |
 | REL03 | P0 | 权限中英、设置法律入口 | 权限按需，拒绝/取消/撤销可用，文案通过审核 | PARTIAL |
 | REL04 | P0 | 隐私政策/条款/支持 | 准确双语，用户确认，公开 HTTPS 和 App 入口 | DRAFT |
 | REL05 | P0 | 隐私标签/加密/年龄分级 | archive 和行为证据支持最终填写 | OPEN |
@@ -17,7 +17,7 @@ DRAFT=文档/候选已写；PARTIAL=部分证据；OPEN=未完成；USER=本人�
 | REL09 | P0 | 持久化/备份/迁移 F17/18 N09 SH09/11 | 旧数据升级、坏包、取消、低磁盘、有效还原、增量导入、清理 | OPEN |
 | REL10 | P0 | 真实照片取贴 C02–11、R05 | 20 次连续取贴/跨页/回源，失败无写入；双指缩放性能实测 | OPEN/USER |
 | REL11 | P0 | 中文 R01 与视觉 | 全文案与动态参数审核，无截断，系统双语/无障碍 | OPEN/USER |
-| REL12 | P0 | 1.0.0、Release 构建 | 不改变 ID/team/root；递增 build；Xcode26+iOS26 SDK；unsigned Release 后签名归档 | OPEN |
+| REL12 | P0 | 1.0.0、Release 构建 | 不改变 ID/team/root；递增 build；Xcode26+iOS26 SDK；unsigned Release 后签名归档 | PARTIAL |
 | REL13 | P0 | 签名/TestFlight | 会员、ASC、正式 team；旧版升级且数据保留，不卸载 | USER |
 | REL14 | P0 | 中英 ASO/审核说明 | 名称/副标题<=30 字符，关键词<=100 bytes，实际功能一致 | DRAFT/USER |
 | REL15 | P0 | 真实 App 截图与 icon | 实际构建、授权素材、双语尺寸、审美确认 | OPEN |
@@ -39,3 +39,10 @@ DRAFT=文档/候选已写；PARTIAL=部分证据；OPEN=未完成；USER=本人�
 通知面向境内提供互联网信息服务的 APP 主办者。纯离线工具存在不适用的可能，但尚无针对 Moments 的正式确认。不能宣称免备案。向广东省通信管理局及 Apple 咨询：个人主体、本地照片识别/存储、无账号、无服务端、系统主动分享、可选文件交换及拟支持近距直连，询问是否备案、无网络接入商时办理路径。近距、网站和付费分别判断；网站境内托管可能单独需要备案。不复用小程序备案、不虚构域名/IP、不为备案强引入服务器。若需要备案，由用户实名提交；未明确前不擅自选择大陆发布或排除大陆。收费模式、经营资质/税务、EU trader 声明和公开联系方式需单独确认。
 ## 操作顺序
 1. REL01–05、REL06 查询、REL14/16 草案并行；2. REL07 范围和修复、REL08–12 实证；3. REL15 真截图和用户审核；4. 会员激活后 REL13、地区/付费确认、TestFlight、全量回归、人工提交。每次更新 exact SHA、链接、用例/结果/环境、剩余缺口。所有草案不得直接发布。
+
+## 本轮真实交付记录
+- 9ed316a 建立主台账；15c0365 隐私初审；7f2e6df 双语隐私/协议/支持草案；10f8f03 ASO、截图、视频、官网方案。均非最终发布文本。
+- a62e063 实际添加 App/PrivacyInfo.xcprivacy 候选，声明已识别的 App 私有 defaults CA92.1、应用内手势时间 35F9.1；Apple 官方原因已核对（https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype）。空 collected/tracking 声明仍需完整审计，禁止据此提交标签。
+- 371a90c project.yml 明确 resources 打包（避免双份），仅 Release marketing version 1.0.0，Debug 0.1.0、build 1、最低 iOS17、Bundle ID、自动签名保持原样。build 号须核对 ASC 历史后递增。回读 remote manifest 和提交成功；查询 371a90c 的 push workflow runs 返回空列表，不能判断 CI 已启动或通过，可能分支过滤或索引尚未出现。
+- a1be536 新增 scripts/check-release-unsigned.sh：隔离临时目录，从提交快照生成工程，检查 SDK 和 Xcode、无签名 Release iPhoneOS 编译、manifest 在 bundle 的存在及语义一致性、版本/ID/最低系统/权限键。尚未在 macOS 执行；不等同全量回归。后续在当前主线整合后执行完整 CI；禁止改低门禁或覆盖用户数据。
+- 用户审核仍需：中英文文案、正式主体/联系邮箱、隐私政策与使用条款、品牌真实截图方案、地域和收费策略。没有发布网站或改动 Apple 账户、签名、主线。未修复业务缺陷，未完成完整代码审计和真机验证。
