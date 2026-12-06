@@ -1,6 +1,7 @@
-const {open}=require('./snapshot');
-function createStorage(wx){
- const fs=wx.getFileSystemManager(),root=wx.env.USER_DATA_PATH+'/moments-spike-v1';
+const snapshots=require('./snapshot');
+function createStorage(wx,options={}){
+ const open=options.validate?snapshots.forValidator(options.validate).open:snapshots.open;
+ const fs=wx.getFileSystemManager(),root=wx.env.USER_DATA_PATH+'/'+(options.namespace||'moments-spike-v1');
  function exists(path){try{fs.accessSync(path);return true;}catch(e){if(/no such file|not exist|ENOENT/i.test(String(e.errMsg||e.message||e)))return false;throw e;}}
  for(const dir of [root,root+'/media'])if(!exists(dir))fs.mkdirSync(dir,true);
  function filename(i){return root+'/scene-'+i+'.json';}
@@ -17,7 +18,7 @@ function createStorage(wx){
   const copy=await info(dest);if(copy.size!==source.size||copy.digest!==source.digest)throw Error('media copy verification failed; preserve files for recovery');
   return {id,path:dest,width:image.width,height:image.height};
  }
- function verifyRefs(scene){for(const l of scene.layers){if(l.kind!=='text'&&!exists(assetPath(l.asset)))throw Error('missing asset: '+l.asset);if(l.sourceAsset&&!exists(assetPath(l.sourceAsset)))throw Error('missing original: '+l.sourceAsset);}}
+ function verifyRefs(scene){for(const l of (options.references?options.references(scene):scene.layers)){if(l.kind!=='text'&&!exists(assetPath(l.asset)))throw Error('missing asset: '+l.asset);if(l.sourceAsset&&!exists(assetPath(l.sourceAsset)))throw Error('missing original: '+l.sourceAsset);}}
  const current=db.get();if(current)verifyRefs(current);
  return {get:db.get,revision:db.revision,recovered:db.recovered,importImage,assetPath,commit(scene){verifyRefs(scene);return db.commit(scene);},root};
 }
