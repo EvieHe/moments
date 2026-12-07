@@ -348,11 +348,28 @@ final class PersonalCapture: ObservableObject {
         finish(held, day: day, canvas: canvas, point: point)
     }
 
-    func placeInCenter() {
-        guard case .paper(let day) = route, let frame = frames[.paper(day)] else { return }
-        let visible = frames[.viewport].map { frame.intersection($0) } ?? frame
-        guard !visible.isNull, !visible.isEmpty else { return }
-        choosePoint(CGPoint(x: visible.midX, y: visible.midY))
+    /// An explicit center command is semantic, not a physical hit test.
+    /// Fresh visible paper geometry is preferred; if unavailable use the
+    /// caller's logical center. Drag and arbitrary taps still need frames.
+    func placeInCenter(fallback: ((Held,String,Data?)->Void)? = nil) {
+        guard selectingPlacement, case .paper(let day) = route,
+              let held, canTargetPage(day) else { return }
+        if let frame=frames[.paper(day)] {
+            let visible=frames[.viewport].map { frame.intersection($0) } ?? frame
+            if !visible.isNull && !visible.isEmpty {
+                let point=CGPoint(x:visible.midX,y:visible.midY)
+                if validDrop(at:point,canvas:frame) {
+                    finish(held,day:day,canvas:frame,point:point)
+                    return
+                }
+            }
+        }
+        guard let fallback else { return }
+        let original=held.stickerKey == nil ? source?.data:nil
+        lastDropWasContinuous=false
+        if original != nil { origin=day }
+        resetHolding()
+        fallback(held,day,original)
     }
 
     private func material(at point: CGPoint) -> String? {

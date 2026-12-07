@@ -3926,7 +3926,11 @@ struct PersonalRoot: View {
                 .accessibilityLabel("More sticker actions")
             } else if capture.selectingPlacement {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
-                Button("Place in center") { capture.placeInCenter() }.font(.callout.weight(.semibold))
+                Button("Place in center") {
+                    capture.placeInCenter { held,destination,original in
+                        saveDrop(held.image,original,held.stickerKey,destination,.center)
+                    }
+                }.font(.callout.weight(.semibold))
             } else {
                 tool("text.cursor", "Write text") {
                     addTextOnPaper(day)

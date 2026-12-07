@@ -444,6 +444,27 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(capture.route, .paper(origin))
     }
 
+    func testExplicitCenterPlacementBeforeFreshGeometryCommitsOnce() throws {
+        let capture=try setup()
+        capture.requiresFreshFrames=true
+        capture.chooseSubject()
+        capture.selectDate(previous)
+        XCTAssertEqual(capture.route,.paper(previous))
+        XCTAssertTrue(capture.frames.isEmpty)
+        var commits=0
+        capture.onDrop={_,_,_,_,_ in XCTFail("No stale geometry may be used")}
+        capture.choosePoint(CGPoint(x:100,y:100))
+        XCTAssertNotNil(capture.held)
+        capture.placeInCenter { _,day,_ in
+            XCTAssertEqual(day,self.previous)
+            commits+=1
+        }
+        capture.placeInCenter { _,_,_ in commits+=1 }
+        XCTAssertEqual(commits,1)
+        XCTAssertNil(capture.held)
+        XCTAssertFalse(capture.selectingPlacement)
+    }
+
     func testTapPlacementRejectsOutsideCanvasAndSavesOnChosenDate() throws {
         let capture = try setup()
         var destinations: [String] = []
