@@ -124,6 +124,27 @@ def main():
         if len(shards) != SHARDS:
             raise SystemExit("Full gate requires complete four-lane plan")
         print("suites=" + json.dumps(["ui-0-unit"] + [f"ui-{i}" for i in range(1, SHARDS)], separators=(",", ":")))
+    elif command == "plan-repair":
+        inventory = discover(sys.argv[2], UI_TARGET)
+        requested = [name.strip() for name in sys.argv[5].split(",") if name.strip()]
+        if not requested or len(requested)>8 or len(set(requested))!=len(requested):
+            raise SystemExit("Repair requires 1–8 distinct explicit UI method names")
+        selected = set()
+        for name in requested + [SMOKE]:
+            match = [t for t in inventory if t == name or t.rsplit("/", 1)[-1] == name]
+            if len(match)!=1:
+                raise SystemExit("Unknown or ambiguous repair method: " + name)
+            selected.add(match[0])
+        remaining = sorted(set(inventory)-selected)
+        if not remaining:
+            raise SystemExit("No remaining UI: run full instead")
+        assert selected.isdisjoint(remaining)
+        assert sorted(selected|set(remaining)) == inventory
+        first, first_load = partition(sorted(selected),1)
+        rest, rest_load = partition(remaining,min(SHARDS,len(remaining)))
+        Path(sys.argv[3]).write_text(json.dumps(first,indent=2)+"\n")
+        Path(sys.argv[4]).write_text(json.dumps(rest,indent=2)+"\n")
+        print(f"Repair-first: {len(selected)} priority UI + all units; remaining {len(remaining)} UI after success; estimated first UI {first_load}, remaining lanes {rest_load}")
     elif command == "plan-checkpoint":
         inventory = discover(sys.argv[2], UI_TARGET)
         mode, extra = sys.argv[4:6]

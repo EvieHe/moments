@@ -151,7 +151,15 @@ def main():
             assert len(set(ids("parallel"))) == 7
             assert set(ids("parallel")) == set(iteration_ids) | {t for t in full_ids if t.rsplit("/",1)[-1] in names}
             assert len(json.loads(Path(tmp+"/iteration.json").read_text())) == 1
-            print("CI iteration/checkpoint inventory, parallel scope and invalid scope checks passed.")
+            run(["python3",planner,"plan-repair",ui,tmp+"/repair.json",tmp+"/remaining.json",",".join(names)])
+            priority, remaining = ids("repair"), ids("remaining")
+            assert set(priority) == set(iteration_ids) | {t for t in full_ids if t.rsplit("/",1)[-1] in names}
+            assert not set(priority) & set(remaining)
+            assert sorted(priority+remaining) == sorted(full_ids)
+            for bad in ("","not-a-test",names[0]+","+names[0]):
+                rejected = subprocess.run(["python3",planner,"plan-repair",ui,tmp+"/bad1.json",tmp+"/bad2.json",bad],cwd=ROOT)
+                assert rejected.returncode != 0
+            print("CI iteration/checkpoint/repair-first inventory, exact complement, parallel scope and invalid scope checks passed.")
     elapsed = time.monotonic()-started
     lines = [
         "### Fast feedback — partial validation only",

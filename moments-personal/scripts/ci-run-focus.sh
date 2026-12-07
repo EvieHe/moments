@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-PLAN="$RUNNER_TEMP/ci-inputs/ui-shards.json"
+PLAN="${MOMENTS_CI_UI_PLAN:-$RUNNER_TEMP/ci-inputs/ui-shards.json}"
 LOG="$RUNNER_TEMP/MomentsPersonal-focused.log"
 RESULT="$RUNNER_TEMP/MomentsPersonal-focused.xcresult"
 shopt -s nullglob
