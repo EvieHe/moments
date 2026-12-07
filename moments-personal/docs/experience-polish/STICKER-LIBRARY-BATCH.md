@@ -1,0 +1,23 @@
+# 贴纸收藏与批量操作专项（2026-12-07）
+基线 949a0ae3；checkpoint 47758600211 两 SDK、全部 native unit、4 项相关 UI 通过；此前 full 47755684640 仅一项失败，本次修复 checkpoint 已覆盖。不是全量 release 证据。独立分支 feat/sticker-library-batch，不改主线及 CI workflow。关联 F01/F02/F03/F07/F16/F18/C03–C08/C11/M04/V07/IX01–05。
+## SL01 分类和排序 P0
+All 聚合全部；Default 虚拟未分类（collectionID nil），不新增持久模型，不能删/改；自定义 CRUD 复用 store。删除分类将成员还原 Default，绝不移除素材/手帐引用。批移可移 Default、其它分类，All 非移动目标。按创建时间新→旧/旧→新，时间相同用 ID 稳定排序；Recent 已使用筛选保留。筛选变化清理不可见选择，分类切换重置选择、scroll anchor。名称/已有权限不回退。
+## SL02 独立取贴 P0
+首页全局 + 提供 Stickers 路径（不改原今天写手帐默认动作）；进入收藏后各分类网格首格半透明 +（包含空分类），复用首页视觉，All 导入默认归 Default，新素材写目标分类，自定义分类显式归入；重复素材保留原归类除非显式选择目标分类，保留已有源、命名和 framing。普通相册 picker 多选→复用 JournalSubjectLiftService.extractAll→共享批量 staging/immutable hash/原子 manifest；library-only 无 journal、layer、lastUsed、history 副作用；保留原图，失败/取消零可见写入，清理临时文件；删除目标分类时拒绝提交。现有手帐导入与连续取贴不变。复用现有分类添加已有素材入口。搜索/多选/held 导航不激活 +；+ 无选择 ID。
+## SL03 滑动选择 P0
+显式选择模式；点击选择/取消；单指从 tile 横扫启动，按起点初态固定 add/remove，允许纵向/横向跨行，扫过的 tile ID 去重；逐帧线段采样防跳格；回扫不重复 toggle。普通纵滚仍可用（纵向起手默认滚动，横向启动后允许纵向；空白起手滚动）；边缘自动滚动仅在已拥有滑选会话时启动，依据真实滚动坐标和可见 frame 更新，退出/后台/第二指/离开停止；全选当前可见筛选集合，不包括 +；复用控制器于收藏、分类管理、editor tray，禁止跨界写入；未确认选择不写入。普通 tap/VoiceOver 保持。
+## SL04 手势 P0
+复用 IX01 touch gate：第二指取消当前未提交滑选，保留历史选择；pinch/两指 pan 归 viewport/density；正常滚动不会触发 tap/long press，滑选完成后同一序列不再激活 tile。held capture 有独立优先权，不将取贴触摸变成滑选；托盘 selection 禁止捕获。+ 排除 density 投影的真实素材 ID，保证锚点映射含首格。手帐列表保持已认可密度/翻页，验证 pinch/scroll/tap/long press 无误开；修复有证据的缺陷。
+## 验收矩阵（均 N，未执行）
+| ID | 验证 | 状态 |
+|---|---|---|
+| SL01a | All/Default/空/自定义、创建/重命名/删除、排序同时间稳定、搜索 | N |
+| SL01b | 批移/删除分类冷启及旧手帐引用、备份 | N |
+| SL02a | 全局+→Stickers→分类首格+→多照片→收藏不创建手帐 | N |
+| SL02b | 多图多主体、重复、无主体、取消、故障、来源及旧命名保留 | N |
+| SL03a | 横扫/纵扫/跨行/回扫/取消/全选，算法状态与真实 XCUI | N |
+| SL03b | 长列表边缘滚动、分类管理和 tray 同语义、无误选 | N |
+| SL04a | 双指插入中断、pinch 后不打开/选中、正常滚动/点按恢复 | N |
+| SL04b | 原始同指取贴、跨日/跨本/收藏、返回源、托盘拖放、手帐列表密度 | N |
+| SL05 | Linux、native unit、双 SDK、全量 native UI、截图审查；真实 iPhone 多指及性能另记 D | N |
+不降低任何旧测试。涉及持久化、全局路由/共享手势最终 [ci:full]。保留每次实际 SHA、run、测试数、日志。未验证不宣称完成。
