@@ -25,7 +25,7 @@ final class PersonalNavigationTests: XCTestCase {
         let id=UUID()
         let app=app(run:UUID().uuidString,backup:try stickerBackup(collectionID:id))
         app.buttons["write-today"].tap()
-        let action=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","create-stickers","Stickers")).firstMatch
+        let action=app.buttons.matching(NSPredicate(format:"identifier == %@ OR (label == %@ AND identifier != %@)","create-stickers","Stickers","tab-Stickers")).firstMatch
         XCTAssertTrue(action.waitForExistence(timeout:5));action.tap()
         let grid=app.scrollViews["sticker-library-grid"]
         XCTAssertTrue(grid.waitForExistence(timeout:5))
@@ -41,6 +41,15 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(material.waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["library-import-photos"].isHittable)
         app.buttons["library-category-all"].tap()
+        XCTAssertTrue(material.exists)
+        app.buttons["library-options"].tap()
+        app.buttons["Recently used"].tap()
+        XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout:5))
+        app.buttons["write-today"].tap()
+        XCTAssertTrue(action.waitForExistence(timeout:5));action.tap()
+        XCTAssertTrue(app.buttons["library-import-photos"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["library-import-photos"].isHittable)
+        XCTAssertTrue(app.buttons["library-import-photos"].isEnabled)
         XCTAssertTrue(material.exists)
     }
 
@@ -80,6 +89,7 @@ final class PersonalNavigationTests: XCTestCase {
     func testSelectedStickerPinchPreservesSelectionAndNextTapWorks() throws {
         let app=app(run:UUID().uuidString,backup:try sweepStickerBackup(count:6))
         openLibrary(app,section:"Stickers")
+        app.buttons["library-options"].tap();app.buttons["Grid size"].tap();app.buttons["sticker-columns-4"].tap()
         app.buttons["library-options"].tap();app.buttons["Select stickers"].tap()
         let tiles=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
         XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout:5))
@@ -110,7 +120,16 @@ final class PersonalNavigationTests: XCTestCase {
         let add=app.buttons["collection-add"]
         XCTAssertTrue(add.waitForExistence(timeout:5));add.tap()
         let all=app.buttons["collection-select-all"]
-        XCTAssertTrue(all.waitForExistence(timeout:5));all.tap()
+        XCTAssertTrue(all.waitForExistence(timeout:5))
+        let candidates=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","collection-add-item-"))
+        let a=candidates.element(boundBy:0),b=candidates.element(boundBy:1)
+        XCTAssertTrue(a.waitForExistence(timeout:5));XCTAssertTrue(b.isHittable)
+        let center=CGVector(dx:0.5,dy:0.5)
+        a.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:b.coordinate(withNormalizedOffset:center))
+        XCTAssertEqual(app.buttons["collection-add-confirm"].label,"Add (2)")
+        b.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:a.coordinate(withNormalizedOffset:center))
+        XCTAssertEqual(app.buttons["collection-add-confirm"].label,"Add (0)")
+        all.tap()
         XCTAssertEqual(app.buttons["collection-add-confirm"].label,"Add (6)")
         all.tap()
         XCTAssertEqual(app.buttons["collection-add-confirm"].label,"Add (0)")
@@ -120,13 +139,68 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Choose from stickers"].tap()
         app.buttons["library-options"].tap();app.buttons["Select stickers"].tap()
         let trayAll=app.buttons["sticker-select-all"]
-        XCTAssertTrue(trayAll.waitForExistence(timeout:5));trayAll.tap()
+        XCTAssertTrue(trayAll.waitForExistence(timeout:5))
+        let tray=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
+        let c=tray.element(boundBy:0),d=tray.element(boundBy:1)
+        XCTAssertTrue(c.waitForExistence(timeout:5));XCTAssertTrue(d.isHittable)
+        c.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:d.coordinate(withNormalizedOffset:center))
+        XCTAssertTrue(app.buttons["Add selected (2)"].waitForExistence(timeout:5))
+        d.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:c.coordinate(withNormalizedOffset:center))
+        XCTAssertTrue(app.buttons["Add selected (0)"].waitForExistence(timeout:5))
+        trayAll.tap()
         XCTAssertTrue(app.buttons["Add selected (6)"].waitForExistence(timeout:5))
         trayAll.tap()
         XCTAssertTrue(app.buttons["Add selected (0)"].exists)
         app.buttons["Cancel selection"].tap()
         app.buttons["Cancel"].tap()
         XCTAssertFalse(app.buttons["Placed sticker"].exists)
+    }
+
+    @MainActor
+    func testLibraryImportPhotoPickerCancelKeepsNamedCategory() throws {
+        let id=UUID()
+        let app=app(run:UUID().uuidString,backup:try stickerBackup(collectionID:id))
+        openLibrary(app,section:"Stickers")
+        let category=app.buttons["library-category-"+id.uuidString]
+        XCTAssertTrue(category.waitForExistence(timeout:5));category.tap()
+        let plus=app.buttons["library-import-photos"]
+        XCTAssertTrue(plus.waitForExistence(timeout:5));plus.tap()
+        // Real system PhotosPicker surface, not an injected test import.
+        let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout:8),"System photo picker must present")
+        cancel.tap()
+        XCTAssertTrue(plus.waitForExistence(timeout:5))
+        XCTAssertTrue(category.isSelected)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+    }
+
+    @MainActor
+    func testStickerSweepEdgeAutoScrollDoesNotOpenDetail() throws {
+        let app=app(run:UUID().uuidString,backup:try sweepStickerBackup(count:80))
+        openLibrary(app,section:"Stickers")
+        app.buttons["library-options"].tap();app.buttons["Grid size"].tap();app.buttons["sticker-columns-4"].tap()
+        app.buttons["library-options"].tap();app.buttons["Select stickers"].tap()
+        let grid=app.scrollViews["sticker-library-grid"]
+        XCTAssertTrue(grid.waitForExistence(timeout:5))
+        let tiles=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
+        let first=tiles.firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout:5));XCTAssertTrue(first.isHittable)
+        let startID=first.identifier,startY=first.frame.midY
+        let x=(first.frame.midX-grid.frame.minX)/max(1,grid.frame.width)
+        let edge=grid.coordinate(withNormalizedOffset:CGVector(dx:x,dy:0.97))
+        first.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+            .press(forDuration:0.05,thenDragTo:edge,withVelocity:.slow,thenHoldForDuration:1.5)
+        let moved=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            let tile=app.buttons[startID]
+            return !tile.exists || !tile.isHittable || tile.frame.midY<startY-80
+        },object:app)
+        XCTAssertEqual(XCTWaiter.wait(for:[moved],timeout:5),.completed,"Stationary edge hold must scroll")
+        let remove=app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","Remove selected (")).firstMatch
+        XCTAssertTrue(remove.exists)
+        let count=Int(remove.label.filter { $0.isNumber }) ?? 0
+        XCTAssertGreaterThan(count,3)
+        XCTAssertFalse(app.buttons["sticker-save"].exists)
     }
 
     @MainActor

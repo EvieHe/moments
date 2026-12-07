@@ -55,6 +55,9 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook.stickers[key]?.collectionID,b)
         _=try await store.collectExtractedBatch([source],day:day,workspace:workspace,collection:nil,assignDefault:true)
         XCTAssertTrue(store.notebook.stickers.values.allSatisfy { $0.collectionID==nil })
+        try store.assignCollection([key],to:a)
+        _=try await store.collectSticker(bitmap:nil,original:nil,key:key,day:day,collection:nil,assignDefault:true)
+        XCTAssertNil(store.notebook.stickers[key]?.collectionID)
         XCTAssertEqual(store.notebook.pages,before.pages)
     }
 
@@ -84,6 +87,14 @@ final class PersonalStoreTests: XCTestCase {
         catch is CancellationError {}
         XCTAssertEqual(store.notebook,before)
         XCTAssertEqual(PersonalStore(root:root).notebook,before)
+        let collected=try await store.collectExtractedBatch([source],day:PersonalDay.today,workspace:workspace,collection:nil)
+        XCTAssertEqual(collected.processed,1)
+        XCTAssertEqual(collected.collected,1)
+        XCTAssertTrue(collected.layers.isEmpty)
+        XCTAssertTrue(store.notebook.pages.isEmpty)
+        XCTAssertTrue(store.notebook.drafts.isEmpty)
+        XCTAssertEqual(store.notebook.stickers.count,1)
+        XCTAssertEqual(PersonalStore(root:root).notebook,store.notebook)
     }
 
     func testSweepSegmentAcrossRowsAndReverseDoesNotToggleTwice() {

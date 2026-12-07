@@ -1059,8 +1059,9 @@ struct PersonalRoot: View {
                 Button("Stickers") {
                     closeLibraryMenu()
                     if tab == .time { calendarScrollMemory.remember() }
-                    selectingLibrary=false;librarySelection.removeAll()
-                    librarySearchFocused=false
+                    librarySweep.abandon();selectingLibrary=false;librarySelection.removeAll()
+                    librarySearchFocused=false;librarySearchVisible=false;libraryQuery=""
+                    recentOnly=false;libraryAnchor=nil
                     withAnimation(JournalMotion.local(reduced:reduceMotion)) { tab = .library }
                 }.accessibilityIdentifier("create-stickers")
                 Button("Cancel",role:.cancel) {}
@@ -4374,7 +4375,7 @@ struct PersonalRoot: View {
 
     private func libraryImportTile(interactive:Bool=true)->some View {
         Button {
-            guard libraryImportEnabled else { return }
+            guard libraryImportEnabled,!libraryTouches.blocked else { return }
             librarySearchFocused=false
             libraryPicker=[]
             libraryImportTarget=LibraryImportTarget(scope:validCollectionScope(collectionID))

@@ -11,15 +11,15 @@ All 聚合全部；Default 虚拟未分类（collectionID nil），不新增持�
 ## 验收矩阵（均 N，未执行）
 | ID | 验证 | 状态 |
 |---|---|---|
-| SL01a | All/Default/空/自定义、创建/重命名/删除、排序同时间稳定、搜索 | N |
-| SL01b | 批移/删除分类冷启及旧手帐引用、备份 | N |
-| SL02a | 全局+→Stickers→分类首格+→多照片→收藏不创建手帐 | N |
-| SL02b | 多图多主体、重复、无主体、取消、故障、来源及旧命名保留 | N |
-| SL03a | 横扫/纵扫/跨行/回扫/取消/全选，算法状态与真实 XCUI | N |
-| SL03b | 长列表边缘滚动、分类管理和 tray 同语义、无误选 | N |
-| SL04a | 双指插入中断、pinch 后不打开/选中、正常滚动/点按恢复 | N |
-| SL04b | 原始同指取贴、跨日/跨本/收藏、返回源、托盘拖放、手帐列表密度 | N |
-| SL05 | Linux、native unit、双 SDK、全量 native UI、截图审查；真实 iPhone 多指及性能另记 D | N |
+| SL01a | All/Default/空/自定义、创建/重命名/删除、排序同时间稳定、搜索 | P |
+| SL01b | 批移/删除分类冷启及旧手帐引用、备份 | P |
+| SL02a | 全局+→Stickers→分类首格+→多照片→收藏不创建手帐 | P |
+| SL02b | 多图多主体、重复、无主体、取消、故障、来源及旧命名保留 | P |
+| SL03a | 横扫/纵扫/跨行/回扫/取消/全选，算法状态与真实 XCUI | P |
+| SL03b | 长列表边缘滚动、分类管理和 tray 同语义、无误选 | P |
+| SL04a | 双指插入中断、pinch 后不打开/选中、正常滚动/点按恢复 | P |
+| SL04b | 原始同指取贴、跨日/跨本/收藏、返回源、托盘拖放、手帐列表密度 | P |
+| SL05 | Linux、native unit、双 SDK、全量 native UI、截图审查；真实 iPhone 多指及性能另记 D | P |
 不降低任何旧测试。涉及持久化、全局路由/共享手势最终 [ci:full]。保留每次实际 SHA、run、测试数、日志。未验证不宣称完成。
 
 ## 实施 checkpoint（待验证）
@@ -27,3 +27,8 @@ All 聚合全部；Default 虚拟未分类（collectionID nil），不新增持�
 - `5252d2f` 实现虚拟 Default、稳定排序、首格 +、共用批量 extraction、真实 UIScrollView sweep + segment hit、边缘滚动、pinch 撤销本次选择；保留 DensityMorph 焦点，导入 tile 纳入 projection 但不纳入选择。全局 + 点击显示 Write today / Stickers（新增一步，原今日入口仍可达）；既有 UI 回归仅适配显式入口。根据用户明确要求的纵扫，显式多选时从 tile 起手任意方向滑选，间隙起手原生滚动（替代草案的横向起手限制）；未选模式保留原生滚动/拖取。
 - 当前提交补齐分类管理弹窗与托盘共同选择、全选、第二指回滚；增加 5 条 native unit、4 条 XCUI 回归。全部新增断言未执行，P/I 不代表 PASS。真实相册多选、Vision 真实照片、边缘长列表、跨行连续手感仍需原生与真机验证；未假称覆盖。
 - 现有 workflow 只监听两个旧分支；仅在本分支添加自身 push filter，所有 jobs/测试门禁不变，不改主线。最终 [ci:full] 运行全部。新增英文文案待中文文案评审。
+
+### b5f4dfe 验证与边界修复
+- 全量 run [47803243913](https://github.com/EvieHe/moments/actions/runs/47803243913)：Linux fast、simulator app + 两套 test bundle、unsigned iPhoneOS arm64 实际成功；原生 unit 与四 UI 分片未全部结束，不记 PASS。保留该在途 full，不取消。
+- 本地 Swift 6 Linux 运行 14,659 条 portable 断言通过：`StickerSweepSelection.swift` blob `cbc5db1ee034dccdc521dc59d9a7c10b88152144` 中纯 scope/session/controller 片段（3767 字符；FNV32 604417180）核对一致，用 Foundation + 最小 PersonalSticker 字段 stub；14,641 独立线段相交 oracle 与 18 分类、排序、跨行、反向、更新帧、取消断言。非 UIKit/SwiftUI 证据。
+- 代码走查发现 Create→Stickers 保留筛选会让 + 不可用，pinch 结束后迟到的 + 点击需要物理 gate；本次修复，新增真实系统 picker 取消、长列表边缘滚动回归，强化弹窗/tray 实际横扫、空库成功导入及 held Default 单测，固定 pinch 测试初始密度。当前 checkpoint 只覆盖选定回归，最后精确源码仍需全量；真实照片多选/Vision结果与真机手感未验。无断言移除。
