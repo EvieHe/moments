@@ -8,6 +8,7 @@ on:
       - 'moments-miniprogram/scripts/upload-wechat.cjs'
       - 'moments-miniprogram/scripts/stage-model.cjs'
       - 'moments-miniprogram/scripts/fetch-model.sh'
+      - 'moments-miniprogram/tests/**'
       - '.github/workflows/miniprogram-wechat-upload.yml'
   workflow_dispatch:
 permissions:
@@ -17,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   upload:
-    if: github.ref == 'refs/heads/feat/moments-miniprogram'
+    if: github.ref == 'refs/heads/feat/moments-miniprogram' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wx:upload]'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
