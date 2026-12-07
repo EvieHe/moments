@@ -74,6 +74,9 @@ final class VectorKitPlannerTests: XCTestCase {
                             for i in page.stickers.indices {
                                 let p = page.stickers[i]
                                 XCTAssertEqual(p.size.width/p.size.height,input[p.selectionIndex].visibleSize.width,accuracy:0.00001)
+                                let sizing=try p.editorSizing()
+                                XCTAssertTrue((0.25...2.5).contains(sizing.scale))
+                                XCTAssertEqual((sizing.baseEdge ?? 108.8)*sizing.scale,max(p.size.width,p.size.height),accuracy:0.00001)
                                 XCTAssertTrue(CGRect(origin:.zero,size:page.canvasSize).contains(p.collisionFrame))
                                 for j in 0..<i {
                                     let overlap = p.collisionFrame.intersection(page.stickers[j].collisionFrame)

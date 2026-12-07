@@ -106,6 +106,19 @@ enum VectorKitPlanner {
         let size: CGSize
         let rotation: Double
         let collisionFrame: CGRect
+
+        /// Some original slots are smaller than the legacy sticker base
+        /// permits at 0.25 scale. Preserve the exact planned size by storing
+        /// a per-instance base edge rather than enlarging the visual slot.
+        func editorSizing() throws -> (baseEdge: Double?, scale: Double) {
+            let target=Double(max(size.width,size.height))
+            let standard=340.0*0.32
+            guard target.isFinite, target>0 else { throw VectorKitError.invalidSticker }
+            let base=target/standard < 0.25 ? target*3.5 : standard
+            let scale=target/base
+            guard (0.5...standard).contains(base), (0.25...2.5).contains(scale) else { throw VectorKitError.invalidTemplate }
+            return (base == standard ? nil : base,scale)
+        }
     }
     struct Page {
         let number: Int

@@ -80,9 +80,8 @@ enum JournalTemplateComposition {
                 var layer=PersonalLayer(sticker:record.id,at:.center,sourcePhoto:record.sourcePhoto)
                 layer.stickerAspect=ratio
                 layer.whiteEdge=false;layer.edge = .original;layer.shadow=false
-                let scale=max(placement.size.width,placement.size.height)/(340*0.32)
-                guard (0.25...2.5).contains(scale) else { throw VectorKitError.invalidTemplate }
-                layer.scale=Double(scale)
+                let sizing=try placement.editorSizing()
+                layer.templateStickerBaseEdge=sizing.baseEdge; layer.scale=sizing.scale
                 layer.angle=placement.rotation
                 layer.at=LayerPoint(x:placement.center.x/340,y:(placement.center.y+top)/340)
                 result.items.append(layer)

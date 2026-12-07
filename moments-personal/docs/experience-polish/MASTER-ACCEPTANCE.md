@@ -546,3 +546,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - VK02/04/05 source checkpoint: supported 110 art/component IDs, existing tray Templates→Generate→shared actual renderer→atomic editable layers/undo. Native e-06/e-09; 67 components, 10 photo layouts, text alternatives/alpha and visual fidelity remain open. Added 21 store cases plus stale/backup/undo and 2 native UI screenshot tests. Full requested, no PASS/D; see VECTOR-TEMPLATE-KIT.md.
 
 - VK04 real-config edge correction: exact COMPRESSION/12 rule frames and compact native folios (existing note metrics unchanged), explicit regression added; latest full must validate. No tests removed.
+
+- VK04 actual Swift CLI planner: 2,205 cases / 20,188 placements, no planner geometry/order loss; detected 336 old editor scale-floor conflicts. Added per-instance template-only base edge to preserve exact geometry and unchanged global scale range, expanded tests. Native/full/visual pending.

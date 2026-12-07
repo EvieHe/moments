@@ -152,6 +152,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoBorderColor: JournalRGB?
     // Small template folios use real glyph metrics, not the old 40pt note minimum.
     var templateCompactText: Bool?
+    var templateStickerBaseEdge: Double?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -194,7 +195,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     func logicalSize(aspect: Double? = nil) -> CGSize {
         switch objectKind {
         case .sticker:
-            let edge = 340 * 0.32 * displayScale
+            let edge = (templateStickerBaseEdge ?? 340 * 0.32) * displayScale
             let ratio = min(100, max(0.01, stickerAspect ?? aspect ?? 1))
             return ratio >= 1 ? CGSize(width: edge, height: edge / ratio) : CGSize(width: edge * ratio, height: edge)
         case .photo:
@@ -497,7 +498,7 @@ struct PersonalNotebook: Codable, Equatable {
         if !(books ?? []).isEmpty || !(pageNames ?? [:]).isEmpty || !(receivedWorkIDs ?? []).isEmpty || stickers.values.contains(where: { $0.receivedAppearance != nil }) { return true }
         return (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains { page in
             page.items.contains { item in
-                item.isDecoration || item.templateCompactText == true || item.fontPostScriptName != nil || item.outlinePattern != nil ||
+                item.isDecoration || item.templateCompactText == true || item.templateStickerBaseEdge != nil || item.fontPostScriptName != nil || item.outlinePattern != nil ||
                 item.photoFrame == .vintage || item.photoFrame == .film || item.photoFrame == .tape
             }
         }
@@ -1889,6 +1890,7 @@ final class PersonalStore: ObservableObject {
                       item.textWidth.map({ $0.isFinite && (36...320).contains($0) }) ?? true,
                       item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true,
                       item.templateCompactText != true || item.isText,
+                      item.templateStickerBaseEdge.map({ item.isSticker && $0.isFinite && (0.5...108.8).contains($0) }) ?? true,
                       item.cornerFraction.map({ $0.isFinite && (0...0.5).contains($0) }) ?? true,
                       item.objectOpacity.map({ $0.isFinite && (0.15...1).contains($0) }) ?? true,
                       item.letterSpacing.map({ $0.isFinite && (0...5).contains($0) }) ?? true,

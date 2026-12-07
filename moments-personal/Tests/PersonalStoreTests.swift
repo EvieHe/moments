@@ -1458,6 +1458,7 @@ final class PersonalStoreTests: XCTestCase {
                 if id == "compression", n == 12 {
                     let rules=p.page.items.compactMap(\.decoration).filter { $0.kitAssetID=="c-42" }
                     XCTAssertTrue(rules.contains { $0.height < 2 && $0.kitStretchRule == true && $0.valid })
+                    XCTAssertTrue(p.page.layers.contains { $0.templateStickerBaseEdge != nil })
                 }
             }
         }
