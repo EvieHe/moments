@@ -6,10 +6,11 @@ const {createEngine}=require('../../core/wx-inference');
 const V=require('../../core/viewport');
 const L=require('../../core/layout');
 const Lift=require('../../core/lift');
+const C=require('../../core/creation'),Model=require('../../core/model-loader');
 const api=(fn,opts)=>new Promise((resolve,reject)=>fn({...opts,success:resolve,fail:reject}));
 const describe=e=>String(e.errMsg||e.message||e);
 Page({
- data:{title:'',ready:false,busy:false,selection:'',locked:false,undoable:false,redoable:false,tray:false,stickers:[],status:'',modelReady:false,engineering:false,layoutPreview:false,lifting:false,sourceThumb:''},
+ data:{title:'',ready:false,busy:false,selection:'',locked:false,undoable:false,redoable:false,tray:false,stickers:[],status:'',modelReady:false,engineering:false,layoutPreview:false,lifting:false,sourceThumb:'',styles:false,editText:false,draft:'',modelLoading:false},
  onLoad(o){this.key=o.key;this.assets={};this.undoStack=[];this.redoStack=[];this.dead=false;this.liftSerial=0;},
  onReady(){wx.createSelectorQuery().in(this).select('#paper').fields({node:true,size:true,rect:true}).exec(async result=>{
   try{const c=result&&result[0];if(!c||!c.node)throw Error('Canvas 2D unavailable');this.canvas=c.node;this.ctx=c.node.getContext('2d');this.w=c.width;this.h=c.height;this.left=c.left;this.top=c.top;
@@ -17,10 +18,10 @@ Page({
    this.repo=openRepository(wx);this.value=this.repo.get();const p=N.page(this.value,this.key);this.scene=p.scene;
    const book=this.value.books.find(b=>b.id===p.bookId);this.setData({title:book?book.name+' / '+(book.pages.indexOf(p.id)+1):p.date});
    for(const l of this.scene.layers)if(l.kind!=='text'&&!this.assets[l.asset])await this.decode(l.asset,this.repo.assetPath(l.asset));
-   if(this.dead)return;this.fit();this.setData({ready:true,status:this.repo.recovered?'已恢复本地记录':''});this.refresh();this.draw();
+   if(this.dead)return;this.fit();this.setData({ready:true,status:this.repo.recovered?'已恢复本地记录':''});this.refresh();this.draw();this.warmModel();
   }catch(e){if(!this.dead)this.setData({status:'无法打开记录，原数据未清除：'+describe(e)});}
  });},
- onHide(){this.cancel();if(this.proposal)this.cancelLayout();},onUnload(){this.dead=true;this.abortLift();if(this.engine)this.engine.close();},
+ onHide(){this.cancel();this.setData({styles:false,editText:false});if(this.proposal)this.cancelLayout();},onUnload(){this.dead=true;this.abortLift();if(this.engine)this.engine.close();},
  fit(){this.vp=V.fit(this.w,this.h,this.scene);},
  fitPage(){if(this.data.busy||this.lift||this.proposal)return;this.cancel();this.fit();this.draw();},
  selected(){return this.scene&&this.scene.layers.find(l=>l.id===this.selectedId);},
@@ -31,16 +32,26 @@ Page({
  undo(){this.history(this.undoStack,this.redoStack);},redo(){this.history(this.redoStack,this.undoStack);},
  history(from,to){if(!this.data.ready||this.data.busy||this.lift||this.proposal||!from.length)return;this.cancel();try{const before=N.clone(this.scene),next=from[from.length-1];this.save(next);from.pop();to.push(before);this.selectedId=null;this.refresh();this.draw();}catch(e){this.setData({status:'撤销或重做未确认保存：'+describe(e)});}},
  async job(fn){if(!this.data.ready||this.data.busy||this.lift||this.proposal)return;this.cancel();this.setData({busy:true,status:''});try{await fn();}catch(e){if(!this.dead)this.setData({status:'操作未完成：'+describe(e)});}finally{if(!this.dead)this.setData({busy:false});}},
+ async warmModel(){if(this.engine||this.modelPromise)return this.modelPromise;this.setData({modelLoading:true});this.modelPromise=Model.prepare(wx).then(engine=>{if(this.dead){engine.close();return null;}if(this.engine){engine.close();return this.engine;}this.engine=engine;this.setData({modelReady:true});return engine;}).catch(()=>null).finally(()=>{this.modelPromise=null;if(!this.dead)this.setData({modelLoading:false});});return this.modelPromise;},
+ async needModel(){const engine=this.engine||await this.warmModel();if(!engine)throw Error('当前设备或版本暂不支持主体识别，请保留原照片');return engine;},
+ async cutItem(asset){const engine=await this.needModel(),image=await this.decode(asset,this.repo.assetPath(asset)),result=await engine.run(image),a=await this.repo.importImage(await this.png(result.canvas));if(this.dead)throw Error('page closed');return {sticker:{asset:a.id,sourceAsset:asset,width:a.width,height:a.height,name:''},layer:await this.mediaLayer(a,'sticker',asset)};},
+ batchCut(){return this.job(async()=>{const r=await api(wx.chooseMedia,{count:9,mediaType:['image'],sourceType:['album','camera']});const files=r.tempFiles||[];if(!files.length)return;await this.needModel();const items=[];for(let i=0;i<files.length;i++){if(this.dead)return;this.setData({status:'正在取贴 '+(i+1)+' / '+files.length});const a=await this.repo.importImage(files[i].tempFilePath);items.push(await this.cutItem(a.id));}const result=C.appendCuts(this.value,this.scene,items);this.selectedId=result.ids[result.ids.length-1];this.change(result.scene,result.value);this.fit();this.draw();this.setData({status:'已收藏并添加 '+items.length+' 张主体贴纸',tray:false});});},
+ styles(){if(!this.data.ready||this.data.busy||this.lift||this.proposal||!this.selected()||this.selected().locked)return;this.cancel();this.setData({styles:!this.data.styles});},
+ closeStyles(){this.setData({styles:false});},
+ style(e){const {key,value}=e.currentTarget.dataset;if(!this.selected()||this.data.busy||this.lift||this.proposal)return;try{this.change(C.styled(this.scene,this.selectedId,{[key]:['edge','fontSize'].includes(key)?Number(value):value}));}catch(err){this.setData({status:describe(err)});}},
  async mediaLayer(a,kind,sourceAsset){const im=await this.decode(a.id,this.repo.assetPath(a.id)),ratio=Math.min(200/im.width,250/im.height),offset=(this.scene.layers.length%5)*9;return {id:'l_'+N.id(),kind,asset:a.id,...(sourceAsset?{sourceAsset}:{}),x:180+offset,y:220+offset,width:im.width*ratio,height:im.height*ratio,scale:1,angle:0};},
  pick(){return this.job(async()=>{const r=await api(wx.chooseMedia,{count:9,mediaType:['image'],sourceType:['album','camera']});const next=N.clone(this.scene),ids=[];let last;for(const f of r.tempFiles||[]){const a=await this.repo.importImage(f.tempFilePath);last=await this.mediaLayer(a,'photo');const i=next.layers.length%6;last.x=135+(i%2)*90;last.y=140+Math.floor(i/2)*90;next.layers.push(last);ids.push(last.id);}if(!last)return;this.selectedId=last.id;this.change(L.layout(next,{appendIds:ids}));});},
- text(){return this.job(async()=>{const l=this.selected();const current=l&&l.kind==='text'?l:null;if(current&&current.locked)return;const r=await api(wx.showModal,{title:current?'编辑文字':'添加文字',editable:true,content:current?current.text:'',placeholderText:'输入文字',confirmText:'完成'});if(!r.confirm||!r.content||!r.content.trim())return;const text=r.content.slice(0,10000),next=N.clone(this.scene);if(current){const t=next.layers.find(x=>x.id===current.id);t.text=text;t.height=Math.max(44,text.split('\n').length*22);}else{const t={id:'l_'+N.id(),kind:'text',text,x:180,y:150,width:250,height:Math.max(44,text.split('\n').length*22),scale:1,angle:0};next.layers.push(t);this.selectedId=t.id;}this.change(next);});},
+ text(){if(!this.data.ready||this.data.busy||this.lift||this.proposal)return;this.cancel();const l=this.selected(),current=l&&l.kind==='text'?l:null;if(current&&current.locked)return;this.textTarget=current&&current.id;this.setData({editText:true,draft:current?current.text:''});},
+ draftInput(e){this.setData({draft:e.detail.value});},
+ cancelText(){this.setData({editText:false,draft:''});this.textTarget=null;},
+ saveText(){const text=this.data.draft.trim().slice(0,10000);if(!text){this.cancelText();return;}const next=N.clone(this.scene),t=next.layers.find(x=>x.id===this.textTarget);if(t){if(t.locked)return;t.text=text;t.height=Math.max(44,text.split('\n').length*((t.fontSize||16)+6));}else{const l={id:'l_'+N.id(),kind:'text',text,x:180,y:150,width:250,height:Math.max(44,text.split('\n').length*22),scale:1,angle:0};next.layers.push(l);this.selectedId=l.id;}try{this.change(V.extend(next));this.cancelText();}catch(e){this.setData({status:'文字未确认保存：'+describe(e)});}},
  tray(){if(this.data.ready&&!this.data.busy&&!this.lift&&!this.proposal){this.cancel();this.setData({tray:!this.data.tray});}},
  noop(){},
  closeTray(){this.setData({tray:false});},
  useSticker(e){const id=e.currentTarget.dataset.id;return this.job(async()=>{const s=this.value.stickers.find(x=>x.id===id);if(!s)throw Error('sticker unavailable');const l=await this.mediaLayer({id:s.asset},'sticker',s.sourceAsset);const next=N.clone(this.scene);next.layers.push(l);this.selectedId=l.id;this.setData({tray:false});this.change(next);});},
  engineering(){this.setData({engineering:!this.data.engineering});},
  chooseModel(){return this.job(async()=>{const r=await api(wx.chooseMessageFile,{count:1,type:'file',extension:['onnx']});const f=r.tempFiles&&r.tempFiles[0];if(!f)return;const next=await createEngine(wx,f.path);if(this.dead){next.close();return;}if(this.engine)this.engine.close();this.engine=next;this.setData({modelReady:true,status:'模型加载成功 '+next.loadMs+' ms'});});},
- cut(){return this.job(async()=>{const l=this.selected();if(!l||l.kind!=='photo'||!this.engine)throw Error('需先选中照片并加载验证模型');const result=await this.engine.run(this.assets[l.asset]);const a=await this.repo.importImage(await this.png(result.canvas));const added=N.addSticker(this.value,{asset:a.id,sourceAsset:l.asset,width:a.width,height:a.height,name:''});const newLayer=await this.mediaLayer(a,'sticker',l.asset);newLayer.x=l.x+12;newLayer.y=l.y+12;const next=N.clone(this.scene);next.layers.push(newLayer);this.selectedId=newLayer.id;this.change(next,added.value);this.setData({status:'主体贴纸已保存；推理 '+result.inferMs+' ms（单主体测试）'});});},
+ cut(){return this.job(async()=>{const l=this.selected();if(!l||l.kind!=='photo')throw Error('请先选中照片');this.setData({status:'正在取贴…'});const item=await this.cutItem(l.asset),added=N.addSticker(this.value,item.sticker);item.layer.x=l.x+12;item.layer.y=l.y+12;const next=N.clone(this.scene);next.layers.push(item.layer);this.selectedId=item.layer.id;this.change(V.extend(next),added.value);this.lastSource=l.asset;this.setData({status:'已收藏并添加主体贴纸',sourceThumb:this.repo.assetPath(l.asset)});});},
  mutate(e){if(!this.data.ready||this.data.busy||this.lift||this.proposal)return;this.cancel();const op=e.currentTarget.dataset.op,l=this.selected();if(!l)return;const next=N.clone(this.scene),i=next.layers.findIndex(x=>x.id===l.id),t=next.layers[i];if(op==='delete'){next.layers.splice(i,1);this.selectedId=null;}else if(op==='lock'){t.locked=!t.locked;}else if(op==='copy'){if(t.locked)return;const c={...t,id:'l_'+N.id(),x:t.x+14,y:t.y+14};next.layers.splice(i+1,0,c);this.selectedId=c.id;}else if(op==='front'){next.layers.splice(i,1);next.layers.push(t);}else if(op==='back'){next.layers.splice(i,1);next.layers.unshift(t);}else return;try{this.change(next);}catch(e){this.setData({status:'修改未确认保存：'+describe(e)});}},
  screenPoints(touches){return (touches||[]).map(t=>({id:t.identifier,x:Number.isFinite(t.x)?t.x:t.clientX-this.left,y:Number.isFinite(t.y)?t.y:t.clientY-this.top}));},
  points(e){return this.screenPoints(e.touches).map(p=>({...V.point(this.vp,p),id:p.id}));},
@@ -68,7 +79,7 @@ Page({
   try{const scene=N.page(this.value,key).scene;for(const l of scene.layers)if(l.kind!=='text')await this.decode(l.asset,this.repo.assetPath(l.asset));if(!this.lift||this.lift.token!==token||this.lift.target!==key||request!==this.targetRequest)return;this.targetScene=scene;this.targetVp=V.fit(this.w,this.h-58,scene);this.lift=Lift.opened(this.lift,key);this.draw();}
   catch(e){if(this.lift&&this.lift.token===token)this.setData({status:'无法打开目标手帐'});}finally{if(this.lift&&this.lift.token===token&&request===this.targetRequest)this.targetLoading=false;}
  },
- start(e){if(!this.data.ready||this.data.busy||this.data.tray||this.proposal)return;const raw=this.screenPoints(e.touches);if(!raw.length)return;
+ start(e){if(!this.data.ready||this.data.busy||this.data.tray||this.data.styles||this.data.editText||this.proposal)return;const raw=this.screenPoints(e.touches);if(!raw.length)return;
   if(this.lift&&raw.length>1){const was=this.lift.phase;this.abortLift();if(was!=='arming'){this.draw();return;}}
   if(this.lift)return;
   if(this.viewGesture){this.viewGesture=V.begin(this.vp,raw);return;}
@@ -96,5 +107,7 @@ Page({
    const held=this.assets[s.asset.layer.asset];if(held){const k=Math.min(92/held.width,92/held.height);c.drawImage(held,s.p.x-held.width*k/2,s.p.y-held.height*k/2,held.width*k,held.height*k);}c.restore();}
  }catch(e){this.setData({status:'无法渲染：'+describe(e)});}},
  async png(canvas){const r=await api(wx.canvasToTempFilePath,{canvas,fileType:'png'});if(!r.tempFilePath)throw Error('PNG unavailable');return r.tempFilePath;},
- exportImage(){return this.job(async()=>{const z=exportSize(this.scene);const c=wx.createOffscreenCanvas({type:'2d',width:z.width,height:z.height});c.width=z.width;c.height=z.height;render(c.getContext('2d'),this.scene,this.assets,{x:0,y:0,zoom:z.scale});const path=await this.png(c);await api(wx.previewImage,{urls:[path]});});}
+ async exportPath(){const z=exportSize(this.scene);const c=wx.createOffscreenCanvas({type:'2d',width:z.width,height:z.height});c.width=z.width;c.height=z.height;render(c.getContext('2d'),this.scene,this.assets,{x:0,y:0,zoom:z.scale});return this.png(c);},
+ exportImage(){return this.job(async()=>{const path=await this.exportPath();const choice=await api(wx.showActionSheet,{itemList:['预览图片','保存到相册','分享图片']});if(choice.tapIndex===0)await api(wx.previewImage,{urls:[path]});if(choice.tapIndex===1){await api(wx.saveImageToPhotosAlbum,{filePath:path});this.setData({status:'已保存到相册'});}if(choice.tapIndex===2){if(typeof wx.showShareImageMenu==='function')await api(wx.showShareImageMenu,{path});else await api(wx.previewImage,{urls:[path]});}});},
+ onShareAppMessage(){return {title:'Moments · 记录生活的每一刻',path:'/pages/home/index'};}
 });
