@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),crypto=require('node:crypto'),N=require('../miniprogram/core/notebook'),S=require('../miniprogram/core/scene'),C=require('../miniprogram/core/creation'),M=require('../miniprogram/core/model-loader');
+async function main(){
+ const rgba=new Uint8Array(20*20*4);rgba[(10*20+8)*4+3]=255;assert.deepEqual(C.bounds(rgba,20,20),{x:4,y:6,width:9,height:9});assert.throws(()=>C.bounds(new Uint8Array(4),1,1));
+ const photo={id:'l_a',kind:'photo',asset:'m_a',x:180,y:150,width:100,height:70,angle:0,scale:1},scene={...N.emptyScene(),layers:[photo]};
+ const sticker={id:'l_b',kind:'sticker',asset:'m_b',sourceAsset:'m_a',x:180,y:150,width:80,height:70,angle:0,scale:1},item={layer:sticker,sticker:{asset:'m_b',sourceAsset:'m_a',width:80,height:70,name:''}};
+ const value=N.empty(),result=C.appendCuts(value,scene,[item]);assert.equal(result.value.stickers.length,1);assert.equal(result.scene.layers.length,2);assert.equal(value.stickers.length,0);assert.equal(scene.layers.length,1);
+ const a=C.styled(result.scene,'l_a',{shape:'star'}),styled=C.styled(a,'l_b',{edge:4,color:'#486350'});assert.equal(styled.layers.find(l=>l.id==='l_b').edgeColor,'#486350');assert.equal(result.scene.layers.find(l=>l.id==='l_a').shape,undefined);assert.throws(()=>C.styled(scene,'l_a',{shape:'bad'}));assert.throws(()=>C.styled({...scene,layers:[{...photo,locked:true}]},'l_a',{shape:'star'}));
+ const ops=[],ctx=new Proxy({}, {get(t,k){return t[k]||((...a)=>ops.push([k,...a]));},set(t,k,v){t[k]=v;return true;}});S.render(ctx,styled,{m_a:'photo',m_b:'sticker'});assert(ops.some(x=>x[0]==='clip'));assert(ops.filter(x=>x[0]==='drawImage'&&x[1]==='sticker').length>1);assert(!ops.some(x=>x[0]==='strokeRect'));assert.throws(()=>S.validate({...scene,layers:[{...photo,shape:'bad'}]}));
+ let stored=null,loads=0;const expected='8e83ca70e441ab06c318d82300c84806';const fs={getFileInfo({success,fail}){stored?success({digest:expected}):fail(Error('missing'));},writeFileSync(p,v){stored=new Uint8Array(v);}};const wx={env:{USER_DATA_PATH:'/user'},getFileSystemManager:()=>fs,base64ToArrayBuffer(s){return Uint8Array.from(Buffer.from(s,'base64')).buffer;}};
+ const loaders=['ab','cd','ef','gh'].map(x=>async()=>{loads++;return Buffer.from(x).toString('base64');});assert.equal(await M.pathFor(wx,loaders),'/user/moments-u2netp-v1.onnx');assert.equal(Buffer.from(stored).toString(),'abcdefgh');await M.pathFor(wx,loaders);assert.equal(loads,4);
+ console.log('PASS V3 batch atomic candidate, alpha crop, local model assembly/cache, style and renderer contracts');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
