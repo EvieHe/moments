@@ -2,8 +2,8 @@
  <view class="top"><view class="wordmark">Moments</view><view class="eyebrow">LOCAL JOURNAL</view></view>
  <view wx:if="{{error}}" class="notice">{{error}}</view>
  <block wx:if="{{tab==='journal'}}">
- <view class="view-switch"><text class="{{view===\'calendar\'?\'chosen\':\'\'}}" data-view="calendar" bindtap="changeView">日历</text><text class="{{view===\'timeline\'?\'chosen\':\'\'}}" data-view="timeline" bindtap="changeView">时间轴</text></view>
- <block wx:if="{{view===\'calendar\'}}"><view class="month"><view class="month-title">{{year}}.{{month}}</view><view class="arrows"><view class="icon-button" data-step="-1" bindtap="changeMonth">‹</view><view class="icon-button" data-step="1" bindtap="changeMonth">›</view></view></view>
+ <view class="view-switch"><text class="{{view==='calendar'?'chosen':''}}" data-view="calendar" bindtap="changeView">日历</text><text class="{{view==='timeline'?'chosen':''}}" data-view="timeline" bindtap="changeView">时间轴</text></view>
+ <block wx:if="{{view==='calendar'}}"><view class="month"><view class="month-title">{{year}}.{{month}}</view><view class="arrows"><view class="icon-button" data-step="-1" bindtap="changeMonth">‹</view><view class="icon-button" data-step="1" bindtap="changeMonth">›</view></view></view>
  <view class="calendar">
  <view wx:for="{{weekdays}}" wx:key="*this" class="weekday">{{item}}</view>
  <view wx:for="{{days}}" wx:key="key" class="day {{item.current?'':'outside'}} {{item.today?'today':''}}" data-key="{{item.key}}" bindtap="openDay"><text>{{item.day}}</text><image wx:if="{{item.src}}" src="{{item.src}}" mode="aspectFit"/><view wx:elif="{{item.record}}" class="dot"/></view>
