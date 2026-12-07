@@ -7,7 +7,7 @@
   <view class="tools">
    <view class="tool" bindtap="text"><text class="symbol">Aa</text><text>{{selection==='text'?'编辑':'文字'}}</text></view>
    <view class="tool" bindtap="pick"><text class="symbol">▧</text><text>照片</text></view>
-   <view wx:if="{{selection===\'photo\'}}" class="tool" bindtap="cut"><text class="symbol">✂</text><text>取贴</text></view>
+   <view wx:if="{{selection==='photo'}}" class="tool" bindtap="cut"><text class="symbol">✂</text><text>取贴</text></view>
    <view wx:if="{{selection==='photo'}}" class="tool" bindtap="cutAll"><text class="symbol">✧</text><text>全部取贴</text></view>
    <view class="tool" bindtap="tray"><text class="symbol">✳</text><text>贴纸</text></view>
    <view class="tool" bindtap="previewLayout"><text class="symbol">▦</text><text>排版</text></view>
