@@ -1,12 +1,15 @@
 <view class="editor">
- <view class="header"><view class="title">{{title}}</view><view class="header-tools"><view class="small {{undoable?'':'dim'}}" bindtap="undo">↶</view><view class="small {{redoable?'':'dim'}}" bindtap="redo">↷</view><view class="small" bindtap="fitPage">适合</view><view class="small" bindtap="exportImage">导出</view></view></view>
+ <view class="header"><view class="title">{{photoPreview && !lifting ? '原照片' : title}}</view><view wx:if="{{!photoPreview && !lifting}}" class="header-tools"><view class="small {{undoable?'':'dim'}}" bindtap="undo">↶</view><view class="small {{redoable?'':'dim'}}" bindtap="redo">↷</view><view class="small" bindtap="fitPage">适合</view><view class="small" bindtap="exportImage">导出</view></view></view>
  <canvas type="2d" id="paper" class="canvas" disable-scroll="true" bindtouchstart="start" catchtouchmove="move" bindtouchend="end" bindtouchcancel="cancel"/>
- <view class="status-row"><view class="status">{{status || (modelLoading ? '正在准备主体识别…' : '')}}</view><view wx:if="{{sourceThumb && !lifting && !layoutPreview}}" class="source-shortcut" bindtap="sourceCorner"><image src="{{sourceThumb}}" mode="aspectFit"/><text>原图</text></view></view>
- <view wx:if="{{layoutPreview}}" class="preview-actions"><button bindtap="cancelLayout">取消</button><button bindtap="applyLayout">应用排版</button></view>
+ <view class="status-row"><view class="status">{{status || (modelLoading ? '正在准备主体识别…' : '')}}</view><view wx:if="{{sourceThumb && !photoPreview && !lifting && !layoutPreview}}" class="source-shortcut" bindtap="sourceCorner"><image src="{{sourceThumb}}" mode="aspectFit"/><text>原图</text></view></view>
+ <view wx:if="{{photoPreview && !lifting}}" class="preview-actions"><button bindtap="closePhoto" disabled="{{busy}}">返回</button><button bindtap="previewAll" disabled="{{busy}}">全部取贴</button><button bindtap="saveOriginal" disabled="{{busy}}">保存照片</button></view>
+ <view wx:elif="{{lifting}}" class="preview-actions lift-hint"><text>保持按住 · 移到手帐后松手</text></view>
+ <view wx:elif="{{layoutPreview}}" class="preview-actions"><button bindtap="cancelLayout">取消</button><button bindtap="applyLayout">应用排版</button></view>
  <scroll-view wx:else scroll-x class="dock" enhanced show-scrollbar="{{false}}">
   <view class="tools">
    <view class="tool" bindtap="text"><text class="symbol">Aa</text><text>{{selection==='text'?'编辑':'文字'}}</text></view>
    <view class="tool" bindtap="pick"><text class="symbol">▧</text><text>照片</text></view>
+   <view wx:if="{{selection==='photo'}}" class="tool" bindtap="previewSelected"><text class="symbol">▣</text><text>原照片</text></view>
    <view wx:if="{{selection==='photo'}}" class="tool" bindtap="cut"><text class="symbol">✂</text><text>取贴</text></view>
    <view wx:if="{{selection==='photo'}}" class="tool" bindtap="cutAll"><text class="symbol">✧</text><text>全部取贴</text></view>
    <view class="tool" bindtap="tray"><text class="symbol">✳</text><text>贴纸</text></view>
