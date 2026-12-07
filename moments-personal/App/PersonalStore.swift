@@ -153,6 +153,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     // Small template folios use real glyph metrics, not the old 40pt note minimum.
     var templateCompactText: Bool?
     var templateStickerBaseEdge: Double?
+    var templateStickerTrim: TemplateStickerTrim?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -498,7 +499,7 @@ struct PersonalNotebook: Codable, Equatable {
         if !(books ?? []).isEmpty || !(pageNames ?? [:]).isEmpty || !(receivedWorkIDs ?? []).isEmpty || stickers.values.contains(where: { $0.receivedAppearance != nil }) { return true }
         return (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains { page in
             page.items.contains { item in
-                item.isDecoration || item.templateCompactText == true || item.templateStickerBaseEdge != nil || item.fontPostScriptName != nil || item.outlinePattern != nil ||
+                item.isDecoration || item.templateCompactText == true || item.templateStickerBaseEdge != nil || item.templateStickerTrim != nil || item.fontPostScriptName != nil || item.outlinePattern != nil ||
                 item.photoFrame == .vintage || item.photoFrame == .film || item.photoFrame == .tape
             }
         }
@@ -720,6 +721,7 @@ final class PersonalStore: ObservableObject {
         guard let url = thumbnailURL(key) else { return nil }
         return await thumbnailLoader.image(url, tier: tier)
     }
+    private var templateAlphaCache: [String:KitStickerVisibleGeometry] = [:]
     private var manifest: URL { root.appendingPathComponent("Notebook.json") }
     private var mediaDirectory: URL { root.appendingPathComponent("Media", isDirectory: true) }
 
@@ -1362,20 +1364,49 @@ final class PersonalStore: ObservableObject {
 
 
     /// Generate a normal editable page without writing or updating recency.
-    func prepareVectorTemplate(_ request: JournalTemplateRequest, templateID: String) throws -> JournalTemplateProposal {
+    func prepareVectorTemplate(_ request: JournalTemplateRequest, templateID: String) async throws -> JournalTemplateProposal {
         guard Self.canEdit(request.day,in:notebook), displayPage(request.day)==request.source,
               !request.keys.isEmpty, Set(request.keys).count==request.keys.count else { throw PersonalStorageError.invalid }
         var records: [PersonalSticker] = []
-        var aspects: [Double] = []
+        var missing: [String:URL] = [:]
+        var geometry: [String:KitStickerVisibleGeometry] = [:]
         for key in request.keys {
-            guard let record=notebook.stickers[key], let aspect=mediaAspect(key), aspect.isFinite, aspect>0,
-                  (0.01...100).contains(aspect) else { throw PersonalStorageError.invalid }
-            records.append(record); aspects.append(aspect)
+            guard let record=notebook.stickers[key],let url=thumbnailURL(key) else { throw PersonalStorageError.invalid }
+            records.append(record)
+            if let cached=templateAlphaCache[key] { geometry[key]=cached }
+            else { missing[key]=url }
+        }
+        if !missing.isEmpty {
+            let urls=missing
+            let worker=Task.detached(priority:.userInitiated) { () throws -> [String:KitStickerVisibleGeometry] in
+                var output:[String:KitStickerVisibleGeometry]=[:]
+                for (key,url) in urls {
+                    try Task.checkCancellation()
+                    output[key]=try autoreleasepool { try JournalStickerAlpha.analyze(url) }
+                }
+                return output
+            }
+            let scanned=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+            try Task.checkCancellation()
+            if templateAlphaCache.count+scanned.count>256 { templateAlphaCache.removeAll(keepingCapacity:true) }
+            for (key,value) in scanned { templateAlphaCache[key]=value; geometry[key]=value }
+        }
+        try Task.checkCancellation()
+        guard Self.canEdit(request.day,in:notebook),displayPage(request.day)==request.source,
+              records.allSatisfy({ $0==notebook.stickers[$0.id] }) else { throw PersonalStorageError.invalid }
+        let ordered=try request.keys.map { key -> KitStickerVisibleGeometry in
+            guard let value=geometry[key] else { throw PersonalStorageError.invalid }
+            return value
         }
         let template=try VectorKitBundle.template(templateID)
-        let page=try JournalTemplateComposition.make(source:request.source, records:records, aspects:aspects,
-            template:template, day:request.day)
+        let page=try JournalTemplateComposition.make(source:request.source,records:records,
+            aspects:ordered.map(\.aspect),trims:ordered.map(\.trim),template:template,day:request.day)
         return JournalTemplateProposal(request:request,templateID:templateID,records:records,page:page)
+    }
+
+    func exportTrimmedSticker(_ layer:PersonalLayer,maximum:Int) throws -> UIImage {
+        guard layer.isSticker,let trim=layer.templateStickerTrim,let url=thumbnailURL(layer.sticker) else { throw PersonalStorageError.invalid }
+        return try JournalStickerAlpha.exportImage(url,trim:trim,maximum:maximum)
     }
 
     /// Same atomic manifest/history path as existing auto-layout and sticker placement.
@@ -1891,6 +1922,7 @@ final class PersonalStore: ObservableObject {
                       item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true,
                       item.templateCompactText != true || item.isText,
                       item.templateStickerBaseEdge.map({ item.isSticker && $0.isFinite && (0.5...108.8).contains($0) }) ?? true,
+                      item.templateStickerTrim.map({ item.isSticker && $0.valid && item.stickerAspect != nil }) ?? true,
                       item.cornerFraction.map({ $0.isFinite && (0...0.5).contains($0) }) ?? true,
                       item.objectOpacity.map({ $0.isFinite && (0.15...1).contains($0) }) ?? true,
                       item.letterSpacing.map({ $0.isFinite && (0...5).contains($0) }) ?? true,

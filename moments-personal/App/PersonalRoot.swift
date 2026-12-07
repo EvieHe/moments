@@ -2609,16 +2609,33 @@ struct PersonalRoot: View {
     private func exportJournal(_ day: String, pdf: Bool) {
         perform {
             let page = store.displayPage(day)
-            let keys = Set(page.items.filter(\.hasMedia).map(\.sticker))
-            var images: [String: UIImage] = [:]
-            // Original immutable media is export authority. Bound aggregate
-            // decode to roughly 64 MiB of RGBA, independent of collection size.
-            let maxSide=min(2160,max(128,Int(sqrt(16_000_000.0/Double(max(1,keys.count))))))
+            let keys=Set(page.items.filter { $0.hasMedia && $0.templateStickerTrim==nil }.map(\.sticker))
+            let trimmed=page.items.filter { $0.isSticker && $0.templateStickerTrim != nil }
+            struct CropKey:Hashable { let media:String;let trim:TemplateStickerTrim }
+            var cropCache:[CropKey:UIImage]=[:]
+            var trimmedImages:[UUID:UIImage]=[:]
+            var images:[String:UIImage]=[:]
+            // Original immutable media is export authority; allocate bounded
+            // decoded variants, cropping original pixels before downsampling.
+            let variantCount=keys.count+Set(trimmed.compactMap { layer in
+                layer.templateStickerTrim.map { CropKey(media:layer.sticker,trim:$0) }
+            }).count
+            let maxSide=min(2160,max(128,Int(sqrt(16_000_000.0/Double(max(1,variantCount))))))
             for key in keys {
                 guard let bytes=store.bytes(key) else { throw PersonalStorageError.invalid }
                 images[key]=try StickerShareExport.decode(bytes,maximum:maxSide)
             }
-            let image = try JournalExport.render(day: day, page: page, theme: theme, images: images, pageTitle: PageRef.isCustom(day) ? store.pageLabel(day) : nil)
+            for layer in trimmed {
+                guard let trim=layer.templateStickerTrim else { throw PersonalStorageError.invalid }
+                let key=CropKey(media:layer.sticker,trim:trim)
+                if let cached=cropCache[key] { trimmedImages[layer.id]=cached }
+                else {
+                    let cropped=try autoreleasepool { try store.exportTrimmedSticker(layer,maximum:maxSide) }
+                    cropCache[key]=cropped;trimmedImages[layer.id]=cropped
+                }
+            }
+            let image=try JournalExport.render(day:day,page:page,theme:theme,images:images,
+                pageTitle:PageRef.isCustom(day) ? store.pageLabel(day):nil,trimmedImages:trimmedImages)
             journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image: image, pdf: pdf, workPageKey:day)
         }
     }

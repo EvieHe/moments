@@ -31,6 +31,8 @@ struct JournalStaticCanvas: View {
     let board: PaperBoardGeometry
     let visibleHeight: CGFloat
     var images: [String: UIImage] = [:]
+    // Synchronous export may supply a high-resolution crop per layer.
+    var trimmedImages: [UUID: UIImage] = [:]
     var store: PersonalStore? = nil
     var previewPixelScale: CGFloat? = nil
 
@@ -54,6 +56,8 @@ struct JournalStaticCanvas: View {
                     JournalThumbnail(store: store, key: item.sticker, tier: previewTier(item), showProgress: false) { image in
                         positioned(item, image: image)
                     }
+                } else if let cropped=trimmedImages[item.id] {
+                    positioned(item, image: cropped,alreadyTrimmed:true)
                 } else {
                     positioned(item, image: images[item.sticker])
                 }
@@ -69,10 +73,12 @@ struct JournalStaticCanvas: View {
                                                displayScale: previewPixelScale) ? .small : .medium
     }
 
-    private func positioned(_ item: PersonalLayer, image: UIImage?) -> some View {
+    private func positioned(_ item: PersonalLayer, image: UIImage?,alreadyTrimmed:Bool=false) -> some View {
         let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
         let size = item.logicalSize(aspect: aspect)
-        return PaperObjectArt(layer: item, image: image, unit: board.unit)
+        var rendered=item
+        if alreadyTrimmed { rendered.templateStickerTrim=nil }
+        return PaperObjectArt(layer: rendered, image: image, unit: board.unit)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .rotationEffect(.degrees(item.angle))
             .position(board.local(item.at))

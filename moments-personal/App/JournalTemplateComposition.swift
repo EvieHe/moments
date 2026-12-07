@@ -21,9 +21,10 @@ struct JournalTemplateProposal {
 /// same logical paper (Diary retains one record per date).
 enum JournalTemplateComposition {
     static let choices = [("compression","COMPRESSION"),("objects","OBJECTS"),("food-notes","Food Notes")]
-    static func make(source:PersonalPage,records:[PersonalSticker],aspects:[Double],
+    static func make(source:PersonalPage,records:[PersonalSticker],aspects:[Double],trims:[TemplateStickerTrim?],
                      template:VectorKitTemplate,day:String) throws -> PersonalPage {
-        guard !records.isEmpty, records.count == aspects.count,
+        guard !records.isEmpty, records.count == aspects.count,records.count==trims.count,
+              trims.allSatisfy({ $0?.valid ?? true }),
               aspects.allSatisfy({ $0.isFinite && (0.01...100).contains($0) }) else { throw PersonalStorageError.invalid }
         let input = zip(records,aspects).map { record,ratio in
             VectorKitPlanner.Sticker(mediaID:record.id,visibleSize:CGSize(width:ratio,height:1))
@@ -79,6 +80,7 @@ enum JournalTemplateComposition {
                 let ratio=aspects[placement.selectionIndex]
                 var layer=PersonalLayer(sticker:record.id,at:.center,sourcePhoto:record.sourcePhoto)
                 layer.stickerAspect=ratio
+                layer.templateStickerTrim=trims[placement.selectionIndex]
                 layer.whiteEdge=false;layer.edge = .original;layer.shadow=false
                 let sizing=try placement.editorSizing()
                 layer.templateStickerBaseEdge=sizing.baseEdge; layer.scale=sizing.scale
@@ -140,14 +142,24 @@ struct JournalTemplateReview: View {
                         .padding(12).background { PersonalPaper(theme:theme,finish:proposal.page.finish) }
                         .frame(maxWidth:.infinity)
                 }.scrollIndicators(.hidden).accessibilityIdentifier("vector-template-preview")
+            } else if error == nil {
+                Spacer(); ProgressView("Preparing stickers…"); Spacer()
             } else { Spacer() }
             if let error { Text(error).font(.caption).padding(.horizontal,20) }
             Text("\(request.keys.count) stickers · Editable layers").font(.caption).foregroundStyle(.secondary)
         }.foregroundStyle(theme.ink).padding(.vertical,12)
         .background(Color(red:0.997,green:0.991,blue:0.979).ignoresSafeArea())
         .task(id:chosen) {
-            do { proposal=try store.prepareVectorTemplate(request,templateID:chosen);error=nil }
-            catch { proposal=nil;self.error=error.localizedDescription }
+            let choice=chosen
+            error=nil
+            do {
+                let next=try await store.prepareVectorTemplate(request,templateID:choice)
+                guard !Task.isCancelled,chosen==choice else { return }
+                proposal=next
+            } catch is CancellationError {} catch {
+                guard !Task.isCancelled,chosen==choice else { return }
+                proposal=nil;self.error=error.localizedDescription
+            }
         }
     }
 }

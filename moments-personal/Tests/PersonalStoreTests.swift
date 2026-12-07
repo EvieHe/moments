@@ -1488,7 +1488,53 @@ final class PersonalStoreTests: XCTestCase {
         }
         XCTAssertEqual(store.page(day),source)
     }
-    func testVectorTemplatePreviewApplyUndoAndStaleGuard() throws {
+    func testTemplateAlphaTrimPreservesOriginalAndExportGeometry() async throws {
+        let root=directory(),destination=directory()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root)
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:200,height:160),format:format).image { ctx in
+            UIColor.red.setFill();ctx.cgContext.fill(CGRect(x:20,y:40,width:60,height:30))
+            UIColor.blue.withAlphaComponent(0.02).setFill();ctx.cgContext.fill(CGRect(x:80,y:69,width:1,height:1))
+        }
+        let bytes=try XCTUnwrap(image.pngData())
+        let original=try store.place(bytes,original:nil,day:"2024-10-05",at:.center).layer
+        let day=PersonalDay.today,source=store.displayPage(day)
+        let req=JournalTemplateRequest(day:day,source:source,keys:[original.sticker],initialTemplate:"compression")
+        let proposal=try await store.prepareVectorTemplate(req,templateID:"compression")
+        let placed=try XCTUnwrap(proposal.page.layers.first)
+        let trim=try XCTUnwrap(placed.templateStickerTrim)
+        XCTAssertEqual(trim.x,0.1,accuracy:1e-6)
+        XCTAssertEqual(trim.y,0.25,accuracy:1e-6)
+        XCTAssertEqual(trim.width,61.0/200,accuracy:1e-6)
+        XCTAssertEqual(trim.height,30.0/160,accuracy:1e-6)
+        XCTAssertEqual(try XCTUnwrap(placed.stickerAspect),61.0/30,accuracy:1e-6)
+        let display=try XCTUnwrap(JournalStickerAlpha.crop(image,trim:trim)?.cgImage)
+        XCTAssertEqual(display.width,61);XCTAssertEqual(display.height,30)
+        let exported=try store.exportTrimmedSticker(placed,maximum:2160)
+        XCTAssertEqual(exported.cgImage?.width,61);XCTAssertEqual(exported.cgImage?.height,30)
+        XCTAssertEqual(UIImage(cgImage:display).pngData(),exported.pngData())
+        try store.applyVectorTemplate(proposal)
+        XCTAssertEqual(store.bytes(original.sticker),bytes)
+        XCTAssertEqual(store.page("2024-10-05").layers,[original])
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.page(day),proposal.page)
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),proposal.page)
+        let export1=try JournalExport.render(day:day,page:proposal.page,theme:.coffee,images:[:],trimmedImages:[placed.id:exported])
+        let export2=try JournalExport.render(day:day,page:restored.page(day),theme:.coffee,images:[:],
+            trimmedImages:[placed.id:try restored.exportTrimmedSticker(placed,maximum:2160)])
+        XCTAssertEqual(export1.cgImage?.width,export2.cgImage?.width)
+        XCTAssertEqual(export1.pngData(),export2.pngData())
+        var invalid=placed
+        invalid.templateStickerTrim=TemplateStickerTrim(x:0.8,y:0,width:0.5,height:1)
+        var invalidBook=store.notebook
+        invalidBook.pages[day]?.items=proposal.page.items.map { $0.id==placed.id ? invalid:$0 }
+        XCTAssertThrowsError(try PersonalStore.validateNotebook(invalidBook))
+    }
+
+    func testVectorTemplatePreviewApplyUndoAndStaleGuard() async throws {
         let root=directory(), destination=directory()
         defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
         let store=PersonalStore(root:root), day=PersonalDay.today, sourceDay="2024-10-05"
@@ -1506,7 +1552,7 @@ final class PersonalStoreTests: XCTestCase {
             for n in [1,3,6,9,12,15,30] {
                 let selected=Array(keys.prefix(n))
                 let request=JournalTemplateRequest(day:day,source:source,keys:selected,initialTemplate:id)
-                let p=try store.prepareVectorTemplate(request,templateID:id)
+                let p=try await store.prepareVectorTemplate(request,templateID:id)
                 XCTAssertEqual(store.notebook,before,"Preview must not write")
                 XCTAssertEqual(p.page.items.first,existing)
                 XCTAssertEqual(Array(p.page.items.dropFirst(source.items.count)).filter(\.isSticker).map(\.sticker),selected)
@@ -1539,7 +1585,7 @@ final class PersonalStoreTests: XCTestCase {
             }
         }
         let request=JournalTemplateRequest(day:day,source:source,keys:Array(keys.prefix(3)),initialTemplate:"compression")
-        let proposal=try store.prepareVectorTemplate(request,templateID:"compression")
+        let proposal=try await store.prepareVectorTemplate(request,templateID:"compression")
         store.beginHistory()
         try store.applyVectorTemplate(proposal)
         XCTAssertEqual(store.page(day),proposal.page)

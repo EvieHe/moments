@@ -41,6 +41,19 @@ for asset in components {
 }
 check(!KitComponentSpec.validDate("2026-02-29"),"invalid leap day")
 check(KitComponentSpec.validDate("2024-02-29"),"valid leap day")
+var alpha=[UInt8](repeating:0,count:200*160)
+for y in 40..<70 { for x in 20..<80 { alpha[y*200+x]=255 } }
+alpha[69*200+80]=1
+let scanned=try alpha.withUnsafeBufferPointer { try KitAlphaBounds.analyze($0,width:200,height:160) }
+check(abs(scanned.aspect-61.0/30)<1e-8,"nonzero alpha aspect")
+check(scanned.trim?.pixelRect(width:200,height:160)==CGRect(x:20,y:40,width:61,height:30),"asymmetric exact crop")
+check(scanned.coverage>0.98 && scanned.coverage<1,"coverage")
+let blank=[UInt8](repeating:0,count:12)
+do { _=try blank.withUnsafeBufferPointer { try KitAlphaBounds.analyze($0,width:4,height:3) };preconditionFailure("reject blank") }
+catch VectorKitError.invalidSticker { assertions+=1 }
+let full=[UInt8](repeating:255,count:12)
+let complete=try full.withUnsafeBufferPointer { try KitAlphaBounds.analyze($0,width:4,height:3) }
+check(complete.trim==nil && complete.coverage==1,"full sticker unchanged")
 let ids=Set(catalog.assets.map(\.id))
 var combinations=0,placements=0
 let ratios:[Double]=[0.05,0.25,0.5,1,2,4,20]

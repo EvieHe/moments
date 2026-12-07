@@ -33,8 +33,8 @@ struct PaperObjectArt: View {
     var body: some View {
         switch layer.objectKind {
         case .sticker:
-            if let image {
-                PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
+            if let image,let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
+                PersonalCutout(image: visible, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
                                width: layer.displayEdgeWidth, hasShadow: layer.displayShadow,
                                customTint: layer.customEdge?.color, backingTint: layer.backing?.color, raised: layer.raisedShadow == true,
                                outlinePattern:layer.outlinePattern, outlineGap:layer.outlineGap ?? 0, outlineUnit:unit*layer.displayScale)

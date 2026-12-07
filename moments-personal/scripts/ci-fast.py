@@ -13,6 +13,7 @@ WORKFLOW = ".github/workflows/moments-personal.yml"
 SUITES = {
     "vector-kit": ("verify-vector-kit-contract.sh", {
         "App/EditorV3Geometry.swift", "App/VectorKitPlanner.swift", "App/VectorKitBundle.swift",
+        "App/TemplateStickerTrim.swift", "App/JournalStickerAlpha.swift",
         "App/VectorKitComponentArt.swift", "App/KitMultiFieldEditor.swift", "App/VectorKitLibrary.swift",
         "App/JournalTemplateComposition.swift", "App/VectorKitResources/asset-manifest.json",
         "App/VectorKitResources/compression.json", "App/VectorKitResources/objects.json", "App/VectorKitResources/food-notes.json",
