@@ -1400,7 +1400,7 @@ final class PersonalStore: ObservableObject {
 
     /// Library-only collection: same immutable media storage and atomic manifest
     /// as paper placement, but no synthetic page or layer is created.
-    func collectSticker(bitmap:CGImage?,original:Data?,key:String?,day:String,collection:UUID?) async throws ->String {
+    func collectSticker(bitmap:CGImage?,original:Data?,key:String?,day:String,collection:UUID?,assignDefault:Bool=false) async throws ->String {
         guard openingError==nil,pendingPlacement==nil,!stagingPlacement,!historyActive,
               PageRef.targetSyntax(day),
               collection==nil || collections.contains(where:{$0.id==collection})
@@ -1435,6 +1435,7 @@ final class PersonalStore: ObservableObject {
             }
             // All is not a request to unfile an existing sticker.
             if let collection { next.stickers[media]?.collectionID=collection }
+            else if assignDefault { next.stickers[media]?.collectionID=nil }
         }
         return media
     }
@@ -1648,6 +1649,7 @@ final class PersonalStore: ObservableObject {
     struct BatchReceipt {
         let layers: [PersonalLayer]
         let collected: Int
+        var processed: Int = 0
     }
 
     private struct BatchMedia: Sendable {
@@ -1658,9 +1660,24 @@ final class PersonalStore: ObservableObject {
 
     /// Stage each immutable media file off-main. Only the final move and one
     /// manifest write happen on the main actor. No visible partial batch.
-    func placeExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL) async throws -> BatchReceipt {
+    func collectExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL,
+                               collection: UUID?, assignDefault: Bool = false) async throws -> BatchReceipt {
+        try await placeExtractedBatch(sources, day: day, workspace: workspace,
+                                     libraryOnly: true, collection: collection, assignDefault: assignDefault)
+    }
+
+    func placeExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL,
+                             libraryOnly: Bool = false, collection: UUID? = nil,
+                             assignDefault: Bool = false) async throws -> BatchReceipt {
+        func validDestination() -> Bool {
+            if libraryOnly {
+                return !historyActive && PageRef.targetSyntax(day) &&
+                    (collection == nil || collections.contains { $0.id == collection })
+            }
+            return Self.canEdit(day, in: notebook)
+        }
         guard !stagingPlacement, pendingPlacement == nil, openingError == nil,
-              Self.canEdit(day, in: notebook) else { throw PersonalStorageError.unavailable }
+              validDestination() else { throw PersonalStorageError.unavailable }
         guard !sources.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
         stagingPlacement = true
         defer { stagingPlacement = false }
@@ -1692,7 +1709,7 @@ final class PersonalStore: ObservableObject {
             try await worker.value
         }, onCancel: { worker.cancel() })
         try Task.checkCancellation()
-        guard pendingPlacement == nil, Self.canEdit(day, in: notebook), openingError == nil else {
+        guard pendingPlacement == nil, validDestination(), openingError == nil else {
             throw PersonalStorageError.unavailable
         }
         guard !prepared.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
@@ -1707,7 +1724,19 @@ final class PersonalStore: ObservableObject {
                     moved.append(target)
                 }
             }
-            try write {
+            try write(record: !libraryOnly) {
+                if libraryOnly {
+                    for item in prepared {
+                        if $0.stickers[item.key] == nil {
+                            let sticker = PersonalSticker(id: item.key, sourcePhoto: item.source, day: day, created: .now)
+                            $0.stickers[item.key] = sticker
+                            collected[item.key] = sticker
+                        }
+                        if let collection { $0.stickers[item.key]?.collectionID = collection }
+                        else if assignDefault { $0.stickers[item.key]?.collectionID = nil }
+                    }
+                    return
+                }
                 var page = Self.openPage(day, in: $0)
                 for item in prepared {
                     if $0.stickers[item.key] == nil {
@@ -1739,7 +1768,7 @@ final class PersonalStore: ObservableObject {
                 undoHistory[index].stickers[key] = value
             }
         }
-        return BatchReceipt(layers: inserted, collected: collected.count)
+        return BatchReceipt(layers: inserted, collected: collected.count, processed: prepared.count)
     }
 
     func reuseBatch(_ keys: [String], day: String) throws -> [PersonalLayer] {
