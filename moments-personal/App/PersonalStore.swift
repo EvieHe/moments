@@ -150,6 +150,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoSaturation: Double?
     var photoBorderWidth: Double?
     var photoBorderColor: JournalRGB?
+    // Small template folios use real glyph metrics, not the old 40pt note minimum.
+    var templateCompactText: Bool?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -208,7 +210,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
             let height = JournalTextMetrics.height(text: content ?? "", width: noteWidth, size: noteSize,
                                                   typeface: typeface ?? .system, bold: bold == true,
                                                   italic: italic == true, spacing: letterSpacing ?? 0,
-                                                  lineSpacing: lineSpacing ?? 0, postScriptName: fontPostScriptName)
+                                                  lineSpacing: lineSpacing ?? 0, postScriptName: fontPostScriptName, compact:templateCompactText == true)
             return CGSize(width: noteWidth * displayScale, height: height * displayScale)
         }
     }
@@ -495,7 +497,7 @@ struct PersonalNotebook: Codable, Equatable {
         if !(books ?? []).isEmpty || !(pageNames ?? [:]).isEmpty || !(receivedWorkIDs ?? []).isEmpty || stickers.values.contains(where: { $0.receivedAppearance != nil }) { return true }
         return (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains { page in
             page.items.contains { item in
-                item.isDecoration || item.fontPostScriptName != nil || item.outlinePattern != nil ||
+                item.isDecoration || item.templateCompactText == true || item.fontPostScriptName != nil || item.outlinePattern != nil ||
                 item.photoFrame == .vintage || item.photoFrame == .film || item.photoFrame == .tape
             }
         }
@@ -1886,6 +1888,7 @@ final class PersonalStore: ObservableObject {
                       item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,
                       item.textWidth.map({ $0.isFinite && (36...320).contains($0) }) ?? true,
                       item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true,
+                      item.templateCompactText != true || item.isText,
                       item.cornerFraction.map({ $0.isFinite && (0...0.5).contains($0) }) ?? true,
                       item.objectOpacity.map({ $0.isFinite && (0.15...1).contains($0) }) ?? true,
                       item.letterSpacing.map({ $0.isFinite && (0...5).contains($0) }) ?? true,

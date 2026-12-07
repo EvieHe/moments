@@ -389,6 +389,17 @@ struct JournalDecorationArt: View {
     var body: some View {
         if value.kind == .kitComponent {
             VectorKitComponentArt(value:value)
+        } else if value.kitAssetID == "c-42", value.kitStretchRule == true {
+            // The source line runs (12,60) to (288,60) inside viewBox
+            // (9.8,57.8,280.4,4.4). This is the sole stretchable template rule.
+            GeometryReader { geo in
+                Path { path in
+                    let inset=geo.size.width*2.2/280.4
+                    path.move(to:CGPoint(x:inset,y:geo.size.height/2))
+                    path.addLine(to:CGPoint(x:geo.size.width-inset,y:geo.size.height/2))
+                }.stroke((value.kitTint ?? JournalRGB(r:25.0/255,g:25.0/255,b:25.0/255)).color,
+                    style:StrokeStyle(lineWidth:max(0.1,geo.size.height*2/4.4),lineCap:.round))
+            }
         } else if value.isKitVector {
             if let id=value.kitAssetID, let asset=VectorKitBundle.asset(id) {
                 if let tint=value.kitTint {

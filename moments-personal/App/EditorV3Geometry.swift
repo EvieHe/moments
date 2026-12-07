@@ -205,6 +205,7 @@ struct JournalDecoration: Codable, Equatable {
     var kitTint: JournalRGB?
     var kitText: String?
     var kitColors: [JournalRGB]?
+    var kitStretchRule: Bool?
     var isKitVector: Bool { kind == .kitVector }
     var isKitArtwork: Bool { kind == .kitVector || kind == .kitComponent }
     static let tintableKitIDs: Set<String> = Set("a-01 a-03 a-04 a-06 a-07 a-11 a-17 a-18 a-19 a-21 a-22 a-23 a-24 a-25 a-26 a-27 a-28 a-29 a-30 a-36 b-27 b-28 b-29 b-31 b-32 b-33 b-34 b-35 c-01 c-02 c-03 c-04 c-05 c-06 c-07 c-08 c-09 c-13 c-14 c-15 c-17 c-18 c-25 c-26 c-27 c-28 c-29 c-30 c-31 c-32 c-33 c-34 c-35 c-36 c-38 c-39 c-40 c-41 c-42 c-43 c-44 c-45 c-46 c-47 c-48 d-11 d-12 d-13 d-14 d-17 d-18 d-27 d-29 d-31 d-34 d-36 e-02 e-03 e-04 e-05 e-08 e-10 e-11 e-12 e-13 e-14 e-15 e-16 e-18 e-19 e-20 e-21 e-23 e-24 e-25".split(separator:" ").map(String.init))
@@ -214,18 +215,19 @@ struct JournalDecoration: Codable, Equatable {
         switch kind {
         case .kitVector:
             return kitAssetID?.range(of:"^[a-e]-[0-9]{2}(-ui)?$",options:.regularExpression) != nil &&
-                kitText == nil && kitColors == nil && (kitTint == nil || (canTintKit && kitTint?.valid == true))
+                kitText == nil && kitColors == nil && (kitStretchRule != true || kitAssetID == "c-42") &&
+                (kitTint == nil || (canTintKit && kitTint?.valid == true))
         case .kitComponent:
-            guard kitTint == nil else { return false }
+            guard kitTint == nil, kitStretchRule == nil else { return false }
             if kitAssetID == "e-09" { return kitText == nil && kitColors?.count == 3 && kitColors?.allSatisfy(\.valid) == true }
             if kitAssetID == "e-06" { return kitColors == nil && kitText != nil && (kitText?.count ?? 0) <= 60 }
             return false
-        default: return kitAssetID == nil && kitTint == nil && kitText == nil && kitColors == nil
+        default: return kitAssetID == nil && kitTint == nil && kitText == nil && kitColors == nil && kitStretchRule == nil
         }
     }
     var valid: Bool {
         [width,height,stroke,corner,spacing,bend].allSatisfy(\.isFinite) &&
-        (12...680).contains(width) && (12...680).contains(height) &&
+        ((isKitArtwork ? 0.5 : 12)...680).contains(width) && ((isKitArtwork ? 0.5 : 12)...680).contains(height) &&
         (0.5...12).contains(stroke) && (0...40).contains(corner) &&
         (0.5...3).contains(spacing) && (-1...1).contains(bend) &&
         color.valid && caption.count <= 60 && date.count <= 40 &&

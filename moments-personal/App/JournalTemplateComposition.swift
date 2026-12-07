@@ -46,24 +46,23 @@ enum JournalTemplateComposition {
                 if let id=element.assetId {
                     guard let asset=VectorKitBundle.asset(id), VectorKitBundle.isSupported(asset) else { throw VectorKitError.invalidCatalog }
                     var value=VectorKitBundle.decoration(asset)
-                    let scale=min(1,min(rect.width,rect.height)/12)
-                    guard scale>=0.25, rect.width/scale<=680.0001, rect.height/scale<=680.0001 else { throw VectorKitError.invalidTemplate }
-                    value.width=max(12,Double(rect.width/scale)); value.height=max(12,Double(rect.height/scale))
+                    value.width=Double(rect.width); value.height=Double(rect.height)
+                    if id == "c-42", element.rect.fit == "stretch-rule-only" { value.kitStretchRule=true }
                     guard VectorKitBundle.valid(value) else { throw VectorKitError.invalidTemplate }
                     layer=PersonalLayer(sticker:"",at:.center,kind:.decoration)
-                    layer.decoration=value;layer.scale=Double(scale)
+                    layer.decoration=value;layer.scale=1
                     layer.at=LayerPoint(x:rect.midX/340,y:rect.midY/340)
                 } else if let text=element.text {
                     var content=text
                     for (key,value) in variables { content=content.replacingOccurrences(of:"{{"+key+"}}",with:value) }
                     guard !content.contains("{{"), !content.isEmpty else { throw VectorKitError.invalidTemplate }
                     layer=PersonalLayer(sticker:"",at:.center,kind:.text)
-                    layer.content=content; layer.primaryNote=false; layer.fontSize=22
+                    layer.content=content; layer.primaryNote=false; layer.fontSize=20; layer.templateCompactText=true
                     layer.typeface=element.style=="mono" ? .mono : element.style=="serif" ? .serif : .system
                     layer.bold=element.style=="bold"; layer.italic=element.style=="italic"
                     layer.customInk=JournalRGB(r:25.0/255,g:25.0/255,b:25.0/255)
                     layer.alignment = .leading; layer.autoTextWidth=false
-                    let font=JournalTextMetrics.font(size:22,typeface:layer.typeface ?? .system,bold:layer.bold==true,italic:layer.italic==true)
+                    let font=JournalTextMetrics.font(size:20,typeface:layer.typeface ?? .system,bold:layer.bold==true,italic:layer.italic==true)
                     let longest=content.components(separatedBy:"\n").map { ($0 as NSString).size(withAttributes:[.font:font]).width }.max() ?? 36
                     layer.textWidth=Double(min(320,max(36,ceil(longest)+6)))
                     let base=layer.logicalSize()

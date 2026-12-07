@@ -1454,6 +1454,11 @@ final class PersonalStoreTests: XCTestCase {
                 XCTAssertTrue(p.page.items.contains { $0.decoration?.kitAssetID=="e-09" && $0.decoration?.kind == .kitComponent })
                 XCTAssertTrue(p.page.items.contains { $0.isText && $0.content?.contains("MOMENTS /")==true })
                 XCTAssertFalse(p.page.items.contains { $0.content?.contains("{{")==true })
+                XCTAssertTrue(p.page.items.filter { $0.isText && $0.id != existing.id }.allSatisfy { $0.templateCompactText == true })
+                if id == "compression", n == 12 {
+                    let rules=p.page.items.compactMap(\.decoration).filter { $0.kitAssetID=="c-42" }
+                    XCTAssertTrue(rules.contains { $0.height < 2 && $0.kitStretchRule == true && $0.valid })
+                }
             }
         }
         let request=JournalTemplateRequest(day:day,source:source,keys:Array(keys.prefix(3)),initialTemplate:"compression")
@@ -1466,7 +1471,7 @@ final class PersonalStoreTests: XCTestCase {
         try restored.restore(store.backup())
         XCTAssertEqual(restored.page(day),proposal.page)
         XCTAssertThrowsError(try store.applyVectorTemplate(proposal))
-        try store.undo()
+        try store.undoEdit()
         XCTAssertEqual(store.notebook,before)
     }
     func testV31FontOutlineAndFrameCodable() throws {
