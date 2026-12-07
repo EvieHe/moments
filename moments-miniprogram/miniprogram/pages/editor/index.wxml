@@ -1,7 +1,7 @@
 <view class="editor">
  <view class="header"><view class="title">{{title}}</view><view class="header-tools"><view class="small {{undoable?'':'dim'}}" bindtap="undo">↶</view><view class="small {{redoable?'':'dim'}}" bindtap="redo">↷</view><view class="small" bindtap="fitPage">适合</view><view class="small" bindtap="exportImage">导出</view></view></view>
  <canvas type="2d" id="paper" class="canvas" disable-scroll="true" bindtouchstart="start" catchtouchmove="move" bindtouchend="end" bindtouchcancel="cancel"/>
- <view class="status-row"><view class="status">{{status}}</view><view wx:if="{{sourceThumb && !lifting && !layoutPreview}}" class="source-shortcut" bindtap="sourceCorner"><image src="{{sourceThumb}}" mode="aspectFit"/><text>原图</text></view></view>
+ <view class="status-row"><view class="status">{{status || (modelLoading ? '正在准备主体识别…' : '')}}</view><view wx:if="{{sourceThumb && !lifting && !layoutPreview}}" class="source-shortcut" bindtap="sourceCorner"><image src="{{sourceThumb}}" mode="aspectFit"/><text>原图</text></view></view>
  <view wx:if="{{layoutPreview}}" class="preview-actions"><button bindtap="cancelLayout">取消</button><button bindtap="applyLayout">应用排版</button></view>
  <scroll-view wx:else scroll-x class="dock" enhanced show-scrollbar="{{false}}">
   <view class="tools">
@@ -21,7 +21,7 @@
    </block>
   </view>
  </scroll-view>
- <view wx:if="{{!layoutPreview}}" class="lab" bindtap="engineering">工程验证 {{engineering?'−':'+'}}</view>
+ 
 
  <view wx:if="{{tray}}" class="shade" bindtap="closeTray"><view class="tray" catchtap="noop"><view class="tray-title">贴纸收藏 <button size="mini" bindtap="batchCut" disabled="{{busy}}">从照片批量取贴</button></view><view wx:if="{{!stickers.length}}" class="empty">还没有收藏的贴纸</view><scroll-view scroll-y class="tray-scroll"><view class="grid"><view wx:for="{{stickers}}" wx:key="id" data-id="{{item.id}}" bindtap="useSticker"><image src="{{item.src}}" mode="aspectFit"/></view></view></scroll-view></view></view>
  <view wx:if="{{styles}}" class="shade" bindtap="closeStyles"><view class="tray" catchtap="noop"><view class="tray-title">样式</view>
