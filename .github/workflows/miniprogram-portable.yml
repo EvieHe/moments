@@ -27,5 +27,6 @@ jobs:
           node tests/creation.test.js
           node tests/editor-page.test.js
           node tests/product-v3.test.js
+          node tests/lift-v4.test.js
           node --check scripts/stage-model.cjs
           node -e 'for (const p of ["project.config.json","miniprogram/app.json"]) JSON.parse(require("fs").readFileSync(p,"utf8"))'
