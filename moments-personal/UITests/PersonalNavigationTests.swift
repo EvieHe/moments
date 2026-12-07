@@ -450,7 +450,9 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Place in center"].tap()
 
         let placed = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch
-        XCTAssertTrue(placed.waitForExistence(timeout: 5))
+        XCTAssertTrue(placed.waitForExistence(timeout: 5),app.debugDescription)
+        XCTAssertTrue(placed.isHittable,app.debugDescription)
+        captureScreenshot(app,name:"Collection-placement-visible-after-commit")
         placed.tap()
         tapEditorTool(app, "Rotate sticker")
         tapEditorTool(app, "Outline")
@@ -1118,13 +1120,19 @@ final class PersonalNavigationTests: XCTestCase {
         let extra = first.descendants(matching: .any)["inline-object-text"].firstMatch
         XCTAssertTrue(extra.waitForExistence(timeout: 5))
         extra.tap(); extra.typeText("Second note")
+        XCTAssertEqual(extra.value as? String,"Second note",first.debugDescription)
         first.buttons["Done editing text"].tap()
+        let edited=first.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Second note")).firstMatch
+        XCTAssertTrue(edited.waitForExistence(timeout:5),first.debugDescription)
         XCTAssertTrue(first.buttons["Undo edit"].waitForExistence(timeout: 5))
         first.buttons["Undo edit"].tap()
         XCTAssertFalse(first.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Second note")).firstMatch.exists)
         XCTAssertTrue(first.buttons["Redo edit"].isEnabled)
         first.buttons["Redo edit"].tap()
+        XCTAssertTrue(edited.waitForExistence(timeout:5),first.debugDescription)
+        captureScreenshot(first,name:"Independent-text-after-redo")
         first.buttons["journal-done"].tap()
+        XCTAssertTrue(first.staticTexts["Second note"].waitForExistence(timeout:5),first.debugDescription)
         first.terminate()
         let reopened = app(run: run)
         openLibrary(reopened, section: "Journals")
@@ -1133,7 +1141,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
         reopened.buttons["journal-done"].tap()
         XCTAssertTrue(reopened.staticTexts["First line of the day"].waitForExistence(timeout: 5))
-        XCTAssertTrue(reopened.staticTexts["Second note"].exists)
+        XCTAssertTrue(reopened.staticTexts["Second note"].waitForExistence(timeout:5),reopened.debugDescription)
+        captureScreenshot(reopened,name:"Independent-text-after-cold-reopen")
     }
 
     @MainActor

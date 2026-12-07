@@ -450,7 +450,7 @@ struct PersonalRoot: View {
             capture.onDrop = { image, original, key, day, point in
                 let frame = capture.frames[.paper(day)]
                 let logical = frame.map { PaperBoardGeometry.logicalDrop(point, canvas: $0, basisFrame: capture.frames[.paperBasis(day)]) } ?? point
-                saveDrop(image, original, key, day, logical, selectAfter: capture.lastDropWasContinuous)
+                saveDrop(image, original, key, day, logical, selectAfter: true)
             }
             capture.onLeave = { selection = nil; editing = false; store.endHistory() }
             capture.materialImage = { store.image($0) }
@@ -2951,13 +2951,15 @@ struct PersonalRoot: View {
         return TextField("Text", text: Binding(
             get: { inlineDraft },
             set: { value in
-                guard commitEditorProposal(day) else { return }
-                inlineDraft = value
-                guard let original = inlineText else { return }
+                // Ignore a delayed callback from a field that has been
+                // removed/replaced; keep the committed value authoritative.
+                guard inlineText?.id==layer.id,commitEditorProposal(day),
+                      let original=inlineText,original.id==layer.id else { return }
                 do {
-                    let next = original.reflowingText(value)
-                    try store.editIndependentText(next, day: day, index: inlineIndex)
-                    inlineText = next
+                    let next=original.reflowingText(value)
+                    try store.editIndependentText(next,day:day,index:inlineIndex)
+                    inlineText=next
+                    inlineDraft=value
                 } catch { show(error.localizedDescription) }
             }
         ), axis: .vertical)
@@ -3988,7 +3990,7 @@ struct PersonalRoot: View {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
                 Button("Place in center") {
                     capture.placeInCenter { held,destination,original in
-                        saveDrop(held.image,original,held.stickerKey,destination,.center)
+                        saveDrop(held.image,original,held.stickerKey,destination,.center,selectAfter:true)
                     }
                 }.font(.callout.weight(.semibold))
             } else {
@@ -5175,7 +5177,16 @@ struct PersonalRoot: View {
             store.cachePaperImage(art.image, key: receipt.layer.sticker)
         }
         pendingArt = nil
-        if select { selection = receipt.layer.id }
+        // Commit may complete after a target transition. Never select an
+        // object on a different page; on the actual target keep editing and
+        // reveal the newly durable layer instead of leaving it offscreen.
+        if capture.route == .paper(receipt.day) {
+            editing=true
+            if select {
+                selection=receipt.layer.id
+                editorSession.inspectorReveal=UUID()
+            }
+        }
         if !reduceMotion {
             let id = receipt.layer.id
             landingID = id

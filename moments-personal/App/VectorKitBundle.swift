@@ -32,12 +32,17 @@ enum VectorKitBundle {
             else if spec.family == .palette { value.kitColors=JournalDecoration.originalKitColors }
             else if spec.textKind == "number" { value.kitText="01" }
             else if spec.textKind == "date" { value.kitText=day.flatMap { KitComponentSpec.validDate($0) ? $0 : nil } ?? PersonalDay.today }
-            else if ["a-10","b-24","b-25","b-26","e-22"].contains(asset.id) { value.kitText="" }
-            else if asset.id == "a-08" { value.kitText="notes" }
-            else if asset.id == "a-34" { value.kitText="FOCUS" }
-            else { value.kitText=asset.name }
+            else { value.kitText=defaultComponentText(asset) }
         }
         return value
+    }
+
+    static func defaultComponentText(_ asset:VectorKitCatalog.Asset)->String {
+        if ["a-10","b-24","b-25","b-26","e-22"].contains(asset.id) { return "" }
+        if asset.id=="a-08" { return "notes" }
+        if asset.id=="a-33" { return "VIBE" }
+        if asset.id=="a-34" { return "FOCUS" }
+        return asset.name
     }
 
     private static func defaultData(id:String,spec:KitComponentSpec,day:String?) -> KitComponentData {
@@ -50,11 +55,11 @@ enum VectorKitBundle {
             return KitComponentData(strings:["startDate":key,"endDate":PersonalDay.key(end)])
         case .tracker: return KitComponentData(flags:Array(repeating:false,count:7))
         case .checklist: return KitComponentData(items:["Read","Move","Write"].map { KitChecklistItem(text:$0) })
-        case .count: return KitComponentData(strings:["unit":id=="b-12" ? "h" : id=="b-11" ? "min" : "meals"],scalar:0)
-        case .music: return KitComponentData(strings:["title":"Now playing","subtitle":"Artist"],scalar:0.32)
-        case .dictionary: return KitComponentData(strings:["title":"Moment","definition":"A little part of life worth keeping."])
-        case .renamePanel: return KitComponentData(strings:["title":"Rename Album","value":"My archive"])
-        case .retryPanel: return KitComponentData(strings:["title":"Something went wrong","message":"Try again"])
+        case .count: return KitComponentData(strings:["unit":id=="b-12" ? "h" : id=="b-11" ? "次" : "餐"],scalar:0)
+        case .music: return KitComponentData(strings:["title":"NOW PLAYING","subtitle":""],scalar:0)
+        case .dictionary: return KitComponentData(strings:["title":"Quiet","definition":"(adj.) a little space for myself."])
+        case .renamePanel: return KitComponentData(strings:["title":"Rename Album","value":"My little moments"])
+        case .retryPanel: return KitComponentData(strings:["title":"Something went wrong","message":"My little moments"])
         default: return KitComponentData()
         }
     }

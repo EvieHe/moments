@@ -16,7 +16,11 @@ struct VectorKitComponentArt: View {
                     Canvas { context,_ in
                         drawShape(context:context,spec:spec,transform:transform,unit:unit)
                     }
-                    componentText(spec:spec,unit:unit,box:box)
+                    if let typography=KitLabelTypography.source[id],let text=value.kitText,
+                       let asset=VectorKitBundle.asset(id) {
+                        KitNativeLabel(text:text,typography:typography,color:value.color,
+                            isOriginal:text==VectorKitBundle.defaultComponentText(asset),unit:unit,box:box)
+                    } else { componentText(spec:spec,unit:unit,box:box) }
                 }.frame(width:size.width,height:size.height)
                     .position(x:geo.size.width/2,y:geo.size.height/2)
             }
@@ -71,7 +75,7 @@ struct VectorKitComponentArt: View {
         case .dashed: paint(rect(18,18,264,84,26),stroke:spec.outline,width:3,dash:[8,7])
         case .doubleBox:
             paint(rect(17,19,266,82,14),stroke:spec.outline,width:3)
-            paint(rect(23,24,254,71,12),stroke:spec.outline)
+            paint(rect(23,24,254,71,12),stroke:spec.outline,width:2)
         case .rounded: paint(rect(15,12,270,96,18),fill:bg,stroke:spec.outline)
         case .seal:
             paint(ellipse(96,6,108,108),fill:bg)
@@ -157,33 +161,38 @@ struct VectorKitComponentArt: View {
         case .weekRange:
             let dates=value.kitData?.strings ?? [:]
             let start=dates["startDate"] ?? "",end=dates["endDate"] ?? ""
-            label("WEEK",x:150,y:29,w:230,h:30,font:28,unit:unit,box:box,color:value.color)
-            label(start+" — "+end,x:150,y:75,w:250,h:35,font:29,unit:unit,box:box,color:value.color)
+            let calendar=Calendar(identifier:.iso8601)
+            let week=PersonalDay.date(start).map { calendar.component(.weekOfYear,from:$0) } ?? 0
+            let from=Self.formattedDate(start,"MM.dd"),to=Self.formattedDate(end,"MM.dd")
+            let sameYear=start.prefix(4)==end.prefix(4)
+            let range=sameYear ? from+"–"+to : Self.formattedDate(start,"yyyy.MM.dd")+"–"+Self.formattedDate(end,"yyyy.MM.dd")
+            label("WEEK "+String(week),x:150,y:28,w:230,h:30,font:30,unit:unit,box:box,color:value.color,weight:.regular)
+            label(range,x:150,y:72,w:250,h:38,font:42,unit:unit,box:box,color:value.color,weight:.bold)
         case .count:
             let unitText=value.kitData?.strings["unit"] ?? ""
-            let title=value.kitAssetID=="b-12" ? "SLEEP" : value.kitAssetID=="b-11" ? "MOVE" : "FOOD"
-            label(title,x:150,y:28,w:230,h:30,font:30,unit:unit,box:box,color:value.color)
-            label((value.kitData?.displayScalar ?? "")+" "+unitText,x:150,y:70,w:250,h:48,font:48,unit:unit,box:box,color:value.color)
+            let title=value.kitAssetID=="b-12" ? "睡眠均值" : value.kitAssetID=="b-11" ? "本周运动" : "本周吃了"
+            label(title,x:150,y:29,w:230,h:30,font:26,unit:unit,box:box,color:value.color,weight:.regular)
+            label((value.kitData?.displayScalar ?? "")+" "+unitText,x:150,y:69,w:250,h:48,font:49,unit:unit,box:box,color:value.color,weight:value.kitAssetID=="b-12" ? .bold:.regular)
         case .tracker:
             ForEach(Array(["MON","TUE","WED","THU","FRI","SAT","SUN"].enumerated()),id:\.offset) { i,day in
-                label(day,x:CGFloat(24+42*i),y:34,w:40,h:16,font:14,unit:unit,box:box,color:value.color)
+                label(day,x:CGFloat(24+42*i),y:34,w:40,h:16,font:14,unit:unit,box:box,color:value.color,weight:.regular,design:.monospaced)
             }
         case .checklist:
             let items=value.kitData?.items ?? []
             ForEach(items.indices,id:\.self) { i in
-                label(items[i].text,x:166,y:CGFloat(30+31*i),w:213,h:24,font:25,unit:unit,box:box,color:value.color)
+                label(items[i].text,x:160,y:CGFloat(30+31*i),w:213,h:24,font:23,unit:unit,box:box,color:value.color,weight:.regular)
             }
         case .music:
             label(value.kitData?.strings["title"] ?? "",x:178,y:30,w:192,h:22,font:22,unit:unit,box:box,color:value.color)
-            label(value.kitData?.strings["subtitle"] ?? "",x:178,y:49,w:192,h:18,font:18,unit:unit,box:box,color:value.color)
+            label(value.kitData?.strings["subtitle"] ?? "",x:178,y:49,w:192,h:18,font:18,unit:unit,box:box,color:value.color,weight:.regular)
         case .dictionary:
-            label(value.kitData?.strings["title"] ?? "",x:150,y:31,w:260,h:35,font:39,unit:unit,box:box,color:value.color)
-            label(value.kitData?.strings["definition"] ?? "",x:150,y:74,w:260,h:35,font:20,unit:unit,box:box,color:value.color,lines:2)
+            label(value.kitData?.strings["title"] ?? "",x:150,y:31,w:260,h:44,font:42,unit:unit,box:box,color:value.color,weight:.bold,design:.serif)
+            label(value.kitData?.strings["definition"] ?? "",x:150,y:74,w:260,h:30,font:20,unit:unit,box:box,color:value.color,lines:2,weight:.regular)
         case .renamePanel,.retryPanel:
             label(value.kitData?.strings["title"] ?? "",x:150,y:32,w:242,h:31,font:26,unit:unit,box:box,color:value.color)
             label(value.kitData?.strings[spec.family == .renamePanel ? "value" : "message"] ?? "",x:150,y:64,w:220,h:20,font:18,unit:unit,box:box,color:value.color)
-            label("Cancel",x:82,y:97,w:124,h:21,font:17,unit:unit,box:box,color:value.color)
-            label(spec.family == .renamePanel ? "Save" : "Retry",x:217,y:97,w:124,h:21,font:17,unit:unit,box:box,color:value.color)
+            label("Cancel",x:82,y:97,w:124,h:21,font:17,unit:unit,box:box,color:value.color,weight:.regular)
+            label("Save",x:217,y:97,w:124,h:21,font:17,unit:unit,box:box,color:value.color,weight:.regular)
         case .calendar:
             let date=PersonalDay.date(text)
             let month=date?.formatted(.dateTime.month(.abbreviated).locale(PersonalDay.displayLocale)).uppercased() ?? ""
@@ -193,10 +202,10 @@ struct VectorKitComponentArt: View {
             label(number,x:150,y:70,w:105,h:49,font:49,unit:unit,box:box,color:value.color)
             label(weekday,x:150,y:102,w:100,h:16,font:13,unit:unit,box:box,color:value.color)
         case .dateTicket:
-            label("DATE",x:150,y:42,w:208,h:35,font:27,unit:unit,box:box,color:value.color)
-            label(text,x:150,y:84,w:230,h:26,font:24,unit:unit,box:box,color:value.color)
+            label("DATE",x:150,y:42,w:208,h:35,font:27,unit:unit,box:box,color:value.color,weight:.regular,design:.monospaced)
+            label(Self.formattedDate(text,"yyyy.MM.dd"),x:150,y:84,w:230,h:26,font:24,unit:unit,box:box,color:value.color,weight:.regular,design:.monospaced)
         case .dateLine:
-            label(text,x:box[0]+box[2]/2,y:box[1]+box[3]/2,w:box[2],h:box[3],font:30,unit:unit,box:box,color:value.color)
+            label(Self.formattedDate(text,"MMM dd / yyyy").uppercased(),x:box[0]+box[2]/2,y:box[1]+box[3]/2,w:box[2],h:box[3],font:30,unit:unit,box:box,color:value.color,weight:.regular,design:.monospaced)
         case .seal: label(text,x:150,y:60,w:86,h:75,font:62,unit:unit,box:box,color:value.color)
         case .tag: label(text,x:176,y:60,w:166,h:60,font:32,unit:unit,box:box,color:value.color)
         case .brackets: label(text,x:150,y:60,w:126,h:65,font:30,unit:unit,box:box,color:value.color)
@@ -205,8 +214,17 @@ struct VectorKitComponentArt: View {
         default: label(text,x:150,y:60,w:min(238,box[2]-12),h:min(68,box[3]-12),font:44,unit:unit,box:box,color:value.color)
         }
     }
-    private func label(_ text:String,x:CGFloat,y:CGFloat,w:CGFloat,h:CGFloat,font:CGFloat,unit:CGFloat,box:[Double],color:JournalRGB,italic:Bool=false,lines:Int=1)->some View {
-        let base=Font.system(size:font*unit,weight:.semibold)
+    private static func formattedDate(_ key:String,_ pattern:String)->String {
+        guard let date=PersonalDay.date(key) else { return "" }
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX")
+        formatter.calendar=PersonalDay.calendar
+        formatter.timeZone=PersonalDay.calendar.timeZone
+        formatter.dateFormat=pattern
+        return formatter.string(from:date)
+    }
+    private func label(_ text:String,x:CGFloat,y:CGFloat,w:CGFloat,h:CGFloat,font:CGFloat,unit:CGFloat,box:[Double],color:JournalRGB,italic:Bool=false,lines:Int=1,weight:Font.Weight = .semibold,design:Font.Design = .default)->some View {
+        let base=Font.system(size:font*unit,weight:weight,design:design)
         return Text(text).font(italic ? base.italic() : base).foregroundStyle(color.color)
             .lineLimit(lines).minimumScaleFactor(0.12)
             .frame(width:max(0,w*unit),height:max(0,h*unit))

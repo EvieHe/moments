@@ -929,6 +929,37 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.page(day).items.first?.content, "New text")
     }
 
+    func testNewSecondNoteUndoRedoColdReloadPreservesBothObjects() throws {
+        let root=directory()
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        try store.draft("First line of the day",day:day)
+        try store.finish(day)
+        let original=store.page(day)
+        XCTAssertEqual(original.items.count,1)
+        store.beginHistory();store.closeDraftGroup()
+        var note=PersonalLayer(sticker:"",at:.center,kind:.text)
+        note.primaryNote=false;note.content="";note.autoTextWidth=true
+        note.at=original.nextPosition(size:note.logicalSize(),topIfEmpty:true)
+        note.at.x=(30+note.logicalSize().width/2)/340
+        let expected="Second note"
+        for count in 1...expected.count {
+            note=note.reflowingText(String(expected.prefix(count)))
+            try store.editIndependentText(note,day:day,index:1)
+        }
+        try store.editIndependentText(note.reflowingText(expected),day:day,index:1)
+        store.closeDraftGroup()
+        let both=store.page(day)
+        XCTAssertEqual(both.items.map(\.content),["First line of the day","Second note"])
+        XCTAssertEqual(PersonalStore(root:root).page(day),both)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day),original)
+        try store.redoEdit()
+        XCTAssertEqual(store.page(day),both)
+        try store.finish(day);store.endHistory()
+        XCTAssertEqual(PersonalStore(root:root).page(day),both)
+    }
+
     func testTextMeasurementUsesGlyphsAndPreservesRotatedTopAnchor() throws {
         let narrow = JournalTextMetrics.height(text: String(repeating: "i", count: 80), width: 140,
                                                 size: 18, typeface: .system, bold: false)
@@ -1429,6 +1460,27 @@ final class PersonalStoreTests: XCTestCase {
         try store.remove(copy.id,day:day)
         XCTAssertEqual(store.page(day).items,[layer])
     }
+    func testSourceLabelInkBoundsAndEditedUnicodeFit() throws {
+        let catalog=try VectorKitBundle.catalog()
+        let assets=catalog.assets.filter { KitLabelTypography.source[$0.id] != nil }
+        XCTAssertEqual(assets.count,44)
+        for asset in assets {
+            let metrics=try XCTUnwrap(KitLabelTypography.source[asset.id])
+            XCTAssertTrue(VectorKitBundle.isNativeComponent(asset))
+            let original=VectorKitBundle.defaultComponentText(asset)
+            let color=KitComponentSpec.rgb(0x191919)
+            for (text,isOriginal) in [(original,true),("今天的 Moments / A little longer",false)] {
+                let line=metrics.line(text,color:color)
+                let fit=try XCTUnwrap(metrics.fitted(line,isOriginal:isOriginal),asset.id)
+                XCTAssertGreaterThan(fit.scale,0)
+                XCTAssertLessThanOrEqual(fit.bounds.width*fit.scale,(isOriginal ? metrics.width:metrics.editableWidth)+0.00001)
+                XCTAssertLessThanOrEqual(fit.bounds.height*fit.scale,metrics.height+0.00001)
+                let native=VectorKitBundle.decoration(asset)
+                XCTAssertTrue(VectorKitBundle.valid(native))
+            }
+        }
+    }
+
     func testNativeKitComponentFieldsAndRoundTrip() throws {
         let root=directory(), destination=directory()
         defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
