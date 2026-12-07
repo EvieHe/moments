@@ -2,11 +2,13 @@
  <view class="top"><view class="wordmark">Moments</view><view class="eyebrow">LOCAL JOURNAL</view></view>
  <view wx:if="{{error}}" class="notice">{{error}}</view>
  <block wx:if="{{tab==='journal'}}">
- <view class="month"><view class="month-title">{{year}}.{{month}}</view><view class="arrows"><view class="icon-button" data-step="-1" bindtap="changeMonth">‹</view><view class="icon-button" data-step="1" bindtap="changeMonth">›</view></view></view>
+ <view class="view-switch"><text class="{{view===\'calendar\'?\'chosen\':\'\'}}" data-view="calendar" bindtap="changeView">日历</text><text class="{{view===\'timeline\'?\'chosen\':\'\'}}" data-view="timeline" bindtap="changeView">时间轴</text></view>
+ <block wx:if="{{view===\'calendar\'}}"><view class="month"><view class="month-title">{{year}}.{{month}}</view><view class="arrows"><view class="icon-button" data-step="-1" bindtap="changeMonth">‹</view><view class="icon-button" data-step="1" bindtap="changeMonth">›</view></view></view>
  <view class="calendar">
  <view wx:for="{{weekdays}}" wx:key="*this" class="weekday">{{item}}</view>
  <view wx:for="{{days}}" wx:key="key" class="day {{item.current?'':'outside'}} {{item.today?'today':''}}" data-key="{{item.key}}" bindtap="openDay"><text>{{item.day}}</text><image wx:if="{{item.src}}" src="{{item.src}}" mode="aspectFit"/><view wx:elif="{{item.record}}" class="dot"/></view>
  </view>
+ </block><block wx:else><view wx:if="{{!timeline.length}}" class="empty">还没有生活记录</view><view class="timeline"><view wx:for="{{timeline}}" wx:key="key" class="moment" data-key="{{item.key}}" bindtap="openDay"><text class="moment-date">{{item.date}}</text><view class="moment-media"><image wx:for="{{item.media}}" wx:for-item="media" wx:key="id" src="{{media.src}}" mode="aspectFit"/></view><text wx:if="{{item.text}}" class="moment-text">{{item.text}}</text></view></view></block>
  <view class="section"><text class="section-title">手帐本</text><view class="icon-button" bindtap="showCreate">＋</view></view>
  <view class="book diary" bindtap="diary"><view><view class="book-name">日记</view><view class="meta">{{diaryCount}} 页</view></view><text class="book-arrow">↗</text></view>
  <view wx:for="{{books}}" wx:key="id" class="book" data-id="{{item.id}}" bindtap="openBook"><view><view class="book-name">{{item.name}}</view><view class="meta">{{item.count}} 页</view></view><view class="mini-media"><image wx:for="{{item.media}}" wx:for-item="media" wx:key="id" src="{{media.src}}" mode="aspectFit"/></view></view>
