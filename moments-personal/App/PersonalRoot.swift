@@ -299,6 +299,7 @@ struct PersonalRoot: View {
         .onChange(of:capture.route) { _,_ in presentPendingWork() }
         .onChange(of:detail?.id) { _,_ in closeLibraryMenu();presentPendingWork() }
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active,let restored=librarySweep.cancel() { librarySelection=restored }
             if phase == .background && privacyEnabled {
                 if capture.held != nil { capture.cancel() }
                 unlocked = false
@@ -965,7 +966,7 @@ struct PersonalRoot: View {
             ]
         }
         items += [
-            .init(id:"library-filter-all",title:group==nil ? "All stickers" : "All in collection",
+            .init(id:"library-filter-all",title:collectionID==nil ? "All stickers" : "All in collection",
                 icon:recentOnly ? "square.grid.2x2" : "checkmark") {
                 closeLibraryMenu();recentOnly=false;libraryAnchor=nil
             },
@@ -2130,7 +2131,7 @@ struct PersonalRoot: View {
         }
         .confirmationDialog("Delete collection?", isPresented: $collectionDeleteOpen) {
             Button("Delete", role: .destructive) {
-                if let id = collectionID { perform { try store.deleteCollection(id); collectionID = nil } }
+                if let id = collectionID,id != StickerLibraryScope.defaultID { perform { try store.deleteCollection(id); collectionID = StickerLibraryScope.defaultID; libraryAnchor=nil; selectingLibrary=false; librarySelection.removeAll() } }
             }
         } message: { Text("Your stickers and journals will stay.") }
     }
@@ -4368,7 +4369,7 @@ struct PersonalRoot: View {
 
     private var libraryImportEnabled:Bool {
         !selectingLibrary && !libraryMorphing && !recentOnly && libraryQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
-        batchTask == nil && capture.route == .home && detail == nil
+        batchTask == nil && !savingDrop && pendingDrop == nil && capture.route == .home && detail == nil && !capture.isTracking
     }
 
     private func libraryImportTile(interactive:Bool=true)->some View {

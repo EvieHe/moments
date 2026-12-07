@@ -21,3 +21,9 @@ All 聚合全部；Default 虚拟未分类（collectionID nil），不新增持�
 | SL04b | 原始同指取贴、跨日/跨本/收藏、返回源、托盘拖放、手帐列表密度 | N |
 | SL05 | Linux、native unit、双 SDK、全量 native UI、截图审查；真实 iPhone 多指及性能另记 D | N |
 不降低任何旧测试。涉及持久化、全局路由/共享手势最终 [ci:full]。保留每次实际 SHA、run、测试数、日志。未验证不宣称完成。
+
+## 实施 checkpoint（待验证）
+- `a2fb2b0` 共享批量 staging：library-only 原子写入，不产生 paper、layer、lastUsed 或历史；All 保留已归类重复素材，Default/指定分类显式移动。只搬入有引用的原图。
+- `5252d2f` 实现虚拟 Default、稳定排序、首格 +、共用批量 extraction、真实 UIScrollView sweep + segment hit、边缘滚动、pinch 撤销本次选择；保留 DensityMorph 焦点，导入 tile 纳入 projection 但不纳入选择。全局 + 点击显示 Write today / Stickers（新增一步，原今日入口仍可达）；既有 UI 回归仅适配显式入口。根据用户明确要求的纵扫，显式多选时从 tile 起手任意方向滑选，间隙起手原生滚动（替代草案的横向起手限制）；未选模式保留原生滚动/拖取。
+- 当前提交补齐分类管理弹窗与托盘共同选择、全选、第二指回滚；增加 5 条 native unit、4 条 XCUI 回归。全部新增断言未执行，P/I 不代表 PASS。真实相册多选、Vision 真实照片、边缘长列表、跨行连续手感仍需原生与真机验证；未假称覆盖。
+- 现有 workflow 只监听两个旧分支；仅在本分支添加自身 push filter，所有 jobs/测试门禁不变，不改主线。最终 [ci:full] 运行全部。新增英文文案待中文文案评审。

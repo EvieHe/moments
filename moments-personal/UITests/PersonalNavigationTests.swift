@@ -13,6 +13,140 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    private func tapWriteToday(_ app:XCUIApplication) {
+        app.buttons["write-today"].tap()
+        let action=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","create-journal","Write today")).firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout:5))
+        action.tap()
+    }
+
+    @MainActor
+    func testGlobalCreateStickersShowsDefaultAndEmptyCategoryImport() throws {
+        let id=UUID()
+        let app=app(run:UUID().uuidString,backup:try stickerBackup(collectionID:id))
+        app.buttons["write-today"].tap()
+        let action=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","create-stickers","Stickers")).firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout:5));action.tap()
+        let grid=app.scrollViews["sticker-library-grid"]
+        XCTAssertTrue(grid.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["library-import-photos"].isHittable)
+        let named=app.buttons["library-category-"+id.uuidString]
+        let material=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertTrue(material.exists)
+        app.buttons["library-category-default"].tap()
+        XCTAssertTrue(app.buttons["library-import-photos"].isHittable)
+        XCTAssertFalse(material.exists)
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        named.tap()
+        XCTAssertTrue(material.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["library-import-photos"].isHittable)
+        app.buttons["library-category-all"].tap()
+        XCTAssertTrue(material.exists)
+    }
+
+    @MainActor
+    func testStickerLibrarySweepAcrossRowAndColumnAndSelectAll() throws {
+        let app=app(run:UUID().uuidString,backup:try sweepStickerBackup(count:11))
+        openLibrary(app,section:"Stickers")
+        app.buttons["library-options"].tap()
+        app.buttons["Grid size"].tap();app.buttons["sticker-columns-4"].tap()
+        app.buttons["library-options"].tap();app.buttons["Select stickers"].tap()
+        let materials=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
+        XCTAssertTrue(materials.firstMatch.waitForExistence(timeout:5))
+        let visible=materials.allElementsBoundByIndex.filter { $0.isHittable }
+        let y=try XCTUnwrap(visible.map(\.frame.minY).min())
+        let row=visible.filter { abs($0.frame.minY-y)<3 }.sorted { $0.frame.minX<$1.frame.minX }
+        XCTAssertEqual(row.count,3,"The first grid slot is import, not a selectable asset")
+        let first=try XCTUnwrap(row.first),last=try XCTUnwrap(row.last)
+        let center=CGVector(dx:0.5,dy:0.5)
+        first.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:last.coordinate(withNormalizedOffset:center))
+        XCTAssertTrue(app.buttons["Remove selected (3)"].waitForExistence(timeout:5))
+        last.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:first.coordinate(withNormalizedOffset:center))
+        XCTAssertTrue(app.buttons["Remove selected (0)"].waitForExistence(timeout:5))
+        let column=visible.filter { abs($0.frame.midX-first.frame.midX)<3 }.sorted { $0.frame.minY<$1.frame.minY }
+        XCTAssertGreaterThanOrEqual(column.count,2)
+        first.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:column[1].coordinate(withNormalizedOffset:center))
+        XCTAssertTrue(app.buttons["Remove selected (2)"].waitForExistence(timeout:5))
+        app.buttons["sticker-select-all"].tap()
+        XCTAssertTrue(app.buttons["Remove selected (11)"].waitForExistence(timeout:5))
+        app.buttons["sticker-select-all"].tap()
+        XCTAssertTrue(app.buttons["Remove selected (0)"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["sticker-save"].exists)
+        first.tap()
+        XCTAssertTrue(app.buttons["Remove selected (1)"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testSelectedStickerPinchPreservesSelectionAndNextTapWorks() throws {
+        let app=app(run:UUID().uuidString,backup:try sweepStickerBackup(count:6))
+        openLibrary(app,section:"Stickers")
+        app.buttons["library-options"].tap();app.buttons["Select stickers"].tap()
+        let tiles=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout:5))
+        let selectedID=tiles.element(boundBy:0).identifier
+        let otherID=tiles.element(boundBy:1).identifier
+        app.buttons[selectedID].tap()
+        XCTAssertTrue(app.buttons["Remove selected (1)"].waitForExistence(timeout:5))
+        let width=app.buttons[otherID].frame.width
+        app.buttons[otherID].pinch(withScale:1.5,velocity:1.1)
+        let restored=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            app.buttons[otherID].exists && app.buttons[otherID].isHittable && app.buttons[otherID].frame.width>width*1.1
+        },object:app)
+        XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:7),.completed)
+        XCTAssertTrue(app.buttons["Remove selected (1)"].exists)
+        XCTAssertFalse(app.buttons["sticker-save"].exists)
+        app.buttons[otherID].tap()
+        XCTAssertTrue(app.buttons["Remove selected (2)"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testTrayAndCollectionManagementShareSelectAllWithoutJournalWritesUntilConfirmed() throws {
+        let app=app(run:UUID().uuidString,backup:try sweepStickerBackup(count:6))
+        openLibrary(app,section:"Stickers")
+        app.buttons["library-options"].tap();app.buttons["library-menu-new-collection"].tap()
+        let name=app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout:5));name.typeText("Sweep")
+        app.alerts.buttons["Save"].tap()
+        let add=app.buttons["collection-add"]
+        XCTAssertTrue(add.waitForExistence(timeout:5));add.tap()
+        let all=app.buttons["collection-select-all"]
+        XCTAssertTrue(all.waitForExistence(timeout:5));all.tap()
+        XCTAssertEqual(app.buttons["collection-add-confirm"].label,"Add (6)")
+        all.tap()
+        XCTAssertEqual(app.buttons["collection-add-confirm"].label,"Add (0)")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        tapWriteToday(app)
+        app.buttons["Choose from stickers"].tap()
+        app.buttons["library-options"].tap();app.buttons["Select stickers"].tap()
+        let trayAll=app.buttons["sticker-select-all"]
+        XCTAssertTrue(trayAll.waitForExistence(timeout:5));trayAll.tap()
+        XCTAssertTrue(app.buttons["Add selected (6)"].waitForExistence(timeout:5))
+        trayAll.tap()
+        XCTAssertTrue(app.buttons["Add selected (0)"].exists)
+        app.buttons["Cancel selection"].tap()
+        app.buttons["Cancel"].tap()
+        XCTAssertFalse(app.buttons["Placed sticker"].exists)
+    }
+
+    @MainActor
+    private func sweepStickerBackup(count:Int) throws -> Data {
+        var stickers:[String:Any]=[:],media:[String:String]=[:]
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        for i in 0..<count {
+            let image=UIGraphicsImageRenderer(size:CGSize(width:48,height:48),format:format).image { c in
+                UIColor(hue:CGFloat(i)/CGFloat(max(1,count)),saturation:0.7,brightness:0.8,alpha:1).setFill()
+                c.cgContext.fillEllipse(in:CGRect(x:4,y:4,width:40,height:40))
+            }
+            let bytes=try XCTUnwrap(image.pngData())
+            let key=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
+            stickers[key]=["id":key,"day":"2024-10-05","created":1000+i]
+            media[key]=bytes.base64EncodedString()
+        }
+        return try JSONSerialization.data(withJSONObject:["version":1,"notebook":["pages":[:],"drafts":[:],"theme":"Coffee","stickers":stickers],"media":media])
+    }
+
+    @MainActor
     private func tapEditorTool(_ app: XCUIApplication, _ label: String) {
         let button = app.buttons[label].firstMatch
         let dock = app.scrollViews["editor-scroll-dock"].firstMatch
@@ -323,7 +457,7 @@ final class PersonalNavigationTests: XCTestCase {
         let run = UUID().uuidString
         let first = app(run: run)
         XCTAssertTrue(first.buttons["write-today"].waitForExistence(timeout: 5))
-        first.buttons["write-today"].tap()
+        tapWriteToday(first)
         let field = first.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -368,7 +502,7 @@ final class PersonalNavigationTests: XCTestCase {
         let run = UUID().uuidString
         let first = app(run: run)
         XCTAssertTrue(first.buttons["write-today"].waitForExistence(timeout: 5))
-        first.buttons["write-today"].tap()
+        tapWriteToday(first)
         let field = first.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -399,7 +533,7 @@ final class PersonalNavigationTests: XCTestCase {
         openLibrary(app, section: "Stickers")
         XCTAssertTrue(app.staticTexts["No stickers yet"].exists)
         captureScreenshot(app, name: "Collection-empty")
-        app.buttons["write-today"].tap()
+        tapWriteToday(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         let field = app.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "Blank paper must still expose the editable first note")
@@ -429,7 +563,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(reopened.segmentedControls.buttons["Moss"].firstMatch.isSelected)
         captureScreenshot(reopened, name: "Settings-moss")
         reopened.navigationBars["Settings"].buttons["Done"].tap()
-        reopened.buttons["write-today"].tap()
+        tapWriteToday(reopened)
         XCTAssertTrue(reopened.buttons["Add photo"].isHittable)
         XCTAssertTrue(reopened.buttons["Take photo"].isHittable)
         XCTAssertTrue(reopened.buttons["Choose from stickers"].isHittable)
@@ -936,7 +1070,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["library-options"].tap()
         app.buttons["Recently used"].tap()
         XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout: 5))
-        app.buttons["write-today"].tap()
+        tapWriteToday(app)
         app.buttons["Choose from stickers"].tap()
         let category = app.buttons["tray-category-\(id.uuidString)"]
         XCTAssertTrue(category.waitForExistence(timeout: 5))
@@ -952,7 +1086,7 @@ final class PersonalNavigationTests: XCTestCase {
     func testEditorCollectionTapPlacesAndSelectsWithoutDateSelection() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
         XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 5))
-        app.buttons["write-today"].tap()
+        tapWriteToday(app)
         app.buttons["Choose from stickers"].tap()
         let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
@@ -979,7 +1113,7 @@ final class PersonalNavigationTests: XCTestCase {
     func testBlankSecondaryTextDoesNotCreateAStoredObject() {
         let run = UUID().uuidString
         let first = app(run: run)
-        first.buttons["write-today"].tap()
+        tapWriteToday(first)
         let field = first.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("Only note")
@@ -993,7 +1127,7 @@ final class PersonalNavigationTests: XCTestCase {
         first.buttons["journal-done"].tap()
         first.terminate()
         let reopened = app(run: run)
-        reopened.buttons["write-today"].tap()
+        tapWriteToday(reopened)
         XCTAssertTrue(reopened.descendants(matching: .any)["journal-text"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(reopened.descendants(matching: .any)["inline-object-text"].exists)
         reopened.buttons["journal-done"].tap()
@@ -1005,7 +1139,7 @@ final class PersonalNavigationTests: XCTestCase {
         let run = UUID().uuidString
         let first = app(run: run)
         XCTAssertTrue(first.buttons["write-today"].waitForExistence(timeout: 5))
-        first.buttons["write-today"].tap()
+        tapWriteToday(first)
         let field = first.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("First line of the day")
@@ -1040,7 +1174,7 @@ final class PersonalNavigationTests: XCTestCase {
         continueAfterFailure = false
         let run = UUID().uuidString
         let app = app(run: run)
-        app.buttons["write-today"].tap()
+        tapWriteToday(app)
         let primary = app.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(primary.waitForExistence(timeout: 5))
         primary.tap(); primary.typeText("First line")
@@ -1143,7 +1277,7 @@ final class PersonalNavigationTests: XCTestCase {
         continueAfterFailure = false
         let run = UUID().uuidString
         let app = app(run: run)
-        app.buttons["write-today"].tap()
+        tapWriteToday(app)
         let field = app.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         tapEditorTool(app, "Write text")
@@ -1172,7 +1306,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["journal-done"].tap()
         app.terminate()
         let reopened = self.app(run: run)
-        reopened.buttons["write-today"].tap()
+        tapWriteToday(reopened)
         tapEditorTool(reopened, "Paper finish")
         XCTAssertTrue(reopened.buttons["paper-Rough paper"].waitForExistence(timeout: 5))
         XCTAssertTrue(reopened.buttons["paper-Rough paper"].isSelected)

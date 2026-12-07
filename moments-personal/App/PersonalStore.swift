@@ -1717,7 +1717,11 @@ final class PersonalStore: ObservableObject {
         var inserted: [PersonalLayer] = []
         var collected: [String: PersonalSticker] = [:]
         do {
-            for key in Set(prepared.flatMap { [$0.key, $0.source] }) {
+            let requiredMedia=Set(prepared.flatMap { item -> [String] in
+                if libraryOnly && notebook.stickers[item.key] != nil { return [item.key] }
+                return [item.key,item.source]
+            })
+            for key in requiredMedia {
                 let target = mediaDirectory.appendingPathComponent(key)
                 if !FileManager.default.fileExists(atPath: target.path) {
                     try FileManager.default.moveItem(at: staging.appendingPathComponent(key), to: target)
