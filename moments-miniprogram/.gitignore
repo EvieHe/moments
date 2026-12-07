@@ -1,2 +1,4 @@
 .local-models/
 project.private.config.json
+
+miniprogram/modelpart[0-3]/
