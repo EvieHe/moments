@@ -8,46 +8,54 @@ from pathlib import Path
 SHARDS = 4
 UI_TARGET = "MomentsPersonalUITests"
 UNIT_TARGET = "MomentsPersonalTests"
-# Measured 47648752075 / 47651669468, rounded seconds (including failed cases).
-# Unknown/new cases receive conservative 60s weight.
+# Conservative recent passing durations from 47751418620 / 47755684640.
+# Unit lane reserves 110s. Unresolved cases retain conservative estimates.
+UNIT_LANE_WEIGHT = 110
 WEIGHTS = {
-    "testAddIndependentTextUndoRedoAndRestart": 180,
-    "testAutoLayoutPreviewCancelApplyAndUndo": 38,
-    "testBlankSecondaryTextDoesNotCreateAStoredObject": 30,
-    "testCalendarBannerReturnRestoresBrowsePosition": 28,
-    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 44,
-    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 51,
-    "testChinesePreviewUsesStableNavigationAndDirectSearch": 26,
-    "testCollectionSearchRenameAndReuseToday": 58,
-    "testCustomNotebookCreatePageBrowseAndReopen": 100,
-    "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 84,
-    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 31,
-    "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 46,
-    "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 119,
-    "testIterationColdLaunchWithPersistedLegacyPhotoJournal": 62,
-    "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing": 22,
-    "testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate": 73,
-    "testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone": 23,
-    "testNotebookFirstCoverIsCentered": 24,
-    "testPaperChoiceCommitsUndoAndRestart": 34,
-    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 61,
+    "testAddIndependentTextUndoRedoAndRestart": 92,
+    "testAutoLayoutPreviewCancelApplyAndUndo": 54,
+    "testBlankSecondaryTextDoesNotCreateAStoredObject": 104,
+    "testCalendarBannerReturnRestoresBrowsePosition": 32,
+    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 35,
+    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 185,
+    "testChinesePreviewUsesStableNavigationAndDirectSearch": 21,
+    "testCollectionSearchRenameAndReuseToday": 81,
+    "testCustomNotebookCreatePageBrowseAndReopen": 127,
+    "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 102,
+    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 37,
+    "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 32,
+    "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 219,
+    "testIterationColdLaunchWithPersistedLegacyPhotoJournal": 83,
+    "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing": 30,
+    "testJournalShareSocialCardTemplateAndBrandStayInPreview": 64,
+    "testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate": 43,
+    "testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone": 35,
+    "testNotebookFirstCoverIsCentered": 30,
+    "testPaperChoiceCommitsUndoAndRestart": 57,
+    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 73,
+    "testPhysicalBookPinchReflowsWithoutOpeningEditor": 25,
+    "testPhysicalPaperPinchOnPhotoChangesViewportNotObject": 28,
+    "testPhysicalStickerPinchDoesNotOpenOrSelectTile": 21,
     "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 92,
-    "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement": 36,
-    "testSearchResultReturnsToSameSearch": 21,
-    "testSourcePreviewHasUnifiedDockAndReturnsToSameJournal": 18,
-    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 64,
-    "testStickerGridCanResizeAndOpenSameSticker": 72,
-    "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 38,
-    "testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing": 50,
+    "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement": 18,
+    "testSearchResultReturnsToSameSearch": 28,
+    "testSelectedStickerFlatShareIsSeparateFromEditableGift": 27,
+    "testSourcePreviewHasUnifiedDockAndReturnsToSameJournal": 16,
+    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 83,
+    "testStickerGridCanResizeAndOpenSameSticker": 27,
+    "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 28,
+    "testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing": 24,
     "testStickerShareFormatsPreserveDefaultAndSourceAccess": 18,
-    "testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal": 29,
-    "testSwipeAcrossJournalCoversDoesNotEnterEditor": 42,
-    "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen": 30,
-    "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter": 24,
-    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 90,
-    "testUnfinishedWritingAppearsInJournalsAfterRestart": 48,
+    "testStickerShareStudioChangesOutlineAndSizeWithoutSwitchingFormat": 31,
+    "testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal": 25,
+    "testSwipeAcrossJournalCoversDoesNotEnterEditor": 28,
+    "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen": 48,
+    "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter": 22,
+    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 46,
+    "testUnfinishedWritingAppearsInJournalsAfterRestart": 39,
     "testV3PhotoShapeInspectorAndOnPaperCrop": 33,
-    "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 66,
+    "testWorkSendShowsSelectedStickerAndSourceOptInDefaultsOff": 17,
+    "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 54
 }
 # One real restart for iteration feedback; keep the original three-restart
 # stress test in full inventory and strict affected analysis.
@@ -70,11 +78,13 @@ def discover(directory, target):
         raise SystemExit(f"{target} discovery empty or duplicate")
     return sorted(tests)
 
-def partition(tests, count=SHARDS):
+def partition(tests, count=SHARDS, unit_lane=False):
     if len(tests) < count:
         raise SystemExit("Fewer UI tests than shards")
     shards = [[] for _ in range(count)]
     loads = [0] * count
+    if unit_lane:
+        loads[0] = UNIT_LANE_WEIGHT
     for test in sorted(tests, key=lambda t: (-WEIGHTS.get(t.rsplit("/", 1)[-1], 60), t)):
         index = min(range(count), key=lambda i: (loads[i], i))
         shards[index].append(test)
@@ -106,9 +116,14 @@ def verify(expected, log, target):
 def main():
     command = sys.argv[1]
     if command == "plan":
-        shards, loads = partition(discover(sys.argv[2], UI_TARGET))
+        shards, loads = partition(discover(sys.argv[2], UI_TARGET), unit_lane=True)
         Path(sys.argv[3]).write_text(json.dumps(shards, indent=2) + "\n", encoding="utf-8")
-        print(f"Complete UI plan: {sum(map(len, shards))} tests, shard sizes {list(map(len, shards))}, estimated seconds {loads}")
+        print(f"Complete UI plan: {sum(map(len, shards))} tests, shard sizes {list(map(len, shards))}, estimated seconds including unit lane 0 {loads}")
+    elif command == "full-suites":
+        shards = read_plan(sys.argv[2])
+        if len(shards) != SHARDS:
+            raise SystemExit("Full gate requires complete four-lane plan")
+        print("suites=" + json.dumps(["ui-0-unit"] + [f"ui-{i}" for i in range(1, SHARDS)], separators=(",", ":")))
     elif command == "plan-checkpoint":
         inventory = discover(sys.argv[2], UI_TARGET)
         mode, extra = sys.argv[4:6]

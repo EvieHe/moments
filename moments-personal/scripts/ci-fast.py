@@ -102,6 +102,7 @@ def main():
     started = time.monotonic()
     self_check()
     run(["python3", P+"scripts/ci-native-scope.py", "--self-check"])
+    run(["python3", P+"scripts/ci-failure-report.py", "--self-check"])
     run(["python3", P+"scripts/verify-copy.py"])
     paths, full = changes()
     selected = selection(paths,full)
@@ -132,6 +133,8 @@ def main():
             def ids(name):
                 return [t for group in json.loads(Path(tmp+"/"+name+".json").read_text()) for t in group]
             full_ids, iteration_ids, checkpoint_ids = ids("ui"), ids("iteration"), ids("checkpoint")
+            suites = run(["python3",planner,"full-suites",tmp+"/ui.json"], stdout=subprocess.PIPE).stdout.decode().strip()
+            assert json.loads(suites.split("=",1)[1]) == ["ui-0-unit","ui-1","ui-2","ui-3"]
             assert len(full_ids) == len(set(full_ids))
             assert len(iteration_ids) == 1 and len(checkpoint_ids) == 2
             assert set(iteration_ids) < set(checkpoint_ids) < set(full_ids)

@@ -13,8 +13,12 @@ RUNS=("$INPUTS"/Products/*.xctestrun)
 FLAGS=()
 case "$MOMENTS_CI_SUITE" in
   unit) FLAGS+=("-only-testing:MomentsPersonalTests") ;;
-  ui-0|ui-1|ui-2|ui-3)
+  ui-0-unit|ui-0|ui-1|ui-2|ui-3)
     INDEX="${MOMENTS_CI_SUITE#ui-}"
+    INDEX="${INDEX%-unit}"
+    if [[ "$MOMENTS_CI_SUITE" == ui-0-unit ]]; then
+      FLAGS+=("-only-testing:MomentsPersonalTests")
+    fi
     python3 scripts/ci-ui-shards.py list "$INPUTS/ui-shards.json" "$INDEX" > "$INPUTS/assigned.txt"
     while IFS= read -r test_id; do FLAGS+=("-only-testing:$test_id"); done < "$INPUTS/assigned.txt"
     [[ ${#FLAGS[@]} -gt 0 ]]
@@ -33,4 +37,7 @@ if [[ "$MOMENTS_CI_SUITE" == unit ]]; then
   python3 scripts/ci-ui-shards.py verify-unit "$INPUTS/unit-tests.json" "$LOG"
 else
   python3 scripts/ci-ui-shards.py verify "$INPUTS/ui-shards.json" "$INDEX" "$LOG"
+  if [[ "$MOMENTS_CI_SUITE" == ui-0-unit ]]; then
+    python3 scripts/ci-ui-shards.py verify-unit "$INPUTS/unit-tests.json" "$LOG"
+  fi
 fi
