@@ -732,7 +732,7 @@ final class PersonalStore: ObservableObject {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
                 let decoded = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
-                if decoded.books != nil { try Self.validateNotebook(decoded) }
+                if decoded.books != nil || (Array(decoded.pages.values)+Array((decoded.deletedPages ?? [:]).values)).contains(where: { $0.items.contains { $0.decoration?.isKitVector == true } }) { try Self.validateNotebook(decoded) }
                 notebook = hydrateLegacyPhotoGeometry(decoded)
             }
             openingError = nil
@@ -1213,7 +1213,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func addDecoration(_ value: JournalDecoration, day: String) throws -> PersonalLayer {
-        guard value.valid else { throw PersonalStorageError.invalid }
+        guard VectorKitBundle.valid(value) else { throw PersonalStorageError.invalid }
         var object = PersonalLayer(sticker:"",at:.center,kind:.decoration)
         object.decoration = value
         try write {
@@ -1358,6 +1358,9 @@ final class PersonalStore: ObservableObject {
     }
 
     func update(_ layer: PersonalLayer, day: String) throws {
+        if layer.isDecoration {
+            guard let value=layer.decoration, VectorKitBundle.valid(value) else { throw PersonalStorageError.invalid }
+        }
         try write {
             var page = Self.openPage(day, in: $0)
             guard let index = page.items.firstIndex(where: { $0.id == layer.id }) else { return }
@@ -1840,7 +1843,7 @@ final class PersonalStore: ObservableObject {
                       item.edgeWidth.map({ $0.isFinite && (1...6).contains($0) }) ?? true,
                       item.outlineGap.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
                       item.fontPostScriptName.map({ !$0.isEmpty && $0.count <= 256 }) ?? true,
-                      item.isDecoration ? (item.decoration?.valid == true && item.sticker.isEmpty && item.sourcePhoto == nil) : item.decoration == nil,
+                      item.isDecoration ? (item.decoration.map(VectorKitBundle.valid) == true && item.sticker.isEmpty && item.sourcePhoto == nil) : item.decoration == nil,
                       item.crop?.valid ?? true,
                       item.photoAspect.map({ $0.isFinite && $0 > 0 }) ?? true,
                       item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,

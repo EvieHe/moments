@@ -7,9 +7,13 @@ final class VectorKitPlannerTests: XCTestCase {
         // Synthetic regular slots only: tests pure planning, NOT reference artwork.
         var variants: [String: Any] = [:]
         for count in 1...12 {
-            let slots: [[String: Any]] = (0..<count).map { i in
-                ["x":0.05+Double(i%3)*0.31, "y":0.10+Double(i/3)*0.20,
-                 "w":0.28, "h":0.17, "fit":"contain", "rotation":Double(i%3-1)*4]
+            var slots: [[String: Any]] = []
+            for i in 0..<count {
+                let x = 0.05 + Double(i % 3) * 0.31
+                let y = 0.10 + Double(i / 3) * 0.20
+                let rotation = Double(i % 3 - 1) * 4
+                let slot: [String: Any] = ["x":x,"y":y,"w":0.28,"h":0.17,"fit":"contain","rotation":rotation]
+                slots.append(slot)
             }
             variants[String(count)] = ["slots":slots, "elements":[]]
         }

@@ -294,7 +294,11 @@ struct EditorV3Inspector: View {
                     chip("B",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
                 }.buttonStyle(.plain)
             case .color:
-                if layer.isDecoration {
+                if layer.decoration?.isKitVector == true {
+                    if layer.decoration?.canTintKit == true {
+                        swatches(selected:layer.decoration?.kitTint,allowNone:true) { value,color in value.decoration?.kitTint=color }
+                    }
+                } else if layer.isDecoration {
                     swatches(selected:layer.decoration?.color) { value,color in if let color { value.decoration?.color=color } }
                 } else {
                 swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor)) { value,color in value.customInk=color }
@@ -434,7 +438,7 @@ struct EditorV3Inspector: View {
                         TextField("Date",text:Binding(get:{decor.date},set:{ v in set { $0.decoration?.date=String(v.prefix(40)) } }))
                             .textFieldStyle(.roundedBorder)
                     }
-                    if decor.kind != .curve && decor.kind != .stamp {
+                    if decor.kind != .curve && decor.kind != .stamp && !decor.isKitVector {
                         HStack {
                             chip("Outline",selected:!decor.filled) { set { $0.decoration?.filled=false } }
                             chip("Filled",selected:decor.filled) { set { $0.decoration?.filled=true } }
@@ -456,9 +460,13 @@ struct EditorV3Inspector: View {
                 }
             case .decorSize:
                 if let decor=layer.decoration {
-                    knob("Width",value:decor.width,range:12...680,step:1) { $0.decoration?.width=$1 }
-                    knob("Height",value:decor.height,range:12...680,step:1) { $0.decoration?.height=$1 }
-                    chip("Equal sides",selected:abs(decor.width-decor.height)<1) { set { $0.decoration?.height=decor.width } }
+                    if decor.isKitVector {
+                        knob("Scale",value:layer.displayScale,range:0.25...2.5,step:0.05) { $0.scale=$1 }
+                    } else {
+                        knob("Width",value:decor.width,range:12...680,step:1) { $0.decoration?.width=$1 }
+                        knob("Height",value:decor.height,range:12...680,step:1) { $0.decoration?.height=$1 }
+                        chip("Equal sides",selected:abs(decor.width-decor.height)<1) { set { $0.decoration?.height=decor.width } }
+                    }
                 }
             case .paper, .layers, .decorLibrary: EmptyView()
             }

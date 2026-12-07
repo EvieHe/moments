@@ -362,6 +362,7 @@ struct JournalDecorationShape: Shape {
         case .rectangle:
             return RoundedRectangle(cornerRadius:min(box.width/2,box.height/2,value.corner*box.width/max(1,value.width))).path(in:box)
         case .ellipse, .stamp: return Ellipse().path(in:box)
+        case .kitVector: return Path(box)
         case .curve:
             var path=Path()
             path.move(to:CGPoint(x:box.minX,y:box.midY))
@@ -386,6 +387,17 @@ struct JournalDecorationArt: View {
     let value: JournalDecoration
     let unit: CGFloat
     var body: some View {
+        if value.isKitVector {
+            if let id=value.kitAssetID, let asset=VectorKitBundle.asset(id) {
+                if let tint=value.kitTint {
+                    Image(asset.xcodeAssetName).renderingMode(.template).resizable().scaledToFit().foregroundStyle(tint.color)
+                } else {
+                    Image(asset.xcodeAssetName).renderingMode(.original).resizable().scaledToFit()
+                }
+            } else {
+                Image(systemName:"exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+        } else {
         GeometryReader { geo in
             let stroke = max(0.1,value.stroke*unit)
             let shape = JournalDecorationShape(value:value)
@@ -407,6 +419,7 @@ struct JournalDecorationArt: View {
                 }
             }.frame(width:geo.size.width,height:geo.size.height)
         }
+        }
     }
 }
 struct JournalObjectHitShape: Shape {
@@ -414,7 +427,7 @@ struct JournalObjectHitShape: Shape {
     let chosen: Bool
     func path(in rect:CGRect) -> Path {
         guard !chosen, let value=layer.decoration, layer.isDecoration,
-              !value.filled, value.kind != .stamp else { return Path(rect) }
+              !value.filled, value.kind != .stamp, !value.isKitVector else { return Path(rect) }
         let outline=JournalDecorationShape(value:value).path(in:rect)
         return Path(outline.cgPath.copy(strokingWithWidth:18,lineCap:.round,lineJoin:.round,miterLimit:2))
     }

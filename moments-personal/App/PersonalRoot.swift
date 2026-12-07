@@ -3203,7 +3203,7 @@ struct PersonalRoot: View {
         let initial: CGFloat = max(1, hypot(value.startLocation.x - anchor.x, value.startLocation.y - anchor.y))
         let current: CGFloat = hypot(value.location.x - anchor.x, value.location.y - anchor.y)
         let original = widthOriginal ?? layer
-        if layer.isDecoration, var decor = original.decoration {
+        if layer.isDecoration, var decor = original.decoration, !decor.isKitVector {
             let angle: Double = original.angle * Double.pi / 180
             let tx = Double(value.translation.width)
             let ty = Double(value.translation.height)
@@ -3291,21 +3291,12 @@ struct PersonalRoot: View {
                 if let section = editorSession.editorInspector {
                     if section == .decorLibrary {
                         EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
-                            ScrollView(.horizontal) {
-                                HStack(spacing:8) {
-                                    ForEach(JournalDecorationKind.allCases,id:\.self) { kind in
-                                        let value=JournalDecoration.preset(kind,date:PageRef.isCustom(day) ? PersonalDay.today : day)
-                                        Button {
-                                            perform { let object=try store.addDecoration(value,day:day); selection=object.id; editorSession.editorInspector=nil; revealPaperEnd=UUID() }
-                                        } label: {
-                                            VStack(spacing:4) {
-                                                JournalDecorationArt(value:value,unit:0.38).frame(width:44,height:38)
-                                                Text(MomentL10n.text(kind.rawValue)).font(.caption2)
-                                            }.frame(width:58).frame(minHeight:44)
-                                        }.buttonStyle(.plain).accessibilityIdentifier("decor-add-"+kind.rawValue)
-                                    }
+                            VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value in
+                                perform {
+                                    let object=try store.addDecoration(value,day:day)
+                                    selection=object.id; editorSession.editorInspector=nil; revealPaperEnd=UUID()
                                 }
-                            }.scrollIndicators(.hidden)
+                            }
                         }
                     } else if section == .paper {
                         EditorV3Panel(title: "Paper", surface: surface, close: { editorSession.editorInspector = nil }) {
@@ -3374,8 +3365,12 @@ struct PersonalRoot: View {
                                     }
                                 } else if layer.isDecoration {
                                     editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
-                                    editorSectionButton(.color,icon:"paintpalette",label:"Color",day:day)
-                                    editorSectionButton(.decorStroke,icon:"lineweight",label:"Stroke",day:day)
+                                    if layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true {
+                                        editorSectionButton(.color,icon:"paintpalette",label:"Color",day:day)
+                                    }
+                                    if layer.decoration?.isKitVector != true {
+                                        editorSectionButton(.decorStroke,icon:"lineweight",label:"Stroke",day:day)
+                                    }
                                     editorSectionButton(.decorSize,icon:"arrow.up.left.and.arrow.down.right",label:"Size",day:day)
                                 } else if layer.isSticker {
                                     editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)

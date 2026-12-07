@@ -1400,6 +1400,35 @@ final class PersonalStoreTests: XCTestCase {
         try restored.restoreRemovedLayer(copy,day:day,index:0)
         XCTAssertEqual(restored.page(day).items.first,copy)
     }
+    func testVectorKitLayerIdentityTintAndBackup() throws {
+        let root=directory(), destination=directory()
+        defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root), day=PersonalDay.today
+        let asset=try XCTUnwrap(VectorKitBundle.asset("a-06"))
+        var layer=try store.addDecoration(VectorKitBundle.decoration(asset),day:day)
+        XCTAssertTrue(layer.isDecoration)
+        XCTAssertFalse(layer.hasMedia)
+        XCTAssertEqual(layer.decoration?.kitAssetID,"a-06")
+        XCTAssertNil(store.representativeLayer(day))
+        layer.scale=1.5; layer.angle=24
+        layer.decoration?.kitTint=JournalRGB(r:0.2,g:0.4,b:0.6)
+        try store.update(layer,day:day)
+        XCTAssertEqual(PersonalStore(root:root).page(day).items,[layer])
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day).items,[layer])
+        XCTAssertTrue(PersonalStore.referencedKeys(store.notebook).isEmpty)
+        var invalid=layer
+        invalid.decoration?.kitAssetID="a-99"
+        invalid.decoration?.kitTint=nil
+        XCTAssertThrowsError(try store.update(invalid,day:day))
+        XCTAssertEqual(store.page(day).items,[layer])
+        let copy=try store.duplicateLayer(layer,day:day)
+        XCTAssertNotEqual(copy.id,layer.id)
+        XCTAssertEqual(copy.decoration,layer.decoration)
+        try store.remove(copy.id,day:day)
+        XCTAssertEqual(store.page(day).items,[layer])
+    }
     func testV31FontOutlineAndFrameCodable() throws {
         var object=PersonalLayer(sticker:"",at:.center,kind:.text)
         object.fontPostScriptName="PingFangSC-Regular"; object.content="时光 Aa"
