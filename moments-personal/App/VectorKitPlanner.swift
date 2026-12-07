@@ -1,0 +1,172 @@
+import Foundation
+
+/// Resource contract for the frozen V1 kit. Pure value types: no store writes,
+/// media duplication or editor-specific UI. The existing page store is the
+/// eventual consumer; these proposals are not persisted pages.
+enum VectorKitError: Error, Equatable {
+    case invalidCatalog, invalidTemplate, invalidSticker, overlappingSlots
+}
+
+struct VectorKitCatalog: Decodable {
+    struct Asset: Decodable {
+        let id, name, category, kind, svg, xcodeAssetName, colorMode: String
+        let aspectRatio: Double
+        let editableFields: [String]
+        let transparent: Bool
+    }
+    let schemaVersion: Int
+    let assets: [Asset]
+
+    static func decode(_ data: Data) throws -> Self {
+        let catalog = try JSONDecoder().decode(Self.self, from: data)
+        let allowedCategories = ["editorial", "food-weekly", "shared", "photo-layout"]
+        let allowedKinds = ["vector", "component", "text-style", "layout"]
+        guard catalog.schemaVersion == 1, catalog.assets.count == 187,
+              Set(catalog.assets.map(\.id)).count == catalog.assets.count,
+              Set(catalog.assets.map(\.xcodeAssetName)).count == catalog.assets.count,
+              catalog.assets.allSatisfy({ asset in
+                  asset.id.range(of: "^[a-e]-[0-9]{2}$", options: .regularExpression) != nil &&
+                  allowedCategories.contains(asset.category) && allowedKinds.contains(asset.kind) &&
+                  asset.aspectRatio.isFinite && asset.aspectRatio > 0 && asset.transparent &&
+                  asset.svg == "vectors/" + asset.id + ".svg" &&
+                  asset.xcodeAssetName == "moments-decoration-" + asset.id
+              })
+        else { throw VectorKitError.invalidCatalog }
+        return catalog
+    }
+}
+
+struct VectorKitTemplate: Decodable {
+    struct Paper: Decodable {
+        let width, height: Double
+        let background, units: String
+    }
+    struct Slot: Decodable {
+        let x, y, w, h, rotation: Double
+        let fit: String
+
+        var valid: Bool {
+            [x,y,w,h,rotation].allSatisfy(\.isFinite) &&
+            x >= 0 && y >= 0 && w > 0 && h > 0 &&
+            x + w <= 1.000001 && y + h <= 1.000001 &&
+            abs(rotation) <= 360 && ["contain", "stretch-rule-only"].contains(fit)
+        }
+
+        func frame(in size: CGSize) -> CGRect {
+            CGRect(x: CGFloat(x)*size.width, y: CGFloat(y)*size.height,
+                   width: CGFloat(w)*size.width, height: CGFloat(h)*size.height)
+        }
+    }
+    struct Element: Decodable {
+        let kind, text, style, assetId, editableText, background: String?
+        let rect: Slot
+        let rotation: Double?
+    }
+    struct Variant: Decodable {
+        let slots: [Slot]
+        let elements: [Element]
+    }
+
+    let schemaVersion: Int
+    let id, name: String
+    let canvas: Paper
+    let maxStickersPerPage: Int
+    let variants: [String: Variant]
+
+    static func decode(_ data: Data, assetIDs: Set<String>) throws -> Self {
+        let t = try JSONDecoder().decode(Self.self, from: data)
+        let caps = ["compression":12, "objects":16, "food-notes":12]
+        guard t.schemaVersion == 1, caps[t.id] == t.maxStickersPerPage,
+              t.canvas.units == "normalized", t.canvas.width == 900, t.canvas.height == 1200,
+              t.variants.count == t.maxStickersPerPage else { throw VectorKitError.invalidTemplate }
+        for count in 1...t.maxStickersPerPage {
+            guard let v = t.variants[String(count)], v.slots.count == count,
+                  v.slots.allSatisfy({ $0.valid && $0.fit == "contain" && abs($0.rotation) <= 6 }),
+                  v.elements.allSatisfy({ e in
+                      guard e.rect.valid, e.rotation?.isFinite ?? true else { return false }
+                      if let id = e.assetId { return assetIDs.contains(id) && e.text == nil }
+                      return e.kind == "text" && e.text != nil && e.rect.fit == "contain"
+                  }) else { throw VectorKitError.invalidTemplate }
+        }
+        return t
+    }
+}
+
+enum VectorKitPlanner {
+    struct Sticker {
+        let mediaID: String
+        /// Visible alpha extent after non-destructive trimming; caller keeps
+        /// original asset and maps the trim back to source coordinates.
+        let visibleSize: CGSize
+    }
+    struct Placement {
+        let mediaID: String
+        let selectionIndex: Int
+        let center: CGPoint
+        let size: CGSize
+        let rotation: Double
+        let collisionFrame: CGRect
+    }
+    struct Page {
+        let number: Int
+        let canvasSize: CGSize
+        let stickers: [Placement]
+        let elements: [VectorKitTemplate.Element]
+    }
+
+    static func plan(_ selection: [Sticker], template: VectorKitTemplate,
+                     logicalWidth: CGFloat = 340, edgeAllowance: CGFloat = 2) throws -> [Page] {
+        guard logicalWidth.isFinite, logicalWidth > 0,
+              edgeAllowance.isFinite, edgeAllowance >= 0,
+              selection.allSatisfy({
+                  !$0.mediaID.isEmpty && $0.visibleSize.width.isFinite && $0.visibleSize.height.isFinite &&
+                  $0.visibleSize.width > 0 && $0.visibleSize.height > 0
+              }) else { throw VectorKitError.invalidSticker }
+        guard !selection.isEmpty else { return [] }
+        let canvas = CGSize(width: logicalWidth, height: logicalWidth * CGFloat(template.canvas.height / template.canvas.width))
+        var pages: [Page] = []
+        let capacity = template.maxStickersPerPage
+        guard capacity > 0 else { throw VectorKitError.invalidTemplate }
+        for start in stride(from: 0, to: selection.count, by: capacity) {
+            let end = min(selection.count, start + capacity)
+            guard let v = template.variants[String(end-start)], v.slots.count == end-start else {
+                throw VectorKitError.invalidTemplate
+            }
+            var placements: [Placement] = []
+            for (offset, slot) in v.slots.enumerated() {
+                let sticker = selection[start+offset]
+                let frame = slot.frame(in: canvas)
+                let inner = frame.insetBy(dx: edgeAllowance, dy: edgeAllowance)
+                guard inner.width > 0, inner.height > 0 else { throw VectorKitError.invalidTemplate }
+                let radians = slot.rotation * .pi / 180
+                let c = CGFloat(abs(cos(radians))), s = CGFloat(abs(sin(radians)))
+                // Normalize first to avoid overflow on unusually large source dimensions.
+                let major = max(sticker.visibleSize.width, sticker.visibleSize.height)
+                let w = sticker.visibleSize.width / major, h = sticker.visibleSize.height / major
+                let rotatedW = c*w + s*h, rotatedH = s*w + c*h
+                let scale = min(inner.width/rotatedW, inner.height/rotatedH)
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                let size = CGSize(width: w*scale, height: h*scale)
+                let bounds = CGRect(x: center.x-rotatedW*scale/2-edgeAllowance,
+                                    y: center.y-rotatedH*scale/2-edgeAllowance,
+                                    width: rotatedW*scale+2*edgeAllowance,
+                                    height: rotatedH*scale+2*edgeAllowance)
+                placements.append(Placement(mediaID: sticker.mediaID, selectionIndex: start+offset,
+                                            center: center, size: size, rotation: slot.rotation,
+                                            collisionFrame: bounds))
+            }
+            // Do not silently crop or discard a real sticker. Return a typed
+            // conflict until the contour-aware local repair is integrated.
+            for i in placements.indices {
+                for j in 0..<i {
+                    let overlap = placements[i].collisionFrame.intersection(placements[j].collisionFrame)
+                    if !overlap.isNull && overlap.width > 0.01 && overlap.height > 0.01 {
+                        throw VectorKitError.overlappingSlots
+                    }
+                }
+            }
+            pages.append(Page(number: pages.count+1, canvasSize: canvas, stickers: placements, elements: v.elements))
+        }
+        return pages
+    }
+}

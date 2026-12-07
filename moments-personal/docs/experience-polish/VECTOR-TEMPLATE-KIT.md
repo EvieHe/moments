@@ -21,3 +21,6 @@
 | VK07 | 双SDK、全部 native unit、相关 UI 及最终 full；精确SHA、run、日志、截图 | N |
 | VK08 | 真机高倍率/双指手感/实际照片/分享与视觉审查，商用许可闭环 | N |
 不将资源静态校验等同于原生验收，不降低原有台账标准。
+
+## 首次源代码 checkpoint
+新增 VectorKitCatalog/VectorKitTemplate 严格 schema 解码及 VectorKitPlanner（顺序分页、等比 contain、旋转边界、边缘安全余量、冲突显式拒绝）；新增合成布局 XCTest，尚未在 native CI 执行。真实 40 variants 测试、已知交叠局部修复、原始资源入库、渲染、图层和 UI 尚未实施。冲突拒绝是开发保护，不是最终可用体验。仅为本分支增加 workflow push filter，无门禁削减。VK04 P（纯代码部分），VK07 N。

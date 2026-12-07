@@ -534,3 +534,7 @@ User confirmed all earlier issues and expanded held navigation/no accidental gri
 
 ### fc5f069 repair feedback
 Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS loopback and unrelated-key rejection; date swipe and UI-1 shard green. UI-3 10/11: reuse sticker fails before placed layer appears after explicit Place in center. Candidate treats explicit center as logical command: fresh visible paper preferred, geometry unavailable falls back to logical .center via same durable save; physical taps/drag remain strict. Added missing-frame exactly-once regression. UI-2 pending when inspected; no full pass claim. Focus checkpoint before next full; no test waived.
+
+
+### VK01–VK08 矢量素材与模板专项
+[设计及验收](VECTOR-TEMPLATE-KIT.md)；独立 feat/vector-template-kit-v1 基线 949a0ae3。资源包静态检查通过，SL 分支未合入；V1 schema 与纯规划器、合成 fixture 单测已提交待执行，不是 UI 或正式素材入库。现有编辑器/数据/日历未更改。全量交付门禁保持，所有 VK 行开放。
