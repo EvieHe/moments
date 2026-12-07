@@ -2,3 +2,5 @@ page{background:#f1efea;color:#302c28}.editor{padding:22rpx 24rpx calc(24rpx + e
 .preview-actions{display:flex;align-items:center;gap:18rpx;min-height:112rpx;background:#faf9f6;border-radius:22rpx;padding:0 18rpx}.preview-actions button{flex:1;font-size:26rpx;background:#ebe6dd;color:#51463c}.preview-actions button:last-child{background:#39332d;color:#fff}.header-tools .small{min-width:58rpx;font-size:23rpx}
 
 .status-row{display:flex;align-items:center;min-height:54rpx}.status-row .status{flex:1;min-width:0}.source-shortcut{display:flex;align-items:center;gap:6rpx;font-size:20rpx;color:#776c61;min-height:48rpx;padding:0 10rpx}.source-shortcut image{width:44rpx;height:44rpx;border:2rpx solid #fff}
+
+.style-row{display:flex;flex-wrap:wrap;gap:12rpx;align-items:center;margin:20rpx 0}.style-row button{margin:0;background:#ebe6dd;color:#51463c}.swatch{width:54rpx;height:54rpx;border-radius:50%;border:1px solid #c8bfb4}.text-input{width:100%;min-height:160rpx;padding:18rpx 0;max-height:480rpx;font-size:30rpx}.tray-title{display:flex;align-items:center;justify-content:space-between}.tray-title button{margin:0;font-size:23rpx}.lab{display:none}
