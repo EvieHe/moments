@@ -10,7 +10,7 @@ enum VectorKitBundle {
         asset.kind == "vector" || asset.kind == "text-style"
     }
     static func isNativeComponent(_ asset: VectorKitCatalog.Asset) -> Bool {
-        asset.kind == "component" && ["e-06","e-09"].contains(asset.id)
+        asset.kind == "component" && KitComponentSpec.specs[asset.id]?.fields == asset.editableFields
     }
     static func isSupported(_ asset: VectorKitCatalog.Asset) -> Bool { isVectorArtwork(asset) || isNativeComponent(asset) }
     static func valid(_ value: JournalDecoration) -> Bool {
@@ -19,14 +19,23 @@ enum VectorKitBundle {
         guard let id = value.kitAssetID, let asset = asset(id) else { return false }
         return value.isKitVector ? isVectorArtwork(asset) : isNativeComponent(asset)
     }
-    static func decoration(_ asset: VectorKitCatalog.Asset) -> JournalDecoration {
+    static func decoration(_ asset: VectorKitCatalog.Asset, day: String? = nil) -> JournalDecoration {
         let ratio = asset.aspectRatio
         let w = max(12,min(148,148*ratio))
         let h = max(12,min(148,148/ratio))
         var value = JournalDecoration(kind:isNativeComponent(asset) ? .kitComponent : .kitVector,width:w,height:h)
         value.kitAssetID = asset.id
-        if asset.id == "e-09" { value.kitColors=JournalDecoration.originalKitColors }
-        if asset.id == "e-06" { value.kitText="My Daily"; value.color=JournalRGB(r:25.0/255,g:25.0/255,b:25.0/255) }
+        if let spec=value.kitComponentSpec {
+            value.color=spec.foreground
+            if spec.colorEditable { value.kitBackground=spec.background }
+            if spec.family == .palette { value.kitColors=JournalDecoration.originalKitColors }
+            else if spec.textKind == "number" { value.kitText="01" }
+            else if spec.textKind == "date" { value.kitText=day.flatMap { KitComponentSpec.validDate($0) ? $0 : nil } ?? PersonalDay.today }
+            else if ["a-10","b-24","b-25","b-26","e-22"].contains(asset.id) { value.kitText="" }
+            else if asset.id == "a-08" { value.kitText="notes" }
+            else if asset.id == "a-34" { value.kitText="FOCUS" }
+            else { value.kitText=asset.name }
+        }
         return value
     }
 

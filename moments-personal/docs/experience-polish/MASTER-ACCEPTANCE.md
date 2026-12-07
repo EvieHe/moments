@@ -550,3 +550,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - VK04 actual Swift CLI planner: 2,205 cases / 20,188 placements, no planner geometry/order loss; detected 336 old editor scale-floor conflicts. Added per-instance template-only base edge to preserve exact geometry and unchanged global scale range, expanded tests. Native/full/visual pending.
 
 - VK04 portable verification rerun, exact planner blob 61b42b8: 2,205 cases / 20,188 positions / zero failures / 336 exact small-base fixes, reproducible harness in vector-kit-validation. Source 4a1b6d8 full CI 47855590983 pending; prior f348a43 iPhoneOS compile and fast green only. No native/visual/full PASS.
+
+- VK02 continuation child branch: 57/69 native component IDs (165/187 editor-supported); exact source geometry reconstructed, native editable label/date/number/palette and applicable independent color fields. Added per-ID native field/backup validation and UI label edit test; visual typography and native CI pending. 12 multi-field components and photo layouts remain open. Existing full gate branch unchanged.

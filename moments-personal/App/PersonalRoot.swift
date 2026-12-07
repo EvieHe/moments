@@ -3392,7 +3392,7 @@ struct PersonalRoot: View {
                                     }
                                 } else if layer.isDecoration {
                                     editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
-                                    if layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true {
+                                    if layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
                                         editorSectionButton(.color,icon:"paintpalette",label:"Color",day:day)
                                     }
                                     if layer.decoration?.isKitArtwork != true {

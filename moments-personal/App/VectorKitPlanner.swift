@@ -11,6 +11,7 @@ struct VectorKitCatalog: Decodable {
     struct Asset: Decodable {
         let id, name, category, kind, svg, xcodeAssetName, colorMode: String
         let aspectRatio: Double
+        let viewBox: [Double]?
         let editableFields: [String]
         let transparent: Bool
     }
@@ -28,6 +29,7 @@ struct VectorKitCatalog: Decodable {
                   asset.id.range(of: "^[a-e]-[0-9]{2}(-ui)?$", options: .regularExpression) != nil &&
                   allowedCategories.contains(asset.category) && allowedKinds.contains(asset.kind) &&
                   asset.aspectRatio.isFinite && asset.aspectRatio > 0 && asset.transparent &&
+                  (asset.viewBox.map { box in box.count == 4 && box.allSatisfy(\.isFinite) && box[2]>0 && box[3]>0 } ?? true) &&
                   asset.svg == "vectors/" + asset.id + ".svg" &&
                   asset.xcodeAssetName == "moments-decoration-" + asset.id
               })

@@ -583,6 +583,26 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testVectorKitNativeLabelEditingAndUndo() throws {
+        let app=app(run:UUID().uuidString)
+        app.buttons["write-today"].tap()
+        tapEditorTool(app,"Decor")
+        app.buttons["vector-category-editorial"].tap()
+        app.buttons["vector-kind-component"].tap()
+        let label=app.buttons["vector-add-a-02"]
+        XCTAssertTrue(label.waitForExistence(timeout:5));label.tap()
+        tapEditorTool(app,"Style")
+        let field=app.textFields["kit-component-text"]
+        XCTAssertTrue(field.waitForExistence(timeout:5))
+        field.tap()
+        field.typeText(String(repeating:XCUIKeyboardKey.delete.rawValue,count:7)+"My day")
+        XCTAssertEqual(field.value as? String,"My day")
+        captureScreenshot(app,name:"VectorKit-native-label-editing")
+        app.buttons["Close Style"].tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+    }
+
+    @MainActor
     func testVectorKitDecorFromExistingInspector() throws {
         let app=app(run:UUID().uuidString)
         app.buttons["write-today"].tap()

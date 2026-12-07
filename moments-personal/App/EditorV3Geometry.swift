@@ -187,6 +187,85 @@ enum JournalDecorationKind: String, Codable, CaseIterable {
     case kitVector = "Kit vector", kitComponent = "Kit component"
     static var nativePresets: [Self] { allCases.filter { $0 != .kitVector && $0 != .kitComponent } }
 }
+/// Native component family, default appearance, and exact editable field contract.
+struct KitComponentSpec {
+    enum Family { case box, pill, ellipse, smallEllipse, brackets, tag, bubble, cloud, flag, ribbon, dashed, doubleBox, rounded, seal, dateTicket, calendar, dateLine, palette }
+    let family: Family
+    let foreground: JournalRGB
+    let background: JournalRGB?
+    let outline: JournalRGB?
+    let colorEditable: Bool
+    let textKind: String?
+    var fields: [String] {
+        if family == .palette { return ["colors"] }
+        if colorEditable { return ["text","foreground","background"] }
+        return textKind.map { [$0] } ?? []
+    }
+    static func rgb(_ hex: UInt32) -> JournalRGB {
+        JournalRGB(r:Double((hex >> 16)&255)/255,g:Double((hex >> 8)&255)/255,b:Double(hex&255)/255)
+    }
+    static let specs: [String:Self] = {
+        var result:[String:Self]=[:]
+        func add(_ ids:String,_ family:Family,_ fg:UInt32,_ bg:UInt32?,_ stroke:UInt32?,_ edit:Bool=false,_ text:String?="text") {
+            let spec=Self(family:family,foreground:rgb(fg),background:bg.map(rgb),outline:stroke.map(rgb),colorEditable:edit,textKind:text)
+            for id in ids.split(separator:" ") { result[String(id)]=spec }
+        }
+        let ink:UInt32=0x191919, white:UInt32=0xffffff, brown:UInt32=0x73533e
+        add("a-02",.box,white,ink,white,true)
+        add("a-05",.ellipse,ink,nil,ink,true)
+        add("a-08",.brackets,ink,nil,ink)
+        add("a-09",.pill,white,ink,nil,true)
+        add("a-10",.tag,ink,nil,ink)
+        add("a-12 c-24",.seal,white,ink,white,false,"number")
+        add("a-13 a-35 c-10 c-11 c-16 d-19 d-20 d-30 d-32",.pill,ink,0xeee9e8,nil,true)
+        add("a-14",.bubble,white,ink,white,true)
+        add("a-15",.cloud,ink,white,ink,true)
+        add("a-16",.bubble,ink,white,ink,true)
+        add("a-31",.dateTicket,ink,white,ink,false,"date")
+        add("a-33",.ellipse,ink,white,ink,true)
+        add("a-34",.flag,white,ink,nil)
+        add("b-02",.box,brown,0xf2e7d6,brown)
+        add("b-03",.ellipse,brown,nil,brown)
+        add("b-04",.cloud,brown,0xf6df9e,brown,true)
+        add("b-06 b-07",.calendar,brown,0xfbf7ed,0xc2b6a4,false,"date")
+        add("b-13",.cloud,brown,0xfbf7ed,brown,true)
+        add("b-14",.ellipse,brown,nil,brown,true)
+        add("b-15",.bubble,brown,0xfbf7ed,brown,true)
+        add("b-16",.box,brown,0xdce0ca,brown,true)
+        add("b-17",.ribbon,brown,0xf5eddb,brown,true)
+        add("b-18",.pill,brown,0xefe1c9,nil,true)
+        add("b-19 b-23",.pill,brown,0xf3d183,nil,true)
+        add("b-20",.pill,brown,0xefbaa7,nil,true)
+        add("b-21",.pill,brown,0xf1dfca,nil,true)
+        add("b-22",.pill,brown,0xd4dcc3,nil,true)
+        add("b-24",.dashed,brown,nil,brown)
+        add("b-25",.cloud,0x87956e,nil,0x87956e)
+        add("b-26",.doubleBox,brown,nil,brown)
+        add("c-12 d-15",.box,ink,white,ink,true)
+        add("c-40-ui c-41-ui c-42-ui c-43-ui c-44-ui c-45-ui",.pill,ink,0xefebe7,nil)
+        add("d-21 d-22 d-23",.pill,ink,0xded1db,nil,true)
+        add("d-28 e-09",.palette,ink,nil,nil,false,nil)
+        add("e-06",.smallEllipse,ink,nil,ink)
+        add("e-17",.dateLine,ink,nil,nil,false,"date")
+        add("e-22",.rounded,0x333333,0xf7f2ed,0x333333)
+        return result
+    }()
+    static func validDate(_ key:String) -> Bool {
+        let parts=key.split(separator:"-").compactMap { Int($0) }
+        guard parts.count==3, (1...9999).contains(parts[0]) else { return false }
+        let calendar=Calendar(identifier:.gregorian)
+        guard let date=calendar.date(from:DateComponents(year:parts[0],month:parts[1],day:parts[2],hour:12)) else { return false }
+        let c=calendar.dateComponents([.year,.month,.day],from:date)
+        return c.year==parts[0] && c.month==parts[1] && c.day==parts[2] && key==String(format:"%04d-%02d-%02d",parts[0],parts[1],parts[2])
+    }
+    func validText(_ text:String?) -> Bool {
+        guard let text else { return false }
+        if textKind == "date" { return Self.validDate(text) }
+        if textKind == "number" { return !text.isEmpty && text.utf8.count<=4 && text.utf8.allSatisfy { (48...57).contains($0) } }
+        return text.count<=60
+    }
+}
+
 struct JournalDecoration: Codable, Equatable {
     var kind: JournalDecorationKind
     var width: Double = 120
@@ -204,10 +283,13 @@ struct JournalDecoration: Codable, Equatable {
     var kitAssetID: String?
     var kitTint: JournalRGB?
     var kitText: String?
+    var kitBackground: JournalRGB?
     var kitColors: [JournalRGB]?
     var kitStretchRule: Bool?
     var isKitVector: Bool { kind == .kitVector }
     var isKitArtwork: Bool { kind == .kitVector || kind == .kitComponent }
+    var kitComponentSpec: KitComponentSpec? { kind == .kitComponent ? kitAssetID.flatMap { KitComponentSpec.specs[$0] } : nil }
+    var isKitComponentFixedColor: Bool { if let spec=kitComponentSpec { return !spec.colorEditable && spec.family != .palette }; return false }
     static let tintableKitIDs: Set<String> = Set("a-01 a-03 a-04 a-06 a-07 a-11 a-17 a-18 a-19 a-21 a-22 a-23 a-24 a-25 a-26 a-27 a-28 a-29 a-30 a-36 b-27 b-28 b-29 b-31 b-32 b-33 b-34 b-35 c-01 c-02 c-03 c-04 c-05 c-06 c-07 c-08 c-09 c-13 c-14 c-15 c-17 c-18 c-25 c-26 c-27 c-28 c-29 c-30 c-31 c-32 c-33 c-34 c-35 c-36 c-38 c-39 c-40 c-41 c-42 c-43 c-44 c-45 c-46 c-47 c-48 d-11 d-12 d-13 d-14 d-17 d-18 d-27 d-29 d-31 d-34 d-36 e-02 e-03 e-04 e-05 e-08 e-10 e-11 e-12 e-13 e-14 e-15 e-16 e-18 e-19 e-20 e-21 e-23 e-24 e-25".split(separator:" ").map(String.init))
     var canTintKit: Bool { isKitVector && (kitAssetID.map { Self.tintableKitIDs.contains($0) } ?? false) }
     static let originalKitColors = [JournalRGB(r:88.0/255,g:67.0/255,b:54.0/255), JournalRGB(r:165.0/255,g:139.0/255,b:124.0/255), JournalRGB(r:222.0/255,g:208.0/255,b:200.0/255)]
@@ -215,14 +297,16 @@ struct JournalDecoration: Codable, Equatable {
         switch kind {
         case .kitVector:
             return kitAssetID?.range(of:"^[a-e]-[0-9]{2}(-ui)?$",options:.regularExpression) != nil &&
-                kitText == nil && kitColors == nil && (kitStretchRule != true || kitAssetID == "c-42") &&
+                kitText == nil && kitBackground == nil && kitColors == nil && (kitStretchRule != true || kitAssetID == "c-42") &&
                 (kitTint == nil || (canTintKit && kitTint?.valid == true))
         case .kitComponent:
-            guard kitTint == nil, kitStretchRule == nil else { return false }
-            if kitAssetID == "e-09" { return kitText == nil && kitColors?.count == 3 && kitColors?.allSatisfy(\.valid) == true }
-            if kitAssetID == "e-06" { return kitColors == nil && kitText != nil && (kitText?.count ?? 0) <= 60 }
-            return false
-        default: return kitAssetID == nil && kitTint == nil && kitText == nil && kitColors == nil && kitStretchRule == nil
+            guard kitTint == nil, kitStretchRule == nil, let spec=kitComponentSpec else { return false }
+            if spec.family == .palette {
+                return kitText == nil && kitBackground == nil && kitColors?.count == 3 && kitColors?.allSatisfy(\.valid) == true
+            }
+            return kitColors == nil && spec.validText(kitText) &&
+                (spec.colorEditable ? (kitBackground?.valid ?? true) : kitBackground == nil)
+        default: return kitAssetID == nil && kitTint == nil && kitText == nil && kitBackground == nil && kitColors == nil && kitStretchRule == nil
         }
     }
     var valid: Bool {

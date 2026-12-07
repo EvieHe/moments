@@ -294,7 +294,7 @@ struct EditorV3Inspector: View {
                     chip("B",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
                 }.buttonStyle(.plain)
             case .color:
-                if let decor=layer.decoration, decor.kitAssetID == "e-09", let colors=decor.kitColors {
+                if let decor=layer.decoration, decor.kitComponentSpec?.family == .palette, let colors=decor.kitColors {
                     HStack {
                         ForEach(colors.indices,id:\.self) { index in
                             Button { subtab=index } label: {
@@ -310,6 +310,18 @@ struct EditorV3Inspector: View {
                             value.decoration?.kitColors=palette
                         }
                     }
+                } else if let decor=layer.decoration, decor.kitComponentSpec?.colorEditable == true {
+                    HStack {
+                        chip("Foreground",selected:subtab != 1) { subtab=0 }
+                        chip("Background",selected:subtab == 1) { subtab=1 }
+                    }
+                    if subtab == 1 {
+                        swatches(selected:decor.kitBackground,allowNone:true) { value,color in value.decoration?.kitBackground=color }
+                    } else {
+                        swatches(selected:decor.color) { value,color in if let color { value.decoration?.color=color } }
+                    }
+                } else if layer.decoration?.isKitComponentFixedColor == true {
+                    EmptyView()
                 } else if layer.decoration?.isKitVector == true {
                     if layer.decoration?.canTintKit == true {
                         swatches(selected:layer.decoration?.kitTint,allowNone:true) { value,color in value.decoration?.kitTint=color }
@@ -444,9 +456,21 @@ struct EditorV3Inspector: View {
                 }
             case .decorStyle:
                 if let decor=layer.decoration {
-                    if decor.kitAssetID == "e-06" {
-                        TextField("Text",text:Binding(get:{decor.kitText ?? ""},set:{ v in set { $0.decoration?.kitText=String(v.prefix(60)) } }))
-                            .textFieldStyle(.roundedBorder)
+                    if let spec=decor.kitComponentSpec {
+                        if spec.textKind == "date" {
+                            DatePicker("Date",selection:Binding(get:{PersonalDay.date(decor.kitText ?? "") ?? .now},set:{ date in
+                                set { $0.decoration?.kitText=PersonalDay.key(date) }
+                            }),displayedComponents:.date)
+                            .accessibilityIdentifier("kit-component-date")
+                        } else if spec.textKind == "number" {
+                            Stepper(value:Binding(get:{Int(decor.kitText ?? "") ?? 0},set:{ n in
+                                set { $0.decoration?.kitText=String(format:"%02d",n) }
+                            }),in:0...9999) { Text(decor.kitText ?? "00") }
+                            .accessibilityIdentifier("kit-component-number")
+                        } else if spec.textKind == "text" {
+                            TextField("Text",text:Binding(get:{decor.kitText ?? ""},set:{ v in set { $0.decoration?.kitText=String(v.prefix(60)) } }))
+                                .textFieldStyle(.roundedBorder).accessibilityIdentifier("kit-component-text")
+                        }
                     } else if decor.kind == .rectangle {
                         knob("Corners",value:decor.corner,range:0...40,step:1) { $0.decoration?.corner=$1 }
                     } else if decor.kind == .curve {

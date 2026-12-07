@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The original Decor inspector remains the sole entry point. Static artwork
-/// is separate from components, which must not be sold as editable yet.
+/// Existing Decor inspector; native editable components are exposed only when
+/// every field in the original component contract is supported.
 struct VectorKitLibrary: View {
     let day: String
     let ink: Color
@@ -66,8 +66,8 @@ struct VectorKitLibrary: View {
                     ScrollView(.horizontal) {
                         LazyHGrid(rows:[GridItem(.fixed(54)),GridItem(.fixed(54))],spacing:10) {
                             ForEach(assets,id:\.id) { asset in
-                                Button { add(VectorKitBundle.decoration(asset)) } label: {
-                                    JournalDecorationArt(value:VectorKitBundle.decoration(asset),unit:0.4).padding(6)
+                                Button { add(VectorKitBundle.decoration(asset,day:day)) } label: {
+                                    JournalDecorationArt(value:VectorKitBundle.decoration(asset,day:day),unit:0.4).padding(6)
                                         .frame(width:78,height:48)
                                         .contentShape(Rectangle())
                                 }.buttonStyle(.plain)

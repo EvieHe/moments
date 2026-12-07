@@ -1429,6 +1429,49 @@ final class PersonalStoreTests: XCTestCase {
         try store.remove(copy.id,day:day)
         XCTAssertEqual(store.page(day).items,[layer])
     }
+    func testNativeKitComponentFieldsAndRoundTrip() throws {
+        let root=directory(), destination=directory()
+        defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root), day=PersonalDay.today
+        let catalog=try VectorKitBundle.catalog()
+        let native=catalog.assets.filter(VectorKitBundle.isNativeComponent)
+        XCTAssertEqual(native.count,57)
+        XCTAssertEqual(Set(native.map(\.id)),Set(KitComponentSpec.specs.keys))
+        for asset in native {
+            let original=VectorKitBundle.decoration(asset,day:day)
+            let spec=try XCTUnwrap(original.kitComponentSpec)
+            XCTAssertEqual(spec.fields,asset.editableFields)
+            XCTAssertTrue(VectorKitBundle.valid(original),asset.id)
+            var layer=try store.addDecoration(original,day:day)
+            if spec.family == .palette {
+                layer.decoration?.kitColors=[KitComponentSpec.rgb(0xff0000),KitComponentSpec.rgb(0x00ff00),KitComponentSpec.rgb(0x0000ff)]
+            } else if spec.textKind == "date" {
+                layer.decoration?.kitText="2024-02-29"
+            } else if spec.textKind == "number" {
+                layer.decoration?.kitText="123"
+            } else { layer.decoration?.kitText="今天的 Moments" }
+            if spec.colorEditable {
+                layer.decoration?.color=KitComponentSpec.rgb(0x24372a)
+                layer.decoration?.kitBackground=KitComponentSpec.rgb(0xf4e8d9)
+            }
+            try store.update(layer,day:day)
+            XCTAssertEqual(store.page(day).items.last,layer,asset.id)
+        }
+        let source=store.page(day)
+        XCTAssertEqual(source.items.count,57)
+        XCTAssertEqual(PersonalStore(root:root).page(day),source)
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),source)
+        for id in ["a-12","a-31","e-09"] {
+            var invalid=try XCTUnwrap(source.items.first { $0.decoration?.kitAssetID==id })
+            if id=="a-12" { invalid.decoration?.kitText="abc" }
+            if id=="a-31" { invalid.decoration?.kitText="2026-02-29" }
+            if id=="e-09" { invalid.decoration?.kitColors=[] }
+            XCTAssertThrowsError(try store.update(invalid,day:day))
+        }
+        XCTAssertEqual(store.page(day),source)
+    }
     func testVectorTemplatePreviewApplyUndoAndStaleGuard() throws {
         let root=directory(), destination=directory()
         defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
