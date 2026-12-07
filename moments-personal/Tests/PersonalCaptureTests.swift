@@ -260,6 +260,39 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(drops, [key])
     }
 
+    func testHeldNavigationAndLibraryReleaseDoNotCreatePaperLayer() async throws {
+        let capture=try setup()
+        var actions:[CaptureTargetAction]=[],collected=0,drops=0
+        capture.onNavigateTarget={actions.append($0)}
+        capture.onCollect={_,_,_,_ in collected+=1}
+        capture.onDrop={_,_,_,_,_ in drops+=1}
+        liftToPaper(capture)
+        capture.touch(.changed,at:CGPoint(x:112,y:42))
+        capture.frames[.targetAction(.library)]=CGRect(x:220,y:510,width:90,height:44)
+        capture.touch(.changed,at:CGPoint(x:250,y:530))
+        try await Task.sleep(for:.milliseconds(1150))
+        XCTAssertEqual(actions,[.library]);XCTAssertNotNil(capture.held)
+        capture.frames[.targetsViewport]=CGRect(x:0,y:100,width:330,height:400)
+        capture.frames[.libraryDrop]=CGRect(x:0,y:100,width:330,height:400)
+        capture.touch(.changed,at:CGPoint(x:150,y:300))
+        capture.touch(.ended,at:CGPoint(x:150,y:300))
+        XCTAssertEqual(collected,1);XCTAssertEqual(drops,0)
+        XCTAssertEqual(capture.route,.home);XCTAssertNil(capture.held)
+    }
+
+    func testStationaryReleaseAfterLibraryNavigationDoesNotCollect() throws {
+        let capture=try setup()
+        var collected=0
+        capture.onCollect={_,_,_,_ in collected+=1}
+        liftToPaper(capture)
+        capture.touch(.changed,at:CGPoint(x:112,y:42))
+        capture.activateTarget(.library)
+        capture.frames[.targetsViewport]=CGRect(x:0,y:0,width:330,height:500)
+        capture.frames[.libraryDrop]=CGRect(x:0,y:0,width:330,height:500)
+        capture.touch(.ended,at:CGPoint(x:112,y:42))
+        XCTAssertEqual(collected,0)
+    }
+
     func testTargetEdgeRemainsSelectableAtScrollLimit() throws {
         let capture = try setup()
         let book = UUID()

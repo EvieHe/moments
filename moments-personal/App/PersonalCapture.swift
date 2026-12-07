@@ -1,9 +1,13 @@
 import SwiftUI
 import UIKit
 
+enum CaptureTargetAction:Hashable {
+    case diary,back,journal,library,month(Int),collection(UUID?)
+}
+
 enum PersonalRegion: Hashable {
     case photo, paper(String), paperBasis(String), dates(String), material(String), trayViewport, top, viewport, sourceThumbnail, cover(String), coverViewport
-    case notebookTarget(UUID), targetsViewport
+    case notebookTarget(UUID), targetsViewport, targetAction(CaptureTargetAction), libraryDrop, targetCollectionViewport
 }
 
 struct PersonalFrames: PreferenceKey {
@@ -127,7 +131,7 @@ final class PersonalCapture: ObservableObject {
             guard !rect.isNull, !rect.isEmpty, rect.width.isFinite, rect.height.isFinite else { return false }
             switch (route, region) {
             case (.home, .cover), (.home, .coverViewport),
-                 (.photo, .photo), (.targets, .dates), (.targets, .notebookTarget), (.targets, .targetsViewport), (.paper, .top), (.paper, .viewport),
+                 (.photo, .photo), (.targets, .dates), (.targets, .notebookTarget), (.targets, .targetsViewport), (.targets,.targetAction), (.targets,.libraryDrop), (.targets,.targetCollectionViewport), (.paper, .top), (.paper, .viewport),
                  (.paper, .sourceThumbnail), (.paper, .trayViewport), (.paper, .material): return true
             case (.paper(let day), .paper(let reportedDay)), (.paper(let day), .paperBasis(let reportedDay)): return day == reportedDay
             default: return false
@@ -151,6 +155,10 @@ final class PersonalCapture: ObservableObject {
     private(set) var finger = CGPoint.zero
     @Published var target: String?
     @Published private(set) var hoveredBook: UUID?
+    @Published private(set) var hoveredAction:CaptureTargetAction?
+    private var activatedAction:CaptureTargetAction?
+    var onNavigateTarget:(CaptureTargetAction)->Void={_ in}
+    var onCollect:(UIImage,Data?,String?,String?)->Void={_,_,_,_ in}
     var expandedTargetBook: UUID?
     var onExpandTargetBook: (UUID) -> Void = { _ in }
     var canTargetPage: (String) -> Bool = { PageRef.targetSyntax($0) }
@@ -278,6 +286,36 @@ final class PersonalCapture: ObservableObject {
         emitTargetFeedback(.opened(day))
     }
 
+    func activateTarget(_ action:CaptureTargetAction) {
+        guard route == .targets,held != nil else { return }
+        stopHover()
+        activatedAction=action
+        entryPoint=finger
+        invalidateLayout()
+        onNavigateTarget(action)
+        targetOpening.impactOccurred()
+    }
+
+    private func validCollectionDrop(_ point:CGPoint)->Bool {
+        route == .targets && held != nil &&
+            visibleTargetFrame(.libraryDrop)?.contains(point)==true &&
+            (entryPoint.map{hypot($0.x-point.x,$0.y-point.y)>8} ?? true)
+    }
+
+    func collectByTap() {
+        guard selectingPlacement,route == .targets,let held,frames[.libraryDrop] != nil else { return }
+        finishCollection(held)
+    }
+
+    private func finishCollection(_ held:Held) {
+        let original=held.stickerKey == nil ? source?.data : nil
+        let from=origin
+        resetHolding()
+        source=nil;analysis=nil;origin=nil;matching=false
+        transition(.home)
+        onCollect(held.image,original,held.stickerKey,from)
+    }
+
     func validDrop(at point: CGPoint, canvas: CGRect) -> Bool {
         guard canvas.contains(point) else { return false }
         if requiresFreshFrames {
@@ -363,6 +401,8 @@ final class PersonalCapture: ObservableObject {
             if let held, case .paper(let day) = route, let canvas = frames[.paper(day)],
                canCommitContinuousDrop(at: point, canvas: canvas) {
                 finish(held, day: day, canvas: canvas, point: point)
+            } else if let held,validCollectionDrop(point) {
+                finishCollection(held)
             } else { cancel() }
         case .cancelled, .failed:
             if tracking { cancel() }
@@ -388,7 +428,7 @@ final class PersonalCapture: ObservableObject {
         if case .paper(let day) = route { canvas = frames[.paper(day)] }
         else { canvas = nil }
         let ready = canvas.map { canCommitContinuousDrop(at: finger, canvas: $0) } ?? false
-        let isReady = held != nil && (selectingPlacement || ready)
+        let isReady = held != nil && (selectingPlacement || ready || (tracking && validCollectionDrop(finger)))
         if isReady && !lastReady { JournalTrace.event("ValidDropPreview") }
         lastReady = isReady
         presentation.update(rect: heldFrame(canvas: canvas, fallbackEdge: 110), ready: isReady)
@@ -494,6 +534,16 @@ final class PersonalCapture: ObservableObject {
 
     private func visibleTargetFrame(_ region: PersonalRegion) -> CGRect? {
         guard let frame = frames[region] else { return nil }
+        if case .targetAction(let action)=region {
+            switch action {
+            case .back,.journal,.library: return frame
+            case .collection:
+                guard let viewport=frames[.targetCollectionViewport] else { return nil }
+                let visible=frame.intersection(viewport)
+                return visible.isNull || visible.isEmpty ? nil : visible
+            case .diary,.month: break
+            }
+        }
         if let viewport = frames[.targetsViewport] {
             let visible = frame.intersection(viewport)
             return visible.isNull || visible.isEmpty ? nil : visible
@@ -503,6 +553,28 @@ final class PersonalCapture: ObservableObject {
 
     private func updateTarget(at point: CGPoint) {
         guard route == .targets, !selectingPlacement else { return }
+        let action=frames.compactMap { region,_ -> CaptureTargetAction? in
+            guard case .targetAction(let action)=region,
+                  visibleTargetFrame(region)?.contains(point)==true else { return nil }
+            return action
+        }.first
+        if let last=activatedAction,action != last { activatedAction=nil }
+        if let action {
+            guard action != activatedAction else { return }
+            if hoveredAction==action { return }
+            stopHover()
+            hoveredAction=action
+            targetSelection.selectionChanged()
+            hoverTask=Task { @MainActor [weak self] in
+                try? await Task.sleep(for:.seconds(Self.hoverDuration))
+                guard !Task.isCancelled,let self,self.route == .targets,self.tracking,
+                      self.hoveredAction==action,self.visibleTargetFrame(.targetAction(action))?.contains(self.finger)==true
+                else { return }
+                self.activateTarget(action)
+            }
+            return
+        }
+        if hoveredAction != nil { stopHover() }
         // While scrolling near an edge, do not arm a row passing under the
         // finger. Resume normal dwell when the user moves into the list.
         if let viewport = frames[.targetsViewport],
@@ -609,6 +681,7 @@ final class PersonalCapture: ObservableObject {
         photoReturnNeedsEntry = false
         tracking = false
         lastTargetFeedbackTime = nil
+        activatedAction=nil
         libraryOrigin = nil
         waitingPoint = nil
         held = nil
@@ -628,6 +701,7 @@ final class PersonalCapture: ObservableObject {
         hoverTask = nil
         if target != nil { target = nil }
         if hoveredBook != nil { hoveredBook = nil }
+        if hoveredAction != nil { hoveredAction=nil }
     }
 
     private func transition(_ route: Route) {

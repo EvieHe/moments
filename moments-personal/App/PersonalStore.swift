@@ -1398,6 +1398,47 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// Library-only collection: same immutable media storage and atomic manifest
+    /// as paper placement, but no synthetic page or layer is created.
+    func collectSticker(bitmap:CGImage?,original:Data?,key:String?,day:String,collection:UUID?) async throws ->String {
+        guard openingError==nil,pendingPlacement==nil,!stagingPlacement,!historyActive,
+              PageRef.targetSyntax(day),
+              collection==nil || collections.contains(where:{$0.id==collection})
+        else { throw PersonalStorageError.invalid }
+        stagingPlacement=true
+        defer { stagingPlacement=false }
+        let media:String
+        let source:String?
+        if let key {
+            guard let sticker=notebook.stickers[key],bytes(key) != nil else { throw PersonalStorageError.invalid }
+            media=key;source=sticker.sourcePhoto
+        } else {
+            guard let bitmap else { throw PersonalStorageError.invalid }
+            let directory=mediaDirectory
+            let staged=try await Task.detached(priority:.userInitiated) {
+                let data=NSMutableData()
+                guard let encoder=CGImageDestinationCreateWithData(data as CFMutableData,UTType.png.identifier as CFString,1,nil)
+                else { throw PersonalStorageError.invalid }
+                CGImageDestinationAddImage(encoder,bitmap,nil)
+                guard CGImageDestinationFinalize(encoder) else { throw PersonalStorageError.invalid }
+                return (try Self.stageImmutable(data as Data,in:directory),try original.map{try Self.stageImmutable($0,in:directory)})
+            }.value
+            media=staged.0;source=staged.1
+        }
+        try Task.checkCancellation()
+        guard pendingPlacement==nil,!historyActive,
+              collection==nil || collections.contains(where:{$0.id==collection})
+        else { throw PersonalStorageError.invalid }
+        try write(record:false) { next in
+            if next.stickers[media]==nil {
+                next.stickers[media]=PersonalSticker(id:media,sourcePhoto:source,day:day,created:.now)
+            }
+            // All is not a request to unfile an existing sticker.
+            if let collection { next.stickers[media]?.collectionID=collection }
+        }
+        return media
+    }
+
     func removeSticker(_ key: String) throws { try removeStickers([key]) }
 
     func removeStickers(_ keys: Set<String>) throws {

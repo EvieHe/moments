@@ -11,6 +11,28 @@ final class WorkExchangeStoreTests: XCTestCase {
         }.pngData())
     }
 
+    func testLibraryOnlyCollectAndAssignPreserveEveryJournalPage() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root)
+        let day=PersonalDay.today
+        _=try store.place(png(.green),original:nil,day:day,at:.center)
+        let page=store.page(day)
+        let collection=try store.createCollection(name:"Travel")
+        let bitmap=try XCTUnwrap(UIImage(data:png(.red))?.cgImage)
+        let key=try await store.collectSticker(bitmap:bitmap,original:png(.blue),key:nil,day:day,collection:collection)
+        XCTAssertEqual(store.page(day),page)
+        XCTAssertNotNil(store.notebook.stickers[key]?.sourcePhoto)
+        XCTAssertEqual(store.notebook.stickers[key]?.collectionID,collection)
+        let duplicate=try await store.collectSticker(bitmap:nil,original:nil,key:key,day:day,collection:nil)
+        XCTAssertEqual(duplicate,key)
+        XCTAssertEqual(store.notebook.stickers[key]?.collectionID,collection)
+        let restarted=PersonalStore(root:root)
+        XCTAssertEqual(restarted.page(day),page)
+        XCTAssertEqual(restarted.notebook.stickers[key]?.collectionID,collection)
+        XCTAssertNotNil(restarted.bytes(key))
+    }
+
     func testSelectiveExportAndAtomicAdditiveImportSurviveRestart() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
