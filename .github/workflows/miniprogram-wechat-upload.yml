@@ -6,6 +6,8 @@ on:
       - 'moments-miniprogram/miniprogram/**'
       - 'moments-miniprogram/project.config.json'
       - 'moments-miniprogram/scripts/upload-wechat.cjs'
+      - 'moments-miniprogram/scripts/stage-model.cjs'
+      - 'moments-miniprogram/scripts/fetch-model.sh'
       - '.github/workflows/miniprogram-wechat-upload.yml'
   workflow_dispatch:
 permissions:
@@ -17,7 +19,7 @@ jobs:
   upload:
     if: github.ref == 'refs/heads/feat/moments-miniprogram'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: moments-miniprogram
@@ -34,6 +36,11 @@ jobs:
           node --check scripts/upload-wechat.cjs
           for test in tests/*.test.js; do node "$test"; done
           node -e 'for (const p of ["project.config.json","miniprogram/app.json"]) JSON.parse(require("fs").readFileSync(p,"utf8"))'
+      - name: Stage verified on-device model and license
+        run: |
+          bash scripts/fetch-model.sh
+          curl -fL --retry 2 https://raw.githubusercontent.com/xuebinqin/U-2-Net/ac7e1c817ecab7c7dff5ce6b1abba61cd213ff29/LICENSE -o .local-models/U2NET-LICENSE.txt
+          node scripts/stage-model.cjs
       - name: Install pinned WeChat compiler outside project
         run: npm install --prefix "$RUNNER_TEMP/moments-wechat-ci" --no-audit --no-fund --save-exact miniprogram-ci@2.1.31
       - name: Compile and upload development version only
