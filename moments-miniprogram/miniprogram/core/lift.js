@@ -1,4 +1,4 @@
-const N=require('./notebook');const V=require('./viewport');
+const N=require('./notebook');const V=require('./viewport');const L=require('./layout');
 function start(touch,source,token){return {phase:'arming',touch:touch.id,origin:{x:touch.x,y:touch.y},p:{x:touch.x,y:touch.y},source,token,target:null,since:0,opened:null,moved:false};}
 function moved(s,p){return Math.hypot(p.x-s.origin.x,p.y-s.origin.y)>8;}
 function update(s,p,target,now,inside){if(!s||p.id!==s.touch)return s;const next={...s,p:{x:p.x,y:p.y}};if(s.phase==='arming'&&moved(s,p))return null;if(s.phase!=='held')return next;if(target!==s.target){next.target=target;next.since=now;}if(target){next.moved=false;}else if(s.opened&&inside&&Math.hypot(p.x-s.p.x,p.y-s.p.y)>1)next.moved=true;else if(!inside)next.moved=false;return next;}
@@ -7,4 +7,7 @@ function dwell(s,now){return !!(s&&s.phase==='held'&&s.target&&s.target!==s.open
 function opened(s,key){return {...s,opened:key,moved:false};}
 function canDrop(s,p,inside,overTarget){return !!(s&&s.phase==='held'&&s.touch===p.id&&inside&&!overTarget&&(s.opened?s.moved:moved(s,p)));}
 function place(value,key,sticker,layer,p){const added=N.addSticker(value,sticker);const page=N.page(added.value,key);const l=V.constrain({...layer,x:p.x,y:p.y},page.scene);const scene=V.extend({...page.scene,layers:[...page.scene.layers,l]});return {value:N.savePage(added.value,key,scene),scene,layer:l};}
-module.exports={start,update,ready,dwell,opened,canDrop,place};
+function targets(value,key,today=N.dateKey()){const list=[],seen=new Set();const add=(key,label)=>{if(!seen.has(key)){seen.add(key);list.push({key,label});}};add(key,'当前页');add(today,'今天');const dates=Object.values(value.pages).filter(p=>p.bookId===null).sort((a,b)=>b.date.localeCompare(a.date));for(const p of dates)add(p.id,p.date.slice(5));for(const b of value.books)for(let i=0;i<b.pages.length;i++)add(b.pages[i],b.name.slice(0,5)+' '+(i+1));const [y,m]=today.split('-').map(Number),end=new Date(y,m,0).getDate();for(let d=1;d<=end;d++){const k=N.dateKey(new Date(y,m-1,d,12));add(k,k.slice(5));}return list;}
+function railPage(list,index=0,size=4){const max=Math.max(0,Math.ceil(list.length/size)-1),page=Math.max(0,Math.min(max,index));return {page,max,items:[...(page?[{key:'@prev',label:'‹'}]:[]),...list.slice(page*size,(page+1)*size),...(page<max?[{key:'@next',label:'›'}]:[])]};}
+function placeAuto(value,key,sticker,layer){const added=N.addSticker(value,sticker),page=N.page(added.value,key),scene=L.layout({...page.scene,layers:[...page.scene.layers,layer]},{appendIds:[layer.id]});return {value:N.savePage(added.value,key,scene),scene,layer:scene.layers.find(x=>x.id===layer.id)};}
+module.exports={targets,railPage,placeAuto,start,update,ready,dwell,opened,canDrop,place};
