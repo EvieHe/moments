@@ -21,7 +21,7 @@
 | WX06 | P0 | 单指移动、双指焦点缩放旋转、画布平移缩放、撤销、层级、锁定；坐标误差≤2逻辑像素，真机录屏，候选目标≥50fps | P |
 | WX07 | P0 | 统一读编导出、文字混排、照片形状/裁剪、真实 alpha 描边、批量贴纸、样式实例隔离 | P |
 | WX08 | P0 | 一键非破坏布局，保留原作，预览/应用/取消/撤销、长纸导出图片、透明PNG无伪背景 | P |
-| WX09 | P0 | 好友入口、图片保存及合法分享、接收方无本地数据时正常进入；私有内容不意外上传 | N |
+| WX09 | P0 | 好友入口、图片保存及合法分享、接收方无本地数据时正常进入；私有内容不意外上传 | P |
 | WX10 | P0 | 双代恢复、删除/恢复、版本升级、备份导入导出、跨端 fixture，损坏/未知版本拒绝且原数据不变 | P |
 | WX11 | P0 | 真实 iOS/Android 微信低中高端、冷启动、内存、帧时、导出峰值、前后台/断网恢复 | N |
 | WX12 | P0 | 统一图标/字体/品牌和中文审查、对照 Demo、空态/错误/键盘/安全区、无方框贴纸列表 | P |
@@ -66,4 +66,4 @@
 
 ## V3 creation checkpoint (2026-12-07)
 WX02/04/05/07/08/09/12 partial: calendar/timeline same day; local model SHA256 pinned 309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8, 4,574,861 bytes; 4 build-only base64 subpackages, license staged, local assembly verifies MD5, lazy load/cache; crop alpha bounds, disconnected mask candidate point selection and all regions (not true instance segmentation), multi-image batch atomic manifest, source revisit, text input sheet, photo shape masks, solid alpha shadow outline/color/width, image preview/save/share and public homepage share. User images stay local until explicit native share. Old data schema remains 1, no destructive migration. No device acceptance. Model packages compile/require.async/run, shadow output, actual sharing APIs, performance and multi-subject quality still need verification. No dashed outline, unrestricted target browsing, backup or editable exchanges. Chinese copy not approved.
-Evidence: 0.1.1 retry 47673140978 success; V3 initial 3410e70ff4ca626c8e392fa0567ed490f6b622a1 run 47728900193 all portable tests/model staging passed, native compiler failed escaped WXML quotes; repaired home and editor and added literal/handler tests. Latest checkpoint upload still pending. WX09 now P source candidate; all WX04/05/07/08 still P, WX11 N. Keep prior working experience version until new upload succeeds and device test passes.
+Evidence: 0.1.1 retry 47673140978 success; V3 initial 3410e70ff4ca626c8e392fa0567ed490f6b622a1 run 47728900193 all portable tests/model staging passed, native compiler failed escaped WXML quotes; repaired home and editor and added literal/handler tests. Corrected source SHA 6317c1feaa2eb3d60ffd520d07976de4779a43d8; run 47729163828 portable regression and model staging passed, upload still pending. WX09 now P source candidate; all WX04/05/07/08 still P, WX11 N. Keep prior working experience version until new upload succeeds and device test passes.
