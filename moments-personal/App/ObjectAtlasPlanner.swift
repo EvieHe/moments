@@ -48,15 +48,22 @@ enum ObjectAtlasPlanner {
         let margin = w*0.055, gap = w*0.014, cell = w/80
         let field = CGRect(x:margin,y:margin,width:w-2*margin,height:h-2*margin)
         let groups = min(4,max(1,(n+2)/4))
-        // Interleave larger anchors across the selection rather than assigning
-        // large sizes to all the first or all the square objects.
-        let order = chunk.indices.sorted { a,b in
-            let aa = chunk[a].visibleSize.width/chunk[a].visibleSize.height
-            let bb = chunk[b].visibleSize.width/chunk[b].visibleSize.height
-            let va = abs(log(Double(aa))), vb = abs(log(Double(bb)))
-            let sa = va*0.30 + Double((a*7)%max(1,n))*0.12
-            let sb = vb*0.30 + Double((b*7)%max(1,n))*0.12
-            return sa == sb ? a < b : sa < sb
+        // Source resolution is only a weak relative-size cue, not a semantic
+        // label. Compact objects are better anchors; avoid promoting long thin
+        // accessories just because their area is small.
+        let dimensions=shapes.compactMap { $0?.sourceLongEdge }.sorted()
+        let median=dimensions.isEmpty ? CGFloat(1) : dimensions[dimensions.count/2]
+        func priority(_ index:Int) -> Double {
+            let aspect=chunk[index].visibleSize.width/chunk[index].visibleSize.height
+            let edge=shapes[index]?.sourceLongEdge ?? median
+            let sizeCue=log(Double(min(3,max(1.0/3,edge/median))))
+            let slender=abs(log(Double(aspect)))
+            let darkness=Double(shapes[index]?.darkness ?? 0.5)
+            return 0.85*sizeCue-0.42*slender+0.24*darkness
+        }
+        let order=chunk.indices.sorted { a,b in
+            let sa=priority(a),sb=priority(b)
+            return sa==sb ? a<b : sa>sb
         }
         let items = order.enumerated().map { rank,index -> Item in
             let ratio = chunk[index].visibleSize.width/chunk[index].visibleSize.height
@@ -81,8 +88,10 @@ enum ObjectAtlasPlanner {
                 var anchorCenters: [Int:CGPoint] = [:]
                 var footprints: [Int:ObjectAtlasFootprint] = [:]
                 for (rank,item) in items.enumerated() {
-                    let area = field.width*field.height*0.63*item.weight/weightSum
-                    let cap = min(w*(n==1 ? 0.77 : (rank<groups ? 0.59 : 0.46)),w*0.77)
+                    let area = field.width*field.height*0.74*item.weight/weightSum
+                    let slender=max(item.aspect,1/item.aspect)
+                    let capFactor:CGFloat = n==1 ? 0.77 : (slender>2.2 ? 0.29 : (rank<groups ? 0.59 : 0.46))
+                    let cap=w*capFactor
                     let naturalW = sqrt(area*item.aspect), naturalH = sqrt(area/item.aspect)
                     let k = min(1,cap/max(naturalW,naturalH))*shrink
                     let size = CGSize(width:naturalW*k,height:naturalH*k)
@@ -180,11 +189,11 @@ enum ObjectAtlasPlanner {
             let fraction=min(CGFloat(0.7),max(CGFloat(0.3),a.reduce(CGFloat(0)){$0+$1.weight}/list.reduce(CGFloat(0)){$0+$1.weight}))
             if rect.width>rect.height {
                 let cut=rect.width*fraction
-                return split(a,CGRect(x:rect.minX,y:rect.minY,width:cut,height:rect.height))+
+                return split(a,CGRect(x:rect.minX,y:rect.minY,width:cut,height:rect.height)) +
                        split(b,CGRect(x:rect.minX+cut,y:rect.minY,width:rect.width-cut,height:rect.height))
             } else {
                 let cut=rect.height*fraction
-                return split(a,CGRect(x:rect.minX,y:rect.minY,width:rect.width,height:cut))+
+                return split(a,CGRect(x:rect.minX,y:rect.minY,width:rect.width,height:cut)) +
                        split(b,CGRect(x:rect.minX,y:rect.minY+cut,width:rect.width,height:rect.height-cut))
             }
         }

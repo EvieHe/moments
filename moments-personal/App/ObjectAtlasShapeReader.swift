@@ -31,7 +31,11 @@ enum ObjectAtlasShapeReader {
             luminanceTotal += (0.2126*Double(pixels[i])+0.7152*Double(pixels[i+1])+0.0722*Double(pixels[i+2]))/255
         }
         let darkness=CGFloat(min(1,max(0,1-luminanceTotal/max(alphaTotal,0.00001))))
-        let shape=ObjectAtlasShape(occupied:occupied,darkness:darkness)
+        let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any]
+        let width=(properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+        let height=(properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+        let major=max(width,height)
+        let shape=ObjectAtlasShape(occupied:occupied,darkness:darkness,sourceLongEdge:major>0 ? CGFloat(major) : nil)
         return shape.valid ? shape : nil
     }
 }

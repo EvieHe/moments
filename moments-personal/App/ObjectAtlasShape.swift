@@ -6,9 +6,14 @@ struct ObjectAtlasShape {
     static let side = 32
     let occupied: [Bool]
     let darkness: CGFloat
+    let sourceLongEdge: CGFloat?
+    init(occupied: [Bool], darkness: CGFloat, sourceLongEdge: CGFloat? = nil) {
+        self.occupied=occupied; self.darkness=darkness; self.sourceLongEdge=sourceLongEdge
+    }
     var valid: Bool {
         occupied.count == Self.side*Self.side && occupied.contains(true) &&
-        darkness.isFinite && (0...1).contains(darkness)
+        darkness.isFinite && (0...1).contains(darkness) &&
+        (sourceLongEdge.map { $0.isFinite && $0>0 } ?? true)
     }
     var coverage: CGFloat {
         CGFloat(occupied.filter { $0 }.count)/CGFloat(Self.side*Self.side)
