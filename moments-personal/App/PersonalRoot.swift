@@ -168,7 +168,8 @@ struct PersonalRoot: View {
     @State private var transferOpen = false
     @State private var transferMoving = false
     @State private var detail: PersonalSticker?
-    @State private var libraryOptionsEpoch = UUID()
+    @State private var libraryMenuOpen=false
+    @State private var libraryMenuGrid=false
     @State private var settings = false
     @AppStorage(MomentL10n.preference) private var language = "en"
     @State private var confirmingSource = false
@@ -260,7 +261,7 @@ struct PersonalRoot: View {
         }
         .onChange(of:unlocked) { _,_ in presentPendingWork() }
         .onChange(of:capture.route) { _,_ in presentPendingWork() }
-        .onChange(of:detail?.id) { _,_ in presentPendingWork() }
+        .onChange(of:detail?.id) { _,_ in closeLibraryMenu();presentPendingWork() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background && privacyEnabled {
                 if capture.held != nil { capture.cancel() }
@@ -783,6 +784,13 @@ struct PersonalRoot: View {
                 }
             }
         }
+        .accessibilityHidden(tab == .library && libraryMenuOpen)
+        .overlay {
+            if tab == .library && libraryMenuOpen && detail==nil {
+                libraryMenuOverlay
+            }
+        }
+        .onDisappear { closeLibraryMenu() }
     }
 
     private var browseHeader: some View {
@@ -794,15 +802,22 @@ struct PersonalRoot: View {
                 tool("magnifyingglass", "Search stickers") {
                     librarySearchVisible = true; librarySearchFocused = true
                 }.accessibilityIdentifier("library-search-direct")
-                // The obscured native Menu must not coexist with the detail's
-                // own UIKit menu/rename presentation. Retain its layout slot,
-                // but remount the real control only after detail closes.
-                if detail == nil {
-                    libraryOptions(includeSettings: true).id(libraryOptionsEpoch)
-                } else {
+                Button {
+                    librarySearchFocused=false
+                    libraryMenuGrid=false
+                    libraryMenuOpen.toggle()
+                } label: {
                     MomentIcon("ellipsis",size:21).frame(width:44,height:44)
-                        .accessibilityHidden(true).allowsHitTesting(false)
-                }
+                        .contentShape(Rectangle())
+                        .overlay(alignment:.topTrailing) {
+                            if recentOnly || !libraryQuery.isEmpty || selectingLibrary {
+                                Circle().fill(theme.ink).frame(width:5,height:5).padding(8).allowsHitTesting(false)
+                            }
+                        }
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("Sticker options")
+                    .accessibilityIdentifier("library-options")
+                    .accessibilityValue(recentOnly ? "Recently used" : "All stickers")
             } else {
                 tool("magnifyingglass", "Search journals") { searchText = ""; searchAnchor = nil; searchOpen = true }
                     .accessibilityIdentifier("journal-search-direct")
@@ -814,6 +829,116 @@ struct PersonalRoot: View {
             }
         }
         .foregroundStyle(browseInk).padding(.horizontal, 18).padding(.top, 4)
+    }
+
+    private struct LibraryMenuItem:Identifiable {
+        let id:String
+        let title:String
+        let icon:String
+        var destructive=false
+        var action:()->Void
+    }
+
+    private func closeLibraryMenu() {
+        libraryMenuOpen=false;libraryMenuGrid=false
+    }
+
+    private var homeLibraryMenuItems:[LibraryMenuItem] {
+        if libraryMenuGrid {
+            return [LibraryMenuItem(id:"library-grid-back",title:"Grid size",icon:"chevron.left") {
+                libraryMenuGrid=false
+            }] + Array(StickerCollectionDensity.range).map { count in
+                LibraryMenuItem(id:"sticker-columns-\(count)",title:"\(count) columns",
+                    icon:StickerCollectionDensity.clamp(libraryColumns)==count ? "checkmark" : "square.grid.2x2") {
+                    closeLibraryMenu();changeLibraryColumns(count,focus:libraryAnchor)
+                }
+            }
+        }
+        let group=store.collections.first{$0.id==collectionID}
+        var items:[LibraryMenuItem]=[
+            .init(id:"library-receive-work",title:"Receive work",icon:"gift") { closeLibraryMenu();workReceive=true },
+            .init(id:"library-menu-new-collection",title:"New collection",icon:"folder.badge.plus") {
+                closeLibraryMenu();collectionEditID=nil;collectionName="";collectionNameOpen=true
+            }
+        ]
+        if let group {
+            items += [
+                .init(id:"library-send-collection",title:"Send collection",icon:"gift") {
+                    closeLibraryMenu()
+                    let keys=store.notebook.stickers.values.filter{$0.collectionID==group.id}.map(\.id).sorted()
+                    if !keys.isEmpty { workSend=WorkSendRequest(stickerIDs:keys) }
+                },
+                .init(id:"library-share-collection-images",title:"Share collection images",icon:"square.and.arrow.up") {
+                    closeLibraryMenu()
+                    let keys=store.notebook.stickers.values.filter{$0.collectionID==group.id}.map(\.id).sorted()
+                    if !keys.isEmpty { batchStickerShare=BatchStickerShareRequest(keys:keys) }
+                },
+                .init(id:"library-add-collection-stickers",title:"Add stickers",icon:"plus") {
+                    closeLibraryMenu();collectionAddID=group.id
+                },
+                .init(id:"library-rename-collection",title:"Rename collection",icon:"pencil") {
+                    closeLibraryMenu();collectionEditID=group.id;collectionName=group.name;collectionNameOpen=true
+                },
+                .init(id:"library-delete-collection",title:"Delete collection",icon:"trash",destructive:true) {
+                    closeLibraryMenu();collectionDeleteOpen=true
+                }
+            ]
+        }
+        items += [
+            .init(id:"library-filter-all",title:group==nil ? "All stickers" : "All in collection",
+                icon:recentOnly ? "square.grid.2x2" : "checkmark") {
+                closeLibraryMenu();recentOnly=false;libraryAnchor=nil
+            },
+            .init(id:"library-filter-recent",title:"Recently used",icon:recentOnly ? "checkmark" : "clock") {
+                closeLibraryMenu();recentOnly=true;libraryAnchor=nil
+            },
+            .init(id:"library-select-stickers",title:selectingLibrary ? "Cancel selection" : "Select stickers",
+                icon:selectingLibrary ? "xmark" : "checkmark.circle") {
+                closeLibraryMenu();selectingLibrary.toggle();librarySelection.removeAll()
+            },
+            .init(id:"library-grid-size",title:"Grid size",icon:"square.grid.2x2") { libraryMenuGrid=true },
+            .init(id:"library-settings",title:"Settings",icon:"gearshape") { closeLibraryMenu();settings=true }
+        ]
+        return items
+    }
+
+    /// The home menu is an app-owned transient presentation, not a native
+    /// Menu coordinator left mounted behind a sticker's own UIKit menu/alert.
+    /// The editor tray keeps its separate native toolbar menu.
+    private var libraryMenuOverlay:some View {
+        GeometryReader { geometry in
+            let items=homeLibraryMenuItems
+            ZStack(alignment:.topTrailing) {
+                Color.black.opacity(0.001).contentShape(Rectangle())
+                    .onTapGesture { closeLibraryMenu() }.accessibilityHidden(true)
+                ScrollView {
+                    VStack(spacing:0) {
+                        ForEach(items) { item in
+                            Button(action:item.action) {
+                                HStack(spacing:12) {
+                                    Text(MomentL10n.text(item.title)).font(.system(size:14))
+                                        .multilineTextAlignment(.leading)
+                                    Spacer(minLength:8)
+                                    Image(systemName:item.icon).font(.system(size:15))
+                                }.foregroundStyle(item.destructive ? Color.red : browseInk)
+                                    .padding(.horizontal,14).frame(minHeight:44)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel(MomentL10n.text(item.title))
+                                .accessibilityIdentifier(item.id)
+                            if item.id != items.last?.id { Divider().padding(.leading,14) }
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+                    .frame(width:min(268,max(1,geometry.size.width-36)),
+                        height:max(1,min(CGFloat(items.count)*45,geometry.size.height-68)))
+                    .background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
+                    .overlay { RoundedRectangle(cornerRadius:16).strokeBorder(browseInk.opacity(0.07),lineWidth:1).allowsHitTesting(false) }
+                    .shadow(color:.black.opacity(0.12),radius:16,x:0,y:6)
+                    .padding(.top,48).padding(.trailing,18)
+                    .accessibilityAction(.escape) { closeLibraryMenu() }
+            }
+        }
     }
 
     private var libraryHome: some View {
@@ -843,6 +968,7 @@ struct PersonalRoot: View {
 
     private func navigationItem(_ item: Tab) -> some View {
         Button {
+            closeLibraryMenu()
             if tab == .time && item != .time { calendarScrollMemory.remember() }
             librarySearchFocused = false
             withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
@@ -4038,7 +4164,7 @@ struct PersonalRoot: View {
             loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
             receivedAppearance:current.receivedAppearance,
             sendWork: { appearance in
-                detail=nil; libraryOptionsEpoch=UUID()
+                detail=nil;closeLibraryMenu()
                 workSend=WorkSendRequest(stickerIDs:[sticker.id],appearances:[sticker.id:appearance])
             },
             name: current.name,
@@ -4051,10 +4177,7 @@ struct PersonalRoot: View {
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
                     detail = nil
-                    // The detail owns a native menu/rename alert. Recreate
-                    // only the underlying menu anchor after dismissal so no
-                    // stale presentation coordinator survives the modal.
-                    libraryOptionsEpoch = UUID()
+                    closeLibraryMenu()
                 }
             }
         ) {

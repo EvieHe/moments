@@ -261,8 +261,19 @@ struct JournalExportPreviewSheet: View {
                 }.pickerStyle(.segmented).padding(.horizontal,24)
                     .accessibilityIdentifier("journal-share-template").disabled(saving)
                 if template != .original {
-                    Toggle("Include Moments mark",isOn:$includeBrand).font(.caption).padding(.horizontal,24)
-                        .accessibilityIdentifier("journal-share-brand").disabled(saving)
+                    HStack {
+                        Button {
+                            includeBrand.toggle()
+                        } label: {
+                            Text("Include Moments mark").font(.caption)
+                                .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityHidden(true)
+                        Toggle("Include Moments mark",isOn:$includeBrand)
+                            .labelsHidden().fixedSize()
+                            .accessibilityLabel("Include Moments mark")
+                            .accessibilityIdentifier("journal-share-brand")
+                    }.padding(.horizontal,24).disabled(saving)
                     if socialImages.count>1 {
                         Text("\(socialImages.count) cards · full journal included").font(.caption2).foregroundStyle(.secondary)
                     }

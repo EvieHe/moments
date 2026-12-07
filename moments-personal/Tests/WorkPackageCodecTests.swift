@@ -25,6 +25,25 @@ final class WorkPackageCodecTests: XCTestCase {
         XCTAssertThrowsError(try WorkPackageCodec.descriptor(metadata))
     }
 
+    func testEncoderAncillaryCleanupDoesNotRelaxIncomingValidation() throws {
+        let (original,asset)=try fixture()
+        var extra=Data([0,0,0,0])
+        extra.append(Data("iDOT".utf8))
+        extra.append(Data([0,0,0,0]))
+        // The encoder cleanup discards this ancillary chunk in its entirety,
+        // leaving every original pixel/color chunk and CRC unchanged.
+        var encoded=original
+        encoded.insert(contentsOf:extra,at:33)
+        XCTAssertFalse(WorkPackageCodec.pixelOnlyPNG(encoded))
+        XCTAssertThrowsError(try WorkPackageCodec.descriptor(encoded))
+        let clean=try WorkPackageCodec.canonicalEncodedPNG(encoded)
+        XCTAssertEqual(clean,original)
+        XCTAssertEqual(try WorkPackageCodec.descriptor(clean),asset)
+        extra.replaceSubrange(4..<8,with:Data("IDOT".utf8))
+        var critical=original;critical.insert(contentsOf:extra,at:33)
+        XCTAssertThrowsError(try WorkPackageCodec.canonicalEncodedPNG(critical))
+    }
+
     func testSelectiveRoundTripAndStagingIsolation() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)

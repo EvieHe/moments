@@ -146,30 +146,73 @@ enum WorkPackageCodec {
         else { throw PersonalStorageError.invalid }
         CGImageDestinationAddImage(encoder,cg,nil)
         guard CGImageDestinationFinalize(encoder), output.length <= maxAsset else { throw PersonalStorageError.invalid }
-        let bytes = output as Data
+        // ImageIO can emit ancillary encoder metadata even when passed nil
+        // properties. Strip it from our freshly encoded stream before the
+        // receiver's strict allowlist. Never repair untrusted incoming files.
+        let bytes = try canonicalEncodedPNG(output as Data)
         return (bytes,try descriptor(bytes))
     }
 
-    /// Reject metadata-bearing or trailing chunks before ImageIO decoding.
-    /// Only standard pixel and color-management chunks are allowed.
-    static func pixelOnlyPNG(_ data:Data)->Bool {
-        let allowed:Set<String>=["IHDR","PLTE","IDAT","IEND","tRNS","iCCP","sRGB","gAMA","cHRM","pHYs","sBIT","bKGD"]
-        return data.withUnsafeBytes { raw in
-            guard raw.count>=33,Array(raw.prefix(8))==[137,80,78,71,13,10,26,10] else { return false }
-            var offset=8,count=0,hasPixels=false
+    private static let pixelChunkTypes:Set<String> = [
+        "IHDR","PLTE","IDAT","IEND","tRNS","iCCP","sRGB","gAMA","cHRM","pHYs","sBIT","bKGD"
+    ]
+    private struct PNGChunk {
+        let type:String
+        let range:Range<Int>
+        let ancillary:Bool
+    }
+
+    /// Validate the framing of a single PNG. Keep exact chunk bytes including
+    /// their CRC. No unbounded expansion or trust in an attacker-supplied length.
+    private static func pngChunks(_ data:Data)throws->[PNGChunk] {
+        guard (33...maxAsset).contains(data.count) else { throw PersonalStorageError.invalid }
+        return try data.withUnsafeBytes { raw in
+            guard Array(raw.prefix(8))==[137,80,78,71,13,10,26,10] else { throw PersonalStorageError.invalid }
+            var offset=8,hasPixels=false
+            var chunks:[PNGChunk]=[]
             while offset<=raw.count-12 {
                 let length=Int(raw[offset..<offset+4].reduce(UInt32(0)){($0<<8)|UInt32($1)})
-                guard length<=raw.count-offset-12,
-                      let type=String(bytes:raw[offset+4..<offset+8],encoding:.ascii),
-                      allowed.contains(type) else { return false }
-                count+=1
-                guard count<=4096,(count==1 ? (type=="IHDR" && length==13) : type != "IHDR") else { return false }
+                guard length<=raw.count-offset-12,chunks.count<4096 else { throw PersonalStorageError.invalid }
+                let name=raw[offset+4..<offset+8]
+                guard name.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) }),
+                      let type=String(bytes:name,encoding:.ascii),
+                      chunks.isEmpty ? (type=="IHDR" && length==13) : type != "IHDR"
+                else { throw PersonalStorageError.invalid }
+                let end=offset+12+length
+                chunks.append(PNGChunk(type:type,range:offset..<end,ancillary:(raw[offset+4]&0x20) != 0))
                 if type=="IDAT" { hasPixels=true }
-                offset+=12+length
-                if type=="IEND" { return length==0 && hasPixels && offset==raw.count }
+                offset=end
+                if type=="IEND" {
+                    guard length==0,hasPixels,offset==raw.count else { throw PersonalStorageError.invalid }
+                    return chunks
+                }
             }
-            return false
+            throw PersonalStorageError.invalid
         }
+    }
+
+    /// Only called with fresh ImageIO encoder output, never received bytes.
+    /// Drop ancillary chunks not essential to the pixel/color representation,
+    /// e.g. encoder-specific offsets or generated textual/EXIF metadata.
+    static func canonicalEncodedPNG(_ encoded:Data)throws->Data {
+        let chunks=try pngChunks(encoded)
+        var clean=Data(encoded.prefix(8))
+        for chunk in chunks {
+            if pixelChunkTypes.contains(chunk.type) {
+                // Copy complete chunks, with unchanged length/data/CRC.
+                clean.append(encoded[chunk.range])
+            } else if !chunk.ancillary {
+                throw PersonalStorageError.invalid
+            }
+        }
+        return clean
+    }
+
+    /// Received bytes must already be canonical; never silently strip metadata
+    /// on import, which would invalidate the manifest's digest/byte count.
+    static func pixelOnlyPNG(_ data:Data)->Bool {
+        guard let chunks=try? pngChunks(data) else { return false }
+        return chunks.allSatisfy{pixelChunkTypes.contains($0.type)}
     }
 
     static func descriptor(_ data: Data) throws -> WorkAssetDescriptor {
