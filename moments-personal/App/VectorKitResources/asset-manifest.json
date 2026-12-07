@@ -1,0 +1,5016 @@
+{
+  "schemaVersion": 1,
+  "name": "Moments Editor Assets",
+  "assets": [
+    {
+      "id": "a-01",
+      "name": "DAILY",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/a-01.svg",
+      "viewBox": [
+        15.05,
+        22.05,
+        275.15,
+        77.9
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "A:01"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.53209,
+      "xcodeAssetName": "moments-decoration-a-01"
+    },
+    {
+      "id": "a-02",
+      "name": "ARCHIVE",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-02.svg",
+      "viewBox": [
+        12.8,
+        15.8,
+        274.4,
+        88.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "A:02"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.10407,
+      "xcodeAssetName": "moments-decoration-a-02"
+    },
+    {
+      "id": "a-03",
+      "name": "Quiet",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/a-03.svg",
+      "viewBox": [
+        22.8,
+        11.8,
+        254.4,
+        96.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "A:03"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.639,
+      "xcodeAssetName": "moments-decoration-a-03"
+    },
+    {
+      "id": "a-04",
+      "name": "MOOD LOG",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/a-04.svg",
+      "viewBox": [
+        13.3,
+        36.8,
+        275.9,
+        48.65
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "A:04"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.67112,
+      "xcodeAssetName": "moments-decoration-a-04"
+    },
+    {
+      "id": "a-05",
+      "name": "today",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-05.svg",
+      "viewBox": [
+        12.3,
+        10.3,
+        275.4,
+        99.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "A:05"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.77062,
+      "xcodeAssetName": "moments-decoration-a-05"
+    },
+    {
+      "id": "a-06",
+      "name": "burst",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-06.svg",
+      "viewBox": [
+        95.3,
+        4.8,
+        109.4,
+        108.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:06"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.00923,
+      "xcodeAssetName": "moments-decoration-a-06"
+    },
+    {
+      "id": "a-07",
+      "name": "MY ARCHIVE",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/a-07.svg",
+      "viewBox": [
+        12.8,
+        38.8,
+        276.4,
+        42.9
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "A:07"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 6.44289,
+      "xcodeAssetName": "moments-decoration-a-07"
+    },
+    {
+      "id": "a-08",
+      "name": "notes / brackets",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-08.svg",
+      "viewBox": [
+        72.8,
+        15.8,
+        154.4,
+        88.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "A:08"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.74661,
+      "xcodeAssetName": "moments-decoration-a-08"
+    },
+    {
+      "id": "a-09",
+      "name": "mood",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-09.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "A:09"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-a-09"
+    },
+    {
+      "id": "a-10",
+      "name": "blank tag",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-10.svg",
+      "viewBox": [
+        25.3,
+        19.3,
+        242.4,
+        81.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "A:10"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.97789,
+      "xcodeAssetName": "moments-decoration-a-10"
+    },
+    {
+      "id": "a-11",
+      "name": "decorative barcode",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-11.svg",
+      "viewBox": [
+        23.8,
+        20.8,
+        248.9,
+        88.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:11"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.81561,
+      "xcodeAssetName": "moments-decoration-a-11"
+    },
+    {
+      "id": "a-12",
+      "name": "number badge",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-12.svg",
+      "viewBox": [
+        94.8,
+        4.8,
+        110.4,
+        110.4
+      ],
+      "editableFields": [
+        "number"
+      ],
+      "sourceRefs": [
+        "A:12"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-a-12"
+    },
+    {
+      "id": "a-13",
+      "name": "just a day like this.",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-13.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "A:13"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-a-13"
+    },
+    {
+      "id": "a-14",
+      "name": "okay.",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-14.svg",
+      "viewBox": [
+        16.3,
+        15.3,
+        266.4,
+        100.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "A:14"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.65339,
+      "xcodeAssetName": "moments-decoration-a-14"
+    },
+    {
+      "id": "a-15",
+      "name": "good mood",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-15.svg",
+      "viewBox": [
+        12.3,
+        9.3,
+        275.65,
+        102.15
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "A:15"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.69848,
+      "xcodeAssetName": "moments-decoration-a-15"
+    },
+    {
+      "id": "a-16",
+      "name": "plan!",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-16.svg",
+      "viewBox": [
+        16.3,
+        15.3,
+        266.4,
+        100.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "A:16"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.65339,
+      "xcodeAssetName": "moments-decoration-a-16"
+    },
+    {
+      "id": "a-17",
+      "name": "chevrons",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-17.svg",
+      "viewBox": [
+        72.8,
+        23.8,
+        180.4,
+        72.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:17"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.49171,
+      "xcodeAssetName": "moments-decoration-a-17"
+    },
+    {
+      "id": "a-18",
+      "name": "sparkle",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-18.svg",
+      "viewBox": [
+        103.8,
+        13.8,
+        92.4,
+        92.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:18"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-a-18"
+    },
+    {
+      "id": "a-19",
+      "name": "three hearts",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-19.svg",
+      "viewBox": [
+        34.55,
+        33.55,
+        228.65,
+        51.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:19"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.44844,
+      "xcodeAssetName": "moments-decoration-a-19"
+    },
+    {
+      "id": "a-20",
+      "name": "progress",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-20.svg",
+      "viewBox": [
+        17.3,
+        36.3,
+        265.4,
+        47.4
+      ],
+      "editableFields": [
+        "value"
+      ],
+      "sourceRefs": [
+        "A:20"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.59916,
+      "xcodeAssetName": "moments-decoration-a-20"
+    },
+    {
+      "id": "a-21",
+      "name": "signal bars",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-21.svg",
+      "viewBox": [
+        68.8,
+        13.8,
+        170.4,
+        87.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:21"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.94966,
+      "xcodeAssetName": "moments-decoration-a-21"
+    },
+    {
+      "id": "a-22",
+      "name": "dots",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-22.svg",
+      "viewBox": [
+        72.8,
+        52.8,
+        154.4,
+        14.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:22"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 10.72222,
+      "xcodeAssetName": "moments-decoration-a-22"
+    },
+    {
+      "id": "a-23",
+      "name": "plus signs",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-23.svg",
+      "viewBox": [
+        10.8,
+        26.3,
+        278.65,
+        67.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:23"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.13427,
+      "xcodeAssetName": "moments-decoration-a-23"
+    },
+    {
+      "id": "a-24",
+      "name": "asterisk",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-24.svg",
+      "viewBox": [
+        103.8,
+        13.8,
+        92.4,
+        92.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:24"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-a-24"
+    },
+    {
+      "id": "a-25",
+      "name": "down triangles",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-25.svg",
+      "viewBox": [
+        123.8,
+        10.8,
+        52.4,
+        96.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:25"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.54357,
+      "xcodeAssetName": "moments-decoration-a-25"
+    },
+    {
+      "id": "a-26",
+      "name": "crop corners",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-26.svg",
+      "viewBox": [
+        72.8,
+        15.8,
+        154.4,
+        88.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:26"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.74661,
+      "xcodeAssetName": "moments-decoration-a-26"
+    },
+    {
+      "id": "a-27",
+      "name": "target",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-27.svg",
+      "viewBox": [
+        94.3,
+        4.3,
+        111.4,
+        111.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:27"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-a-27"
+    },
+    {
+      "id": "a-28",
+      "name": "globe",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-28.svg",
+      "viewBox": [
+        40.3,
+        11.3,
+        219.4,
+        97.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:28"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.25257,
+      "xcodeAssetName": "moments-decoration-a-28"
+    },
+    {
+      "id": "a-29",
+      "name": "cycle arrows",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-29.svg",
+      "viewBox": [
+        98.3,
+        5.8,
+        94.9,
+        108.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:29"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.87144,
+      "xcodeAssetName": "moments-decoration-a-29"
+    },
+    {
+      "id": "a-30",
+      "name": "diagonal stripes",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-30.svg",
+      "viewBox": [
+        13.8,
+        31.8,
+        285.4,
+        56.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:30"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.06028,
+      "xcodeAssetName": "moments-decoration-a-30"
+    },
+    {
+      "id": "a-31",
+      "name": "date ticket",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-31.svg",
+      "viewBox": [
+        16.3,
+        14.3,
+        267.4,
+        91.4
+      ],
+      "editableFields": [
+        "date"
+      ],
+      "sourceRefs": [
+        "A:31"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.9256,
+      "xcodeAssetName": "moments-decoration-a-31"
+    },
+    {
+      "id": "a-32",
+      "name": "24/7",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-32.svg",
+      "viewBox": [
+        94.8,
+        4.8,
+        110.4,
+        110.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:32"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-a-32"
+    },
+    {
+      "id": "a-33",
+      "name": "✦ VIBE ✦",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-33.svg",
+      "viewBox": [
+        12.3,
+        10.3,
+        275.4,
+        99.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "A:33"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.77062,
+      "xcodeAssetName": "moments-decoration-a-33"
+    },
+    {
+      "id": "a-34",
+      "name": "focus flag",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-34.svg",
+      "viewBox": [
+        14.8,
+        17.3,
+        270.4,
+        84.9
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "A:34"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.18492,
+      "xcodeAssetName": "moments-decoration-a-34"
+    },
+    {
+      "id": "a-35",
+      "name": "□ TO DO",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/a-35.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "A:35"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-a-35"
+    },
+    {
+      "id": "a-36",
+      "name": "overlapping circles",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/a-36.svg",
+      "viewBox": [
+        79.8,
+        13.8,
+        140.4,
+        92.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "A:36"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.51948,
+      "xcodeAssetName": "moments-decoration-a-36"
+    },
+    {
+      "id": "b-01",
+      "name": "生活周报",
+      "category": "food-weekly",
+      "kind": "text-style",
+      "svg": "vectors/b-01.svg",
+      "viewBox": [
+        10.8,
+        26.05,
+        278.4,
+        82.65
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "B:01"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.36842,
+      "xcodeAssetName": "moments-decoration-b-01"
+    },
+    {
+      "id": "b-02",
+      "name": "Week Archive",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-02.svg",
+      "viewBox": [
+        12.8,
+        15.8,
+        274.4,
+        88.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "B:02"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.10407,
+      "xcodeAssetName": "moments-decoration-b-02"
+    },
+    {
+      "id": "b-03",
+      "name": "Food Journal",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-03.svg",
+      "viewBox": [
+        12.3,
+        10.3,
+        275.4,
+        99.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "B:03"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.77062,
+      "xcodeAssetName": "moments-decoration-b-03"
+    },
+    {
+      "id": "b-04",
+      "name": "this week",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-04.svg",
+      "viewBox": [
+        12.3,
+        9.3,
+        275.65,
+        102.15
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:04"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.69848,
+      "xcodeAssetName": "moments-decoration-b-04"
+    },
+    {
+      "id": "b-05",
+      "name": "week range",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-05.svg",
+      "viewBox": [
+        7.8,
+        6.8,
+        284.4,
+        106.4
+      ],
+      "editableFields": [
+        "startDate",
+        "endDate"
+      ],
+      "sourceRefs": [
+        "B:05"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.67293,
+      "xcodeAssetName": "moments-decoration-b-05"
+    },
+    {
+      "id": "b-06",
+      "name": "calendar 01",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-06.svg",
+      "viewBox": [
+        85.8,
+        0,
+        128.4,
+        117.2
+      ],
+      "editableFields": [
+        "date"
+      ],
+      "sourceRefs": [
+        "B:06"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.09556,
+      "xcodeAssetName": "moments-decoration-b-06"
+    },
+    {
+      "id": "b-07",
+      "name": "calendar 07",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-07.svg",
+      "viewBox": [
+        85.8,
+        0,
+        128.4,
+        117.2
+      ],
+      "editableFields": [
+        "date"
+      ],
+      "sourceRefs": [
+        "B:07"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.09556,
+      "xcodeAssetName": "moments-decoration-b-07"
+    },
+    {
+      "id": "b-08",
+      "name": "week tracker",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-08.svg",
+      "viewBox": [
+        8.8,
+        26.3,
+        282.65,
+        62.9
+      ],
+      "editableFields": [
+        "days"
+      ],
+      "sourceRefs": [
+        "B:08"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.49364,
+      "xcodeAssetName": "moments-decoration-b-08"
+    },
+    {
+      "id": "b-09",
+      "name": "checklist",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-09.svg",
+      "viewBox": [
+        15.8,
+        7.8,
+        268.4,
+        104.4
+      ],
+      "editableFields": [
+        "items"
+      ],
+      "sourceRefs": [
+        "B:09"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.57088,
+      "xcodeAssetName": "moments-decoration-b-09"
+    },
+    {
+      "id": "b-10",
+      "name": "food count",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-10.svg",
+      "viewBox": [
+        7.8,
+        6.8,
+        284.4,
+        106.4
+      ],
+      "editableFields": [
+        "value",
+        "unit"
+      ],
+      "sourceRefs": [
+        "B:10"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.67293,
+      "xcodeAssetName": "moments-decoration-b-10"
+    },
+    {
+      "id": "b-11",
+      "name": "activity count",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-11.svg",
+      "viewBox": [
+        7.8,
+        6.8,
+        284.4,
+        106.4
+      ],
+      "editableFields": [
+        "value",
+        "unit"
+      ],
+      "sourceRefs": [
+        "B:11"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.67293,
+      "xcodeAssetName": "moments-decoration-b-11"
+    },
+    {
+      "id": "b-12",
+      "name": "sleep count",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-12.svg",
+      "viewBox": [
+        7.8,
+        6.8,
+        284.4,
+        106.4
+      ],
+      "editableFields": [
+        "value",
+        "unit"
+      ],
+      "sourceRefs": [
+        "B:12"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.67293,
+      "xcodeAssetName": "moments-decoration-b-12"
+    },
+    {
+      "id": "b-13",
+      "name": "good food",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-13.svg",
+      "viewBox": [
+        12.3,
+        9.3,
+        275.65,
+        102.15
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:13"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.69848,
+      "xcodeAssetName": "moments-decoration-b-13"
+    },
+    {
+      "id": "b-14",
+      "name": "little things",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-14.svg",
+      "viewBox": [
+        12.3,
+        10.3,
+        275.4,
+        99.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:14"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.77062,
+      "xcodeAssetName": "moments-decoration-b-14"
+    },
+    {
+      "id": "b-15",
+      "name": "daily notes",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-15.svg",
+      "viewBox": [
+        16.3,
+        15.3,
+        266.4,
+        100.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:15"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.65339,
+      "xcodeAssetName": "moments-decoration-b-15"
+    },
+    {
+      "id": "b-16",
+      "name": "what I ate",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-16.svg",
+      "viewBox": [
+        12.8,
+        15.8,
+        274.4,
+        88.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:16"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.10407,
+      "xcodeAssetName": "moments-decoration-b-16"
+    },
+    {
+      "id": "b-17",
+      "name": "highlights",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-17.svg",
+      "viewBox": [
+        12.8,
+        21.8,
+        274.4,
+        76.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:17"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.59162,
+      "xcodeAssetName": "moments-decoration-b-17"
+    },
+    {
+      "id": "b-18",
+      "name": "早餐",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-18.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:18"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-b-18"
+    },
+    {
+      "id": "b-19",
+      "name": "午餐",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-19.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:19"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-b-19"
+    },
+    {
+      "id": "b-20",
+      "name": "晚餐",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-20.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:20"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-b-20"
+    },
+    {
+      "id": "b-21",
+      "name": "甜点",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-21.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:21"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-b-21"
+    },
+    {
+      "id": "b-22",
+      "name": "饮品",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-22.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:22"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-b-22"
+    },
+    {
+      "id": "b-23",
+      "name": "料理",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-23.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "B:23"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-b-23"
+    },
+    {
+      "id": "b-24",
+      "name": "dashed note",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-24.svg",
+      "viewBox": [
+        15.3,
+        15.3,
+        269.4,
+        89.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "B:24"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.01342,
+      "xcodeAssetName": "moments-decoration-b-24"
+    },
+    {
+      "id": "b-25",
+      "name": "cloud frame",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-25.svg",
+      "viewBox": [
+        12.3,
+        9.3,
+        275.65,
+        102.15
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "B:25"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.69848,
+      "xcodeAssetName": "moments-decoration-b-25"
+    },
+    {
+      "id": "b-26",
+      "name": "double note",
+      "category": "food-weekly",
+      "kind": "component",
+      "svg": "vectors/b-26.svg",
+      "viewBox": [
+        14.3,
+        16.3,
+        271.4,
+        87.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "B:26"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.10526,
+      "xcodeAssetName": "moments-decoration-b-26"
+    },
+    {
+      "id": "b-27",
+      "name": "double ellipse",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-27.svg",
+      "viewBox": [
+        14.8,
+        14.8,
+        270.4,
+        90.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:27"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.99115,
+      "xcodeAssetName": "moments-decoration-b-27"
+    },
+    {
+      "id": "b-28",
+      "name": "hearts",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-28.svg",
+      "viewBox": [
+        21.8,
+        31.05,
+        253.9,
+        56.15
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:28"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.52182,
+      "xcodeAssetName": "moments-decoration-b-28"
+    },
+    {
+      "id": "b-29",
+      "name": "sparkles",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-29.svg",
+      "viewBox": [
+        40.8,
+        8.8,
+        217.4,
+        92.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:29"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.35281,
+      "xcodeAssetName": "moments-decoration-b-29"
+    },
+    {
+      "id": "b-30",
+      "name": "stars",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-30.svg",
+      "viewBox": [
+        28.3,
+        21.8,
+        228.65,
+        69.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:30"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.2711,
+      "xcodeAssetName": "moments-decoration-b-30"
+    },
+    {
+      "id": "b-31",
+      "name": "rays",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-31.svg",
+      "viewBox": [
+        72.3,
+        10.3,
+        157.4,
+        63.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:31"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.48265,
+      "xcodeAssetName": "moments-decoration-b-31"
+    },
+    {
+      "id": "b-32",
+      "name": "curved arrow",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-32.svg",
+      "viewBox": [
+        22.8,
+        22.8,
+        232.4,
+        72.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:32"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.20994,
+      "xcodeAssetName": "moments-decoration-b-32"
+    },
+    {
+      "id": "b-33",
+      "name": "dashed arrow",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-33.svg",
+      "viewBox": [
+        22.8,
+        22.8,
+        231.4,
+        72.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:33"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.19613,
+      "xcodeAssetName": "moments-decoration-b-33"
+    },
+    {
+      "id": "b-34",
+      "name": "dotted rule",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-34.svg",
+      "viewBox": [
+        17.8,
+        55.8,
+        264.4,
+        8.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:34"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 31.47619,
+      "xcodeAssetName": "moments-decoration-b-34"
+    },
+    {
+      "id": "b-35",
+      "name": "dashed rule",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-35.svg",
+      "viewBox": [
+        18.8,
+        56.8,
+        254.4,
+        6.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:35"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 39.75,
+      "xcodeAssetName": "moments-decoration-b-35"
+    },
+    {
+      "id": "b-36",
+      "name": "brush swatches",
+      "category": "food-weekly",
+      "kind": "vector",
+      "svg": "vectors/b-36.svg",
+      "viewBox": [
+        14.3,
+        25.3,
+        263.15,
+        63.15
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "B:36"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.16706,
+      "xcodeAssetName": "moments-decoration-b-36"
+    },
+    {
+      "id": "c-01",
+      "name": "Internet",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-01.svg",
+      "viewBox": [
+        10.8,
+        32.3,
+        278.65,
+        55.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:01"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.02978,
+      "xcodeAssetName": "moments-decoration-c-01"
+    },
+    {
+      "id": "c-02",
+      "name": "Cnofeusd",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-02.svg",
+      "viewBox": [
+        10.8,
+        35.55,
+        278.65,
+        48.9
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:02"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.69836,
+      "xcodeAssetName": "moments-decoration-c-02"
+    },
+    {
+      "id": "c-03",
+      "name": "COMPRESSION",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-03.svg",
+      "viewBox": [
+        14.05,
+        41.3,
+        273.4,
+        36.65
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:03"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 7.45975,
+      "xcodeAssetName": "moments-decoration-c-03"
+    },
+    {
+      "id": "c-04",
+      "name": "COMPLEX / reverse",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-04.svg",
+      "viewBox": [
+        8.8,
+        37.3,
+        282.4,
+        45.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "C:04"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 6.22026,
+      "xcodeAssetName": "moments-decoration-c-04"
+    },
+    {
+      "id": "c-05",
+      "name": "Quiet",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-05.svg",
+      "viewBox": [
+        22.8,
+        11.8,
+        254.4,
+        96.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:05"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.639,
+      "xcodeAssetName": "moments-decoration-c-05"
+    },
+    {
+      "id": "c-06",
+      "name": "selcouth",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-06.svg",
+      "viewBox": [
+        10.8,
+        30.3,
+        278.4,
+        59.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:06"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.68687,
+      "xcodeAssetName": "moments-decoration-c-06"
+    },
+    {
+      "id": "c-07",
+      "name": "wireless wordmark replacement",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-07.svg",
+      "viewBox": [
+        10.8,
+        33.3,
+        278.4,
+        53.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "C:07"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.21348,
+      "xcodeAssetName": "moments-decoration-c-07"
+    },
+    {
+      "id": "c-08",
+      "name": "DELETE THE DRAMA",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-08.svg",
+      "viewBox": [
+        10.8,
+        48.55,
+        278.4,
+        22.9
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:08"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 12.15721,
+      "xcodeAssetName": "moments-decoration-c-08"
+    },
+    {
+      "id": "c-09",
+      "name": "Make room for the good things.",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-09.svg",
+      "viewBox": [
+        10.8,
+        49.8,
+        278.4,
+        20.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:09"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 13.64706,
+      "xcodeAssetName": "moments-decoration-c-09"
+    },
+    {
+      "id": "c-10",
+      "name": "I love you",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-10.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "C:10"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-c-10"
+    },
+    {
+      "id": "c-11",
+      "name": "I didn’t say that enough today",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-11.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "C:11"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-c-11"
+    },
+    {
+      "id": "c-12",
+      "name": "The little things add up.",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-12.svg",
+      "viewBox": [
+        12.8,
+        15.8,
+        274.4,
+        88.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "C:12"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.10407,
+      "xcodeAssetName": "moments-decoration-c-12"
+    },
+    {
+      "id": "c-13",
+      "name": "Don’t quit your daydream",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-13.svg",
+      "viewBox": [
+        10.8,
+        48.05,
+        278.65,
+        23.9
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:13"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 11.659,
+      "xcodeAssetName": "moments-decoration-c-13"
+    },
+    {
+      "id": "c-14",
+      "name": "you know me.",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-14.svg",
+      "viewBox": [
+        10.8,
+        36.8,
+        278.65,
+        46.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:14"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 6.00539,
+      "xcodeAssetName": "moments-decoration-c-14"
+    },
+    {
+      "id": "c-15",
+      "name": "wavy phrase",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-15.svg",
+      "viewBox": [
+        13.05,
+        30.3,
+        274.9,
+        47.15
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "C:15"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.83033,
+      "xcodeAssetName": "moments-decoration-c-15"
+    },
+    {
+      "id": "c-16",
+      "name": "I’m not crazy",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-16.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "C:16"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-c-16"
+    },
+    {
+      "id": "c-17",
+      "name": "microphone",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-17.svg",
+      "viewBox": [
+        115.3,
+        10.8,
+        69.4,
+        100.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:17"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.68781,
+      "xcodeAssetName": "moments-decoration-c-17"
+    },
+    {
+      "id": "c-18",
+      "name": "record",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-18.svg",
+      "viewBox": [
+        37.8,
+        12.8,
+        224.4,
+        94.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:18"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.37712,
+      "xcodeAssetName": "moments-decoration-c-18"
+    },
+    {
+      "id": "c-19",
+      "name": "music panel",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-19.svg",
+      "viewBox": [
+        10.8,
+        5.8,
+        278.4,
+        108.4
+      ],
+      "editableFields": [
+        "title",
+        "subtitle",
+        "progress"
+      ],
+      "sourceRefs": [
+        "C:19"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.56827,
+      "xcodeAssetName": "moments-decoration-c-19"
+    },
+    {
+      "id": "c-20",
+      "name": "asterisk flower",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-20.svg",
+      "viewBox": [
+        105.8,
+        8.55,
+        93.9,
+        102.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:20"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.91254,
+      "xcodeAssetName": "moments-decoration-c-20"
+    },
+    {
+      "id": "c-21",
+      "name": "check burst 1",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-21.svg",
+      "viewBox": [
+        98.05,
+        7.8,
+        103.9,
+        103.15
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:21"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.00727,
+      "xcodeAssetName": "moments-decoration-c-21"
+    },
+    {
+      "id": "c-22",
+      "name": "check burst 2",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-22.svg",
+      "viewBox": [
+        100.3,
+        7.8,
+        99.4,
+        104.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:22"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.95211,
+      "xcodeAssetName": "moments-decoration-c-22"
+    },
+    {
+      "id": "c-23",
+      "name": "check burst 3",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-23.svg",
+      "viewBox": [
+        97.8,
+        7.8,
+        104.4,
+        104.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:23"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-c-23"
+    },
+    {
+      "id": "c-24",
+      "name": "number seal",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-24.svg",
+      "viewBox": [
+        94.8,
+        4.8,
+        110.4,
+        110.4
+      ],
+      "editableFields": [
+        "number"
+      ],
+      "sourceRefs": [
+        "C:24"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-c-24"
+    },
+    {
+      "id": "c-25",
+      "name": "large dot",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-25.svg",
+      "viewBox": [
+        105.8,
+        15.8,
+        88.4,
+        88.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:25"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-c-25"
+    },
+    {
+      "id": "c-26",
+      "name": "small dot",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-26.svg",
+      "viewBox": [
+        130.8,
+        40.8,
+        38.4,
+        38.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:26"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-c-26"
+    },
+    {
+      "id": "c-27",
+      "name": "solid speech",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-27.svg",
+      "viewBox": [
+        16.3,
+        15.3,
+        266.4,
+        100.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:27"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.65339,
+      "xcodeAssetName": "moments-decoration-c-27"
+    },
+    {
+      "id": "c-28",
+      "name": "outline speech",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-28.svg",
+      "viewBox": [
+        16.3,
+        15.3,
+        266.4,
+        100.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:28"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.65339,
+      "xcodeAssetName": "moments-decoration-c-28"
+    },
+    {
+      "id": "c-29",
+      "name": "typing bubble",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-29.svg",
+      "viewBox": [
+        37.3,
+        15.3,
+        225.4,
+        89.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:29"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.52125,
+      "xcodeAssetName": "moments-decoration-c-29"
+    },
+    {
+      "id": "c-30",
+      "name": "heart bubble",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-30.svg",
+      "viewBox": [
+        16.3,
+        15.3,
+        266.4,
+        100.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:30"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.65339,
+      "xcodeAssetName": "moments-decoration-c-30"
+    },
+    {
+      "id": "c-31",
+      "name": "folder",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-31.svg",
+      "viewBox": [
+        41.8,
+        21.8,
+        216.4,
+        76.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:31"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.83246,
+      "xcodeAssetName": "moments-decoration-c-31"
+    },
+    {
+      "id": "c-32",
+      "name": "down chevrons",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-32.svg",
+      "viewBox": [
+        115.8,
+        5.8,
+        68.4,
+        108.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:32"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.631,
+      "xcodeAssetName": "moments-decoration-c-32"
+    },
+    {
+      "id": "c-33",
+      "name": "double chevrons",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-33.svg",
+      "viewBox": [
+        72.8,
+        23.8,
+        180.4,
+        72.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:33"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.49171,
+      "xcodeAssetName": "moments-decoration-c-33"
+    },
+    {
+      "id": "c-34",
+      "name": "solid block arrow",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-34.svg",
+      "viewBox": [
+        18.8,
+        27.8,
+        262.4,
+        64.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:34"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.07453,
+      "xcodeAssetName": "moments-decoration-c-34"
+    },
+    {
+      "id": "c-35",
+      "name": "grey block arrow",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-35.svg",
+      "viewBox": [
+        18.8,
+        27.8,
+        262.4,
+        64.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:35"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.07453,
+      "xcodeAssetName": "moments-decoration-c-35"
+    },
+    {
+      "id": "c-36",
+      "name": "thin arrow",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-36.svg",
+      "viewBox": [
+        23.8,
+        30.8,
+        250.4,
+        58.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:36"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.28767,
+      "xcodeAssetName": "moments-decoration-c-36"
+    },
+    {
+      "id": "c-37",
+      "name": "square endpoint rule",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-37.svg",
+      "viewBox": [
+        9.3,
+        48.3,
+        281.4,
+        23.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:37"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 12.02564,
+      "xcodeAssetName": "moments-decoration-c-37"
+    },
+    {
+      "id": "c-38",
+      "name": "three-node rail",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-38.svg",
+      "viewBox": [
+        141.8,
+        3.8,
+        16.4,
+        112.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:38"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.14591,
+      "xcodeAssetName": "moments-decoration-c-38"
+    },
+    {
+      "id": "c-39",
+      "name": "vertical dots",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-39.svg",
+      "viewBox": [
+        146.3,
+        6.3,
+        7.4,
+        107.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:39"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.0689,
+      "xcodeAssetName": "moments-decoration-c-39"
+    },
+    {
+      "id": "c-40",
+      "name": "wavy line",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-40.svg",
+      "viewBox": [
+        18.8,
+        34.8,
+        256.4,
+        50.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:40"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.0873,
+      "xcodeAssetName": "moments-decoration-c-40"
+    },
+    {
+      "id": "c-41",
+      "name": "diagonal rule",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-41.svg",
+      "viewBox": [
+        13.8,
+        31.8,
+        285.4,
+        56.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:41"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.06028,
+      "xcodeAssetName": "moments-decoration-c-41"
+    },
+    {
+      "id": "c-42",
+      "name": "fine rule",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-42.svg",
+      "viewBox": [
+        9.8,
+        57.8,
+        280.4,
+        4.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:42"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 63.72727,
+      "xcodeAssetName": "moments-decoration-c-42"
+    },
+    {
+      "id": "c-43",
+      "name": "double rule",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-43.svg",
+      "viewBox": [
+        8.8,
+        48.8,
+        282.4,
+        22.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:43"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 12.60714,
+      "xcodeAssetName": "moments-decoration-c-43"
+    },
+    {
+      "id": "c-44",
+      "name": "fine slash pattern",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-44.svg",
+      "viewBox": [
+        12.8,
+        36.8,
+        271.4,
+        46.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:44"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.84914,
+      "xcodeAssetName": "moments-decoration-c-44"
+    },
+    {
+      "id": "c-45",
+      "name": "dot rule",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-45.svg",
+      "viewBox": [
+        8.8,
+        56.8,
+        280.4,
+        6.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:45"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 43.8125,
+      "xcodeAssetName": "moments-decoration-c-45"
+    },
+    {
+      "id": "c-46",
+      "name": "barcode",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/c-46.svg",
+      "viewBox": [
+        23.8,
+        20.8,
+        248.9,
+        67.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "C:46"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.69288,
+      "xcodeAssetName": "moments-decoration-c-46"
+    },
+    {
+      "id": "c-47",
+      "name": "Keep going. Don’t look back.",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-47.svg",
+      "viewBox": [
+        10.8,
+        47.8,
+        278.4,
+        24.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:47"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 11.40984,
+      "xcodeAssetName": "moments-decoration-c-47"
+    },
+    {
+      "id": "c-48",
+      "name": "R : A : β / 01 — 07",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/c-48.svg",
+      "viewBox": [
+        10.8,
+        46.8,
+        278.65,
+        26.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "C:48"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 10.55492,
+      "xcodeAssetName": "moments-decoration-c-48"
+    },
+    {
+      "id": "c-40-ui",
+      "name": "Nearby",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-40-ui.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "C:40-ui"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-c-40-ui"
+    },
+    {
+      "id": "c-41-ui",
+      "name": "Rename Album",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-41-ui.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "C:41-ui"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-c-41-ui"
+    },
+    {
+      "id": "c-42-ui",
+      "name": "Cancel",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-42-ui.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "C:42-ui"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-c-42-ui"
+    },
+    {
+      "id": "c-43-ui",
+      "name": "Save",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-43-ui.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "C:43-ui"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-c-43-ui"
+    },
+    {
+      "id": "c-44-ui",
+      "name": "Try again",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-44-ui.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "C:44-ui"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-c-44-ui"
+    },
+    {
+      "id": "c-45-ui",
+      "name": "Something went wrong",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/c-45-ui.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "C:45-ui"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-c-45-ui"
+    },
+    {
+      "id": "d-01",
+      "name": "Optional photo layout 1",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-01.svg",
+      "viewBox": [
+        99.05,
+        9.05,
+        101.9,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:01"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-d-01",
+      "layout": {
+        "aspectRatio": 1,
+        "slots": [
+          [
+            0,
+            0,
+            1,
+            1
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-02",
+      "name": "Optional photo layout 2",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-02.svg",
+      "viewBox": [
+        111.3,
+        9.05,
+        77.4,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:02"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.75957,
+      "xcodeAssetName": "moments-decoration-d-02",
+      "layout": {
+        "aspectRatio": 0.75,
+        "slots": [
+          [
+            0,
+            0,
+            1,
+            1
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-03",
+      "name": "Optional photo layout 3",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-03.svg",
+      "viewBox": [
+        82.55,
+        9.05,
+        134.9,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:03"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.32385,
+      "xcodeAssetName": "moments-decoration-d-03",
+      "layout": {
+        "aspectRatio": 1.333,
+        "slots": [
+          [
+            0,
+            0,
+            1,
+            1
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-04",
+      "name": "Optional photo layout 4",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-04.svg",
+      "viewBox": [
+        120.3,
+        9.05,
+        59.4,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:04"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.58292,
+      "xcodeAssetName": "moments-decoration-d-04",
+      "layout": {
+        "aspectRatio": 0.5625,
+        "slots": [
+          [
+            0,
+            0,
+            1,
+            1
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-05",
+      "name": "Optional photo layout 5",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-05.svg",
+      "viewBox": [
+        111.3,
+        9.05,
+        77.4,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:05"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.75957,
+      "xcodeAssetName": "moments-decoration-d-05",
+      "layout": {
+        "aspectRatio": 0.75,
+        "slots": [
+          [
+            0,
+            0,
+            1,
+            0.48
+          ],
+          [
+            0,
+            0.52,
+            1,
+            0.48
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-06",
+      "name": "Optional photo layout 6",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-06.svg",
+      "viewBox": [
+        50.05,
+        9.05,
+        199.9,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:06"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.96173,
+      "xcodeAssetName": "moments-decoration-d-06",
+      "layout": {
+        "aspectRatio": 2,
+        "slots": [
+          [
+            0,
+            0,
+            0.48,
+            1
+          ],
+          [
+            0.52,
+            0,
+            0.48,
+            1
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-07",
+      "name": "Optional photo layout 7",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-07.svg",
+      "viewBox": [
+        50.05,
+        9.05,
+        199.9,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:07"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.96173,
+      "xcodeAssetName": "moments-decoration-d-07",
+      "layout": {
+        "aspectRatio": 2,
+        "slots": [
+          [
+            0,
+            0,
+            0.48,
+            1
+          ],
+          [
+            0.52,
+            0,
+            0.48,
+            1
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-08",
+      "name": "Optional photo layout 8",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-08.svg",
+      "viewBox": [
+        30.3,
+        9.05,
+        239.4,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:08"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.34936,
+      "xcodeAssetName": "moments-decoration-d-08",
+      "layout": {
+        "aspectRatio": 2.4,
+        "slots": [
+          [
+            0,
+            0,
+            0.31,
+            1
+          ],
+          [
+            0.345,
+            0,
+            0.31,
+            1
+          ],
+          [
+            0.69,
+            0,
+            0.31,
+            1
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-09",
+      "name": "Optional photo layout 9",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-09.svg",
+      "viewBox": [
+        79.3,
+        9.05,
+        141.4,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:09"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.38763,
+      "xcodeAssetName": "moments-decoration-d-09",
+      "layout": {
+        "aspectRatio": 1.4,
+        "slots": [
+          [
+            0,
+            0,
+            0.61,
+            1
+          ],
+          [
+            0.65,
+            0,
+            0.35,
+            0.48
+          ],
+          [
+            0.65,
+            0.52,
+            0.35,
+            0.48
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-10",
+      "name": "Optional photo layout 10",
+      "category": "photo-layout",
+      "kind": "layout",
+      "svg": "vectors/d-10.svg",
+      "viewBox": [
+        79.3,
+        9.05,
+        141.4,
+        101.9
+      ],
+      "editableFields": [
+        "media"
+      ],
+      "sourceRefs": [
+        "D:10"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.38763,
+      "xcodeAssetName": "moments-decoration-d-10",
+      "layout": {
+        "aspectRatio": 1.4,
+        "slots": [
+          [
+            0,
+            0,
+            1,
+            0.59
+          ],
+          [
+            0,
+            0.63,
+            0.48,
+            0.37
+          ],
+          [
+            0.52,
+            0.63,
+            0.48,
+            0.37
+          ]
+        ],
+        "defaultInCutoutTemplates": false
+      }
+    },
+    {
+      "id": "d-11",
+      "name": "Cnofeusd",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/d-11.svg",
+      "viewBox": [
+        10.8,
+        35.55,
+        278.65,
+        48.9
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "D:11"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.69836,
+      "xcodeAssetName": "moments-decoration-d-11"
+    },
+    {
+      "id": "d-12",
+      "name": "Internet",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/d-12.svg",
+      "viewBox": [
+        10.8,
+        29.05,
+        278.4,
+        61.9
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "D:12"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.49758,
+      "xcodeAssetName": "moments-decoration-d-12"
+    },
+    {
+      "id": "d-13",
+      "name": "COMPRESSION",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/d-13.svg",
+      "viewBox": [
+        14.05,
+        41.3,
+        273.4,
+        36.65
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "D:13"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 7.45975,
+      "xcodeAssetName": "moments-decoration-d-13"
+    },
+    {
+      "id": "d-14",
+      "name": "Quiet",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/d-14.svg",
+      "viewBox": [
+        22.8,
+        11.8,
+        254.4,
+        96.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "D:14"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.639,
+      "xcodeAssetName": "moments-decoration-d-14"
+    },
+    {
+      "id": "d-15",
+      "name": "Little things stay with us.",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-15.svg",
+      "viewBox": [
+        12.8,
+        15.8,
+        274.4,
+        88.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "D:15"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.10407,
+      "xcodeAssetName": "moments-decoration-d-15"
+    },
+    {
+      "id": "d-16",
+      "name": "dictionary definition",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-16.svg",
+      "viewBox": [
+        14.8,
+        11.8,
+        270.4,
+        79.65
+      ],
+      "editableFields": [
+        "title",
+        "definition"
+      ],
+      "sourceRefs": [
+        "D:16"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.39485,
+      "xcodeAssetName": "moments-decoration-d-16"
+    },
+    {
+      "id": "d-17",
+      "name": "you know me.",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/d-17.svg",
+      "viewBox": [
+        10.8,
+        36.8,
+        278.65,
+        46.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "D:17"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 6.00539,
+      "xcodeAssetName": "moments-decoration-d-17"
+    },
+    {
+      "id": "d-18",
+      "name": "wavy phrase",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/d-18.svg",
+      "viewBox": [
+        13.05,
+        30.3,
+        274.9,
+        47.15
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "D:18"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.83033,
+      "xcodeAssetName": "moments-decoration-d-18"
+    },
+    {
+      "id": "d-19",
+      "name": "I love you",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-19.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "D:19"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-d-19"
+    },
+    {
+      "id": "d-20",
+      "name": "I didn’t say that enough today",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-20.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "D:20"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-d-20"
+    },
+    {
+      "id": "d-21",
+      "name": "I’m glad you’re here",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-21.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "D:21"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-d-21"
+    },
+    {
+      "id": "d-22",
+      "name": "just a little note",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-22.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "D:22"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-d-22"
+    },
+    {
+      "id": "d-23",
+      "name": "a good day to remember",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-23.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "D:23"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-d-23"
+    },
+    {
+      "id": "d-24",
+      "name": "music panel",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-24.svg",
+      "viewBox": [
+        10.8,
+        5.8,
+        278.4,
+        108.4
+      ],
+      "editableFields": [
+        "title",
+        "subtitle",
+        "progress"
+      ],
+      "sourceRefs": [
+        "D:24"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.56827,
+      "xcodeAssetName": "moments-decoration-d-24"
+    },
+    {
+      "id": "d-25",
+      "name": "rename panel",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-25.svg",
+      "viewBox": [
+        12.8,
+        5.8,
+        274.4,
+        108.4
+      ],
+      "editableFields": [
+        "title",
+        "value"
+      ],
+      "sourceRefs": [
+        "D:25"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.53137,
+      "xcodeAssetName": "moments-decoration-d-25"
+    },
+    {
+      "id": "d-26",
+      "name": "retry panel",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-26.svg",
+      "viewBox": [
+        12.8,
+        5.8,
+        274.4,
+        108.4
+      ],
+      "editableFields": [
+        "title",
+        "message"
+      ],
+      "sourceRefs": [
+        "D:26"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.53137,
+      "xcodeAssetName": "moments-decoration-d-26"
+    },
+    {
+      "id": "d-27",
+      "name": "record mark",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/d-27.svg",
+      "viewBox": [
+        45.3,
+        10.8,
+        230.4,
+        100.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "D:27"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.28345,
+      "xcodeAssetName": "moments-decoration-d-27"
+    },
+    {
+      "id": "d-28",
+      "name": "color swatches",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-28.svg",
+      "viewBox": [
+        41.8,
+        31.8,
+        216.4,
+        56.4
+      ],
+      "editableFields": [
+        "colors"
+      ],
+      "sourceRefs": [
+        "D:28"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.83688,
+      "xcodeAssetName": "moments-decoration-d-28"
+    },
+    {
+      "id": "d-29",
+      "name": "C51  C54  C64  C67",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/d-29.svg",
+      "viewBox": [
+        10.8,
+        48.8,
+        278.4,
+        22.4
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "D:29"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 12.42857,
+      "xcodeAssetName": "moments-decoration-d-29"
+    },
+    {
+      "id": "d-30",
+      "name": "@moments",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-30.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "D:30"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-d-30"
+    },
+    {
+      "id": "d-31",
+      "name": "DELETE THE DRAMA",
+      "category": "editorial",
+      "kind": "text-style",
+      "svg": "vectors/d-31.svg",
+      "viewBox": [
+        10.8,
+        48.55,
+        278.4,
+        22.9
+      ],
+      "editableFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "sourceRefs": [
+        "D:31"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 12.15721,
+      "xcodeAssetName": "moments-decoration-d-31"
+    },
+    {
+      "id": "d-32",
+      "name": "I’m not crazy",
+      "category": "editorial",
+      "kind": "component",
+      "svg": "vectors/d-32.svg",
+      "viewBox": [
+        13.8,
+        23.8,
+        272.4,
+        72.4
+      ],
+      "editableFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "sourceRefs": [
+        "D:32"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.76243,
+      "xcodeAssetName": "moments-decoration-d-32"
+    },
+    {
+      "id": "d-33",
+      "name": "block arrows",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/d-33.svg",
+      "viewBox": [
+        8.05,
+        27.8,
+        274.9,
+        64.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "D:33"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.26863,
+      "xcodeAssetName": "moments-decoration-d-33"
+    },
+    {
+      "id": "d-34",
+      "name": "down chevrons",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/d-34.svg",
+      "viewBox": [
+        115.8,
+        5.8,
+        68.4,
+        108.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "D:34"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.631,
+      "xcodeAssetName": "moments-decoration-d-34"
+    },
+    {
+      "id": "d-35",
+      "name": "burst checks",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/d-35.svg",
+      "viewBox": [
+        9.05,
+        18.8,
+        281.9,
+        81.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "D:35"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.46314,
+      "xcodeAssetName": "moments-decoration-d-35"
+    },
+    {
+      "id": "d-36",
+      "name": "rules and accents",
+      "category": "editorial",
+      "kind": "vector",
+      "svg": "vectors/d-36.svg",
+      "viewBox": [
+        5.8,
+        25.8,
+        288.4,
+        68.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "D:36"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.18578,
+      "xcodeAssetName": "moments-decoration-d-36"
+    },
+    {
+      "id": "e-01",
+      "name": "mute",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-01.svg",
+      "viewBox": [
+        97.8,
+        7.8,
+        104.4,
+        104.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:01"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-e-01"
+    },
+    {
+      "id": "e-02",
+      "name": "hand drawn loop",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-02.svg",
+      "viewBox": [
+        50.05,
+        22.3,
+        194.15,
+        72.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:02"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.66324,
+      "xcodeAssetName": "moments-decoration-e-02"
+    },
+    {
+      "id": "e-03",
+      "name": "hand drawn outline heart",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-03.svg",
+      "viewBox": [
+        109.3,
+        24.8,
+        78.4,
+        68.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:03"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.1462,
+      "xcodeAssetName": "moments-decoration-e-03"
+    },
+    {
+      "id": "e-04",
+      "name": "outline star",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-04.svg",
+      "viewBox": [
+        103.8,
+        11.8,
+        92.4,
+        87.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:04"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.05119,
+      "xcodeAssetName": "moments-decoration-e-04"
+    },
+    {
+      "id": "e-05",
+      "name": "three rays",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-05.svg",
+      "viewBox": [
+        72.3,
+        10.3,
+        157.4,
+        63.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:05"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.48265,
+      "xcodeAssetName": "moments-decoration-e-05"
+    },
+    {
+      "id": "e-06",
+      "name": "My Daily",
+      "category": "shared",
+      "kind": "component",
+      "svg": "vectors/e-06.svg",
+      "viewBox": [
+        27.3,
+        13.3,
+        245.4,
+        93.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "E:06"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.62741,
+      "xcodeAssetName": "moments-decoration-e-06"
+    },
+    {
+      "id": "e-07",
+      "name": "flower doodle",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-07.svg",
+      "viewBox": [
+        105.8,
+        8.55,
+        93.9,
+        102.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:07"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 0.91254,
+      "xcodeAssetName": "moments-decoration-e-07"
+    },
+    {
+      "id": "e-08",
+      "name": "curved underline",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-08.svg",
+      "viewBox": [
+        16.8,
+        32.3,
+        266.4,
+        53.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:08"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.94249,
+      "xcodeAssetName": "moments-decoration-e-08"
+    },
+    {
+      "id": "e-09",
+      "name": "three color circles",
+      "category": "shared",
+      "kind": "component",
+      "svg": "vectors/e-09.svg",
+      "viewBox": [
+        41.8,
+        31.8,
+        216.4,
+        56.4
+      ],
+      "editableFields": [
+        "colors"
+      ],
+      "sourceRefs": [
+        "E:09"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.83688,
+      "xcodeAssetName": "moments-decoration-e-09"
+    },
+    {
+      "id": "e-10",
+      "name": "black white dot",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-10.svg",
+      "viewBox": [
+        107.8,
+        52.8,
+        84.4,
+        14.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:10"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.86111,
+      "xcodeAssetName": "moments-decoration-e-10"
+    },
+    {
+      "id": "e-11",
+      "name": "thin arrow",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-11.svg",
+      "viewBox": [
+        23.8,
+        30.8,
+        250.4,
+        58.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:11"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.28767,
+      "xcodeAssetName": "moments-decoration-e-11"
+    },
+    {
+      "id": "e-12",
+      "name": "underline flourish",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-12.svg",
+      "viewBox": [
+        15.3,
+        34.3,
+        269.4,
+        55.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:12"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 4.86282,
+      "xcodeAssetName": "moments-decoration-e-12"
+    },
+    {
+      "id": "e-13",
+      "name": "Objects",
+      "category": "shared",
+      "kind": "text-style",
+      "svg": "vectors/e-13.svg",
+      "viewBox": [
+        10.8,
+        33.05,
+        278.4,
+        53.9
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "E:13"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.16512,
+      "xcodeAssetName": "moments-decoration-e-13"
+    },
+    {
+      "id": "e-14",
+      "name": "Hip Cuts",
+      "category": "shared",
+      "kind": "text-style",
+      "svg": "vectors/e-14.svg",
+      "viewBox": [
+        10.8,
+        34.05,
+        278.4,
+        51.9
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "E:14"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 5.36416,
+      "xcodeAssetName": "moments-decoration-e-14"
+    },
+    {
+      "id": "e-15",
+      "name": "Food Notes",
+      "category": "shared",
+      "kind": "text-style",
+      "svg": "vectors/e-15.svg",
+      "viewBox": [
+        10.8,
+        39.55,
+        278.4,
+        40.9
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "E:15"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 6.80685,
+      "xcodeAssetName": "moments-decoration-e-15"
+    },
+    {
+      "id": "e-16",
+      "name": "starburst",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-16.svg",
+      "viewBox": [
+        98.55,
+        7.8,
+        102.9,
+        101.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:16"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.01479,
+      "xcodeAssetName": "moments-decoration-e-16"
+    },
+    {
+      "id": "e-17",
+      "name": "date small",
+      "category": "shared",
+      "kind": "component",
+      "svg": "vectors/e-17.svg",
+      "viewBox": [
+        10.8,
+        43.8,
+        278.65,
+        32.4
+      ],
+      "editableFields": [
+        "date"
+      ],
+      "sourceRefs": [
+        "E:17"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 8.60031,
+      "xcodeAssetName": "moments-decoration-e-17"
+    },
+    {
+      "id": "e-18",
+      "name": "soft paper highlight",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-18.svg",
+      "viewBox": [
+        13.8,
+        20.55,
+        272.4,
+        69.9
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:18"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.897,
+      "xcodeAssetName": "moments-decoration-e-18"
+    },
+    {
+      "id": "e-19",
+      "name": "outline paw",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-19.svg",
+      "viewBox": [
+        88.3,
+        8.3,
+        124.4,
+        98.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:19"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.26423,
+      "xcodeAssetName": "moments-decoration-e-19"
+    },
+    {
+      "id": "e-20",
+      "name": "binder clip",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-20.svg",
+      "viewBox": [
+        100.8,
+        5.55,
+        98.4,
+        94.65
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:20"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1.03962,
+      "xcodeAssetName": "moments-decoration-e-20"
+    },
+    {
+      "id": "e-21",
+      "name": "grid",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-21.svg",
+      "viewBox": [
+        23.3,
+        8.3,
+        253.4,
+        103.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:21"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.45068,
+      "xcodeAssetName": "moments-decoration-e-21"
+    },
+    {
+      "id": "e-22",
+      "name": "rounded note",
+      "category": "shared",
+      "kind": "component",
+      "svg": "vectors/e-22.svg",
+      "viewBox": [
+        12.8,
+        9.8,
+        274.4,
+        100.4
+      ],
+      "editableFields": [
+        "text"
+      ],
+      "sourceRefs": [
+        "E:22"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 2.73307,
+      "xcodeAssetName": "moments-decoration-e-22"
+    },
+    {
+      "id": "e-23",
+      "name": "tape strip",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-23.svg",
+      "viewBox": [
+        13.8,
+        17.8,
+        268.4,
+        87.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:23"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 3.07094,
+      "xcodeAssetName": "moments-decoration-e-23"
+    },
+    {
+      "id": "e-24",
+      "name": "empty checkbox",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-24.svg",
+      "viewBox": [
+        101.8,
+        11.8,
+        96.4,
+        96.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:24"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-e-24"
+    },
+    {
+      "id": "e-25",
+      "name": "checked checkbox",
+      "category": "shared",
+      "kind": "vector",
+      "svg": "vectors/e-25.svg",
+      "viewBox": [
+        101.8,
+        11.8,
+        96.4,
+        96.4
+      ],
+      "editableFields": [],
+      "sourceRefs": [
+        "E:25"
+      ],
+      "colorMode": "original",
+      "transparent": true,
+      "aspectRatio": 1,
+      "xcodeAssetName": "moments-decoration-e-25"
+    }
+  ],
+  "sourceIndex": {
+    "A:01": [
+      "a-01"
+    ],
+    "A:02": [
+      "a-02"
+    ],
+    "A:03": [
+      "a-03"
+    ],
+    "A:04": [
+      "a-04"
+    ],
+    "A:05": [
+      "a-05"
+    ],
+    "A:06": [
+      "a-06"
+    ],
+    "A:07": [
+      "a-07"
+    ],
+    "A:08": [
+      "a-08"
+    ],
+    "A:09": [
+      "a-09"
+    ],
+    "A:10": [
+      "a-10"
+    ],
+    "A:11": [
+      "a-11"
+    ],
+    "A:12": [
+      "a-12"
+    ],
+    "A:13": [
+      "a-13"
+    ],
+    "A:14": [
+      "a-14"
+    ],
+    "A:15": [
+      "a-15"
+    ],
+    "A:16": [
+      "a-16"
+    ],
+    "A:17": [
+      "a-17"
+    ],
+    "A:18": [
+      "a-18"
+    ],
+    "A:19": [
+      "a-19"
+    ],
+    "A:20": [
+      "a-20"
+    ],
+    "A:21": [
+      "a-21"
+    ],
+    "A:22": [
+      "a-22"
+    ],
+    "A:23": [
+      "a-23"
+    ],
+    "A:24": [
+      "a-24"
+    ],
+    "A:25": [
+      "a-25"
+    ],
+    "A:26": [
+      "a-26"
+    ],
+    "A:27": [
+      "a-27"
+    ],
+    "A:28": [
+      "a-28"
+    ],
+    "A:29": [
+      "a-29"
+    ],
+    "A:30": [
+      "a-30"
+    ],
+    "A:31": [
+      "a-31"
+    ],
+    "A:32": [
+      "a-32"
+    ],
+    "A:33": [
+      "a-33"
+    ],
+    "A:34": [
+      "a-34"
+    ],
+    "A:35": [
+      "a-35"
+    ],
+    "A:36": [
+      "a-36"
+    ],
+    "B:01": [
+      "b-01"
+    ],
+    "B:02": [
+      "b-02"
+    ],
+    "B:03": [
+      "b-03"
+    ],
+    "B:04": [
+      "b-04"
+    ],
+    "B:05": [
+      "b-05"
+    ],
+    "B:06": [
+      "b-06"
+    ],
+    "B:07": [
+      "b-07"
+    ],
+    "B:08": [
+      "b-08"
+    ],
+    "B:09": [
+      "b-09"
+    ],
+    "B:10": [
+      "b-10"
+    ],
+    "B:11": [
+      "b-11"
+    ],
+    "B:12": [
+      "b-12"
+    ],
+    "B:13": [
+      "b-13"
+    ],
+    "B:14": [
+      "b-14"
+    ],
+    "B:15": [
+      "b-15"
+    ],
+    "B:16": [
+      "b-16"
+    ],
+    "B:17": [
+      "b-17"
+    ],
+    "B:18": [
+      "b-18"
+    ],
+    "B:19": [
+      "b-19"
+    ],
+    "B:20": [
+      "b-20"
+    ],
+    "B:21": [
+      "b-21"
+    ],
+    "B:22": [
+      "b-22"
+    ],
+    "B:23": [
+      "b-23"
+    ],
+    "B:24": [
+      "b-24"
+    ],
+    "B:25": [
+      "b-25"
+    ],
+    "B:26": [
+      "b-26"
+    ],
+    "B:27": [
+      "b-27"
+    ],
+    "B:28": [
+      "b-28"
+    ],
+    "B:29": [
+      "b-29"
+    ],
+    "B:30": [
+      "b-30"
+    ],
+    "B:31": [
+      "b-31"
+    ],
+    "B:32": [
+      "b-32"
+    ],
+    "B:33": [
+      "b-33"
+    ],
+    "B:34": [
+      "b-34"
+    ],
+    "B:35": [
+      "b-35"
+    ],
+    "B:36": [
+      "b-36"
+    ],
+    "C:01": [
+      "c-01"
+    ],
+    "C:02": [
+      "c-02"
+    ],
+    "C:03": [
+      "c-03"
+    ],
+    "C:04": [
+      "c-04"
+    ],
+    "C:05": [
+      "c-05"
+    ],
+    "C:06": [
+      "c-06"
+    ],
+    "C:07": [
+      "c-07"
+    ],
+    "C:08": [
+      "c-08"
+    ],
+    "C:09": [
+      "c-09"
+    ],
+    "C:10": [
+      "c-10"
+    ],
+    "C:11": [
+      "c-11"
+    ],
+    "C:12": [
+      "c-12"
+    ],
+    "C:13": [
+      "c-13"
+    ],
+    "C:14": [
+      "c-14"
+    ],
+    "C:15": [
+      "c-15"
+    ],
+    "C:16": [
+      "c-16"
+    ],
+    "C:17": [
+      "c-17"
+    ],
+    "C:18": [
+      "c-18"
+    ],
+    "C:19": [
+      "c-19"
+    ],
+    "C:20": [
+      "c-20"
+    ],
+    "C:21": [
+      "c-21"
+    ],
+    "C:22": [
+      "c-22"
+    ],
+    "C:23": [
+      "c-23"
+    ],
+    "C:24": [
+      "c-24"
+    ],
+    "C:25": [
+      "c-25"
+    ],
+    "C:26": [
+      "c-26"
+    ],
+    "C:27": [
+      "c-27"
+    ],
+    "C:28": [
+      "c-28"
+    ],
+    "C:29": [
+      "c-29"
+    ],
+    "C:30": [
+      "c-30"
+    ],
+    "C:31": [
+      "c-31"
+    ],
+    "C:32": [
+      "c-32"
+    ],
+    "C:33": [
+      "c-33"
+    ],
+    "C:34": [
+      "c-34"
+    ],
+    "C:35": [
+      "c-35"
+    ],
+    "C:36": [
+      "c-36"
+    ],
+    "C:37": [
+      "c-37"
+    ],
+    "C:38": [
+      "c-38"
+    ],
+    "C:39": [
+      "c-39"
+    ],
+    "C:40": [
+      "c-40"
+    ],
+    "C:41": [
+      "c-41"
+    ],
+    "C:42": [
+      "c-42"
+    ],
+    "C:43": [
+      "c-43"
+    ],
+    "C:44": [
+      "c-44"
+    ],
+    "C:45": [
+      "c-45"
+    ],
+    "C:46": [
+      "c-46"
+    ],
+    "C:47": [
+      "c-47"
+    ],
+    "C:48": [
+      "c-48"
+    ],
+    "C:40-ui": [
+      "c-40-ui"
+    ],
+    "C:41-ui": [
+      "c-41-ui"
+    ],
+    "C:42-ui": [
+      "c-42-ui"
+    ],
+    "C:43-ui": [
+      "c-43-ui"
+    ],
+    "C:44-ui": [
+      "c-44-ui"
+    ],
+    "C:45-ui": [
+      "c-45-ui"
+    ],
+    "D:01": [
+      "d-01"
+    ],
+    "D:02": [
+      "d-02"
+    ],
+    "D:03": [
+      "d-03"
+    ],
+    "D:04": [
+      "d-04"
+    ],
+    "D:05": [
+      "d-05"
+    ],
+    "D:06": [
+      "d-06"
+    ],
+    "D:07": [
+      "d-07"
+    ],
+    "D:08": [
+      "d-08"
+    ],
+    "D:09": [
+      "d-09"
+    ],
+    "D:10": [
+      "d-10"
+    ],
+    "D:11": [
+      "d-11"
+    ],
+    "D:12": [
+      "d-12"
+    ],
+    "D:13": [
+      "d-13"
+    ],
+    "D:14": [
+      "d-14"
+    ],
+    "D:15": [
+      "d-15"
+    ],
+    "D:16": [
+      "d-16"
+    ],
+    "D:17": [
+      "d-17"
+    ],
+    "D:18": [
+      "d-18"
+    ],
+    "D:19": [
+      "d-19"
+    ],
+    "D:20": [
+      "d-20"
+    ],
+    "D:21": [
+      "d-21"
+    ],
+    "D:22": [
+      "d-22"
+    ],
+    "D:23": [
+      "d-23"
+    ],
+    "D:24": [
+      "d-24"
+    ],
+    "D:25": [
+      "d-25"
+    ],
+    "D:26": [
+      "d-26"
+    ],
+    "D:27": [
+      "d-27"
+    ],
+    "D:28": [
+      "d-28"
+    ],
+    "D:29": [
+      "d-29"
+    ],
+    "D:30": [
+      "d-30"
+    ],
+    "D:31": [
+      "d-31"
+    ],
+    "D:32": [
+      "d-32"
+    ],
+    "D:33": [
+      "d-33"
+    ],
+    "D:34": [
+      "d-34"
+    ],
+    "D:35": [
+      "d-35"
+    ],
+    "D:36": [
+      "d-36"
+    ],
+    "E:01": [
+      "e-01"
+    ],
+    "E:02": [
+      "e-02"
+    ],
+    "E:03": [
+      "e-03"
+    ],
+    "E:04": [
+      "e-04"
+    ],
+    "E:05": [
+      "e-05"
+    ],
+    "E:06": [
+      "e-06"
+    ],
+    "E:07": [
+      "e-07"
+    ],
+    "E:08": [
+      "e-08"
+    ],
+    "E:09": [
+      "e-09"
+    ],
+    "E:10": [
+      "e-10"
+    ],
+    "E:11": [
+      "e-11"
+    ],
+    "E:12": [
+      "e-12"
+    ],
+    "E:13": [
+      "e-13"
+    ],
+    "E:14": [
+      "e-14"
+    ],
+    "E:15": [
+      "e-15"
+    ],
+    "E:16": [
+      "e-16"
+    ],
+    "E:17": [
+      "e-17"
+    ],
+    "E:18": [
+      "e-18"
+    ],
+    "E:19": [
+      "e-19"
+    ],
+    "E:20": [
+      "e-20"
+    ],
+    "E:21": [
+      "e-21"
+    ],
+    "E:22": [
+      "e-22"
+    ],
+    "E:23": [
+      "e-23"
+    ],
+    "E:24": [
+      "e-24"
+    ],
+    "E:25": [
+      "e-25"
+    ]
+  },
+  "notes": [
+    "SVG contains vector paths, not embedded raster images or external font references.",
+    "Text-style and component SVGs are preview artwork; native editor uses editableFields and user values.",
+    "Original vector reinterpretations of reference boards; selected branded marks and third-party phrases are replaced with neutral variants.",
+    "Metric widgets are user-entered only; do not fabricate health, food, activity or other data.",
+    "Repeated source variants retained with distinct IDs for review; actual byte-identical files are not required to be imported twice."
+  ]
+}
