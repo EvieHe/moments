@@ -58,6 +58,9 @@ struct PaperObjectArt: View {
                 JournalDecorationArt(value:value,unit:unit*layer.displayScale).opacity(layer.displayOpacity)
             }
         case .text:
+            if layer.templateCompactText==true {
+                JournalCompactTextArt(layer:layer,unit:unit)
+            } else {
             Text(layer.content ?? "")
                 .underline(layer.underlined == true)
                 .tracking((layer.letterSpacing ?? 0) * layer.displayScale * unit)
@@ -69,6 +72,7 @@ struct PaperObjectArt: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: layer.noteTextAlignment == .leading ? .leading : layer.noteTextAlignment == .trailing ? .trailing : .center)
                 .background(layer.textBackground?.color ?? .clear)
+            }
         }
     }
 }

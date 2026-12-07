@@ -81,7 +81,7 @@ struct KitLabelTypography {
     func line(_ text:String,color:JournalRGB)->CTLine {
         let ink=UIColor(red:color.r,green:color.g,blue:color.b,alpha:1)
         let attributes:[NSAttributedString.Key:Any]=[.font:font,.foregroundColor:ink]
-        return CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:attributes))
+        return CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:attributes) as CFAttributedString)
     }
     func fitted(_ line:CTLine,isOriginal:Bool)->(bounds:CGRect,scale:CGFloat)? {
         let bounds=CTLineGetBoundsWithOptions(line,[.useGlyphPathBounds])

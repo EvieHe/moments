@@ -1460,6 +1460,41 @@ final class PersonalStoreTests: XCTestCase {
         try store.remove(copy.id,day:day)
         XCTAssertEqual(store.page(day).items,[layer])
     }
+    func testCompactTemplateTextNeverWrapsIntoRuleAtRenderScale() async throws {
+        let root=directory()
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let sticker=try store.place(png(.brown),original:nil,day:"2024-10-05",at:.center).layer
+        let request=JournalTemplateRequest(day:day,source:store.displayPage(day),keys:[sticker.sticker],initialTemplate:"compression")
+        let proposal=try await store.prepareVectorTemplate(request,templateID:"compression")
+        let footer=try XCTUnwrap(proposal.page.items.first { $0.content=="Little things worth keeping." })
+        let rule=try XCTUnwrap(proposal.page.items.filter { $0.decoration?.kitAssetID=="c-42" }.max { $0.at.y<$1.at.y })
+        func bounds(_ item:PersonalLayer)->CGRect {
+            let s=item.logicalSize()
+            return CGRect(x:item.at.x*340-s.width/2,y:item.at.y*340-s.height/2,width:s.width,height:s.height)
+        }
+        XCTAssertLessThan(bounds(footer).maxY,bounds(rule).minY,"Footer must clear the lower rule")
+        let labels=proposal.page.items.filter { $0.templateCompactText==true }
+        for item in labels {
+            let lines=(item.content ?? "").components(separatedBy:"\n").count
+            for unit in [CGFloat(0.4),1,2,4] {
+                let logical=item.logicalSize()
+                let size=CGSize(width:logical.width*unit,height:logical.height*unit)
+                let ink=JournalCompactTextArt.inkLines(layer:item,size:size,unit:unit)
+                XCTAssertEqual(ink.count,lines)
+                for line in ink {
+                    XCTAssertTrue(CGRect(origin:.zero,size:size).insetBy(dx:-0.0001,dy:-0.0001).contains(line.rect))
+                }
+            }
+        }
+        var multi=footer
+        multi.content="A little space for myself.\nA few things worth keeping."
+        let size=multi.logicalSize()
+        let ink=JournalCompactTextArt.inkLines(layer:multi,size:size,unit:1)
+        XCTAssertEqual(ink.count,2)
+        if ink.count==2 { XCTAssertLessThanOrEqual(ink[0].rect.maxY,ink[1].rect.minY) }
+    }
+
     func testSourceLabelInkBoundsAndEditedUnicodeFit() throws {
         let catalog=try VectorKitBundle.catalog()
         let assets=catalog.assets.filter { KitLabelTypography.source[$0.id] != nil }

@@ -65,12 +65,17 @@ enum JournalTemplateComposition {
                     layer.alignment = .leading; layer.autoTextWidth=false
                     let font=JournalTextMetrics.font(size:20,typeface:layer.typeface ?? .system,bold:layer.bold==true,italic:layer.italic==true)
                     let longest=content.components(separatedBy:"\n").map { ($0 as NSString).size(withAttributes:[.font:font]).width }.max() ?? 36
-                    layer.textWidth=Double(min(320,max(36,ceil(longest)+6)))
+                    layer.textWidth=Double(min(320,max(36,ceil(longest)+12)))
                     let base=layer.logicalSize()
                     let scale=min(rect.width/max(1,base.width),rect.height/max(1,base.height),2.5)
                     guard scale>=0.25 else { throw VectorKitError.invalidTemplate }
                     layer.scale=Double(scale)
                     layer.at=LayerPoint(x:(rect.minX+base.width*scale/2)/340,y:rect.midY/340)
+                    // Planned layout and actual render geometry must agree.
+                    let fitted=layer.logicalSize()
+                    guard fitted.width<=rect.width+0.0001,fitted.height<=rect.height+0.0001 else {
+                        throw VectorKitError.invalidTemplate
+                    }
                 } else { throw VectorKitError.invalidTemplate }
                 layer.angle=element.rect.rotation
                 result.items.append(layer)
