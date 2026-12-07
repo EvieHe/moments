@@ -2022,12 +2022,15 @@ struct PersonalRoot: View {
             } label: {
                 Label(MomentL10n.text((inTray ? trayOldestFirst : libraryOldestFirst) ? "Newest first" : "Oldest first"),systemImage:"arrow.up.arrow.down")
             }.accessibilityIdentifier(inTray ? "tray-sort-time" : "library-sort-time")
-            Button {
-                selectingLibrary.toggle()
-                librarySelection.removeAll()
-            } label: {
-                Label(MomentL10n.text(selectingLibrary ? "Cancel selection" : "Select stickers"),
-                      systemImage: selectingLibrary ? "xmark" : "checkmark.circle")
+            if !inTray {
+                Button {
+                    librarySweep.abandon()
+                    selectingLibrary.toggle()
+                    librarySelection.removeAll()
+                } label: {
+                    Label(MomentL10n.text(selectingLibrary ? "Cancel selection" : "Select stickers"),
+                          systemImage: selectingLibrary ? "xmark" : "checkmark.circle")
+                }
             }
             if !inTray {
                 Menu("Grid size") {
@@ -2195,7 +2198,29 @@ struct PersonalRoot: View {
             return StickerLibraryScope.ordered($0,$1,oldestFirst:oldestFirst)
         }
         return VStack(spacing: 8) {
-            AnyView(collectionTabs(inTray: inTray))
+            if inTray {
+                HStack(spacing: 0) {
+                    collectionTabs(inTray: true)
+                        .frame(maxWidth: .infinity)
+                    Button {
+                        librarySweep.abandon()
+                        selectingLibrary.toggle()
+                        librarySelection.removeAll()
+                    } label: {
+                        MomentIcon(selectingLibrary ? "checkmark.circle.fill" : "checkmark.circle", size: 21)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(browseInk)
+                    .accessibilityLabel(MomentL10n.text(selectingLibrary ? "Cancel selection" : "Select stickers"))
+                    .accessibilityAddTraits(selectingLibrary ? .isSelected : [])
+                    .accessibilityIdentifier("tray-select-stickers")
+                    libraryOptions(includeSettings: false, inTray: true)
+                }.padding(.trailing, 10)
+            } else {
+                AnyView(collectionTabs(inTray: false))
+            }
             if inTray ? traySearchVisible : librarySearchVisible { AnyView(librarySearchRow(inTray: inTray)) }
             if items.isEmpty {
                 if !inTray && !recent && query.isEmpty {
@@ -2246,10 +2271,6 @@ struct PersonalRoot: View {
                     }.buttonStyle(.plain).font(.system(size:13,weight:.semibold))
                         .accessibilityIdentifier("sticker-select-all").disabled(items.isEmpty)
                     Spacer()
-                    if inTray {
-                        Button("Cancel selection") { selectingLibrary=false;librarySelection.removeAll() }
-                            .buttonStyle(.plain).font(.system(size:13))
-                    }
                 }.padding(.horizontal,22).frame(minHeight:32)
                 if capture.route == .home {
                     HStack(spacing: 10) {
@@ -4684,7 +4705,6 @@ struct PersonalRoot: View {
             .navigationTitle("Choose a sticker")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { closePalette() } }
-                ToolbarItem(placement: .secondaryAction) { libraryOptions(includeSettings: false, inTray: true) }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Take photo") { beginTrayCapture(camera: true) }

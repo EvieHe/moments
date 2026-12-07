@@ -137,7 +137,15 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout:5))
         tapWriteToday(app)
         app.buttons["Choose from stickers"].tap()
-        app.buttons["library-options"].tap();app.buttons["Select stickers"].tap()
+        let traySelect=app.buttons["tray-select-stickers"]
+        XCTAssertTrue(traySelect.waitForExistence(timeout:5))
+        XCTAssertTrue(traySelect.isHittable,"Selection must not be hidden in the navigation overflow menu")
+        XCTAssertEqual(traySelect.label,"Select stickers")
+        let trayOptions=app.descendants(matching:.any).matching(NSPredicate(format:"identifier == %@","library-options")).firstMatch
+        XCTAssertTrue(trayOptions.exists)
+        XCTAssertTrue(trayOptions.isHittable,"Search, time and recent filters remain directly reachable")
+        traySelect.tap()
+        XCTAssertTrue(traySelect.isSelected)
         let trayAll=app.buttons["sticker-select-all"]
         XCTAssertTrue(trayAll.waitForExistence(timeout:5))
         let tray=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
@@ -151,7 +159,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Add selected (6)"].waitForExistence(timeout:5))
         trayAll.tap()
         XCTAssertTrue(app.buttons["Add selected (0)"].exists)
-        app.buttons["Cancel selection"].tap()
+        XCTAssertEqual(traySelect.label,"Cancel selection")
+        traySelect.tap()
+        XCTAssertFalse(trayAll.exists)
         app.buttons["Cancel"].tap()
         XCTAssertFalse(app.buttons["Placed sticker"].exists)
     }
