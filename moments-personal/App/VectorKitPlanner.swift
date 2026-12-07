@@ -25,7 +25,7 @@ struct VectorKitCatalog: Decodable {
               Set(catalog.assets.map(\.id)).count == catalog.assets.count,
               Set(catalog.assets.map(\.xcodeAssetName)).count == catalog.assets.count,
               catalog.assets.allSatisfy({ asset in
-                  asset.id.range(of: "^[a-e]-[0-9]{2}$", options: .regularExpression) != nil &&
+                  asset.id.range(of: "^[a-e]-[0-9]{2}(-ui)?$", options: .regularExpression) != nil &&
                   allowedCategories.contains(asset.category) && allowedKinds.contains(asset.kind) &&
                   asset.aspectRatio.isFinite && asset.aspectRatio > 0 && asset.transparent &&
                   asset.svg == "vectors/" + asset.id + ".svg" &&

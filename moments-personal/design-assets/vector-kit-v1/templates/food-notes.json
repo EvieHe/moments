@@ -1,0 +1,2165 @@
+{
+  "schemaVersion": 1,
+  "id": "food-notes",
+  "name": "Food Notes / 美食随记",
+  "canvas": {
+    "width": 900,
+    "height": 1200,
+    "background": "#f7f3eb",
+    "units": "normalized"
+  },
+  "maxStickersPerPage": 12,
+  "input": "selectedStickerIds",
+  "selectionOrder": "preserve",
+  "overflow": "paginate-without-dropping",
+  "emptySelection": "do-not-generate",
+  "assetRendering": "vector",
+  "stickerRendering": {
+    "fit": "contain",
+    "trimTransparentBounds": true,
+    "whiteEdge": "optional",
+    "shadow": "optional",
+    "maxRotationDegrees": 6
+  },
+  "variants": {
+    "1": {
+      "slots": [
+        {
+          "x": 0.23,
+          "y": 0.22,
+          "w": 0.54,
+          "h": 0.48,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "2": {
+      "slots": [
+        {
+          "x": 0.08,
+          "y": 0.24,
+          "w": 0.41,
+          "h": 0.4,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.54,
+          "y": 0.36,
+          "w": 0.38,
+          "h": 0.38,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "3": {
+      "slots": [
+        {
+          "x": 0.08,
+          "y": 0.21,
+          "w": 0.4,
+          "h": 0.34,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.53,
+          "y": 0.24,
+          "w": 0.36,
+          "h": 0.34,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.3,
+          "y": 0.58,
+          "w": 0.38,
+          "h": 0.26,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "4": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.49121,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.19,
+          "w": 0.37279,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.54,
+          "w": 0.49121,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.54,
+          "w": 0.37279,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "5": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.49121,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.19,
+          "w": 0.37279,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.54,
+          "w": 0.31285,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.54,
+          "w": 0.23743,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.54,
+          "w": 0.28771,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "6": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.54,
+          "w": 0.31285,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.54,
+          "w": 0.23743,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.54,
+          "w": 0.28771,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "7": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.49121,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.42333,
+          "w": 0.37279,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.49121,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.65667,
+          "w": 0.37279,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "8": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.49121,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.42333,
+          "w": 0.37279,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.65667,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.65667,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "9": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.42333,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.42333,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.65667,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.65667,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "10": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.42333,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.42333,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.22736,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.30836,
+          "y": 0.65667,
+          "w": 0.17255,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.50691,
+          "y": 0.65667,
+          "w": 0.20909,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.742,
+          "y": 0.65667,
+          "w": 0.203,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "11": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.22736,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.30836,
+          "y": 0.42333,
+          "w": 0.17255,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.50691,
+          "y": 0.42333,
+          "w": 0.20909,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.742,
+          "y": 0.42333,
+          "w": 0.203,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.22736,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.30836,
+          "y": 0.65667,
+          "w": 0.17255,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.50691,
+          "y": 0.65667,
+          "w": 0.20909,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.742,
+          "y": 0.65667,
+          "w": 0.203,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    },
+    "12": {
+      "slots": [
+        {
+          "x": 0.06,
+          "y": 0.17,
+          "w": 0.28,
+          "h": 0.23,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.17,
+          "w": 0.18,
+          "h": 0.23,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.59,
+          "y": 0.17,
+          "w": 0.25,
+          "h": 0.23,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.41,
+          "y": 0.43,
+          "w": 0.25,
+          "h": 0.15,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.7,
+          "y": 0.43,
+          "w": 0.25,
+          "h": 0.14,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.05,
+          "y": 0.6,
+          "w": 0.3,
+          "h": 0.14,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.37,
+          "y": 0.59,
+          "w": 0.16,
+          "h": 0.1,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.53,
+          "y": 0.59,
+          "w": 0.2,
+          "h": 0.11,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.77,
+          "y": 0.58,
+          "w": 0.18,
+          "h": 0.24,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.12,
+          "y": 0.76,
+          "w": 0.25,
+          "h": 0.18,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.4,
+          "y": 0.84,
+          "w": 0.21,
+          "h": 0.09,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.63,
+          "y": 0.8,
+          "w": 0.08,
+          "h": 0.14,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-15",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.6,
+            "h": 0.12,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Food Notes"
+        },
+        {
+          "kind": "text",
+          "text": "{{date}}",
+          "rect": {
+            "x": 0.73,
+            "y": 0.1,
+            "w": 0.21,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "b-31",
+          "rect": {
+            "x": 0.68,
+            "y": 0.06,
+            "w": 0.06,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "b-28",
+          "rect": {
+            "x": 0.88,
+            "y": 0.91,
+            "w": 0.07,
+            "h": 0.03,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A good food day.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.6,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic"
+        }
+      ]
+    }
+  },
+  "applyPolicy": "preview-then-commit; retain sticker media IDs; separate editable layers; cancel does not mutate page; preserve previous pages and undo",
+  "textVariables": [
+    "date",
+    "pageNumber",
+    "startDate",
+    "endDate",
+    "count"
+  ],
+  "nativeIntegration": "Map slots to PersonalLayer normalized canvas positions; preserve original media keys; decorations and text become independent layers; do not flatten.",
+  "componentPolicy": {
+    "vectorAsset": "move, scale, rotate, delete independently; fixed lettering is an outlined vector, changing the string uses native text alternative",
+    "text": "native editable text, fit without clipping",
+    "dynamicStatistics": "actual selected sticker count and selected date range only",
+    "preview": "do not store reference/demo objects in the user’s library"
+  }
+}
