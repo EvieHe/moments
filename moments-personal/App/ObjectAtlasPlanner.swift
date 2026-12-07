@@ -6,6 +6,7 @@ import Foundation
 enum ObjectAtlasPlanner {
     static let id = "object-atlas"
     static let capacity = 15
+    static let variantCount = 3
     private struct Item {
         let index: Int
         let sticker: VectorKitPlanner.Sticker
@@ -15,8 +16,9 @@ enum ObjectAtlasPlanner {
         let shape: ObjectAtlasShape?
     }
 
-    static func plan(_ selection: [VectorKitPlanner.Sticker], shapes: [ObjectAtlasShape?] = [], logicalWidth: CGFloat = 340) throws -> [VectorKitPlanner.Page] {
-        guard (shapes.isEmpty || shapes.count == selection.count),
+    static func plan(_ selection: [VectorKitPlanner.Sticker], shapes: [ObjectAtlasShape?] = [], logicalWidth: CGFloat = 340, variant: Int = 0) throws -> [VectorKitPlanner.Page] {
+        guard (0..<variantCount).contains(variant),
+              (shapes.isEmpty || shapes.count == selection.count),
               shapes.allSatisfy({ $0?.valid ?? true }),
               logicalWidth.isFinite, logicalWidth >= 100, logicalWidth <= 1000,
               selection.allSatisfy({ !$0.mediaID.isEmpty && $0.visibleSize.width.isFinite && $0.visibleSize.height.isFinite &&
@@ -36,14 +38,14 @@ enum ObjectAtlasPlanner {
             let end = start+count
             let chunk = Array(selection[start..<end])
             let masks = shapes.isEmpty ? Array<ObjectAtlasShape?>(repeating:nil,count:count) : Array(shapes[start..<end])
-            let layout = try arrange(chunk, shapes:masks, offset:start, canvas:canvas)
+            let layout = try arrange(chunk, shapes:masks, offset:start, canvas:canvas, variant:variant)
             pages.append(.init(number:page+1,canvasSize:canvas,stickers:layout,elements:[]))
             start=end
         }
         return pages
     }
 
-    private static func arrange(_ chunk: [VectorKitPlanner.Sticker], shapes: [ObjectAtlasShape?], offset: Int, canvas: CGSize) throws -> [VectorKitPlanner.Placement] {
+    private static func arrange(_ chunk: [VectorKitPlanner.Sticker], shapes: [ObjectAtlasShape?], offset: Int, canvas: CGSize, variant: Int) throws -> [VectorKitPlanner.Placement] {
         let n = chunk.count, w = canvas.width, h = canvas.height
         let margin = w*0.055, gap = w*0.014, cell = w/80
         let field = CGRect(x:margin,y:margin,width:w-2*margin,height:h-2*margin)
@@ -73,8 +75,7 @@ enum ObjectAtlasPlanner {
             return Item(index:offset+index,sticker:chunk[index],aspect:ratio,weight:weight*compensation,group:rank%groups,shape:shape)
         }
         let weightSum = items.reduce(CGFloat(0)) { $0+$1.weight }
-        var best: [VectorKitPlanner.Placement]?
-        var bestScore = -Double.infinity
+        var candidates: [(layout: [VectorKitPlanner.Placement], score: Double, pattern: Int)] = []
         // Different asymmetric cluster constellations; these guide the search
         // but never assign fixed positions/frames to individual stickers.
         let constellations: [[CGPoint]] = [
@@ -175,12 +176,28 @@ enum ObjectAtlasPlanner {
                 let cy=placed.reduce(CGFloat(0)) { $0+$1.center.y*mass($1) }/massTotal
                 let balance=hypot((cx-field.midX)/w,(cy-field.midY)/h)
                 let score=Double(total/(field.width*field.height)-0.35*balance)
-                if score>bestScore { bestScore=score;best=placed }
+                candidates.append((placed.sorted { $0.selectionIndex<$1.selectionIndex },score,pattern))
                 break // prefer largest feasible scale for each constellation
             }
         }
-        if let best {
-            return refine(best,shapes:shapes,offset:offset,field:field,width:w,cell:cell,gap:gap).sorted { $0.selectionIndex<$1.selectionIndex }
+        if !candidates.isEmpty {
+            candidates.sort { $0.score == $1.score ? $0.pattern < $1.pattern : $0.score > $1.score }
+            // Keep the default highest-scoring candidate. Alternatives must be
+            // visibly different, not minor changes to the same composition.
+            let first=candidates[0]
+            var options=[first.layout]
+            for candidate in candidates.dropFirst() where options.count<variantCount {
+                guard candidate.score >= first.score-0.12 else { continue }
+                let distinct=options.allSatisfy { previous in
+                    let travel=zip(previous,candidate.layout).reduce(CGFloat(0)) { sum,pair in
+                        sum+hypot(pair.0.center.x-pair.1.center.x,pair.0.center.y-pair.1.center.y)/w
+                    }
+                    return travel/CGFloat(n)>0.12
+                }
+                if distinct { options.append(candidate.layout) }
+            }
+            let chosen=options[(n==1 ? 0 : variant)%options.count]
+            return refine(chosen,shapes:shapes,offset:offset,field:field,width:w,cell:cell,gap:gap).sorted { $0.selectionIndex<$1.selectionIndex }
         }
         // Guaranteed bounded fallback: recursively split the field with
         // unequal area weights, still fitting each original aspect. Never drop.
@@ -298,6 +315,38 @@ enum ObjectAtlasPlanner {
                 }
                 current[i]=best;masks[i]=bestMask;currentScore=bestScore
             }
+        }
+        // Move two objects together when either cannot move alone. The
+        // full pair and all other neighbours must remain legal; no reordering.
+        func moved(_ p:Placement,to center:CGPoint) -> Placement {
+            let r=p.collisionFrame.offsetBy(dx:center.x-p.center.x,dy:center.y-p.center.y)
+            return Placement(mediaID:p.mediaID,selectionIndex:p.selectionIndex,center:center,size:p.size,rotation:p.rotation,collisionFrame:r)
+        }
+        func collides(_ p:Placement,_ q:Placement,_ a:ObjectAtlasFootprint?,_ b:ObjectAtlasFootprint?) -> Bool {
+            guard p.collisionFrame.intersects(q.collisionFrame) else { return false }
+            guard let a,let b else { return true }
+            return a.intersects(b,x:Int((p.center.x/cell).rounded()),y:Int((p.center.y/cell).rounded()),otherX:Int((q.center.x/cell).rounded()),otherY:Int((q.center.y/cell).rounded()))
+        }
+        for _ in 0..<2 {
+            var improved=false
+            for i in current.indices {
+                for j in 0..<i {
+                    let a=moved(current[i],to:current[j].center)
+                    let b=moved(current[j],to:current[i].center)
+                    guard field.contains(a.collisionFrame),field.contains(b.collisionFrame),
+                          !collides(a,b,masks[i],masks[j]) else { continue }
+                    let blocked=current.indices.contains { k in
+                        k != i && k != j && (collides(a,current[k],masks[i],masks[k]) || collides(b,current[k],masks[j],masks[k]))
+                    }
+                    guard !blocked else { continue }
+                    var trial=current;trial[i]=a;trial[j]=b
+                    let value=score(trial)
+                    if value>currentScore+0.000001 {
+                        current=trial;currentScore=value;improved=true
+                    }
+                }
+            }
+            if !improved { break }
         }
         return current
     }

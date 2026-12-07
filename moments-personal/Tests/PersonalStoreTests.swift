@@ -1512,7 +1512,9 @@ final class PersonalStoreTests: XCTestCase {
         let before=store.notebook
         let source=store.displayPage(day)
         let request=JournalTemplateRequest(day:day,source:source,keys:keys,initialTemplate:ObjectAtlasPlanner.id)
-        let proposal=try store.prepareVectorTemplate(request,templateID:ObjectAtlasPlanner.id)
+        let first=try store.prepareVectorTemplate(request,templateID:ObjectAtlasPlanner.id)
+        let proposal=try store.prepareVectorTemplate(request,templateID:ObjectAtlasPlanner.id,atlasVariant:1)
+        XCTAssertEqual(first.page.items.dropFirst(source.items.count).map(\.sticker),keys)
         XCTAssertEqual(store.notebook,before)
         XCTAssertEqual(proposal.page.items.first,old)
         let layers=Array(proposal.page.items.dropFirst(source.items.count))

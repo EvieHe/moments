@@ -22,14 +22,14 @@ struct JournalTemplateProposal {
 enum JournalTemplateComposition {
     static let choices = [("compression","COMPRESSION"),("objects","OBJECTS"),("food-notes","Food Notes"),(ObjectAtlasPlanner.id,"Object Atlas")]
     static func make(source:PersonalPage,records:[PersonalSticker],aspects:[Double],
-                     template:VectorKitTemplate?,day:String,atlas:Bool = false,atlasShapes:[ObjectAtlasShape?] = []) throws -> PersonalPage {
+                     template:VectorKitTemplate?,day:String,atlas:Bool = false,atlasShapes:[ObjectAtlasShape?] = [],atlasVariant:Int = 0) throws -> PersonalPage {
         guard !records.isEmpty, records.count == aspects.count,
               aspects.allSatisfy({ $0.isFinite && (0.01...100).contains($0) }) else { throw PersonalStorageError.invalid }
         let input = zip(records,aspects).map { record,ratio in
             VectorKitPlanner.Sticker(mediaID:record.id,visibleSize:CGSize(width:ratio,height:1))
         }
         let planned: [VectorKitPlanner.Page]
-        if atlas { planned = try ObjectAtlasPlanner.plan(input,shapes:atlasShapes) }
+        if atlas { planned = try ObjectAtlasPlanner.plan(input,shapes:atlasShapes,variant:atlasVariant) }
         else if let template { planned = try VectorKitPlanner.plan(input,template:template) }
         else { throw VectorKitError.invalidTemplate }
         let occupied=PaperBoardGeometry.occupied(source.items)
@@ -103,6 +103,7 @@ struct JournalTemplateReview: View {
     let theme:PaperTheme
     let apply:(JournalTemplateProposal) throws -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var atlasVariant = 0
     @State private var chosen:String
     @State private var proposal:JournalTemplateProposal?
     @State private var error:String?
@@ -127,7 +128,8 @@ struct JournalTemplateReview: View {
                 ForEach(JournalTemplateComposition.choices.indices,id:\.self) { index in
                     let choice=JournalTemplateComposition.choices[index]
                     Button {
-                        proposal=nil; chosen=choice.0
+                        guard chosen != choice.0 else { return }
+                        proposal=nil;error=nil;atlasVariant=0;chosen=choice.0
                     } label: {
                         Text(choice.1).font(.system(size:11,weight:.semibold))
                             .frame(maxWidth:.infinity,minHeight:44)
@@ -145,12 +147,31 @@ struct JournalTemplateReview: View {
                         .frame(maxWidth:.infinity)
                 }.scrollIndicators(.hidden).accessibilityIdentifier("vector-template-preview")
             } else { Spacer() }
+            if chosen == ObjectAtlasPlanner.id && request.keys.count > 1 {
+                Button {
+                    proposal=nil;error=nil
+                    atlasVariant=(atlasVariant+1)%ObjectAtlasPlanner.variantCount
+                } label: {
+                    Label(MomentL10n.text("Try another layout"),systemImage:"shuffle")
+                        .font(.system(size:14,weight:.medium))
+                        .frame(minHeight:44)
+                }
+                .buttonStyle(.plain)
+                .disabled(proposal == nil)
+                .accessibilityIdentifier("atlas-next-layout")
+                .accessibilityValue(String(atlasVariant+1))
+            }
             if let error { Text(error).font(.caption).padding(.horizontal,20) }
             Text("\(request.keys.count) stickers · Editable layers").font(.caption).foregroundStyle(.secondary)
         }.foregroundStyle(theme.ink).padding(.vertical,12)
         .background(Color(red:0.997,green:0.991,blue:0.979).ignoresSafeArea())
-        .task(id:chosen) {
-            do { proposal=try store.prepareVectorTemplate(request,templateID:chosen);error=nil }
+        .task(id:"\(chosen)-\(atlasVariant)") {
+            let template=chosen, variant=atlasVariant
+            do {
+                let next=try store.prepareVectorTemplate(request,templateID:template,atlasVariant:variant)
+                guard !Task.isCancelled,chosen==template,atlasVariant==variant else { return }
+                proposal=next;error=nil
+            }
             catch { proposal=nil;self.error=error.localizedDescription }
         }
     }

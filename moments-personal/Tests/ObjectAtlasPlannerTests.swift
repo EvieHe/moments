@@ -65,4 +65,31 @@ final class ObjectAtlasPlannerTests: XCTestCase {
             }
         }
     }
+
+    func testAlternativeLayoutsPreserveGeometryAndOrder() throws {
+        let ratios:[CGFloat]=[0.65,0.9,1.1,1.6,2.5,0.4]
+        let input=(0..<12).map { VectorKitPlanner.Sticker(mediaID:"alt-\($0)",visibleSize:CGSize(width:ratios[$0%ratios.count],height:1)) }
+        var centers=[[CGPoint]]()
+        for variant in 0..<ObjectAtlasPlanner.variantCount {
+            let pages=try ObjectAtlasPlanner.plan(input,variant:variant)
+            let placements=pages.flatMap(\.stickers)
+            let repeated=try ObjectAtlasPlanner.plan(input,variant:variant).flatMap(\.stickers)
+            XCTAssertEqual(placements.map(\.center),repeated.map(\.center))
+            XCTAssertEqual(placements.map(\.size),repeated.map(\.size))
+            XCTAssertEqual(placements.map(\.mediaID),input.map(\.mediaID))
+            for page in pages {
+                for (i,p) in page.stickers.enumerated() {
+                    _=try p.editorSizing()
+                    XCTAssertTrue(CGRect(origin:.zero,size:page.canvasSize).contains(p.collisionFrame))
+                    for q in page.stickers.prefix(i) {
+                        let overlap=p.collisionFrame.intersection(q.collisionFrame)
+                        XCTAssertTrue(overlap.isNull || overlap.width<0.001 || overlap.height<0.001)
+                    }
+                }
+            }
+            centers.append(placements.map(\.center))
+        }
+        XCTAssertNotEqual(centers[0],centers[1])
+        XCTAssertThrowsError(try ObjectAtlasPlanner.plan(input,variant:3))
+    }
 }
