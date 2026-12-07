@@ -43,7 +43,7 @@ enum VectorKitBundle {
     private static func defaultData(id:String,spec:KitComponentSpec,day:String?) -> KitComponentData {
         let key=day.flatMap { KitComponentSpec.validDate($0) ? $0 : nil } ?? PersonalDay.today
         switch spec.family {
-        case .progress: return KitComponentData(scalar:0.7)
+        case .progress: return KitComponentData(scalar:7.0/12.0)
         case .weekRange:
             let start=PersonalDay.date(key) ?? .now
             let end=PersonalDay.calendar.date(byAdding:.day,value:6,to:start) ?? start

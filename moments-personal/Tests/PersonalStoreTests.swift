@@ -1511,7 +1511,24 @@ final class PersonalStoreTests: XCTestCase {
                 XCTAssertEqual(p.page.items.first,existing)
                 XCTAssertEqual(Array(p.page.items.dropFirst(source.items.count)).filter(\.isSticker).map(\.sticker),selected)
                 XCTAssertTrue(p.page.items.contains { $0.decoration?.kitAssetID=="e-09" && $0.decoration?.kind == .kitComponent })
-                XCTAssertTrue(p.page.items.contains { $0.isText && $0.content?.contains("MOMENTS /")==true })
+                // Derive the complete text sequence from the frozen original JSON,
+                // including the confirmed COMPRESSION/12 title C1 (not MOMENTS / date).
+                let config=try VectorKitBundle.template(id)
+                let capacity=config.maxStickersPerPage
+                var expectedTexts:[String]=[]
+                for start in stride(from:0,to:n,by:capacity) {
+                    let count=min(capacity,n-start)
+                    let variant=try XCTUnwrap(config.variants[String(count)])
+                    let variables=["date":day,"pageNumber":String(start/capacity+1),
+                                   "startDate":sourceDay,"endDate":sourceDay,"count":String(count)]
+                    for element in variant.elements {
+                        guard var text=element.text else { continue }
+                        for (key,value) in variables { text=text.replacingOccurrences(of:"{{"+key+"}}",with:value) }
+                        expectedTexts.append(text)
+                    }
+                }
+                let actualTexts=p.page.items.dropFirst(source.items.count).filter(\.isText).compactMap(\.content)
+                XCTAssertEqual(actualTexts,expectedTexts,"Original text content/order: \(id) / \(n)")
                 XCTAssertFalse(p.page.items.contains { $0.content?.contains("{{")==true })
                 XCTAssertTrue(p.page.items.filter { $0.isText && $0.id != existing.id }.allSatisfy { $0.templateCompactText == true })
                 if id == "compression", n == 12 {

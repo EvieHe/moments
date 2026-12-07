@@ -11,6 +11,13 @@ ROOT = Path(__file__).resolve().parents[2]
 P = "moments-personal/"
 WORKFLOW = ".github/workflows/moments-personal.yml"
 SUITES = {
+    "vector-kit": ("verify-vector-kit-contract.sh", {
+        "App/EditorV3Geometry.swift", "App/VectorKitPlanner.swift", "App/VectorKitBundle.swift",
+        "App/VectorKitComponentArt.swift", "App/KitMultiFieldEditor.swift", "App/VectorKitLibrary.swift",
+        "App/JournalTemplateComposition.swift", "App/VectorKitResources/asset-manifest.json",
+        "App/VectorKitResources/compression.json", "App/VectorKitResources/objects.json", "App/VectorKitResources/food-notes.json",
+        "scripts/vector-kit-contract-check.swift", "scripts/verify-vector-kit-contract.sh",
+    }),
     "editor-geometry": ("verify-editor-v3-geometry.sh", {
         "App/EditorV3Geometry.swift", "App/EditorV3CropArtwork.swift",
         "App/EditorV3Inspector.swift", "App/JournalPhotoMask.swift",
@@ -54,7 +61,9 @@ def selection(paths, full=False):
 
 def self_check():
     assert selection({P+"App/NotebookDensity.swift"}) == ["notebook-density"]
-    assert selection({P+"App/EditorV3Geometry.swift"}) == ["editor-geometry"]
+    assert selection({P+"App/EditorV3Geometry.swift"}) == ["editor-geometry","vector-kit"]
+    assert selection({P+"App/VectorKitPlanner.swift"}) == ["vector-kit"]
+    assert selection({P+"App/VectorKitResources/compression.json"}) == ["vector-kit"]
     assert selection({P+"App/StickerSourceFraming.swift"}) == ["capture-geometry"]
     assert selection({P+"App/PersonalRoot.swift"}) == sorted(SUITES)
     assert selection({P+"App/FutureFeature.swift"}) == sorted(SUITES)
@@ -62,7 +71,7 @@ def self_check():
     assert selection({P+"UITests/PersonalNavigationTests.swift"}) == []
     assert selection({WORKFLOW}) == sorted(SUITES)
     assert selection(set(), full=True) == sorted(SUITES)
-    print("Selection policy: 9 contract checks passed.", flush=True)
+    print("Selection policy: 11 contract checks passed.", flush=True)
 
 def all_paths():
     return set(run(["git","ls-files","-z","--",P,WORKFLOW],

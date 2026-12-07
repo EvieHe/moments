@@ -92,11 +92,19 @@ struct VectorKitComponentArt: View {
         case .progress:
             paint(rect(20,39,260,42,6),stroke:spec.outline,width:3)
             let progress=min(1,max(0,value.kitData?.scalar ?? 0))
-            // Seven repeated bars from the original path, scaled in source coordinates.
+            // Preserve the original seven visible bars at its initial 7/12 value;
+            // extend that exact repeated geometry as the user edits progress.
             for i in 0..<12 {
                 let x=CGFloat(i)*19.5+21.5
                 let path=line([CGPoint(x:x,y:76.2),CGPoint(x:x+14.5,y:43.8),CGPoint(x:x+24.5,y:43.8),CGPoint(x:x+10,y:76.2)],closed:true)
-                if Double(i+1)/12<=progress+0.000001 { paint(path,fill:spec.foreground) }
+                let fraction=min(1,max(0,progress*12-Double(i)))
+                if fraction>=1 { paint(path,fill:spec.foreground) }
+                else if fraction>0 {
+                    var clipped=context
+                    let clip=CGRect(x:x,y:43.8,width:24.5*CGFloat(fraction),height:32.4)
+                    clipped.clip(to:Path(clip).applying(transform))
+                    clipped.fill(path.applying(transform),with:.color(spec.foreground.color))
+                }
             }
         case .weekRange, .count:
             paint(rect(10,9,280,102,18),fill:bg,stroke:spec.outline)

@@ -610,11 +610,11 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["vector-category-food-weekly"].tap()
         app.buttons["vector-kind-component"].tap()
         let tracker=app.buttons["vector-add-b-08"]
-        XCTAssertTrue(tracker.waitForExistence(timeout:5))
         // Lazy horizontal grid: scroll until the selected asset is fully visible.
         let assetGrid=app.scrollViews["vector-assets-grid"]
-        for _ in 0..<6 where !tracker.isHittable { assetGrid.swipeLeft() }
-        XCTAssertTrue(tracker.isHittable);tracker.tap()
+        XCTAssertTrue(assetGrid.waitForExistence(timeout:5))
+        for _ in 0..<6 where !tracker.exists || !tracker.isHittable { assetGrid.swipeLeft() }
+        XCTAssertTrue(tracker.exists && tracker.isHittable);tracker.tap()
         tapEditorTool(app,"Style")
         let monday=app.buttons["kit-day-0"]
         XCTAssertTrue(monday.waitForExistence(timeout:5))
