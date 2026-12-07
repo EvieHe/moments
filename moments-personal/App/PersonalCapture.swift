@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum CaptureTargetAction:Hashable {
-    case diary,back,journal,library,month(Int),collection(UUID?)
+    case diary,back,journal,library,source,month(Int),collection(UUID?)
 }
 
 enum PersonalRegion: Hashable {
@@ -156,7 +156,7 @@ final class PersonalCapture: ObservableObject {
     @Published var target: String?
     @Published private(set) var hoveredBook: UUID?
     @Published private(set) var hoveredAction:CaptureTargetAction?
-    private var activatedAction:CaptureTargetAction?
+    private var navigationEntryPoint:CGPoint?
     var onNavigateTarget:(CaptureTargetAction)->Void={_ in}
     var onCollect:(UIImage,Data?,String?,String?)->Void={_,_,_,_ in}
     var expandedTargetBook: UUID?
@@ -289,8 +289,19 @@ final class PersonalCapture: ObservableObject {
     func activateTarget(_ action:CaptureTargetAction) {
         guard route == .targets,held != nil else { return }
         stopHover()
-        activatedAction=action
+        navigationEntryPoint=finger
         entryPoint=finger
+        if action == .source {
+            guard source != nil else { return }
+            if tracking {
+                stopSourceReturn()
+                sourceReturnArmed=false
+                photoReturnNeedsEntry=true
+                transition(.photo)
+                targetOpening.impactOccurred()
+            } else { cancel() }
+            return
+        }
         invalidateLayout()
         onNavigateTarget(action)
         targetOpening.impactOccurred()
@@ -536,7 +547,7 @@ final class PersonalCapture: ObservableObject {
         guard let frame = frames[region] else { return nil }
         if case .targetAction(let action)=region {
             switch action {
-            case .back,.journal,.library: return frame
+            case .back,.journal,.library,.source: return frame
             case .collection:
                 guard let viewport=frames[.targetCollectionViewport] else { return nil }
                 let visible=frame.intersection(viewport)
@@ -552,15 +563,19 @@ final class PersonalCapture: ObservableObject {
     }
 
     private func updateTarget(at point: CGPoint) {
-        guard route == .targets, !selectingPlacement else { return }
+        guard route == .targets,!selectingPlacement else { return }
+        if let entry=navigationEntryPoint {
+            // Frame invalidation or a new view appearing underneath a
+            // stationary finger is not a second navigation gesture.
+            guard hypot(entry.x-point.x,entry.y-point.y)>8 else { return }
+            navigationEntryPoint=nil
+        }
         let action=frames.compactMap { region,_ -> CaptureTargetAction? in
             guard case .targetAction(let action)=region,
                   visibleTargetFrame(region)?.contains(point)==true else { return nil }
             return action
         }.first
-        if let last=activatedAction,action != last { activatedAction=nil }
         if let action {
-            guard action != activatedAction else { return }
             if hoveredAction==action { return }
             stopHover()
             hoveredAction=action
@@ -613,7 +628,9 @@ final class PersonalCapture: ObservableObject {
                 guard !Task.isCancelled, let self, self.route == .targets,
                       self.tracking, self.hoveredBook == book,
                       self.visibleTargetFrame(.notebookTarget(book))?.contains(self.finger) == true else { return }
-                self.expandedTargetBook = book
+                self.expandedTargetBook=book
+                self.navigationEntryPoint=self.finger
+                self.entryPoint=self.finger
                 self.stopHover()
                 self.onExpandTargetBook(book)
                 self.targetOpening.impactOccurred()
@@ -681,7 +698,7 @@ final class PersonalCapture: ObservableObject {
         photoReturnNeedsEntry = false
         tracking = false
         lastTargetFeedbackTime = nil
-        activatedAction=nil
+        navigationEntryPoint=nil
         libraryOrigin = nil
         waitingPoint = nil
         held = nil

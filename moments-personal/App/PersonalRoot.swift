@@ -466,6 +466,7 @@ struct PersonalRoot: View {
                 case .back: targetBrowseBook=nil;targetTab = .time;capture.setExpandedTargetBook(nil)
                 case .journal: targetTab = .time;targetBrowseBook=nil;capture.setExpandedTargetBook(nil)
                 case .library: targetTab = .library;targetBrowseBook=nil;capture.setExpandedTargetBook(nil)
+                case .source: break // handled inside the continuous capture controller
                 case .month(let by): shiftMonth(by,target:true)
                 case .collection(let id):
                     guard id==nil || store.collections.contains(where:{$0.id==id}) else { return }
@@ -1376,10 +1377,12 @@ struct PersonalRoot: View {
     private var targetNavigation:some View {
         HStack(spacing:8) {
             targetIcon(.journal,icon:"calendar",label:"Journal").frame(maxWidth:.infinity)
+                .personalRegion(.targetAction(.journal))
             Button { capture.cancel() } label: {
                 MomentIcon("xmark",size:21).frame(width:54,height:54).background(browseTile,in:Circle())
             }.buttonStyle(.plain).accessibilityLabel("Cancel placement")
             targetIcon(.library,icon:"square.grid.2x2",label:"Stickers").frame(maxWidth:.infinity)
+                .personalRegion(.targetAction(.library))
         }.foregroundStyle(browseInk).padding(.horizontal,24).padding(.vertical,6)
             .background(ivory.ignoresSafeArea(edges:.bottom))
     }
@@ -1392,11 +1395,17 @@ struct PersonalRoot: View {
                     .font(.system(size:targetBrowseBook==nil ? 29:20,weight:.semibold)).lineLimit(1)
                 Spacer()
                 if let source=capture.source {
-                    Button { capture.cancel() } label: {
+                    Button { capture.activateTarget(.source) } label: {
                         Image(uiImage:source.thumbnail).resizable().scaledToFill().frame(width:28,height:32)
                             .clipShape(RoundedRectangle(cornerRadius:3)).padding(3).background(.white)
                             .frame(width:44,height:44)
+                            .overlay(alignment:.bottom) {
+                                if capture.hoveredAction == .source {
+                                    HoverProgress(tint:theme.ink,duration:PersonalCapture.hoverDuration,reduceMotion:reduceMotion)
+                                }
+                            }
                     }.buttonStyle(.plain).accessibilityLabel("Return to original photo")
+                        .personalRegion(.targetAction(.source))
                 }
             }.foregroundStyle(browseInk).padding(.horizontal,18).padding(.top,4)
             if targetTab == .library { AnyView(heldLibrary) }
@@ -1665,7 +1674,9 @@ struct PersonalRoot: View {
                         ScrollView(.horizontal) {
                             LazyHStack(spacing: 0) {
                                 ForEach(keys, id: \.self) { key in
-                                    journalCover(key, size: size).contextMenu { pageActions(key) }
+                                    journalCover(key,size:size).contextMenu {
+                                        if !bookMorphing && !bookTouches.blocked { pageActions(key) }
+                                    }
                                         .background { notebookFrame(key) }
                                         .frame(width: geometry.size.width)
                                         .id(key)
@@ -1684,7 +1695,9 @@ struct PersonalRoot: View {
                                         changeBookDensity(1, focus: key)
                                     } label: {
                                         notebookOverviewArt(key,label:labels[key] ?? MomentL10n.text("Page"))
-                                    }.buttonStyle(CalendarTapOnlyStyle()).contextMenu { pageActions(key) }.id(key)
+                                    }.buttonStyle(CalendarTapOnlyStyle()).contextMenu {
+                                        if !bookMorphing && !bookTouches.blocked { pageActions(key) }
+                                    }.id(key)
                                         .accessibilityIdentifier("notebook-grid-" + key)
                                         .background { notebookFrame(key) }
                                 }
@@ -1725,7 +1738,8 @@ struct PersonalRoot: View {
                            density != 1 || abs(frame.midX-geometry.size.width/2)<=2 { bookFocusRequest=nil }
                     }
                 }
-                .coordinateSpace(name: "notebookViewport")
+                .coordinateSpace(name:"notebookViewport")
+                .accessibilityIdentifier("book-pages-viewport")
                 .onPreferenceChange(NotebookThumbnailFrames.self) { frames in
                     notebookThumbnailFrames = frames
                     guard let request=bookFocusRequest,request.density==density,request.focalY==nil,
@@ -2617,6 +2631,7 @@ struct PersonalRoot: View {
             }
         }
         .defaultScrollAnchor(.topLeading)
+        .accessibilityIdentifier("paper-viewport")
         .scrollBounceBehavior(.always)
         .background {
             InteractionTouchProbe(gate:paperTouches,
@@ -4242,8 +4257,9 @@ struct PersonalRoot: View {
         return GeometryReader { geometry in
             ScrollViewReader { proxy in
                 stickerGrid(items, columns: columns, inTray: false, pick: pick)
-                    .scrollPosition(id: $libraryAnchor)
-                    .coordinateSpace(name: "stickerLibraryViewport")
+                    .scrollPosition(id:$libraryAnchor)
+                    .accessibilityIdentifier("sticker-library-grid")
+                    .coordinateSpace(name:"stickerLibraryViewport")
                     .onPreferenceChange(NotebookThumbnailFrames.self) { libraryFrames = $0 }
                     .task(id: libraryFocus) {
                         guard let request = libraryFocus, request.density == columns,

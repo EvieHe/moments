@@ -280,6 +280,29 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(capture.route,.home);XCTAssertNil(capture.held)
     }
 
+    func testStationaryPointerCannotRepeatedlyNavigateAfterLayoutRefresh() async throws {
+        let capture=try setup()
+        var actions:[CaptureTargetAction]=[]
+        capture.onNavigateTarget={actions.append($0)}
+        liftToPaper(capture)
+        capture.touch(.changed,at:CGPoint(x:112,y:42))
+        let frame=CGRect(x:220,y:90,width:90,height:44)
+        capture.frames[.targetsViewport]=CGRect(x:0,y:70,width:330,height:440)
+        capture.frames[.targetAction(.month(-1))]=frame
+        capture.touch(.changed,at:CGPoint(x:250,y:112))
+        try await Task.sleep(for:.milliseconds(1150))
+        XCTAssertEqual(actions,[.month(-1)])
+        capture.frames[.targetsViewport]=CGRect(x:0,y:70,width:330,height:440)
+        capture.frames[.targetAction(.month(-1))]=frame
+        try await Task.sleep(for:.milliseconds(1150))
+        XCTAssertEqual(actions,[.month(-1)],"New geometry underneath an unmoved pointer must not navigate again")
+        capture.touch(.changed,at:CGPoint(x:170,y:120))
+        capture.touch(.changed,at:CGPoint(x:250,y:112))
+        try await Task.sleep(for:.milliseconds(1150))
+        XCTAssertEqual(actions,[.month(-1),.month(-1)])
+        capture.touch(.cancelled,at:CGPoint(x:250,y:112))
+    }
+
     func testStationaryReleaseAfterLibraryNavigationDoesNotCollect() throws {
         let capture=try setup()
         var collected=0

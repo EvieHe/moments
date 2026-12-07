@@ -658,6 +658,65 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPhysicalStickerPinchDoesNotOpenOrSelectTile() throws {
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        openLibrary(app,section:"Stickers")
+        let tile=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout:5))
+        app.buttons["library-options"].tap()
+        app.buttons["Grid size"].tap()
+        app.buttons["sticker-columns-4"].tap()
+        let id=tile.identifier,before=tile.frame.width
+        // Real two-contact XCUI gesture centered on a material tile.
+        tile.pinch(withScale:1.7,velocity:1.3)
+        let enlarged=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            let restored=app.buttons[id]
+            return restored.exists && restored.isHittable && restored.frame.width>before*1.18
+        },object:app)
+        XCTAssertEqual(XCTWaiter.wait(for:[enlarged],timeout:7),.completed)
+        XCTAssertFalse(app.buttons["sticker-save"].exists)
+        XCTAssertFalse(app.buttons["Remove selected (1)"].exists)
+        app.buttons[id].tap()
+        XCTAssertTrue(app.buttons["sticker-save"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testPhysicalPaperPinchOnPhotoChangesViewportNotObject() throws {
+        let app=app(run:UUID().uuidString,backup:try photoBackup())
+        openLibrary(app,section:"Journals")
+        app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","cover-")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        let fit=app.buttons["Fit all content"]
+        XCTAssertTrue(fit.waitForExistence(timeout:5))
+        let photo=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:5))
+        let before=fit.value as? String
+        XCTAssertFalse(app.buttons["Undo edit"].isEnabled)
+        photo.pinch(withScale:1.5,velocity:1.1)
+        let changed=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            fit.exists && (fit.value as? String) != before
+        },object:app)
+        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:7),.completed)
+        XCTAssertFalse(app.buttons["Undo edit"].isEnabled,"Viewport pinch must not write an object edit")
+        XCTAssertFalse(app.buttons["Shape"].exists,"Viewport pinch must not select a photo")
+        XCTAssertTrue(app.buttons["Add photo"].exists)
+    }
+
+    @MainActor
+    func testPhysicalBookPinchReflowsWithoutOpeningEditor() throws {
+        let app=app(run:UUID().uuidString,backup:try photoBackup())
+        openLibrary(app,section:"Journals")
+        let cover=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","cover-")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout:5))
+        cover.pinch(withScale:0.55,velocity:-1.1)
+        let tile=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-grid-")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout:7))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        XCTAssertTrue(app.buttons["Back to journal"].exists)
+    }
+
+    @MainActor
     func testStickerGridCanResizeAndOpenSameSticker() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true))
         openLibrary(app, section: "Stickers")
