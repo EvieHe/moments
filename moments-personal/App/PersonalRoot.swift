@@ -122,6 +122,7 @@ struct PersonalRoot: View {
     @State private var journalExportPreview: JournalExportPreview?
     @State private var layoutReview: JournalLayoutRequest?
     @State private var vectorTemplateReview: JournalTemplateRequest?
+    @State private var kitPhotoLayoutReview: KitPhotoLayoutRequest?
     @State private var templateSelectionID: String?
     @State private var readingPhoto: JournalReadingPhoto?
     @State private var archiveTask: Task<Void, Never>?
@@ -713,6 +714,12 @@ struct PersonalRoot: View {
         .sheet(item:$vectorTemplateReview) { request in
             JournalTemplateReview(request:request,store:store,theme:theme) { proposal in
                 try store.applyVectorTemplate(proposal)
+                selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
+            }
+        }
+        .sheet(item:$kitPhotoLayoutReview) { request in
+            KitPhotoLayoutReview(request:request,store:store,theme:theme) { proposal in
+                try store.applyKitPhotoLayout(proposal)
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
             }
         }
@@ -3448,6 +3455,11 @@ struct PersonalRoot: View {
                                     EditorV3DockGlyph(icon:"doc.plaintext",title:"Templates",active:false,ink:theme.ink)
                                 }.buttonStyle(.plain).accessibilityLabel("Templates").accessibilityIdentifier("journal-templates")
                                 editorDockButton("sparkles", "Auto layout", "Auto layout") { requestAutoLayout(day) }
+                                editorDockButton("rectangle.split.2x2", "Photo layouts", "Photo layouts") {
+                                    guard capture.held==nil,commitEditorProposal(day),finishInline(day) else { return }
+                                    typing=false;selection=nil
+                                    kitPhotoLayoutReview=KitPhotoLayoutRequest(day:day,source:store.displayPage(day))
+                                }
                                 editorDockButton("square.and.arrow.up", "Share", "Share journal") {
                                     guard commitEditorProposal(day), finishInline(day) else { return }
                                     typing = false

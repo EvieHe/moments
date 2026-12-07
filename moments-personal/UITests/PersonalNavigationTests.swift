@@ -603,6 +603,25 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testKitPhotoLayoutSeparateFromStickerTemplates() throws {
+        let app=app(run:UUID().uuidString)
+        app.buttons["write-today"].tap()
+        tapEditorTool(app,"Photo layouts")
+        let first=app.buttons["photo-layout-d-01"]
+        XCTAssertTrue(first.waitForExistence(timeout:5));XCTAssertTrue(first.isSelected)
+        XCTAssertFalse(app.buttons["apply-kit-photo-layout"].isEnabled)
+        XCTAssertTrue(app.buttons["kit-layout-pick-photos"].exists)
+        let last=app.buttons["photo-layout-d-10"]
+        let row=app.scrollViews["kit-photo-layout-row"]
+        for _ in 0..<8 where !last.exists || !last.isHittable { row.swipeLeft() }
+        XCTAssertTrue(last.exists && last.isHittable);last.tap()
+        XCTAssertTrue(last.isSelected)
+        captureScreenshot(app,name:"VectorKit-optional-photo-layouts")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
     func testVectorKitTrackerNativeToggle() throws {
         let app=app(run:UUID().uuidString)
         app.buttons["write-today"].tap()

@@ -1404,6 +1404,65 @@ final class PersonalStore: ObservableObject {
         return JournalTemplateProposal(request:request,templateID:templateID,records:records,page:page)
     }
 
+    func prepareKitPhotoLayout(_ request:KitPhotoLayoutRequest,layoutID:String,data:[Data]) throws -> KitPhotoLayoutProposal {
+        guard Self.canEdit(request.day,in:notebook),displayPage(request.day)==request.source,
+              let asset=VectorKitBundle.asset(layoutID),let layout=asset.layout,layout.valid,
+              data.count==layout.slots.count else { throw PersonalStorageError.invalid }
+        var records:[KitPhotoLayoutMedia]=[]
+        var images:[String:UIImage]=[:]
+        for bytes in data {
+            guard !bytes.isEmpty,bytes.count<=40_000_000,let image=Self.previewImage(bytes),
+                  let source=CGImageSourceCreateWithData(bytes as CFData,nil),
+                  let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+                  let w=(props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+                  let h=(props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+                  w>0,h>0 else { throw PersonalStorageError.invalid }
+            let orientation=(props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+            let aspect=(5...8).contains(orientation) ? h/w:w/h
+            guard aspect.isFinite,(0.01...100).contains(aspect) else { throw PersonalStorageError.invalid }
+            let key=Self.digest(bytes)
+            records.append(KitPhotoLayoutMedia(key:key,bytes:bytes,aspect:aspect))
+            images[key]=image
+        }
+        let occupied=PaperBoardGeometry.occupied(request.source.items)
+        let top=occupied.isNull ? 18 : max(18,occupied.maxY+24)
+        let frames=layout.frames(width:280)
+        var page=request.source
+        for (record,frame) in zip(records,frames) {
+            let target=Double(frame.width/frame.height)
+            guard let crop=EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),
+                  sourceAspect:record.aspect,targetAspect:target) else { throw PersonalStorageError.invalid }
+            var layer=PersonalLayer(sticker:record.key,at:LayerPoint(x:(30+frame.midX)/340,y:(top+frame.midY)/340),kind:.photo)
+            layer.photoAspect=record.aspect
+            layer.crop=PhotoCrop(x:crop.minX,y:crop.minY,width:crop.width,height:crop.height)
+            layer.photoFrame = .original
+            layer.scale=Double(frame.width/layer.logicalSize().width)
+            let size=layer.logicalSize()
+            guard (0.25...2.5).contains(layer.scale ?? 0),
+                  abs(size.width-frame.width)<0.00001,abs(size.height-frame.height)<0.00001 else { throw PersonalStorageError.invalid }
+            page.items.append(layer)
+        }
+        return KitPhotoLayoutProposal(request:request,layoutID:layoutID,records:records,page:page,images:images)
+    }
+
+    func applyKitPhotoLayout(_ proposal:KitPhotoLayoutProposal) throws {
+        let request=proposal.request
+        guard Self.canEdit(request.day,in:notebook),Self.openPage(request.day,in:notebook)==request.source,
+              Array(proposal.page.items.prefix(request.source.items.count))==request.source.items,
+              proposal.page.finish==request.source.finish,proposal.page.representative==request.source.representative,
+              let layout=VectorKitBundle.asset(proposal.layoutID)?.layout,
+              layout.valid,layout.slots.count==proposal.records.count else { throw PersonalStorageError.invalid }
+        let additions=Array(proposal.page.items.dropFirst(request.source.items.count))
+        guard additions.allSatisfy(\.isPhoto),additions.map(\.sticker)==proposal.records.map(\.key) else { throw PersonalStorageError.invalid }
+        for media in proposal.records {
+            guard try stage(media.bytes)==media.key else { throw PersonalStorageError.invalid }
+        }
+        try write {
+            try Self.save(proposal.page,day:request.day,in:&$0)
+            try Self.validateNotebook($0)
+        }
+    }
+
     func exportTrimmedSticker(_ layer:PersonalLayer,maximum:Int) throws -> UIImage {
         guard layer.isSticker,let trim=layer.templateStickerTrim,let url=thumbnailURL(layer.sticker) else { throw PersonalStorageError.invalid }
         return try JournalStickerAlpha.exportImage(url,trim:trim,maximum:maximum)

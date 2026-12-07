@@ -1488,6 +1488,60 @@ final class PersonalStoreTests: XCTestCase {
         }
         XCTAssertEqual(store.page(day),source)
     }
+    func testOptionalKitPhotoLayoutsAtomicNativePhotos() throws {
+        let root=directory(),destination=directory()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let existing=try store.addText("Keep me",day:day)
+        let source=store.displayPage(day),before=store.notebook
+        let assets=try VectorKitBundle.catalog().assets.filter { $0.kind=="layout" }
+        XCTAssertEqual(assets.count,10)
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
+        let sizes=[CGSize(width:160,height:100),CGSize(width:90,height:190),CGSize(width:110,height:110)]
+        let data=try sizes.enumerated().map { i,size in
+            try XCTUnwrap(UIGraphicsImageRenderer(size:size,format:format).image { _ in
+                [UIColor.red,.blue,.green][i].setFill()
+                UIRectFill(CGRect(origin:.zero,size:size))
+            }.pngData())
+        }
+        for asset in assets {
+            let layout=try XCTUnwrap(asset.layout)
+            let request=KitPhotoLayoutRequest(day:day,source:source)
+            let proposal=try store.prepareKitPhotoLayout(request,layoutID:asset.id,data:Array(data.prefix(layout.slots.count)))
+            XCTAssertEqual(store.notebook,before)
+            XCTAssertEqual(proposal.page.items.first,existing)
+            let photos=Array(proposal.page.items.dropFirst(source.items.count))
+            XCTAssertEqual(photos.count,layout.slots.count)
+            for (i,photo) in photos.enumerated() {
+                XCTAssertTrue(photo.isPhoto)
+                XCTAssertEqual(photo.sticker,PersonalStore.digest(data[i]))
+                XCTAssertNil(store.bytes(photo.sticker),"Preview must not stage media")
+                let frame=layout.frames(width:280)[i],size=photo.logicalSize()
+                XCTAssertEqual(size.width,frame.width,accuracy:0.00001)
+                XCTAssertEqual(size.height,frame.height,accuracy:0.00001)
+                XCTAssertTrue(photo.normalizedCrop.valid)
+            }
+        }
+        let request=KitPhotoLayoutRequest(day:day,source:source)
+        let proposal=try store.prepareKitPhotoLayout(request,layoutID:"d-10",data:data)
+        store.beginHistory()
+        try store.applyKitPhotoLayout(proposal)
+        XCTAssertEqual(store.page(day),proposal.page)
+        XCTAssertThrowsError(try store.applyKitPhotoLayout(proposal))
+        for media in proposal.records { XCTAssertEqual(store.bytes(media.key),media.bytes) }
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),proposal.page)
+        let original=try XCTUnwrap(store.page(day).items.last)
+        var changed=original;changed.angle=15
+        try store.update(changed,day:day)
+        XCTAssertEqual(store.page(day).items.last,changed)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day),proposal.page)
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+    }
+
     func testTemplateAlphaTrimPreservesOriginalAndExportGeometry() async throws {
         let root=directory(),destination=directory()
         defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination) }

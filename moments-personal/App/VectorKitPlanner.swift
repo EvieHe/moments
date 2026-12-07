@@ -7,11 +7,40 @@ enum VectorKitError: Error, Equatable {
     case invalidCatalog, invalidTemplate, invalidSticker, overlappingSlots
 }
 
+struct VectorKitPhotoLayout: Decodable {
+    let aspectRatio:Double
+    let slots:[[Double]]
+    let defaultInCutoutTemplates:Bool
+    var valid:Bool {
+        guard aspectRatio.isFinite,(0.5...3).contains(aspectRatio),
+              (1...3).contains(slots.count),!defaultInCutoutTemplates,
+              slots.allSatisfy({ s in s.count==4 && s.allSatisfy(\.isFinite) &&
+                  s[0]>=0 && s[1]>=0 && s[2]>0 && s[3]>0 &&
+                  s[0]+s[2]<=1.000001 && s[1]+s[3]<=1.000001 }) else { return false }
+        let rects=frames(width:280)
+        for (i,r) in rects.enumerated() {
+            for other in rects.prefix(i) {
+                let hit=r.intersection(other)
+                if !hit.isNull && hit.width>0.0001 && hit.height>0.0001 { return false }
+            }
+        }
+        return true
+    }
+    func frames(width:CGFloat)->[CGRect] {
+        let height=width/aspectRatio
+        return slots.compactMap { s in
+            guard s.count==4 else { return nil }
+            return CGRect(x:s[0]*width,y:s[1]*height,width:s[2]*width,height:s[3]*height)
+        }
+    }
+}
+
 struct VectorKitCatalog: Decodable {
     struct Asset: Decodable {
         let id, name, category, kind, svg, xcodeAssetName, colorMode: String
         let aspectRatio: Double
         let viewBox: [Double]?
+        let layout: VectorKitPhotoLayout?
         let editableFields: [String]
         let transparent: Bool
     }
@@ -25,9 +54,11 @@ struct VectorKitCatalog: Decodable {
         guard catalog.schemaVersion == 1, catalog.assets.count == 187,
               Set(catalog.assets.map(\.id)).count == catalog.assets.count,
               Set(catalog.assets.map(\.xcodeAssetName)).count == catalog.assets.count,
+              catalog.assets.filter({ $0.kind=="layout" }).count==10,
               catalog.assets.allSatisfy({ asset in
                   asset.id.range(of: "^[a-e]-[0-9]{2}(-ui)?$", options: .regularExpression) != nil &&
                   allowedCategories.contains(asset.category) && allowedKinds.contains(asset.kind) &&
+                  (asset.kind=="layout" ? (asset.category=="photo-layout" && asset.editableFields==["media"] && asset.layout?.valid==true) : asset.layout==nil) &&
                   asset.aspectRatio.isFinite && asset.aspectRatio > 0 && asset.transparent &&
                   (asset.viewBox.map { box in box.count == 4 && box.allSatisfy(\.isFinite) && box[2]>0 && box[3]>0 } ?? true) &&
                   asset.svg == "vectors/" + asset.id + ".svg" &&

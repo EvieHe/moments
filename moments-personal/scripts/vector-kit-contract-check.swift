@@ -54,6 +54,17 @@ catch VectorKitError.invalidSticker { assertions+=1 }
 let full=[UInt8](repeating:255,count:12)
 let complete=try full.withUnsafeBufferPointer { try KitAlphaBounds.analyze($0,width:4,height:3) }
 check(complete.trim==nil && complete.coverage==1,"full sticker unchanged")
+let photos=catalog.assets.filter { $0.kind=="layout" }
+check(photos.count==10,"all optional photo layouts")
+for asset in photos {
+    let layout=asset.layout!
+    check(layout.valid && !layout.defaultInCutoutTemplates,"photo-only contract")
+    let frames=layout.frames(width:280)
+    check(frames.count==layout.slots.count,"slot count")
+    for frame in frames {
+        check(CGRect(x:0,y:0,width:280,height:280/layout.aspectRatio).insetBy(dx:-1e-5,dy:-1e-5).contains(frame),"photo layout containment")
+    }
+}
 let ids=Set(catalog.assets.map(\.id))
 var combinations=0,placements=0
 let ratios:[Double]=[0.05,0.25,0.5,1,2,4,20]
