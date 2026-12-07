@@ -457,7 +457,12 @@ struct EditorV3Inspector: View {
             case .decorStyle:
                 if let decor=layer.decoration {
                     if let spec=decor.kitComponentSpec {
-                        if spec.textKind == "date" {
+                        if let data=decor.kitData, spec.multiFields != nil {
+                            KitMultiFieldEditor(spec:spec,data:data) { next in
+                                guard next.valid(for:spec) else { return }
+                                set { $0.decoration?.kitData=next }
+                            }
+                        } else if spec.textKind == "date" {
                             DatePicker("Date",selection:Binding(get:{PersonalDay.date(decor.kitText ?? "") ?? .now},set:{ date in
                                 set { $0.decoration?.kitText=PersonalDay.key(date) }
                             }),displayedComponents:.date)

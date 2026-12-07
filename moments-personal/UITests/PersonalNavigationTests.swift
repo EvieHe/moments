@@ -603,6 +603,27 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testVectorKitTrackerNativeToggle() throws {
+        let app=app(run:UUID().uuidString)
+        app.buttons["write-today"].tap()
+        tapEditorTool(app,"Decor")
+        app.buttons["vector-category-food-weekly"].tap()
+        app.buttons["vector-kind-component"].tap()
+        let tracker=app.buttons["vector-add-b-08"]
+        XCTAssertTrue(tracker.waitForExistence(timeout:5))
+        // Lazy horizontal grid: scroll until the selected asset is fully visible.
+        let assetGrid=app.scrollViews["vector-assets-grid"]
+        for _ in 0..<6 where !tracker.isHittable { assetGrid.swipeLeft() }
+        XCTAssertTrue(tracker.isHittable);tracker.tap()
+        tapEditorTool(app,"Style")
+        let monday=app.buttons["kit-day-0"]
+        XCTAssertTrue(monday.waitForExistence(timeout:5))
+        XCTAssertFalse(monday.isSelected)
+        monday.tap();XCTAssertTrue(monday.isSelected)
+        captureScreenshot(app,name:"VectorKit-native-tracker")
+    }
+
+    @MainActor
     func testVectorKitDecorFromExistingInspector() throws {
         let app=app(run:UUID().uuidString)
         app.buttons["write-today"].tap()

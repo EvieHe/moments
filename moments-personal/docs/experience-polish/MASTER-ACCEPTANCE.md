@@ -552,3 +552,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - VK04 portable verification rerun, exact planner blob 61b42b8: 2,205 cases / 20,188 positions / zero failures / 336 exact small-base fixes, reproducible harness in vector-kit-validation. Source 4a1b6d8 full CI 47855590983 pending; prior f348a43 iPhoneOS compile and fast green only. No native/visual/full PASS.
 
 - VK02 continuation child branch: 57/69 native component IDs (165/187 editor-supported); exact source geometry reconstructed, native editable label/date/number/palette and applicable independent color fields. Added per-ID native field/backup validation and UI label edit test; visual typography and native CI pending. 12 multi-field components and photo layouts remain open. Existing full gate branch unchanged.
+
+- VK02 expanded to all 69 native component IDs and 108 static vector/lettering IDs; typed multi-field state and validation, native editable controls and shared renderer. Full manifest/field/roundtrip and tracker UI tests added. Source-level only, native/visual gates open; photo layouts remain 0/10.

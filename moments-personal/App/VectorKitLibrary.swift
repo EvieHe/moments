@@ -75,7 +75,7 @@ struct VectorKitLibrary: View {
                                     .accessibilityIdentifier("vector-add-"+asset.id)
                             }
                         }
-                    }.frame(height:118).scrollIndicators(.hidden)
+                    }.frame(height:118).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
                 }
             }
         }

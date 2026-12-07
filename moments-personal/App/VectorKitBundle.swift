@@ -28,7 +28,8 @@ enum VectorKitBundle {
         if let spec=value.kitComponentSpec {
             value.color=spec.foreground
             if spec.colorEditable { value.kitBackground=spec.background }
-            if spec.family == .palette { value.kitColors=JournalDecoration.originalKitColors }
+            if spec.multiFields != nil { value.kitData=defaultData(id:asset.id,spec:spec,day:day) }
+            else if spec.family == .palette { value.kitColors=JournalDecoration.originalKitColors }
             else if spec.textKind == "number" { value.kitText="01" }
             else if spec.textKind == "date" { value.kitText=day.flatMap { KitComponentSpec.validDate($0) ? $0 : nil } ?? PersonalDay.today }
             else if ["a-10","b-24","b-25","b-26","e-22"].contains(asset.id) { value.kitText="" }
@@ -37,6 +38,25 @@ enum VectorKitBundle {
             else { value.kitText=asset.name }
         }
         return value
+    }
+
+    private static func defaultData(id:String,spec:KitComponentSpec,day:String?) -> KitComponentData {
+        let key=day.flatMap { KitComponentSpec.validDate($0) ? $0 : nil } ?? PersonalDay.today
+        switch spec.family {
+        case .progress: return KitComponentData(scalar:0.7)
+        case .weekRange:
+            let start=PersonalDay.date(key) ?? .now
+            let end=PersonalDay.calendar.date(byAdding:.day,value:6,to:start) ?? start
+            return KitComponentData(strings:["startDate":key,"endDate":PersonalDay.key(end)])
+        case .tracker: return KitComponentData(flags:Array(repeating:false,count:7))
+        case .checklist: return KitComponentData(items:["Read","Move","Write"].map { KitChecklistItem(text:$0) })
+        case .count: return KitComponentData(strings:["unit":id=="b-12" ? "h" : id=="b-11" ? "min" : "meals"],scalar:0)
+        case .music: return KitComponentData(strings:["title":"Now playing","subtitle":"Artist"],scalar:0.32)
+        case .dictionary: return KitComponentData(strings:["title":"Moment","definition":"A little part of life worth keeping."])
+        case .renamePanel: return KitComponentData(strings:["title":"Rename Album","value":"My archive"])
+        case .retryPanel: return KitComponentData(strings:["title":"Something went wrong","message":"Try again"])
+        default: return KitComponentData()
+        }
     }
 
     static func catalog(in bundle: Bundle = .main) throws -> VectorKitCatalog {

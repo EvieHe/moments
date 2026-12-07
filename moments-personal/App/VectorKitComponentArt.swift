@@ -55,7 +55,7 @@ struct VectorKitComponentArt: View {
             var p=Path();p.move(to:CGPoint(x:41,y:18));p.addLine(to:CGPoint(x:258,y:18))
             p.addQuadCurve(to:CGPoint(x:280,y:43),control:CGPoint(x:280,y:18));p.addLine(to:CGPoint(x:280,y:75))
             p.addQuadCurve(to:CGPoint(x:258,y:98),control:CGPoint(x:280,y:98))
-            p.addLines([CGPoint(x:258,y:98),CGPoint(x:83,y:98),CGPoint(x:54,y:113),CGPoint(x:59,y:98),CGPoint(x:41,y:98)])
+            for point in [CGPoint(x:83,y:98),CGPoint(x:54,y:113),CGPoint(x:59,y:98),CGPoint(x:41,y:98)] { p.addLine(to:point) }
             p.addQuadCurve(to:CGPoint(x:19,y:75),control:CGPoint(x:19,y:98));p.addLine(to:CGPoint(x:19,y:43))
             p.addQuadCurve(to:CGPoint(x:41,y:18),control:CGPoint(x:19,y:18));p.closeSubpath()
             paint(p,fill:bg,stroke:spec.outline,width:3)
@@ -78,7 +78,7 @@ struct VectorKitComponentArt: View {
             paint(ellipse(103,13,94,94),stroke:spec.outline)
         case .dateTicket:
             var p=Path();p.move(to:CGPoint(x:19,y:17));p.addLine(to:CGPoint(x:281,y:17));p.addLine(to:CGPoint(x:281,y:37));p.addQuadCurve(to:CGPoint(x:281,y:83),control:CGPoint(x:254,y:60))
-            p.addLines([CGPoint(x:281,y:83),CGPoint(x:281,y:103),CGPoint(x:19,y:103),CGPoint(x:19,y:83)])
+            for point in [CGPoint(x:281,y:103),CGPoint(x:19,y:103),CGPoint(x:19,y:83)] { p.addLine(to:point) }
             p.addQuadCurve(to:CGPoint(x:19,y:37),control:CGPoint(x:46,y:60));p.closeSubpath()
             paint(p,fill:bg,stroke:spec.outline,width:3)
             paint(line([CGPoint(x:50,y:65),CGPoint(x:250,y:65)]),stroke:spec.outline,dash:[3,5])
@@ -89,14 +89,93 @@ struct VectorKitComponentArt: View {
         case .palette:
             let colors=value.kitColors ?? JournalDecoration.originalKitColors
             for (i,color) in colors.enumerated() { paint(ellipse(43+80*CGFloat(i),33,54,54),fill:color) }
-        case .dateLine: break
+        case .progress:
+            paint(rect(20,39,260,42,6),stroke:spec.outline,width:3)
+            let progress=min(1,max(0,value.kitData?.scalar ?? 0))
+            // Seven repeated bars from the original path, scaled in source coordinates.
+            for i in 0..<12 {
+                let x=CGFloat(i)*19.5+21.5
+                let path=line([CGPoint(x:x,y:76.2),CGPoint(x:x+14.5,y:43.8),CGPoint(x:x+24.5,y:43.8),CGPoint(x:x+10,y:76.2)],closed:true)
+                if Double(i+1)/12<=progress+0.000001 { paint(path,fill:spec.foreground) }
+            }
+        case .weekRange, .count:
+            paint(rect(10,9,280,102,18),fill:bg,stroke:spec.outline)
+            let accent:UInt32=value.kitAssetID=="b-11" ? 0x87956e : value.kitAssetID=="b-12" ? 0xc58d78 : 0xe9b746
+            var p=Path();p.move(to:CGPoint(x:58,y:99));p.addQuadCurve(to:CGPoint(x:242,y:98),control:CGPoint(x:145,y:90))
+            paint(p,stroke:KitComponentSpec.rgb(accent),width:5)
+        case .tracker:
+            let flags=value.kitData?.flags ?? Array(repeating:false,count:7)
+            for i in 0..<7 {
+                let x=CGFloat(24+42*i)
+                paint(ellipse(x-10,67,20,20),fill:flags.indices.contains(i) && flags[i] ? spec.foreground : nil,stroke:spec.outline)
+            }
+        case .checklist:
+            paint(rect(17,9,266,102,8),fill:bg)
+            let items=value.kitData?.items ?? []
+            for i in 0..<3 {
+                let y=CGFloat(30+31*i)
+                let checked=items.indices.contains(i) && items[i].checked
+                paint(ellipse(29,y-8,16,16),fill:checked ? spec.foreground : nil,stroke:spec.outline)
+                if checked {
+                    paint(line([CGPoint(x:32,y:y),CGPoint(x:36,y:y+4),CGPoint(x:42,y:y-4)]),stroke:KitComponentSpec.rgb(0xffffff),width:2)
+                }
+            }
+        case .music:
+            paint(rect(12,7,276,106,12),fill:bg)
+            paint(rect(24,19,47,47,4),fill:KitComponentSpec.rgb(0xe8e3da))
+            paint(line([CGPoint(x:25,y:74),CGPoint(x:275,y:74)]),stroke:KitComponentSpec.rgb(0xaaaaaa))
+            let x=25+250*CGFloat(min(1,max(0,value.kitData?.scalar ?? 0)))
+            paint(ellipse(x-4,70,8,8),fill:spec.foreground)
+            for n in [90,110] {
+                paint(line([CGPoint(x:n,y:83),CGPoint(x:n-14,y:92),CGPoint(x:n,y:101)],closed:true),fill:spec.foreground)
+            }
+            for n in [190,210] {
+                paint(line([CGPoint(x:n,y:83),CGPoint(x:n+14,y:92),CGPoint(x:n,y:101)],closed:true),fill:spec.foreground)
+            }
+            paint(rect(143,83,5,18),fill:spec.foreground);paint(rect(153,83,5,18),fill:spec.foreground)
+        case .renamePanel, .retryPanel:
+            paint(rect(15,8,270,104,9),fill:bg,stroke:spec.outline)
+            paint(rect(33,52,234,24,4),fill:KitComponentSpec.rgb(0xffffff),stroke:KitComponentSpec.rgb(0xbbbbbb))
+            paint(line([CGPoint(x:15,y:83),CGPoint(x:285,y:83)]),stroke:KitComponentSpec.rgb(0xcccccc),width:1)
+            paint(line([CGPoint(x:150,y:83),CGPoint(x:150,y:112)]),stroke:KitComponentSpec.rgb(0xcccccc),width:1)
+        case .dateLine,.dictionary: break
         }
     }
 
     @ViewBuilder private func componentText(spec:KitComponentSpec,unit:CGFloat,box:[Double])->some View {
         let text=value.kitText ?? ""
         switch spec.family {
-        case .palette: EmptyView()
+        case .palette,.progress: EmptyView()
+        case .weekRange:
+            let dates=value.kitData?.strings ?? [:]
+            let start=dates["startDate"] ?? "",end=dates["endDate"] ?? ""
+            label("WEEK",x:150,y:29,w:230,h:30,font:28,unit:unit,box:box,color:value.color)
+            label(start+" — "+end,x:150,y:75,w:250,h:35,font:29,unit:unit,box:box,color:value.color)
+        case .count:
+            let unitText=value.kitData?.strings["unit"] ?? ""
+            let title=value.kitAssetID=="b-12" ? "SLEEP" : value.kitAssetID=="b-11" ? "MOVE" : "FOOD"
+            label(title,x:150,y:28,w:230,h:30,font:30,unit:unit,box:box,color:value.color)
+            label((value.kitData?.displayScalar ?? "")+" "+unitText,x:150,y:70,w:250,h:48,font:48,unit:unit,box:box,color:value.color)
+        case .tracker:
+            ForEach(Array(["MON","TUE","WED","THU","FRI","SAT","SUN"].enumerated()),id:\.offset) { i,day in
+                label(day,x:CGFloat(24+42*i),y:34,w:40,h:16,font:14,unit:unit,box:box,color:value.color)
+            }
+        case .checklist:
+            let items=value.kitData?.items ?? []
+            ForEach(items.indices,id:\.self) { i in
+                label(items[i].text,x:166,y:CGFloat(30+31*i),w:213,h:24,font:25,unit:unit,box:box,color:value.color)
+            }
+        case .music:
+            label(value.kitData?.strings["title"] ?? "",x:178,y:30,w:192,h:22,font:22,unit:unit,box:box,color:value.color)
+            label(value.kitData?.strings["subtitle"] ?? "",x:178,y:49,w:192,h:18,font:18,unit:unit,box:box,color:value.color)
+        case .dictionary:
+            label(value.kitData?.strings["title"] ?? "",x:150,y:31,w:260,h:35,font:39,unit:unit,box:box,color:value.color)
+            label(value.kitData?.strings["definition"] ?? "",x:150,y:74,w:260,h:35,font:20,unit:unit,box:box,color:value.color,lines:2)
+        case .renamePanel,.retryPanel:
+            label(value.kitData?.strings["title"] ?? "",x:150,y:32,w:242,h:31,font:26,unit:unit,box:box,color:value.color)
+            label(value.kitData?.strings[spec.family == .renamePanel ? "value" : "message"] ?? "",x:150,y:64,w:220,h:20,font:18,unit:unit,box:box,color:value.color)
+            label("Cancel",x:82,y:97,w:124,h:21,font:17,unit:unit,box:box,color:value.color)
+            label(spec.family == .renamePanel ? "Save" : "Retry",x:217,y:97,w:124,h:21,font:17,unit:unit,box:box,color:value.color)
         case .calendar:
             let date=PersonalDay.date(text)
             let month=date?.formatted(.dateTime.month(.abbreviated).locale(PersonalDay.displayLocale)).uppercased() ?? ""
@@ -118,10 +197,10 @@ struct VectorKitComponentArt: View {
         default: label(text,x:150,y:60,w:min(238,box[2]-12),h:min(68,box[3]-12),font:44,unit:unit,box:box,color:value.color)
         }
     }
-    private func label(_ text:String,x:CGFloat,y:CGFloat,w:CGFloat,h:CGFloat,font:CGFloat,unit:CGFloat,box:[Double],color:JournalRGB,italic:Bool=false)->some View {
+    private func label(_ text:String,x:CGFloat,y:CGFloat,w:CGFloat,h:CGFloat,font:CGFloat,unit:CGFloat,box:[Double],color:JournalRGB,italic:Bool=false,lines:Int=1)->some View {
         let base=Font.system(size:font*unit,weight:.semibold)
         return Text(text).font(italic ? base.italic() : base).foregroundStyle(color.color)
-            .lineLimit(1).minimumScaleFactor(0.12)
+            .lineLimit(lines).minimumScaleFactor(0.12)
             .frame(width:max(0,w*unit),height:max(0,h*unit))
             .position(x:(x-box[0])*unit,y:(y-box[1])*unit)
     }
