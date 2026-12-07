@@ -1,4 +1,5 @@
 const {input,normalize,composite}=require('./mask');
+const {bounds}=require('./creation');
 const MODEL_MD5='8e83ca70e441ab06c318d82300c84806';
 async function createEngine(wx,modelPath){
  if(typeof wx.createInferenceSession!=='function'||typeof wx.createOffscreenCanvas!=='function')throw Error('device lacks inference or offscreen canvas');
@@ -19,7 +20,8 @@ async function createEngine(wx,modelPath){
   const raw=result['1959'];if(!raw||raw.type!=='float32'||!raw.shape||raw.shape.join(',')!=='1,1,320,320'||!(raw.data instanceof ArrayBuffer))throw Error('unexpected model tensor contract');
   const mask=normalize(new Float32Array(raw.data),320,320),k=Math.min(1,1600/Math.max(image.width,image.height)),w=Math.max(1,Math.round(image.width*k)),h=Math.max(1,Math.round(image.height*k));
   const output=surface(w,h),ctx=output.getContext('2d');ctx.drawImage(image,0,0,w,h);const data=ctx.getImageData(0,0,w,h);data.data.set(composite(data.data,w,h,mask,320,320));ctx.putImageData(data,0,0);
-  return {canvas:output,width:w,height:h,loadMs,preMs,inferMs,totalMs:Date.now()-t};
+  const box=bounds(data.data,w,h),cropped=surface(box.width,box.height);cropped.getContext('2d').drawImage(output,box.x,box.y,box.width,box.height,0,0,box.width,box.height);
+  return {canvas:cropped,width:box.width,height:box.height,loadMs,preMs,inferMs,totalMs:Date.now()-t};
   }finally{busy=false;}
  }
  return {run,close,loadMs};
