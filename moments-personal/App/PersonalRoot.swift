@@ -28,6 +28,11 @@ struct PersonalRoot: View {
     @State private var libraryAnchor: String?
     @AppStorage("momentsStickerColumns") private var libraryColumns = 4
     @GestureState private var libraryPinch = NotebookPinchFeedback()
+    @State private var libraryTouches=InteractionTouchGate()
+    @State private var bookTouches=InteractionTouchGate()
+    @State private var paperTouches=InteractionTouchGate()
+    @State private var paperFeedback=PaperZoomFeedback()
+    @State private var selectionBeforeTouch:UUID?
     @State private var libraryFrames: [String: CGRect] = [:]
     @State private var libraryFocus: NotebookFocusRequest?
     @State private var trayAnchor: String?
@@ -488,6 +493,7 @@ struct PersonalRoot: View {
             paperPreview = nil
             paperPinchAnchor = nil
             paperPinching = false
+            paperFeedback.reset()
             boardFitting = false
             stylePreview = nil
             editorSession.reset()
@@ -1545,6 +1551,7 @@ struct PersonalRoot: View {
                             LazyVGrid(columns: columns, spacing: 12) {
                                 ForEach(keys, id: \.self) { key in
                                     Button {
+                                        guard !bookTouches.blocked else { return }
                                         changeBookDensity(1, focus: key)
                                     } label: {
                                         VStack(alignment: .leading, spacing: 5) {
@@ -1589,6 +1596,9 @@ struct PersonalRoot: View {
                     if density != 1 || abs(frame.midX - geometry.size.width / 2) <= 2 {
                         bookFocusRequest = nil
                     }
+                }
+                .background {
+                    InteractionTouchProbe(gate:bookTouches,enabled:capture.route == .home)
                 }
                 .scaleEffect(reduceMotion ? 1 : bookPinchFeedback.scale, anchor: bookPinchFeedback.anchor)
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in
@@ -1701,7 +1711,10 @@ struct PersonalRoot: View {
     }
 
     private func journalCover(_ day: String, size: CGSize) -> some View {
-        Button { openCover(day) } label: {
+        Button {
+            guard !bookTouches.blocked else { return }
+            openCover(day)
+        } label: {
             JournalCoverPreview(day: day, page: store.displayPage(day), theme: theme, store: store)
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 22))
@@ -2437,6 +2450,44 @@ struct PersonalRoot: View {
         }
         .defaultScrollAnchor(.topLeading)
         .scrollBounceBehavior(.always)
+        .background {
+            InteractionTouchProbe(gate:paperTouches,
+                enabled:capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil,
+                first:{ selectionBeforeTouch=selection },
+                begin:{ point in
+                    // Revoke the first finger's tentative object or handle
+                    // transform even if it already began before finger two.
+                    resetTransform()
+                    selection=selectionBeforeTouch
+                    guard !typing,inlineText==nil,editorSession.inspectorProposal==nil,
+                          let viewport=capture.frames[.viewport],let paper=capture.frames[.paper(day)],
+                          paper.width>0,paper.height>0 else { return }
+                    let local=CGPoint(x:viewport.minX+point.x-paper.minX,y:viewport.minY+point.y-paper.minY)
+                    paperPinchAnchor=board.logical(local)
+                    paperFeedback.begin(anchor:UnitPoint(x:local.x/paper.width,y:local.y/paper.height))
+                    paperPinching=true
+                },
+                changed:{ scale,translation in
+                    guard paperPinching else { return }
+                    paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
+                },
+                ended:{ scale,translation,cancelled in
+                    guard paperPinching else { return }
+                    var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                    withTransaction(transaction) {
+                        if !cancelled && capture.route == .paper(day) {
+                            paperZoom=min(4,max(0.00001,paperZoom*scale))
+                            boardScroll.preserveOrigin(delta:CGPoint(x:-translation.width,y:-translation.height))
+                        }
+                        paperFeedback.reset()
+                        paperPinching=false
+                    }
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !paperPinching { paperPinchAnchor=nil }
+                    }
+                })
+        }
         .scrollDisabled(transformOwner != nil || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
         .scrollDismissesKeyboard(inlineText != nil || typing ? .never : .interactively)
         .task(id: day) {
@@ -2448,31 +2499,16 @@ struct PersonalRoot: View {
     }
 
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> some View {
-        PaperLiveZoom(zoom: paperZoom,
-                      enabled: capture.held == nil && transformOwner == nil && !objectHandleActive && widthProposal == nil && !cropGestureActive && inlineText == nil && !typing && editorSession.cropOriginal == nil,
-                      begin: { anchor in
-                          paperPinching = true
-                          paperPinchAnchor = board.logical(CGPoint(x: anchor.x * board.size.width, y: anchor.y * board.size.height))
-                      },
-                      finish: { magnification in
-                          var transaction = Transaction(animation: nil)
-                          transaction.disablesAnimations = true
-                          withTransaction(transaction) {
-                              paperZoom = min(4, max(0.00001, paperZoom * magnification))
-                              paperPinching = false
-                          }
-                          Task { @MainActor in await Task.yield(); if !paperPinching { paperPinchAnchor = nil } }
-                      },
-                      cancel: { paperPinching = false; paperPinchAnchor = nil }) { pinch in
+        PaperLiveZoom(feedback:paperFeedback) {
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
+                        guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
                         else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { selection = nil; editorSession.editorInspector = nil }
                     }
-                    .gesture(pinch)
                     .accessibilityLabel("Paper canvas")
                     .accessibilityAction(named: Text("Zoom in")) {
                         setBoardZoom(paperZoom * 1.35)
@@ -2687,13 +2723,13 @@ struct PersonalRoot: View {
                         .highPriorityGesture(DragGesture(minimumDistance:5,coordinateSpace:.named("personalCapture"))
                             .updating($objectGestureActive) { _,state,transaction in state=true; transaction.animation=nil }
                             .onChanged { value in
-                                guard capture.held == nil, editorSession.cropOriginal == nil,
+                                guard !paperTouches.blocked,!paperPinching,capture.held == nil, editorSession.cropOriginal == nil,
                                       editorSession.inspectorProposal == nil,
                                       transformOwner == nil || transformOwner == layer.id else { return }
                                 transformOwner=layer.id; move=value.translation
                             }
                             .onEnded { _ in
-                                guard transformOwner == layer.id else { return }
+                                guard !paperTouches.blocked,!paperPinching,transformOwner == layer.id else { return }
                                 let translation=move
                                 resetTransform()
                                 guard commitEditorProposal(day),finishInline(day) else { return }
@@ -2722,6 +2758,7 @@ struct PersonalRoot: View {
             let logical = layer.logicalSize(aspect: aspect)
             if layer.isPhoto, let image {
                 Button {
+                    guard !paperTouches.blocked,!paperPinching else { return }
                     readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)
                 } label: {
                     PaperObjectArt(layer: layer, image: image, unit: unit)
@@ -2754,64 +2791,37 @@ struct PersonalRoot: View {
         let stamp = CGSize(width: logical.width * unit, height: logical.height * unit)
         let center = board.local(layer.at)
         let translation = chosen ? move : .zero
-        let transform = DragGesture(minimumDistance: 5, coordinateSpace: .named("personalCapture"))
-            .simultaneously(with: MagnifyGesture())
-            .simultaneously(with: RotationGesture())
-            .updating($objectGestureActive) { _, state, transaction in
-                state = true; transaction.animation = nil
+        let transform=DragGesture(minimumDistance:5,coordinateSpace:.named("personalCapture"))
+            .updating($objectGestureActive) { _,state,transaction in
+                state=true;transaction.animation=nil
             }
             .onChanged { value in
-                guard capture.held == nil, layer.locked != true, widthProposal == nil, inlineText == nil, editorSession.cropOriginal == nil, editorSession.inspectorProposal == nil else { return }
-                guard transformOwner == nil || transformOwner == layer.id else { return }
-                if transformOwner == nil {
-                    resetTransform()
-                    transformOwner = layer.id
-                    selection = layer.id
-                    alignmentPeers = store.displayPage(day).items.filter { $0.id != layer.id }.map { item -> CGRect in
-                        let imageAspect = !item.hasMedia ? 1 : store.cachedPaperImage(item.sticker).map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
-                        let bounds = item.rotatedSize(item.logicalSize(aspect: imageAspect))
-                        let location = board.local(item.at)
-                        return CGRect(x: location.x - bounds.width * unit / 2,
-                                      y: location.y - bounds.height * unit / 2,
-                                      width: bounds.width * unit, height: bounds.height * unit)
+                guard !paperTouches.blocked,!paperPinching,capture.held==nil,layer.locked != true,
+                      widthProposal==nil,inlineText==nil,editorSession.cropOriginal==nil,
+                      editorSession.inspectorProposal==nil else { return }
+                guard transformOwner==nil || transformOwner==layer.id else { return }
+                if transformOwner==nil {
+                    resetTransform();transformOwner=layer.id;selection=layer.id
+                    alignmentPeers=store.displayPage(day).items.filter{$0.id != layer.id}.map { item -> CGRect in
+                        let imageAspect = !item.hasMedia ? 1 : store.cachedPaperImage(item.sticker).map { Double($0.size.width/max(1,$0.size.height)) } ?? 1
+                        let bounds=item.rotatedSize(item.logicalSize(aspect:imageAspect))
+                        let location=board.local(item.at)
+                        return CGRect(x:location.x-bounds.width*unit/2,y:location.y-bounds.height*unit/2,
+                                      width:bounds.width*unit,height:bounds.height*unit)
                     }
                 }
-                // A component may temporarily disappear when one finger
-                // lifts. Keep its last value until the combined session ends.
-                if let drag = value.first?.first { objectDrag = drag.translation }
-                if let pinch = value.first?.second {
-                    if objectAnchor == nil {
-                        let local = CGPoint(x: (pinch.startAnchor.x - 0.5) * stamp.width,
-                                            y: (pinch.startAnchor.y - 0.5) * stamp.height)
-                        let angle: CGFloat = CGFloat(layer.angle * Double.pi / 180)
-                        objectAnchor = CGPoint(x: center.x + local.x * cos(angle) - local.y * sin(angle),
-                                               y: center.y + local.x * sin(angle) + local.y * cos(angle))
-                    }
-                    let baseScale = CGFloat(layer.displayScale)
-                    liveScale = min(2.5 / baseScale, max(0.25 / baseScale, pinch.magnification))
-                }
-                if let rotation = value.second { liveRotation = rotation }
-                let raw = objectDrag
-                // Alignment is only for translation. Do not snap a pinch
-                // or rotation to a moving edge while it is being changed.
-                if abs(liveScale - 1) < 0.001 && abs(liveRotation.degrees) < 0.1 {
-                    let bounds = layer.rotatedSize(logical)
-                    let rect = CGRect(x: center.x + raw.width - bounds.width * unit / 2,
-                                      y: center.y + raw.height - bounds.height * unit / 2,
-                                      width: bounds.width * unit, height: bounds.height * unit)
-                    let result = PaperAlignment.resolve(rect: rect, paper: CGRect(origin: .zero, size: size), peers: alignmentPeers, previous: activeAlignment)
-                    if result.entersGuide(from: activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
-                    activeAlignment = result
-                    move = CGSize(width: raw.width + result.dx, height: raw.height + result.dy)
-                } else {
-                    activeAlignment = .init()
-                    move = PaperBoardGeometry.anchoredTranslation(center: center, anchor: objectAnchor ?? center,
-                                                                  scale: liveScale, radians: liveRotation.radians, drag: raw)
-                }
+                let raw=value.translation
+                let bounds=layer.rotatedSize(logical)
+                let rect=CGRect(x:center.x+raw.width-bounds.width*unit/2,
+                    y:center.y+raw.height-bounds.height*unit/2,width:bounds.width*unit,height:bounds.height*unit)
+                let result=PaperAlignment.resolve(rect:rect,paper:CGRect(origin:.zero,size:size),peers:alignmentPeers,previous:activeAlignment)
+                if result.entersGuide(from:activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
+                activeAlignment=result
+                move=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
             }
             .onEnded { _ in
-                guard layer.locked != true, transformOwner == layer.id else { return }
-                commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board)
+                guard !paperTouches.blocked,!paperPinching,layer.locked != true,transformOwner==layer.id else { return }
+                commitTransform(layer,day:day,size:size,aspect:aspect,center:center,board:board)
             }
         let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
@@ -2833,6 +2843,7 @@ struct PersonalRoot: View {
             .rotationEffect(.degrees(angle))
             .position(x: center.x + translation.width, y: center.y + translation.height))
         let tapped = AnyView(positioned.onTapGesture(count: 2) {
+                guard !paperTouches.blocked,!paperPinching else { return }
                 if layer.isText {
                     if editing && layer.isPrimary && layer.locked != true && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
                     else if editing { beginInline(layer, day: day) }
@@ -2840,9 +2851,11 @@ struct PersonalRoot: View {
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
             }
             .onTapGesture {
+                guard !paperTouches.blocked,!paperPinching else { return }
                 if editing && commitEditorProposal(day) && finishInline(day) { typing = false; selection = layer.id }
             }
             .onLongPressGesture(minimumDuration: 0.4) {
+                guard !paperTouches.blocked,!paperPinching else { return }
                 if editing && !(layer.content ?? "").isEmpty && layer.isPrimary {
                     typing = false; selection = layer.id
                 }
@@ -2887,6 +2900,7 @@ struct PersonalRoot: View {
     }
 
     private func commitTransform(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint, board: PaperBoardGeometry) {
+        guard !paperTouches.blocked,!paperPinching else { resetTransform();return }
         var revised = layer
         revised.scale = min(2.5, max(0.25, layer.displayScale * liveScale))
         revised.angle = (layer.angle + liveRotation.degrees).truncatingRemainder(dividingBy: 360)
@@ -2903,6 +2917,7 @@ struct PersonalRoot: View {
                 .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.named("personalCapture"))
                     .updating($objectHandleActive) { _,state,transaction in state=true; transaction.animation=nil }
                     .onChanged { value in
+                        guard !paperTouches.blocked,!paperPinching else { return }
                         if widthOriginal == nil { widthOriginal=layer }
                         guard let original=widthOriginal, original.id == layer.id, var decor=original.decoration else { return }
                         let unit=max(0.01,board.unit), scale=original.displayScale
@@ -2917,7 +2932,7 @@ struct PersonalRoot: View {
                         next.at.y=PaperBoardGeometry.clamp(result.center.y/340)
                         widthProposal=next
                     }.onEnded { _ in
-                        guard let original=widthOriginal,let next=widthProposal else { resetTransform(); return }
+                        guard !paperTouches.blocked,!paperPinching,let original=widthOriginal,let next=widthProposal else { resetTransform(); return }
                         resetTransform(); _=changeSticker(next,previous:original,day:day)
                     })
                 .accessibilityLabel(movingStart ? "Curve start" : "Curve end")
@@ -2954,9 +2969,11 @@ struct PersonalRoot: View {
                 state = true; transaction.animation = nil
             }
             .onChanged { value in
+                guard !paperTouches.blocked,!paperPinching else { return }
                 updateObjectCorner(layer, corner: corner, anchor: anchor, board: board, value: value)
             }
             .onEnded { _ in
+                guard !paperTouches.blocked,!paperPinching else { resetTransform();return }
                 if layer.isDecoration, let original = widthOriginal, let next = widthProposal {
                     resetTransform(); _ = changeSticker(next, previous: original, day: day)
                 } else {
@@ -3011,6 +3028,7 @@ struct PersonalRoot: View {
                 state = true; transaction.animation = nil
             }
             .onChanged { value in
+                guard !paperTouches.blocked,!paperPinching else { return }
                 if widthOriginal == nil { widthOriginal = layer }
                 guard let original = widthOriginal, original.id == layer.id, transformOwner == nil else { return }
                 let angle: Double = original.angle * Double.pi / 180
@@ -3021,7 +3039,7 @@ struct PersonalRoot: View {
                 widthProposal = original.reflowingWidth(original.noteWidth + local / max(0.01, unit))
             }
             .onEnded { _ in
-                guard let original = widthOriginal, let revised = widthProposal else { resetTransform(); return }
+                guard !paperTouches.blocked,!paperPinching,let original = widthOriginal, let revised = widthProposal else { resetTransform(); return }
                 resetTransform()
                 changeSticker(revised, previous: original, day: day)
             }
@@ -4069,6 +4087,9 @@ struct PersonalRoot: View {
                         withTransaction(transaction) { proxy.scrollTo(request.key, anchor: .center) }
                         libraryFocus = nil
                     }
+                    .background {
+                        InteractionTouchProbe(gate:libraryTouches,enabled:detail==nil && capture.route == .home)
+                    }
                     .scaleEffect(reduceMotion ? 1 : libraryPinch.scale, anchor: libraryPinch.anchor)
                     .simultaneousGesture(MagnifyGesture()
                         .updating($libraryPinch) { value, state, transaction in
@@ -4120,7 +4141,7 @@ struct PersonalRoot: View {
                              pick: @escaping (PersonalSticker) -> Void) -> some View {
         let tier: JournalPreviewTier = columns <= 3 ? .medium : .small
         return Button {
-            guard inTray || (libraryPinch.scale == 1 && detail == nil) else { return }
+            guard inTray || (!libraryTouches.blocked && detail==nil) else { return }
             if selectingLibrary {
                 if librarySelection.contains(item.id) { librarySelection.remove(item.id) }
                 else { librarySelection.insert(item.id) }
@@ -4148,7 +4169,7 @@ struct PersonalRoot: View {
         .accessibilityAddTraits(librarySelection.contains(item.id) ? .isSelected : [])
         .modifier(ConditionalRegion(region: inTray && !selectingLibrary ? .material(item.id) : nil))
         .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-            if !inTray && capture.route == .home && libraryPinch.scale == 1 && detail == nil {
+            if !inTray && capture.route == .home && !libraryTouches.blocked && detail == nil {
                 selectingLibrary = true
                 librarySelection.insert(item.id)
             }
