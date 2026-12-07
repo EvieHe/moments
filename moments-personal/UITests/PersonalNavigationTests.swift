@@ -583,6 +583,81 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testObjectAtlasNormalTrayPreviewApplyUndo() throws {
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        app.buttons["write-today"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        tapEditorTool(app,"Templates")
+        app.buttons["choose-vector-template-object-atlas"].tap()
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout:5))
+        sticker.tap()
+        let generate=app.buttons["generate-vector-template"]
+        XCTAssertTrue(generate.isEnabled)
+        generate.tap()
+        let apply=app.buttons["apply-vector-template"]
+        XCTAssertTrue(apply.waitForExistence(timeout:5))
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:12),.completed)
+        captureScreenshot(app,name:"ObjectAtlas-preview")
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        captureScreenshot(app,name:"ObjectAtlas-editable")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    @MainActor
+    func testObjectAtlasAlternativePreviewThenApply() throws {
+        let app=app(run:UUID().uuidString,backup:try objectAtlasBackup())
+        app.buttons["write-today"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        tapEditorTool(app,"Templates")
+        app.buttons["choose-vector-template-object-atlas"].tap()
+        let stickers=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
+        XCTAssertGreaterThanOrEqual(stickers.count,3)
+        let identifiers=(0..<3).map { stickers.element(boundBy:$0).identifier }
+        for id in identifiers { app.buttons[id].tap() }
+        app.buttons["generate-vector-template"].tap()
+        let next=app.buttons["atlas-next-layout"]
+        let apply=app.buttons["apply-vector-template"]
+        XCTAssertTrue(next.waitForExistence(timeout:8))
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:next)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:12),.completed)
+        XCTAssertEqual(next.value as? String,"1")
+        captureScreenshot(app,name:"ObjectAtlas-layout-1")
+        next.tap()
+        let changed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true AND value == %@","2"),object:next)
+        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:12),.completed)
+        captureScreenshot(app,name:"ObjectAtlas-layout-2")
+        XCTAssertTrue(apply.isEnabled)
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    private func objectAtlasBackup() throws -> Data {
+        var stickers:[String:Any]=[:],media:[String:String]=[:]
+        for i in 0..<3 {
+            let size=CGSize(width:72+i*16,height:96)
+            let image=UIGraphicsImageRenderer(size:size).image { ctx in
+                UIColor(hue:CGFloat(i)/3,saturation:0.7,brightness:0.7,alpha:1).setFill()
+                ctx.cgContext.fillEllipse(in:CGRect(x:4,y:4,width:size.width-8,height:size.height-8))
+            }
+            let data=try XCTUnwrap(image.pngData())
+            let key=SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
+            stickers[key]=["id":key,"day":"2024-10-05","created":1000+i]
+            media[key]=data.base64EncodedString()
+        }
+        let notebook:[String:Any]=["pages":[:],"drafts":[:],"theme":"Coffee","stickers":stickers]
+        return try JSONSerialization.data(withJSONObject:["version":1,"notebook":notebook,"media":media])
+    }
+
+    @MainActor
     func testVectorKitDecorFromExistingInspector() throws {
         let app=app(run:UUID().uuidString)
         app.buttons["write-today"].tap()

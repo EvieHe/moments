@@ -1362,7 +1362,7 @@ final class PersonalStore: ObservableObject {
 
 
     /// Generate a normal editable page without writing or updating recency.
-    func prepareVectorTemplate(_ request: JournalTemplateRequest, templateID: String) throws -> JournalTemplateProposal {
+    func prepareVectorTemplate(_ request: JournalTemplateRequest, templateID: String, atlasVariant: Int = 0) throws -> JournalTemplateProposal {
         guard Self.canEdit(request.day,in:notebook), displayPage(request.day)==request.source,
               !request.keys.isEmpty, Set(request.keys).count==request.keys.count else { throw PersonalStorageError.invalid }
         var records: [PersonalSticker] = []
@@ -1372,9 +1372,11 @@ final class PersonalStore: ObservableObject {
                   (0.01...100).contains(aspect) else { throw PersonalStorageError.invalid }
             records.append(record); aspects.append(aspect)
         }
-        let template=try VectorKitBundle.template(templateID)
+        let atlas = templateID == ObjectAtlasPlanner.id
+        let template = atlas ? nil : try VectorKitBundle.template(templateID)
+        let shapes: [ObjectAtlasShape?] = atlas ? request.keys.map { bytes($0).flatMap { ObjectAtlasShapeReader.read($0) } } : []
         let page=try JournalTemplateComposition.make(source:request.source, records:records, aspects:aspects,
-            template:template, day:request.day)
+            template:template, day:request.day, atlas:atlas, atlasShapes:shapes, atlasVariant:atlasVariant)
         return JournalTemplateProposal(request:request,templateID:templateID,records:records,page:page)
     }
 
