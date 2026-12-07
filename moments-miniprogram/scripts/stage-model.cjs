@@ -13,5 +13,6 @@ for(let i=0;i<4;i++){
  if(fs.statSync(path.join(dir,'weights.js')).size>1800000)throw Error('subpackage too large');
  app.subpackages.push({root:name,name,pages:['index']});
 }
+const license=fs.readFileSync(path.join(root,'.local-models/U2NET-LICENSE.txt'),'utf8');if(!license.includes('Apache License')||!license.includes('Version 2.0'))throw Error('model license missing');fs.writeFileSync(path.join(mp,'modelpart0','LICENSE.txt'),license+'\nModel: U-2-Net (Qin et al., 2020), https://github.com/xuebinqin/U-2-Net; ONNX artifact distributed by rembg, https://github.com/danielgatis/rembg. Weights split for packaging only.\n');
 fs.writeFileSync(appPath,JSON.stringify(app,null,2)+'\n');
 console.log('Staged four verified offline model subpackages, bytes='+model.length);
