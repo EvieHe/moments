@@ -7,10 +7,12 @@
   <view class="tools">
    <view class="tool" bindtap="text"><text class="symbol">Aa</text><text>{{selection==='text'?'编辑':'文字'}}</text></view>
    <view class="tool" bindtap="pick"><text class="symbol">▧</text><text>照片</text></view>
+   <view wx:if="{{selection===\'photo\'}}" class="tool" bindtap="cut"><text class="symbol">✂</text><text>取贴</text></view>
    <view class="tool" bindtap="tray"><text class="symbol">✳</text><text>贴纸</text></view>
    <view class="tool" bindtap="previewLayout"><text class="symbol">▦</text><text>排版</text></view>
    <view wx:if="{{selection==='sticker'}}" class="tool" bindtap="source"><text class="symbol">↗</text><text>原图</text></view>
    <block wx:if="{{selection}}">
+    <view class="tool" bindtap="styles"><text class="symbol">◐</text><text>样式</text></view>
     <view class="tool" data-op="copy" bindtap="mutate"><text class="symbol">▣</text><text>复制</text></view>
     <view class="tool" data-op="front" bindtap="mutate"><text class="symbol">↑</text><text>置顶</text></view>
     <view class="tool" data-op="back" bindtap="mutate"><text class="symbol">↓</text><text>置底</text></view>
@@ -20,6 +22,12 @@
   </view>
  </scroll-view>
  <view wx:if="{{!layoutPreview}}" class="lab" bindtap="engineering">工程验证 {{engineering?'−':'+'}}</view>
- <view wx:if="{{engineering && !layoutPreview}}" class="lab-tools"><button size="mini" bindtap="chooseModel" disabled="{{!ready||busy}}">{{modelReady?'重新加载模型':'加载本地模型'}}</button><button size="mini" bindtap="cut" disabled="{{!modelReady||selection!=='photo'||busy}}">测试主体取贴</button></view>
- <view wx:if="{{tray}}" class="shade" bindtap="closeTray"><view class="tray" catchtap="noop"><view class="tray-title">贴纸收藏</view><view wx:if="{{!stickers.length}}" class="empty">还没有收藏的贴纸</view><scroll-view scroll-y class="tray-scroll"><view class="grid"><view wx:for="{{stickers}}" wx:key="id" data-id="{{item.id}}" bindtap="useSticker"><image src="{{item.src}}" mode="aspectFit"/></view></view></scroll-view></view></view>
+
+ <view wx:if="{{tray}}" class="shade" bindtap="closeTray"><view class="tray" catchtap="noop"><view class="tray-title">贴纸收藏 <button size="mini" bindtap="batchCut" disabled="{{busy}}">从照片批量取贴</button></view><view wx:if="{{!stickers.length}}" class="empty">还没有收藏的贴纸</view><scroll-view scroll-y class="tray-scroll"><view class="grid"><view wx:for="{{stickers}}" wx:key="id" data-id="{{item.id}}" bindtap="useSticker"><image src="{{item.src}}" mode="aspectFit"/></view></view></scroll-view></view></view>
+ <view wx:if="{{styles}}" class="shade" bindtap="closeStyles"><view class="tray" catchtap="noop"><view class="tray-title">样式</view>
+ <view wx:if="{{selection==='photo'}}" class="style-row"><button size="mini" data-key="shape" data-value="rectangle" bindtap="style">原形</button><button size="mini" data-key="shape" data-value="rounded" bindtap="style">圆角</button><button size="mini" data-key="shape" data-value="circle" bindtap="style">椭圆</button><button size="mini" data-key="shape" data-value="star" bindtap="style">星形</button><button size="mini" data-key="shape" data-value="stamp" bindtap="style">邮票</button></view>
+ <view wx:if="{{selection==='sticker'}}" class="style-row"><button wx:for="{{[0,2,4,6]}}" wx:key="*this" size="mini" data-key="edge" data-value="{{item}}" bindtap="style">{{item===0?'无边':item+' px'}}</button></view>
+ <view wx:if="{{selection==='text'}}" class="style-row"><button wx:for="{{[14,18,24,30]}}" wx:key="*this" size="mini" data-key="fontSize" data-value="{{item}}" bindtap="style">{{item}}</button></view>
+ <view wx:if="{{selection!=='photo'}}" class="style-row"><view wx:for="{{['#322d28','#7b5b49','#486350','#5b6473','#ffffff']}}" wx:key="*this" class="swatch" style="background:{{item}}" data-key="color" data-value="{{item}}" bindtap="style"/></view><button bindtap="closeStyles">完成</button></view></view>
+ <view wx:if="{{editText}}" class="shade" bindtap="cancelText"><view class="tray" catchtap="noop"><view class="tray-title">文字</view><textarea class="text-input" auto-height focus maxlength="10000" value="{{draft}}" bindinput="draftInput" placeholder="写下此刻的想法"/><view class="preview-actions"><button bindtap="cancelText">取消</button><button bindtap="saveText">完成</button></view></view></view>
 </view>
