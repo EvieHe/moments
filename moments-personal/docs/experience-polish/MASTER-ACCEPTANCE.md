@@ -538,3 +538,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 
 ### VK01–VK08 矢量素材与模板专项
 [设计及验收](VECTOR-TEMPLATE-KIT.md)；独立 feat/vector-template-kit-v1 基线 949a0ae3。资源包静态检查通过，SL 分支未合入；V1 schema 与纯规划器、合成 fixture 单测已提交待执行，不是 UI 或正式素材入库。现有编辑器/数据/日历未更改。全量交付门禁保持，所有 VK 行开放。
+
+- VK01/VK04 资源 checkpoint：187 原 SVG、40 variants、候选 Xcode SVG imageset、bundle loader、局部避碰及真实配置 XCTest 已入独立分支；原 PDF、授权、原生与 UI/视觉证据尚缺。详见 VECTOR-TEMPLATE-KIT.md。不得视为交付。

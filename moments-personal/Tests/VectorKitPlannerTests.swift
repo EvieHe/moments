@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import MomentsPersonal
 
 final class VectorKitPlannerTests: XCTestCase {
@@ -42,6 +43,43 @@ final class VectorKitPlannerTests: XCTestCase {
         let t = try fixture()
         XCTAssertThrowsError(try VectorKitPlanner.plan([.init(mediaID:"bad",visibleSize:.zero)],template:t)) {
             XCTAssertEqual($0 as? VectorKitError,.invalidSticker)
+        }
+    }
+    @MainActor
+    func testBundledOriginalAssetsAndTemplateMatrix() throws {
+        let catalog = try VectorKitBundle.catalog()
+        XCTAssertEqual(catalog.assets.count,187)
+        for asset in catalog.assets {
+            XCTAssertNotNil(UIImage(named:asset.xcodeAssetName),asset.id)
+        }
+        let ratios: [CGFloat] = [0.05,0.25,0.5,1,2,4,20]
+        for id in ["compression","objects","food-notes"] {
+            let template = try VectorKitBundle.template(id)
+            let counts = Set(Array(1...template.maxStickersPerPage)+[15,30])
+            for n in counts.sorted() {
+                for a in ratios {
+                    for b in ratios {
+                        let input = (0..<n).map { i in
+                            VectorKitPlanner.Sticker(mediaID:"asset-\(i)",visibleSize:CGSize(width:i%2 == 0 ? a : b,height:1))
+                        }
+                        let pages = try VectorKitPlanner.plan(input,template:template)
+                        let result = pages.flatMap(\.stickers)
+                        XCTAssertEqual(result.map(\.mediaID),input.map(\.mediaID))
+                        XCTAssertEqual(pages.count,(n+template.maxStickersPerPage-1)/template.maxStickersPerPage)
+                        for page in pages {
+                            for i in page.stickers.indices {
+                                let p = page.stickers[i]
+                                XCTAssertEqual(p.size.width/p.size.height,input[p.selectionIndex].visibleSize.width,accuracy:0.00001)
+                                XCTAssertTrue(CGRect(origin:.zero,size:page.canvasSize).contains(p.collisionFrame))
+                                for j in 0..<i {
+                                    let overlap = p.collisionFrame.intersection(page.stickers[j].collisionFrame)
+                                    XCTAssertTrue(overlap.isNull || overlap.width <= 0.01 || overlap.height <= 0.01)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

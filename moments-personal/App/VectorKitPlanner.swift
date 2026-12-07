@@ -155,13 +155,28 @@ enum VectorKitPlanner {
                                             center: center, size: size, rotation: slot.rotation,
                                             collisionFrame: bounds))
             }
-            // Do not silently crop or discard a real sticker. Return a typed
-            // conflict until the contour-aware local repair is integrated.
+            // Preserve the reference slot centers. Only shrink the two
+            // conflicting stickers, and never by more than 15%. AABB checks
+            // are conservative even for transparent cutouts.
             for i in placements.indices {
                 for j in 0..<i {
-                    let overlap = placements[i].collisionFrame.intersection(placements[j].collisionFrame)
-                    if !overlap.isNull && overlap.width > 0.01 && overlap.height > 0.01 {
-                        throw VectorKitError.overlappingSlots
+                    let a = placements[i], b = placements[j]
+                    let overlap = a.collisionFrame.intersection(b.collisionFrame)
+                    guard !overlap.isNull, overlap.width > 0.01, overlap.height > 0.01 else { continue }
+                    let halfW = (a.collisionFrame.width + b.collisionFrame.width) / 2 - 2*edgeAllowance
+                    let halfH = (a.collisionFrame.height + b.collisionFrame.height) / 2 - 2*edgeAllowance
+                    guard halfW > 0, halfH > 0 else { throw VectorKitError.overlappingSlots }
+                    let fx = (abs(a.center.x-b.center.x)-2*edgeAllowance-0.01)/halfW
+                    let fy = (abs(a.center.y-b.center.y)-2*edgeAllowance-0.01)/halfH
+                    let factor = min(1,max(fx,fy))
+                    guard factor >= 0.85 else { throw VectorKitError.overlappingSlots }
+                    for index in [i,j] {
+                        let p = placements[index]
+                        let w = (p.collisionFrame.width-2*edgeAllowance)*factor+2*edgeAllowance
+                        let h = (p.collisionFrame.height-2*edgeAllowance)*factor+2*edgeAllowance
+                        placements[index] = Placement(mediaID:p.mediaID, selectionIndex:p.selectionIndex,
+                            center:p.center, size:CGSize(width:p.size.width*factor,height:p.size.height*factor),
+                            rotation:p.rotation, collisionFrame:CGRect(x:p.center.x-w/2,y:p.center.y-h/2,width:w,height:h))
                     }
                 }
             }

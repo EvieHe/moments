@@ -24,3 +24,7 @@
 
 ## 首次源代码 checkpoint
 新增 VectorKitCatalog/VectorKitTemplate 严格 schema 解码及 VectorKitPlanner（顺序分页、等比 contain、旋转边界、边缘安全余量、冲突显式拒绝）；新增合成布局 XCTest，尚未在 native CI 执行。真实 40 variants 测试、已知交叠局部修复、原始资源入库、渲染、图层和 UI 尚未实施。冲突拒绝是开发保护，不是最终可用体验。仅为本分支增加 workflow push filter，无门禁削减。VK04 P（纯代码部分），VK07 N。
+
+## 资源与几何 checkpoint
+322668a：187 SVG 原文件（Git blob 聚合指纹 3954185735 与 ZIP 一致）、3 套 JSON（40 variants）已进入 design-assets。fcb18f1：App 候选资源目录和 bundle loader 已进入源码，187 imageset 使用原始 SVG 而非重绘/位图；原包二进制 PDF 未入库，SVG 原生编译及高倍率清晰度未验证。manifest 基于原包与预览恢复，原始商业权利仍待逐项确认。preview/reference/demo-only 未进入生产目录。
+当前修复 COMPRESSION 12 交叠：保留原 slot 中心、等比局部缩小两贴纸，单次修正下限 85%，仍无法避让则拒绝，不截断/静默丢失；仅保守包围盒，并非真实轮廓最终验收。Python 镜像几何检查原始 40 variants×49 个交替宽高组合（1960 个组合）：14 次交叠均在可修复范围，最小比例 0.86955。新增 XCTest 真实 bundle 187 资源查找及原配置矩阵，未执行。编辑器入口、图层持久化、原生组件、模板生成 UI、高清导出及全路径均未完成。VK01/VK04 P；VK02/03/05/07/08 N；VK06 BLOCKED（SL 未合入）。
