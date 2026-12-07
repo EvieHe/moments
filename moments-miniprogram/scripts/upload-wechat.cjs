@@ -30,4 +30,4 @@ async function main(){
   if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'### WeChat development upload successful\nVersion: '+version+'\n\nSet as experience version in the WeChat console. No review or public release was requested.\n');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 }
-main().catch(e=>{console.error('Upload preflight failed:',String(e.message||e).replace(/([A-Za-z0-9+/]{80,}={0,2})/g,'[redacted]').slice(0,300));process.exitCode=1;});
+main().then(()=>{process.exit(process.exitCode||0);}).catch(e=>{console.error('Upload preflight failed:',String(e.message||e).replace(/([A-Za-z0-9+/]{80,}={0,2})/g,'[redacted]').slice(0,300));process.exit(1);});
