@@ -1372,9 +1372,10 @@ final class PersonalStore: ObservableObject {
                   (0.01...100).contains(aspect) else { throw PersonalStorageError.invalid }
             records.append(record); aspects.append(aspect)
         }
-        let template=try VectorKitBundle.template(templateID)
+        let atlas = templateID == ObjectAtlasPlanner.id
+        let template = atlas ? nil : try VectorKitBundle.template(templateID)
         let page=try JournalTemplateComposition.make(source:request.source, records:records, aspects:aspects,
-            template:template, day:request.day)
+            template:template, day:request.day, atlas:atlas)
         return JournalTemplateProposal(request:request,templateID:templateID,records:records,page:page)
     }
 

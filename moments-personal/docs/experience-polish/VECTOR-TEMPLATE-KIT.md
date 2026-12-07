@@ -47,3 +47,10 @@ Linux Swift CLI compiled exact planner Git blob ddfedaf273bc521134efebaf8ae5e58f
 - Actual result: `cases=2205 placements=20188 failures=0 customBases=336 minScale=0.2857142857142857 maxScale=1.963235294117647`. Covers all 40 variants, overflow and 49 alternating aspect-pair combinations, selection order, page count, containment, AABB collision, aspect and representable editor sizes. Does not cover actual alpha silhouette, SwiftUI/UIKit fonts, persistence, visual comparison or export.
 - Original ZIP vs App resource JSON normalized FNV32 fingerprints matched: ordered variants compression 3664796057, objects 926865125, food-notes 663566294; metadata 1922283246/1524942737/3418705690 respectively; manifest assets 307146610, source mapping 2027056306. These are cross-check fingerprints, not cryptographic proof of byte identity.
 - Native status observed: f348a43 run 47853467588 Linux fast and unsigned iPhoneOS SDK compile passed; simulator still in progress at check. Full run 47855590983 for cumulative source 4a1b6d8 queued. Superseded 7cfd202/fbc519b full runs canceled by later fixes, not counted as passing. All VK rows remain open; no signed-device install or visual approval.
+
+## OA01–OA04 Object Atlas / 纯贴纸自适应排版 V1（独立子分支）
+用户确认 2026-12-07 最后一张纯物件拼贴：真实贴纸为唯一主体、无标题/符号/分割线、细白边、无阴影、大小错落、局部聚集与非对称留白。复用 VK04/05/07/08 与 F02/F04/F05/A07；不改三套已存在模板 JSON，不修改日历或 SL。
+- OA01：复用 Templates 菜单/选择/预览/原子确认，新增 object-atlas 策略；独立图层、保留历史内容、选中顺序及源图，连续纸面区段，15 个/区段且均分末段。已有纸张背景保留，不强改全页主题。
+- OA02：纯 Swift 多候选动态矩形布局，实际宽高比、大中小权重、局部聚集、轻旋转、边缘候选、平衡/覆盖评分、保守碰撞/安全间距、确定性无丢失 fallback；不读取固定槽位。V1 尚无真实 alpha 碰撞、语义主件或色彩权重；不能冒充轮廓嵌合或最终审美达标。
+- OA03：复用原始素材、现有白边宽度 1 与无阴影，验证预览/编辑/重开/高清导出；不用概念图做内置模板。
+- OA04：1/3/6/9/12/15/16/30 数量、宽窄混合、无越界/交叠、编辑尺寸、原始顺序、确定性及不同输入产生不同布局；新增 XCTest。真实贴纸截图、耗时和视觉审批、原生 UI/全量/设备验收未完成。OA01–04 P/N，所有 VK 原有未闭环项保留。

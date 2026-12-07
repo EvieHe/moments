@@ -550,3 +550,6 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - VK04 actual Swift CLI planner: 2,205 cases / 20,188 placements, no planner geometry/order loss; detected 336 old editor scale-floor conflicts. Added per-instance template-only base edge to preserve exact geometry and unchanged global scale range, expanded tests. Native/full/visual pending.
 
 - VK04 portable verification rerun, exact planner blob 61b42b8: 2,205 cases / 20,188 positions / zero failures / 336 exact small-base fixes, reproducible harness in vector-kit-validation. Source 4a1b6d8 full CI 47855590983 pending; prior f348a43 iPhoneOS compile and fast green only. No native/visual/full PASS.
+
+### Object Atlas 增量（OA01–04）
+关联 F02/F04/F05/A07 和 VK04/05/07/08。见 [VECTOR-TEMPLATE-KIT.md](VECTOR-TEMPLATE-KIT.md) 的 OA 子项。源码候选，不关闭任何原有行；原生、真实素材视觉和真机证据待补。

@@ -20,15 +20,18 @@ struct JournalTemplateProposal {
 /// layers. Existing artwork stays intact; continuation sections extend the
 /// same logical paper (Diary retains one record per date).
 enum JournalTemplateComposition {
-    static let choices = [("compression","COMPRESSION"),("objects","OBJECTS"),("food-notes","Food Notes")]
+    static let choices = [("compression","COMPRESSION"),("objects","OBJECTS"),("food-notes","Food Notes"),(ObjectAtlasPlanner.id,"Object Atlas")]
     static func make(source:PersonalPage,records:[PersonalSticker],aspects:[Double],
-                     template:VectorKitTemplate,day:String) throws -> PersonalPage {
+                     template:VectorKitTemplate?,day:String,atlas:Bool = false) throws -> PersonalPage {
         guard !records.isEmpty, records.count == aspects.count,
               aspects.allSatisfy({ $0.isFinite && (0.01...100).contains($0) }) else { throw PersonalStorageError.invalid }
         let input = zip(records,aspects).map { record,ratio in
             VectorKitPlanner.Sticker(mediaID:record.id,visibleSize:CGSize(width:ratio,height:1))
         }
-        let planned = try VectorKitPlanner.plan(input,template:template)
+        let planned: [VectorKitPlanner.Page]
+        if atlas { planned = try ObjectAtlasPlanner.plan(input) }
+        else if let template { planned = try VectorKitPlanner.plan(input,template:template) }
+        else { throw VectorKitError.invalidTemplate }
         let occupied=PaperBoardGeometry.occupied(source.items)
         let firstTop:CGFloat = occupied.isNull ? 0 : max(0,occupied.maxY+24)
         let actualDay = PersonalDay.date(day) != nil ? day : PersonalDay.today
@@ -79,7 +82,8 @@ enum JournalTemplateComposition {
                 let ratio=aspects[placement.selectionIndex]
                 var layer=PersonalLayer(sticker:record.id,at:.center,sourcePhoto:record.sourcePhoto)
                 layer.stickerAspect=ratio
-                layer.whiteEdge=false;layer.edge = .original;layer.shadow=false
+                layer.whiteEdge=atlas;layer.edge = atlas ? .white : .original;layer.shadow=false
+                if atlas { layer.edgeWidth=1 }
                 let sizing=try placement.editorSizing()
                 layer.templateStickerBaseEdge=sizing.baseEdge; layer.scale=sizing.scale
                 layer.angle=placement.rotation
