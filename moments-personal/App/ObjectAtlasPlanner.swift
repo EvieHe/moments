@@ -77,18 +77,23 @@ enum ObjectAtlasPlanner {
         var bestScore = -Double.infinity
         // Different asymmetric cluster constellations; these guide the search
         // but never assign fixed positions/frames to individual stickers.
-        for pattern in 0..<4 {
-            let raw: [CGPoint] = [CGPoint(x:0.25,y:0.22),CGPoint(x:0.77,y:0.39),CGPoint(x:0.27,y:0.76),CGPoint(x:0.74,y:0.82)]
+        let constellations: [[CGPoint]] = [
+            [.init(x:0.25,y:0.22),.init(x:0.77,y:0.39),.init(x:0.27,y:0.76),.init(x:0.74,y:0.82)],
+            [.init(x:0.29,y:0.19),.init(x:0.68,y:0.56),.init(x:0.25,y:0.84),.init(x:0.81,y:0.13)],
+            [.init(x:0.72,y:0.18),.init(x:0.28,y:0.44),.init(x:0.68,y:0.79),.init(x:0.19,y:0.82)]
+        ]
+        for pattern in 0..<12 {
+            let raw = constellations[pattern/4]
             let anchors = raw.map { p in
                 CGPoint(x:field.minX+field.width*((pattern%2 == 0) ? p.x : 1-p.x),
-                        y:field.minY+field.height*((pattern<2) ? p.y : 1-p.y))
+                        y:field.minY+field.height*((pattern%4<2) ? p.y : 1-p.y))
             }
             for shrink in [CGFloat(1),0.87,0.74,0.61] {
                 var placed: [VectorKitPlanner.Placement] = []
                 var anchorCenters: [Int:CGPoint] = [:]
                 var footprints: [Int:ObjectAtlasFootprint] = [:]
                 for (rank,item) in items.enumerated() {
-                    let area = field.width*field.height*0.74*item.weight/weightSum
+                    let area = field.width*field.height*0.88*item.weight/weightSum
                     let slender=max(item.aspect,1/item.aspect)
                     let capFactor:CGFloat = n==1 ? 0.77 : (slender>2.2 ? 0.29 : (rank<groups ? 0.59 : 0.46))
                     let cap=w*capFactor
@@ -174,7 +179,9 @@ enum ObjectAtlasPlanner {
                 break // prefer largest feasible scale for each constellation
             }
         }
-        if let best { return best.sorted { $0.selectionIndex<$1.selectionIndex } }
+        if let best {
+            return refine(best,shapes:shapes,offset:offset,field:field,width:w,cell:cell,gap:gap).sorted { $0.selectionIndex<$1.selectionIndex }
+        }
         // Guaranteed bounded fallback: recursively split the field with
         // unequal area weights, still fitting each original aspect. Never drop.
         func split(_ list:[Item],_ rect:CGRect) -> [VectorKitPlanner.Placement] {
@@ -198,5 +205,100 @@ enum ObjectAtlasPlanner {
             }
         }
         return split(items,field).sorted { $0.selectionIndex<$1.selectionIndex }
+    }
+    /// Bounded coordinate descent. Keep the original size hierarchy and only
+    /// accept changes which improve the joint page score and pass collision.
+    private static func refine(_ initial: [VectorKitPlanner.Placement], shapes: [ObjectAtlasShape?],
+                               offset: Int, field: CGRect, width: CGFloat, cell: CGFloat, gap: CGFloat) -> [VectorKitPlanner.Placement] {
+        guard initial.count > 1 else { return initial }
+        typealias Placement = VectorKitPlanner.Placement
+        func silhouette(_ p: Placement) -> ObjectAtlasFootprint? {
+            shapes[p.selectionIndex-offset].flatMap { ObjectAtlasFootprint.make($0,size:p.size,rotation:p.rotation,cell:cell,padding:gap) }
+        }
+        func area(_ p: Placement) -> CGFloat {
+            p.size.width*p.size.height*(shapes[p.selectionIndex-offset]?.coverage ?? 1)
+        }
+        func separation(_ a: CGRect,_ b: CGRect) -> CGFloat {
+            let dx=max(0,max(a.minX-b.maxX,b.minX-a.maxX))
+            let dy=max(0,max(a.minY-b.maxY,b.minY-a.maxY))
+            return hypot(dx,dy)/width
+        }
+        func score(_ placements:[Placement]) -> CGFloat {
+            let occupied=placements.reduce(CGFloat(0)) { $0+area($1) }
+            var mass:CGFloat=0, cx:CGFloat=0, cy:CGFloat=0, isolated:CGFloat=0
+            for (i,p) in placements.enumerated() {
+                let weight=area(p)*(0.65+0.7*(shapes[p.selectionIndex-offset]?.darkness ?? 0.5))
+                mass+=weight;cx+=p.center.x*weight;cy+=p.center.y*weight
+                var nearest=CGFloat.infinity
+                for (j,q) in placements.enumerated() where i != j {
+                    nearest=min(nearest,separation(p.collisionFrame,q.collisionFrame))
+                }
+                // Allow a variety of close gaps; penalize only isolated objects.
+                isolated+=max(0,nearest-0.055)
+            }
+            let balance=hypot((cx/mass-field.midX)/width,(cy/mass-field.midY)/field.height)
+            var hole:CGFloat=0
+            // Penalize only large empty pockets, not ordinary breathing room.
+            for row in 0..<7 {
+                for col in 0..<5 {
+                    let point=CGPoint(x:field.minX+(CGFloat(col)+0.5)*field.width/5,
+                                      y:field.minY+(CGFloat(row)+0.5)*field.height/7)
+                    var distance=CGFloat.infinity
+                    for p in placements {
+                        let r=p.collisionFrame
+                        let dx=max(0,max(r.minX-point.x,point.x-r.maxX))
+                        let dy=max(0,max(r.minY-point.y,point.y-r.maxY))
+                        distance=min(distance,hypot(dx,dy)/width)
+                    }
+                    let excess=max(0,distance-0.075)
+                    hole+=excess*excess
+                }
+            }
+            return occupied/(field.width*field.height)-0.25*balance-1.1*isolated/CGFloat(placements.count)-5.0*hole/35
+        }
+        var current=initial
+        var masks=current.map(silhouette)
+        var currentScore=score(current)
+        // Fixed iteration budget: deterministic, no device-speed-dependent output.
+        let directions=[(0,0),(1,0),(-1,0),(0,1),(0,-1),(1,1),(-1,1),(1,-1),(-1,-1)]
+        for pass in 0..<3 {
+            let step=pass==0 ? 5 : (pass==1 ? 2 : 1)
+            for i in current.indices {
+                let old=current[i]
+                var best=old, bestMask=masks[i], bestScore=currentScore
+                let original=initial[i]
+                let slender=max(old.size.width/old.size.height,old.size.height/old.size.width)
+                let cap:CGFloat=slender>2.2 ? 0.29 : 0.62
+                for factor in [CGFloat(1),1.08,1.16] {
+                    let size=CGSize(width:old.size.width*factor,height:old.size.height*factor)
+                    let major=max(size.width,size.height)
+                    guard major<=max(original.size.width,original.size.height)*1.30+0.001,
+                          major<=max(cap*width,max(original.size.width,original.size.height))+0.001 else { continue }
+                    let radians=old.rotation*Double.pi/180
+                    let c=CGFloat(abs(cos(radians))), s=CGFloat(abs(sin(radians)))
+                    let rw=c*size.width+s*size.height+2*gap, rh=s*size.width+c*size.height+2*gap
+                    for (dx,dy) in directions {
+                        if factor==1 && dx==0 && dy==0 { continue }
+                        let center=CGPoint(x:old.center.x+CGFloat(dx*step)*cell,y:old.center.y+CGFloat(dy*step)*cell)
+                        let rect=CGRect(x:center.x-rw/2,y:center.y-rh/2,width:rw,height:rh)
+                        guard field.contains(rect) else { continue }
+                        let p=Placement(mediaID:old.mediaID,selectionIndex:old.selectionIndex,center:center,size:size,rotation:old.rotation,collisionFrame:rect)
+                        let mask=factor==1 ? masks[i] : silhouette(p)
+                        var legal=true
+                        for j in current.indices where i != j && rect.intersects(current[j].collisionFrame) {
+                            guard let a=mask,let b=masks[j] else { legal=false;break }
+                            let q=current[j]
+                            if a.intersects(b,x:Int((center.x/cell).rounded()),y:Int((center.y/cell).rounded()),otherX:Int((q.center.x/cell).rounded()),otherY:Int((q.center.y/cell).rounded())) { legal=false;break }
+                        }
+                        guard legal else { continue }
+                        var candidate=current;candidate[i]=p
+                        let value=score(candidate)
+                        if value>bestScore+0.000001 { best=p;bestMask=mask;bestScore=value }
+                    }
+                }
+                current[i]=best;masks[i]=bestMask;currentScore=bestScore
+            }
+        }
+        return current
     }
 }

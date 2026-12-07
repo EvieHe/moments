@@ -557,3 +557,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - OA alpha checkpoint: sampled silhouette/luminance, store/geometry/UI regression added; original full 47858440332 fast passed, native pending. New source evidence pending. Preserve all prior VK/F acceptance rows.
 
 - OA local compile correction + exact Swift algorithm geometry: 19 cases / 196 placements, 78 AABB intersections pass sampled alpha check; see OA evidence in linked ledger. Native and visual acceptance open.
+
+- OA05 composition refinement: 12 candidate constellations plus bounded local move/growth scoring, portable 19/19 cases, 196 placements and 79 sampled silhouette checks; no native/visual acceptance claimed. See OA ledger.
