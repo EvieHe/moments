@@ -24,10 +24,17 @@ struct PersonalRoot: View {
     @StateObject private var capture = PersonalCapture()
     @GestureState private var edgeBackProgress: CGFloat = 0
     @State private var monthDrag = CalendarSwipeState()
+    @State private var monthPanelWidth:CGFloat=340
+    @State private var monthTransitionID=UUID()
+    @State private var monthSettling=false
+    @State private var enteredHome=false
     @StateObject private var calendarScrollMemory = CalendarBrowseScrollMemory()
     @State private var libraryAnchor: String?
     @AppStorage("momentsStickerColumns") private var libraryColumns = 4
-    @GestureState private var libraryPinch = NotebookPinchFeedback()
+    @State private var libraryMorph=DensityMorphFeedback()
+    @State private var libraryMorphing=false
+    @State private var libraryMorphID=UUID()
+    @State private var libraryDensityScroll=DensityScrollPosition()
     @State private var libraryTouches=InteractionTouchGate()
     @State private var bookTouches=InteractionTouchGate()
     @State private var paperTouches=InteractionTouchGate()
@@ -71,7 +78,10 @@ struct PersonalRoot: View {
     @State private var activeBook: NotebookRef?
     @State private var bookDensity = 1
     @State private var bookFocusRequest: NotebookFocusRequest?
-    @GestureState private var bookPinchFeedback = NotebookPinchFeedback()
+    @State private var bookMorph=DensityMorphFeedback()
+    @State private var bookMorphing=false
+    @State private var bookMorphID=UUID()
+    @State private var bookDensityScroll=DensityScrollPosition()
     @State private var bookJump = false
     @State private var pendingBookJump: String?
     @State private var bookCreation = false
@@ -695,7 +705,7 @@ struct PersonalRoot: View {
                     .navigationTitle("Go to month")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { monthJump = false } }
-                        ToolbarItem(placement: .confirmationAction) { Button("Go") { month = jumpDate; monthJump = false } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Go") { monthTransitionID=UUID();monthSettling=false;monthDrag=CalendarSwipeState();month=jumpDate;monthJump=false } }
                     }
             }.presentationDetents([.medium, .large])
         }
@@ -806,6 +816,8 @@ struct PersonalRoot: View {
     private var home: some View {
         VStack(spacing: 10) {
             browseHeader
+                .opacity(enteredHome || reduceMotion ? 1:0.78)
+                .offset(y:enteredHome || reduceMotion ? 0:8)
             if let error = store.openingError {
                 ContentUnavailableView {
                     Label(error, systemImage: "book.closed")
@@ -813,10 +825,18 @@ struct PersonalRoot: View {
                     Button("Retry") { store.reload() }
                 }
             } else {
-                switch tab {
-                case .time: AnyView(time).transition(.opacity)
-                case .library: AnyView(libraryHome).transition(.opacity)
-                }
+                Group {
+                    switch tab {
+                    case .time: AnyView(time).transition(.opacity)
+                    case .library: AnyView(libraryHome).transition(.opacity)
+                    }
+                }.opacity(enteredHome || reduceMotion ? 1:0.72)
+                    .offset(y:enteredHome || reduceMotion ? 0:12)
+            }
+        }
+        .onAppear {
+            if !enteredHome {
+                withAnimation(reduceMotion ? nil:.easeOut(duration:0.28)) { enteredHome=true }
             }
         }
         .accessibilityHidden(tab == .library && libraryMenuOpen)
@@ -1056,31 +1076,15 @@ struct PersonalRoot: View {
         return VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing:12) {
-                    AnyView(browseMonthHeader(displayedMonth,target:target))
-                    calendarGrid(displayedMonth, target: target)
-                        .offset(x: target || reduceMotion ? 0 : monthDrag.offset)
-                        .clipped()
-                        .background {
-                            if !target {
-                                CalendarHorizontalPan(
-                                    enabled:capture.route == .home && activeBook == nil && tab == .time,
-                                    changed:{ translation in
-                                        var transaction=Transaction(animation:nil)
-                                        transaction.disablesAnimations=true
-                                        withTransaction(transaction) { monthDrag=CalendarSwipeState(translation:translation) }
-                                    },
-                                    ended:{ translation in
-                                        let direction=JournalMotion.monthDirection(translation)
-                                        withAnimation(JournalMotion.local(reduced:reduceMotion)) { monthDrag=CalendarSwipeState() }
-                                        if direction != 0 { shiftMonth(direction,target:false) }
-                                    })
-                            }
-                        }
+                    if target {
+                        AnyView(browseMonthHeader(displayedMonth,target:true))
+                        calendarGrid(displayedMonth,target:true)
+                    } else { AnyView(calendarMonthPager) }
                     Button("Today") {
                         if target {
                             targetMonth = .now
                             capture.selectDate(PersonalDay.today)
-                        } else { month = .now }
+                        } else { monthTransitionID=UUID();monthSettling=false;monthDrag=CalendarSwipeState();month = .now }
                     }
                     .buttonStyle(.plain)
                     .font(.callout.weight(.medium))
@@ -1105,13 +1109,85 @@ struct PersonalRoot: View {
             .background {
                 if target { Color.clear.personalRegion(.targetsViewport) }
             }
-            .onDisappear { if target { targetListScroll.stopHeldPan() } else { monthDrag=CalendarSwipeState() } }
+            .onDisappear {
+                if target { targetListScroll.stopHeldPan() }
+                else { monthTransitionID=UUID();monthSettling=false;monthDrag=CalendarSwipeState() }
+            }
             .onAppear { if !target { calendarScrollMemory.resume() } }
             .onChange(of: month) { _, _ in
                 if !target { calendarScrollMemory.forget() }
             }
         }
         .background(ivory.ignoresSafeArea())
+    }
+
+    private func monthPanel(_ date:Date)->some View {
+        VStack(spacing:12) {
+            AnyView(browseMonthHeader(date))
+            calendarGrid(date,target:false)
+        }
+    }
+
+    private var calendarMonthPager:some View {
+        monthPanel(month)
+            .offset(x:reduceMotion ? 0:monthDrag.offset)
+            .overlay {
+                GeometryReader { geo in
+                    if monthDrag.isDragging && !reduceMotion && abs(monthDrag.offset)>0.5 {
+                        let direction=monthDrag.offset<0 ? 1:-1
+                        if let adjacent=PersonalDay.calendar.date(byAdding:.month,value:direction,to:month) {
+                            monthPanel(adjacent)
+                                .frame(width:geo.size.width,height:geo.size.height,alignment:.top)
+                                .offset(x:monthDrag.offset+CGFloat(direction)*geo.size.width)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                }.allowsHitTesting(false)
+            }
+            .background {
+                GeometryReader { geo in
+                    Color.clear.onAppear { monthPanelWidth=geo.size.width }
+                        .onChange(of:geo.size.width) { _,value in monthPanelWidth=value }
+                }
+            }
+            .clipped()
+            .background {
+                CalendarHorizontalPan(
+                    enabled:capture.route == .home && activeBook==nil && tab == .time && !monthSettling,
+                    changed:{ delta in
+                        var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                        withTransaction(transaction) { monthDrag=CalendarSwipeState(translation:delta,width:monthPanelWidth) }
+                    },
+                    ended:{ delta,velocity in
+                        let direction=JournalMotion.monthDirection(delta,velocity:velocity,width:monthPanelWidth)
+                        settleMonth(direction)
+                    })
+            }
+    }
+
+    private func settleMonth(_ direction:Int) {
+        guard !monthSettling else { return }
+        guard direction != 0,
+              let next=PersonalDay.calendar.date(byAdding:.month,value:direction,to:month)
+        else {
+            withAnimation(JournalMotion.route(reduced:reduceMotion)) { monthDrag=CalendarSwipeState() }
+            return
+        }
+        if reduceMotion {
+            month=next;monthDrag=CalendarSwipeState();return
+        }
+        let token=UUID();monthTransitionID=token;monthSettling=true
+        withAnimation(.easeOut(duration:0.22)) {
+            monthDrag=CalendarSwipeState(translation:CGSize(width:-CGFloat(direction)*monthPanelWidth,height:0),width:monthPanelWidth)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for:.milliseconds(230))
+            guard monthTransitionID==token,monthSettling,capture.route == .home else { return }
+            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+            withTransaction(transaction) {
+                month=next;monthDrag=CalendarSwipeState();monthSettling=false
+            }
+        }
     }
 
     private func browseMonthHeader(_ date: Date,target:Bool=false) -> some View {
@@ -1474,7 +1550,7 @@ struct PersonalRoot: View {
                 capture.invalidateLayout()
                 targetMonth = next
             } else {
-                withAnimation(JournalMotion.local(reduced: reduceMotion)) { month = next }
+                settleMonth(by)
             }
         }
     }
@@ -1557,14 +1633,14 @@ struct PersonalRoot: View {
         }
     }
 
-    private func changeBookDensity(_ density: Int, focus: String? = nil) {
+    private func changeBookDensity(_ density:Int,focus:String?=nil,focalY:CGFloat?=nil,fraction:CGFloat?=nil) {
         let next = min(4, max(1, density))
         let keys = bookKeys
         guard let key = (focus ?? currentCover).flatMap({ keys.contains($0) ? $0 : nil }) ?? keys.first else { return }
         guard next != bookDensity || focus != nil else { return }
         currentCover = key
-        bookFocusRequest = NotebookFocusRequest(key: key, density: next)
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { bookDensity = next }
+        bookFocusRequest=NotebookFocusRequest(key:key,density:next,focalY:focalY,focalFraction:fraction)
+        withAnimation(bookMorphing || reduceMotion ? nil:.easeOut(duration:0.22)) { bookDensity=next }
     }
 
     private func bookScrollBinding(_ density: Int) -> Binding<String?> {
@@ -1612,7 +1688,8 @@ struct PersonalRoot: View {
                                         .accessibilityIdentifier("notebook-grid-" + key)
                                         .background { notebookFrame(key) }
                                 }
-                            }.scrollTargetLayout().padding(.horizontal, 15).padding(.vertical, 6)
+                            }.scrollTargetLayout().padding(.horizontal,15).padding(.vertical,6)
+                                .background { CaptureScrollProbe(tracksLayout:true) { bookDensityScroll.connect($0) } }
                         }.scrollPosition(id: bookScrollBinding(density), anchor: .top).scrollIndicators(.hidden)
                     }
                 }
@@ -1628,46 +1705,82 @@ struct PersonalRoot: View {
                     withTransaction(transaction) {
                         proxy.scrollTo(request.key, anchor: density == 1 ? .center : .top)
                     }
-                    await Task.yield()
-                    guard !Task.isCancelled, bookFocusRequest == request else { return }
-                    if let frame = notebookThumbnailFrames[request.key],
-                       density != 1 || abs(frame.midX - geometry.size.width / 2) <= 2 {
-                        bookFocusRequest = nil
+                    if density != 1,let y=request.focalY,let fraction=request.focalFraction {
+                        // Wait for the actual new row, not the old layout's
+                        // preference value, then restore the intra-tile focus.
+                        for _ in 0..<8 {
+                            try? await Task.sleep(for:.milliseconds(16))
+                            guard !Task.isCancelled,bookFocusRequest==request else { return }
+                            if let frame=notebookThumbnailFrames[request.key],
+                               abs(frame.width-(geometry.size.width-30-CGFloat(density-1)*10)/CGFloat(density))<4 {
+                                bookDensityScroll.align(frame:frame,fraction:fraction,at:y)
+                                break
+                            }
+                        }
+                        if bookFocusRequest==request { bookFocusRequest=nil }
+                    } else {
+                        await Task.yield()
+                        guard !Task.isCancelled,bookFocusRequest==request else { return }
+                        if let frame=notebookThumbnailFrames[request.key],
+                           density != 1 || abs(frame.midX-geometry.size.width/2)<=2 { bookFocusRequest=nil }
                     }
                 }
                 .coordinateSpace(name: "notebookViewport")
                 .onPreferenceChange(NotebookThumbnailFrames.self) { frames in
                     notebookThumbnailFrames = frames
-                    guard let request = bookFocusRequest, request.density == density,
-                          let frame = frames[request.key] else { return }
+                    guard let request=bookFocusRequest,request.density==density,request.focalY==nil,
+                          let frame=frames[request.key] else { return }
                     if density != 1 || abs(frame.midX - geometry.size.width / 2) <= 2 {
                         bookFocusRequest = nil
                     }
                 }
-                .background {
-                    InteractionTouchProbe(gate:bookTouches,enabled:capture.route == .home)
-                }
-                .scaleEffect(reduceMotion ? 1 : bookPinchFeedback.scale, anchor: bookPinchFeedback.anchor)
-                .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in
-                    // User navigation always takes precedence over initial focus.
-                    if bookFocusRequest != nil { bookFocusRequest = nil }
-                })
-                .simultaneousGesture(MagnifyGesture()
-                    .updating($bookPinchFeedback) { value, state, transaction in
-                        transaction.animation = nil
-                        state = NotebookPinchFeedback(
-                            scale: NotebookDensity.feedbackScale(density, magnification: value.magnification),
-                            anchor: value.startAnchor)
+                .scrollDisabled(bookMorphing)
+                .opacity(bookMorphing ? 0:1)
+                .accessibilityHidden(bookMorphing)
+                .overlay {
+                    if bookMorphing {
+                        DensityMorphOverlay(feedback:bookMorph) { key,frame,density in
+                            if density<1.15 {
+                                JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store)
+                                    .clipShape(RoundedRectangle(cornerRadius:16))
+                            } else {
+                                notebookOverviewArt(key,label:labels[key] ?? MomentL10n.text("Page"))
+                            }
+                        }
                     }
-                    .onEnded { value in
-                        let next = NotebookDensity.next(density, magnification: value.magnification)
-                        guard next != density else { return }
-                        let point = CGPoint(x: value.startAnchor.x * geometry.size.width,
-                                            y: value.startAnchor.y * geometry.size.height)
-                        let viewport = CGRect(origin: .zero, size: geometry.size)
-                        let focus = NotebookDensity.focalKey(notebookThumbnailFrames, point: point, viewport: viewport)
-                        changeBookDensity(next, focus: focus)
-                    })
+                }
+                .background {
+                    InteractionTouchProbe(gate:bookTouches,enabled:capture.route == .home,
+                        begin:{ point in
+                            guard let session=DensityMorphSession(kind:.book,keys:keys,viewport:geometry.size,
+                                start:density,frames:notebookThumbnailFrames,point:point) else { return }
+                            bookMorphID=UUID();bookFocusRequest=nil
+                            bookMorph.begin(session);bookMorphing=true
+                        },
+                        changed:{ scale,translation in
+                            guard bookMorphing else { return }
+                            bookMorph.update(scale,translation:translation)
+                        },
+                        ended:{ scale,translation,cancelled in
+                            guard bookMorphing,let session=bookMorph.snapshot?.session else { return }
+                            let next=cancelled ? session.start:session.snapped(scale)
+                            let delta=cancelled ? CGSize.zero:translation
+                            let token=UUID();bookMorphID=token
+                            withAnimation(JournalMotion.route(reduced:reduceMotion)) { bookMorph.settle(next,translation:delta) }
+                            changeBookDensity(next,focus:session.key,
+                                focalY:next==1 ? nil:session.focal.y+delta.height,fraction:session.fraction.y)
+                            Task { @MainActor in
+                                try? await Task.sleep(for:.milliseconds(reduceMotion ? 0:280))
+                                guard bookMorphID==token else { return }
+                                bookMorphing=false;bookMorph.clear()
+                            }
+                        })
+                }
+                .simultaneousGesture(DragGesture(minimumDistance:12).onChanged { _ in
+                    if !bookMorphing && bookFocusRequest != nil { bookFocusRequest=nil }
+                })
+                .onDisappear { bookMorphID=UUID();bookMorphing=false;bookMorph.clear() }
+
             }
             .clipped()
         }
@@ -4116,11 +4229,11 @@ struct PersonalRoot: View {
         .frame(minHeight: 49)
     }
 
-    private func changeLibraryColumns(_ count: Int, focus: String?) {
+    private func changeLibraryColumns(_ count:Int,focus:String?,focalY:CGFloat?=nil,fraction:CGFloat?=nil) {
         let next = StickerCollectionDensity.clamp(count)
-        guard next != StickerCollectionDensity.clamp(libraryColumns) else { return }
-        libraryColumns = next
-        libraryFocus = focus.map { NotebookFocusRequest(key: $0, density: next) }
+        guard next != StickerCollectionDensity.clamp(libraryColumns) || focalY != nil else { return }
+        libraryColumns=next
+        libraryFocus=focus.map{NotebookFocusRequest(key:$0,density:next,focalY:focalY,focalFraction:fraction)}
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
@@ -4139,27 +4252,59 @@ struct PersonalRoot: View {
                         guard !Task.isCancelled, libraryFocus == request else { return }
                         var transaction = Transaction(animation: nil)
                         transaction.disablesAnimations = true
-                        withTransaction(transaction) { proxy.scrollTo(request.key, anchor: .center) }
-                        libraryFocus = nil
+                        withTransaction(transaction) { proxy.scrollTo(request.key,anchor:.center) }
+                        if let y=request.focalY,let fraction=request.focalFraction {
+                            for _ in 0..<8 {
+                                try? await Task.sleep(for:.milliseconds(16))
+                                guard !Task.isCancelled,libraryFocus==request else { return }
+                                if let frame=libraryFrames[request.key],
+                                   abs(frame.width-(geometry.size.width-36-CGFloat(columns-1)*9)/CGFloat(columns))<4 {
+                                    libraryDensityScroll.align(frame:frame,fraction:fraction,at:y)
+                                    break
+                                }
+                            }
+                        }
+                        if libraryFocus==request { libraryFocus=nil }
+                    }
+                    .scrollDisabled(libraryMorphing)
+                    .opacity(libraryMorphing ? 0:1)
+                    .accessibilityHidden(libraryMorphing)
+                    .overlay {
+                        if libraryMorphing {
+                            DensityMorphOverlay(feedback:libraryMorph) { key,frame,_ in
+                                JournalThumbnail(store:store,key:key,tier:frame.width>120 ? .medium:.small,showProgress:false) { image in
+                                    PersonalCutout(image:image,edge:.white,width:1.4,hasShadow:false).padding(5)
+                                }
+                            }
+                        }
                     }
                     .background {
-                        InteractionTouchProbe(gate:libraryTouches,enabled:detail==nil && capture.route == .home)
+                        InteractionTouchProbe(gate:libraryTouches,enabled:detail==nil && capture.route == .home,
+                            begin:{ point in
+                                guard let session=DensityMorphSession(kind:.stickers,keys:items.map(\.id),
+                                    viewport:geometry.size,start:columns,frames:libraryFrames,point:point) else { return }
+                                libraryMorphID=UUID();libraryFocus=nil
+                                libraryMorph.begin(session);libraryMorphing=true
+                            },
+                            changed:{ scale,translation in
+                                guard libraryMorphing else { return }
+                                libraryMorph.update(scale,translation:translation)
+                            },
+                            ended:{ scale,translation,cancelled in
+                                guard libraryMorphing,let session=libraryMorph.snapshot?.session else { return }
+                                let next=cancelled ? session.start:session.snapped(scale)
+                                let delta=cancelled ? CGSize.zero:translation
+                                let token=UUID();libraryMorphID=token
+                                withAnimation(JournalMotion.route(reduced:reduceMotion)) { libraryMorph.settle(next,translation:delta) }
+                                changeLibraryColumns(next,focus:session.key,focalY:session.focal.y+delta.height,fraction:session.fraction.y)
+                                Task { @MainActor in
+                                    try? await Task.sleep(for:.milliseconds(reduceMotion ? 0:280))
+                                    guard libraryMorphID==token else { return }
+                                    libraryMorphing=false;libraryMorph.clear()
+                                }
+                            })
                     }
-                    .scaleEffect(reduceMotion ? 1 : libraryPinch.scale, anchor: libraryPinch.anchor)
-                    .simultaneousGesture(MagnifyGesture()
-                        .updating($libraryPinch) { value, state, transaction in
-                            transaction.animation = nil
-                            state = NotebookPinchFeedback(scale: StickerCollectionDensity.feedback(columns, magnification: value.magnification), anchor: value.startAnchor)
-                        }
-                        .onEnded { value in
-                            guard detail == nil else { return }
-                            let next = StickerCollectionDensity.next(columns, magnification: value.magnification)
-                            let point = CGPoint(x: value.startAnchor.x * geometry.size.width,
-                                                y: value.startAnchor.y * geometry.size.height)
-                            let viewport = CGRect(origin: .zero, size: geometry.size)
-                            let key = NotebookDensity.focalKey(libraryFrames, point: point, viewport: viewport)
-                            changeLibraryColumns(next, focus: key ?? libraryAnchor)
-                        })
+                    .onDisappear { libraryMorphID=UUID();libraryMorphing=false;libraryMorph.clear() }
                     .accessibilityAdjustableAction { direction in
                         switch direction {
                         case .increment: changeLibraryColumns(columns - 1, focus: libraryAnchor)
@@ -4192,6 +4337,7 @@ struct PersonalRoot: View {
             }.scrollTargetLayout().padding(.horizontal,18).padding(.vertical,13)
                 .background {
                     if target { CaptureScrollProbe(tracksLayout:true) { targetListScroll.connect($0) } }
+                    else if !inTray { CaptureScrollProbe(tracksLayout:true) { libraryDensityScroll.connect($0) } }
                 }
         }
     }
@@ -4200,7 +4346,7 @@ struct PersonalRoot: View {
                              pick: @escaping (PersonalSticker) -> Void) -> some View {
         let tier: JournalPreviewTier = columns <= 3 ? .medium : .small
         return Button {
-            guard inTray || (!libraryTouches.blocked && detail==nil) else { return }
+            guard inTray || (!libraryTouches.blocked && !libraryMorphing && detail==nil) else { return }
             if selectingLibrary {
                 if librarySelection.contains(item.id) { librarySelection.remove(item.id) }
                 else { librarySelection.insert(item.id) }
@@ -4228,7 +4374,7 @@ struct PersonalRoot: View {
         .accessibilityAddTraits(librarySelection.contains(item.id) ? .isSelected : [])
         .modifier(ConditionalRegion(region: inTray && !selectingLibrary ? .material(item.id) : nil))
         .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-            if !inTray && capture.route == .home && !libraryTouches.blocked && detail == nil {
+            if !inTray && capture.route == .home && !libraryTouches.blocked && !libraryMorphing && detail == nil {
                 selectingLibrary = true
                 librarySelection.insert(item.id)
             }

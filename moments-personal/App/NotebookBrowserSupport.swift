@@ -9,6 +9,8 @@ struct NotebookFocusRequest: Equatable {
     let id = UUID()
     let key: String
     let density: Int
+    var focalY:CGFloat? = nil
+    var focalFraction:CGFloat? = nil
 }
 
 struct NotebookThumbnailFrames: PreferenceKey {

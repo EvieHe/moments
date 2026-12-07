@@ -33,6 +33,14 @@ enum JournalMotion {
         guard width > 0, progress > 24 else { return false }
         return progress >= width * 0.36 || projected >= width * 0.55
     }
+    static func monthDirection(_ translation:CGSize,velocity:CGSize,width:CGFloat)->Int {
+        guard abs(translation.width)>22,abs(translation.width)>abs(translation.height)*1.4 else { return 0 }
+        let projected=translation.width+velocity.width*0.14
+        guard abs(translation.width)>=max(65,width*0.24) ||
+              (abs(velocity.width)>500 && projected*translation.width>0 && abs(projected)>width*0.32)
+        else { return 0 }
+        return translation.width<0 ? 1:-1
+    }
     static func monthDirection(_ translation: CGSize) -> Int {
         guard abs(translation.width) > 65, abs(translation.width) > abs(translation.height) * 1.4 else { return 0 }
         return translation.width < 0 ? 1 : -1
@@ -48,10 +56,10 @@ struct CalendarSwipeState: Equatable {
 
     init() {}
 
-    init(translation: CGSize) {
-        isDragging = true
-        if abs(translation.width) > abs(translation.height) * 1.4 {
-            offset = min(90, max(-90, translation.width * 0.38))
+    init(translation:CGSize,width:CGFloat=340) {
+        isDragging=true
+        if abs(translation.width)>abs(translation.height)*1.4 {
+            offset=min(width,max(-width,translation.width))
         }
     }
 }
@@ -212,7 +220,7 @@ final class CalendarBrowseScrollMemory: ObservableObject {
 struct CalendarHorizontalPan:UIViewRepresentable {
     var enabled:Bool
     var changed:(CGSize)->Void
-    var ended:(CGSize)->Void
+    var ended:(CGSize,CGSize)->Void
 
     final class Probe:UIView {
         weak var coordinator:Coordinator?
@@ -271,8 +279,10 @@ struct CalendarHorizontalPan:UIViewRepresentable {
             let value=CGSize(width:delta.x,height:delta.y)
             switch recognizer.state {
             case .began,.changed: owner.changed(value)
-            case .ended: owner.ended(value)
-            case .cancelled,.failed: owner.ended(.zero)
+            case .ended:
+                let velocity=recognizer.velocity(in:scroll)
+                owner.ended(value,CGSize(width:velocity.x,height:velocity.y))
+            case .cancelled,.failed: owner.ended(.zero,.zero)
             default: break
             }
         }
