@@ -37,3 +37,16 @@ All 聚合全部；Default 虚拟未分类（collectionID nil），不新增持�
 - [Full #168](https://github.com/EvieHe/moments/actions/runs/47803243913) b5f4dfe: Linux, both SDKs, units and UI-1 passed; UI-2 cancelled. UI-3 reported AutoLayout redo enablement, GlobalCreate route selector, and explicit sticker-center placement failures; UI-0 tray options missing. Do not count cancelled shard as passed.
 - [Checkpoint #169](https://github.com/EvieHe/moments/actions/runs/47804781669) 666fa92: Linux/both SDKs, **141/141 native units**, 9/10 executed UI (including iteration cold launch); actual GlobalCreate, native picker cancel, horizontal/vertical sweep+select all, selected and ordinary sticker pinch, notebook pinch, edge autoscroll, and historical sticker reuse/rotate/remove all passed. Collection-management sweep/selection assertions passed within the remaining failed test; it failed before tray sweep because secondary toolbar Sticker options was folded into iOS `OverflowBarButtonItem` (actual accessibility hierarchy), not because of a failed selection algorithm assertion. Latest full still pending; auto-layout redo historical failure must run again.
 - Fix: move tray filter menu from automatic toolbar overflow into inline category strip, give select/cancel a visible 44pt direct icon alongside it; remove duplicate tray cancel action, keep search/recent/time/menu and camera/photo creation. Same existing selection controller and held-capture guards. Update UI test to exercise new explicit accessible button and assert both actions hittable (no overflow). All old selection counts, cancel, no journal-write assertions retained. Run full gate on exact new SHA. Physical photo multiselect with actual Vision results, native screenshot and device feel remain open. No lowered coverage or release/merge.
+
+### 真机验收清单（SL02 / SL03 / SL04；未执行）
+当前完整回归目标源码为 `fb31ba9`，run [#183](https://github.com/EvieHe/moments/actions/runs/47860189492)。以下场景不以模拟器编译或已有 store 单测替代。使用隔离测试数据或已备份的设备，不覆盖用户当前手帐。
+| 场景 | 操作及判定 |
+|---|---|
+| SL02a 成功链路 | 新建空分类，从全局 + → Stickers → 该分类首格 +，选 2 张不同实拍照片（其中一张至少有 2 个可分离物件）。逐图 Vision 进度可取消；成功后新贴纸归该分类，All 中同时出现，Default 不出现；新贴纸原图可查看；日历和已有手帐无新页、新对象。 |
+| SL02b 重复及失败 | 重复导入同一照片到 All，再显式导入 Default 或另一分类；对相同媒体 key 不复制，不覆盖原名/来源/已有手帐引用；显式目标分类可移动。选择无主体照片、处理时取消、选图取消，确认错误反馈且无可见半批；重启核对持久化。 |
+| SL03a 选择与滚动 | 在收藏页、分类 Add 弹窗、编辑器托盘各做横扫→跨行→纵扫→回扫、从已选格开始反向取消；每个触碰过的 ID 本次只处理一次；全选/取消全选只涉及筛选范围；首格 + 不计入选择。 |
+| SL03b 边缘 | 使用至少 80 张素材，停留底边、顶边触发自动滚动，方向正确、离开边缘/松手立即停止；普通空白起手滚动无选择，取消后不发生删除/移动/手帐写入。 |
+| SL04a 两指 | 已有选择时开始新滑选，再加入第二指，回滚本次新增/取消而保留此前选择；缩放到 2/4/6 列，缩放后不误入详情或相册；松开全部手指后单击正常。托盘亦检查两指不放置贴纸。 |
+| SL04b 连续取贴 | 长按照片主体、同指拖出、悬停跨日/跨本/收藏、松手放置、返回源图再次取贴；退出多选后正常拖取不触发选择。确认既有手帐引用保持，拖入 Default 只收藏不创建手帐。 |
+| SL05 视觉 | 截图记录 All/空分类/多选/托盘初始和展开状态；首格 + 与首页视觉一致，托盘多选与筛选 44pt 可点击，不被系统 More 隐藏，狭窄屏幕及中文标签不截断关键操作。 |
+每项记录设备型号、iOS、源码 SHA、测试数据、结果/视频；P 为未完成验收，不得仅以说明书更新为 PASS。测试失败必须记录复现步骤及日志；发布前需精确源码全量 CI 通过。 
