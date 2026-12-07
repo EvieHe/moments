@@ -121,6 +121,8 @@ struct PersonalRoot: View {
     @State private var workOpen:WorkOpenRequest?
     @State private var journalExportPreview: JournalExportPreview?
     @State private var layoutReview: JournalLayoutRequest?
+    @State private var vectorTemplateReview: JournalTemplateRequest?
+    @State private var templateSelectionID: String?
     @State private var readingPhoto: JournalReadingPhoto?
     @State private var archiveTask: Task<Void, Never>?
     @State private var archiveBusy = false
@@ -507,10 +509,13 @@ struct PersonalRoot: View {
         }
         .onChange(of: palette) { _, shown in
             capture.trayActive = shown && !selectingLibrary
-            if !shown { traySearchFocused = false }
+            if !shown { traySearchFocused = false; templateSelectionID=nil }
             if !shown && capture.held == nil { paletteExpanded = false }
         }
-        .onChange(of: selectingLibrary) { _, selecting in capture.trayActive = palette && !selecting }
+        .onChange(of: selectingLibrary) { _, selecting in
+            capture.trayActive = palette && !selecting
+            if !selecting { templateSelectionID=nil }
+        }
         .onChange(of: capture.route) { previous, next in
             if next == .photo || next == .targets {
                 coverFlight = nil
@@ -703,6 +708,12 @@ struct PersonalRoot: View {
                 paperZoom = 1
                 boardFitting = true
                 fitRequest = UUID()
+            }
+        }
+        .sheet(item:$vectorTemplateReview) { request in
+            JournalTemplateReview(request:request,store:store,theme:theme) { proposal in
+                try store.applyVectorTemplate(proposal)
+                selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
             }
         }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
@@ -2260,8 +2271,15 @@ struct PersonalRoot: View {
                         }
                     } message: { Text("Existing placements stay in your journals.") }
                 } else {
-                    Button("Add selected (\(librarySelection.count))") {
+                    Button(templateSelectionID == nil ? "Add selected (\(librarySelection.count))" : "Generate (\(librarySelection.count))") {
                         guard case .paper(let day) = capture.route else { return }
+                        if let id=templateSelectionID {
+                            let keys=items.map(\.id).filter { librarySelection.contains($0) }
+                            let request=JournalTemplateRequest(day:day,source:store.displayPage(day),keys:keys,initialTemplate:id)
+                            librarySelection.removeAll();selectingLibrary=false;palette=false;templateSelectionID=nil
+                            vectorTemplateReview=request
+                            return
+                        }
                         perform {
                             let previous = store.page(day).layers
                             let inserted = try store.reuseBatch(items.map(\.id).filter { librarySelection.contains($0) }, day: day)
@@ -2270,6 +2288,7 @@ struct PersonalRoot: View {
                             show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })
                         }
                     }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty)
+                        .accessibilityIdentifier(templateSelectionID == nil ? "tray-add-selected" : "generate-vector-template")
                 }
             }
         }
@@ -2568,6 +2587,14 @@ struct PersonalRoot: View {
                 let next = index + routeMotionDirection
                 if pages.indices.contains(next) { open(pages[next], edit: false) }
             }, including: editing ? .none : .all)
+    }
+
+    private func startVectorTemplate(_ id:String,day:String) {
+        guard capture.held == nil, transformOwner == nil, editorSession.cropOriginal == nil,
+              commitEditorProposal(day), finishInline(day) else { return }
+        typing=false;selection=nil;editorSession.editorInspector=nil
+        librarySelection.removeAll();trayQuery="";trayRecentOnly=false;trayAnchor=nil
+        templateSelectionID=id;selectingLibrary=true;palette=true
     }
 
     private func requestAutoLayout(_ day: String) {
@@ -3203,7 +3230,7 @@ struct PersonalRoot: View {
         let initial: CGFloat = max(1, hypot(value.startLocation.x - anchor.x, value.startLocation.y - anchor.y))
         let current: CGFloat = hypot(value.location.x - anchor.x, value.location.y - anchor.y)
         let original = widthOriginal ?? layer
-        if layer.isDecoration, var decor = original.decoration, !decor.isKitVector {
+        if layer.isDecoration, var decor = original.decoration, !decor.isKitArtwork {
             let angle: Double = original.angle * Double.pi / 180
             let tx = Double(value.translation.width)
             let ty = Double(value.translation.height)
@@ -3368,7 +3395,7 @@ struct PersonalRoot: View {
                                     if layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true {
                                         editorSectionButton(.color,icon:"paintpalette",label:"Color",day:day)
                                     }
-                                    if layer.decoration?.isKitVector != true {
+                                    if layer.decoration?.isKitArtwork != true {
                                         editorSectionButton(.decorStroke,icon:"lineweight",label:"Stroke",day:day)
                                     }
                                     editorSectionButton(.decorSize,icon:"arrow.up.left.and.arrow.down.right",label:"Size",day:day)
@@ -3394,6 +3421,15 @@ struct PersonalRoot: View {
                                 editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
                                 editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                                 editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
+                                Menu {
+                                    ForEach(JournalTemplateComposition.choices.indices,id:\.self) { i in
+                                        let choice=JournalTemplateComposition.choices[i]
+                                        Button(choice.1) { startVectorTemplate(choice.0,day:day) }
+                                            .accessibilityIdentifier("choose-vector-template-"+choice.0)
+                                    }
+                                } label: {
+                                    EditorV3DockGlyph(icon:"doc.plaintext",title:"Templates",active:false,ink:theme.ink)
+                                }.buttonStyle(.plain).accessibilityLabel("Templates").accessibilityIdentifier("journal-templates")
                                 editorDockButton("sparkles", "Auto layout", "Auto layout") { requestAutoLayout(day) }
                                 editorDockButton("square.and.arrow.up", "Share", "Share journal") {
                                     guard commitEditorProposal(day), finishInline(day) else { return }

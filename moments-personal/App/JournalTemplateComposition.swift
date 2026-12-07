@@ -1,0 +1,155 @@
+import SwiftUI
+import UIKit
+
+struct JournalTemplateRequest: Identifiable {
+    let id = UUID()
+    let day: String
+    let source: PersonalPage
+    let keys: [String]
+    let initialTemplate: String
+}
+
+struct JournalTemplateProposal {
+    let request: JournalTemplateRequest
+    let templateID: String
+    let records: [PersonalSticker]
+    let page: PersonalPage
+}
+
+/// Map the original normalized template layout into independent, normal paper
+/// layers. Existing artwork stays intact; continuation sections extend the
+/// same logical paper (Diary retains one record per date).
+enum JournalTemplateComposition {
+    static let choices = [("compression","COMPRESSION"),("objects","OBJECTS"),("food-notes","Food Notes")]
+    static func make(source:PersonalPage,records:[PersonalSticker],aspects:[Double],
+                     template:VectorKitTemplate,day:String) throws -> PersonalPage {
+        guard !records.isEmpty, records.count == aspects.count,
+              aspects.allSatisfy({ $0.isFinite && (0.01...100).contains($0) }) else { throw PersonalStorageError.invalid }
+        let input = zip(records,aspects).map { record,ratio in
+            VectorKitPlanner.Sticker(mediaID:record.id,visibleSize:CGSize(width:ratio,height:1))
+        }
+        let planned = try VectorKitPlanner.plan(input,template:template)
+        let occupied=PaperBoardGeometry.occupied(source.items)
+        let firstTop:CGFloat = occupied.isNull ? 0 : max(0,occupied.maxY+24)
+        let actualDay = PersonalDay.date(day) != nil ? day : PersonalDay.today
+        var result=source
+        for section in planned {
+            let top=firstTop+CGFloat(section.number-1)*(section.canvasSize.height+16)
+            let sectionRecords=section.stickers.map { records[$0.selectionIndex] }
+            let dates=sectionRecords.map { PersonalDay.date($0.day) != nil ? $0.day : PersonalDay.key($0.created) }.sorted()
+            let variables=["date":actualDay,"pageNumber":String(section.number),
+                           "startDate":dates.first ?? actualDay,"endDate":dates.last ?? actualDay,
+                           "count":String(section.stickers.count)]
+            for element in section.elements {
+                let rect=element.rect.frame(in:section.canvasSize).offsetBy(dx:0,dy:top)
+                var layer:PersonalLayer
+                if let id=element.assetId {
+                    guard let asset=VectorKitBundle.asset(id), VectorKitBundle.isSupported(asset) else { throw VectorKitError.invalidCatalog }
+                    var value=VectorKitBundle.decoration(asset)
+                    let scale=min(1,min(rect.width,rect.height)/12)
+                    guard scale>=0.25, rect.width/scale<=680.0001, rect.height/scale<=680.0001 else { throw VectorKitError.invalidTemplate }
+                    value.width=max(12,Double(rect.width/scale)); value.height=max(12,Double(rect.height/scale))
+                    guard VectorKitBundle.valid(value) else { throw VectorKitError.invalidTemplate }
+                    layer=PersonalLayer(sticker:"",at:.center,kind:.decoration)
+                    layer.decoration=value;layer.scale=Double(scale)
+                    layer.at=LayerPoint(x:rect.midX/340,y:rect.midY/340)
+                } else if let text=element.text {
+                    var content=text
+                    for (key,value) in variables { content=content.replacingOccurrences(of:"{{"+key+"}}",with:value) }
+                    guard !content.contains("{{"), !content.isEmpty else { throw VectorKitError.invalidTemplate }
+                    layer=PersonalLayer(sticker:"",at:.center,kind:.text)
+                    layer.content=content; layer.primaryNote=false; layer.fontSize=22
+                    layer.typeface=element.style=="mono" ? .mono : element.style=="serif" ? .serif : .system
+                    layer.bold=element.style=="bold"; layer.italic=element.style=="italic"
+                    layer.customInk=JournalRGB(r:25.0/255,g:25.0/255,b:25.0/255)
+                    layer.alignment = .leading; layer.autoTextWidth=false
+                    let font=JournalTextMetrics.font(size:22,typeface:layer.typeface ?? .system,bold:layer.bold==true,italic:layer.italic==true)
+                    let longest=content.components(separatedBy:"\n").map { ($0 as NSString).size(withAttributes:[.font:font]).width }.max() ?? 36
+                    layer.textWidth=Double(min(320,max(36,ceil(longest)+6)))
+                    let base=layer.logicalSize()
+                    let scale=min(rect.width/max(1,base.width),rect.height/max(1,base.height),2.5)
+                    guard scale>=0.25 else { throw VectorKitError.invalidTemplate }
+                    layer.scale=Double(scale)
+                    layer.at=LayerPoint(x:(rect.minX+base.width*scale/2)/340,y:rect.midY/340)
+                } else { throw VectorKitError.invalidTemplate }
+                layer.angle=element.rect.rotation
+                result.items.append(layer)
+            }
+            for placement in section.stickers {
+                let record=records[placement.selectionIndex]
+                let ratio=aspects[placement.selectionIndex]
+                var layer=PersonalLayer(sticker:record.id,at:.center,sourcePhoto:record.sourcePhoto)
+                layer.stickerAspect=ratio
+                layer.whiteEdge=false;layer.edge = .original;layer.shadow=false
+                let scale=max(placement.size.width,placement.size.height)/(340*0.32)
+                guard (0.25...2.5).contains(scale) else { throw VectorKitError.invalidTemplate }
+                layer.scale=Double(scale)
+                layer.angle=placement.rotation
+                layer.at=LayerPoint(x:placement.center.x/340,y:(placement.center.y+top)/340)
+                result.items.append(layer)
+            }
+        }
+        guard result.items.allSatisfy({ PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y) }) else { throw VectorKitError.invalidTemplate }
+        return result
+    }
+}
+
+@MainActor
+struct JournalTemplateReview: View {
+    let request: JournalTemplateRequest
+    @ObservedObject var store:PersonalStore
+    let theme:PaperTheme
+    let apply:(JournalTemplateProposal) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var chosen:String
+    @State private var proposal:JournalTemplateProposal?
+    @State private var error:String?
+    init(request:JournalTemplateRequest,store:PersonalStore,theme:PaperTheme,apply:@escaping(JournalTemplateProposal)throws->Void) {
+        self.request=request;self.store=store;self.theme=theme;self.apply=apply
+        _chosen=State(initialValue:request.initialTemplate)
+    }
+    var body:some View {
+        VStack(spacing:10) {
+            HStack {
+                Button("Cancel") { dismiss() }.frame(minHeight:44)
+                Spacer()
+                Text("Template preview").font(.headline)
+                Spacer()
+                Button("Apply") {
+                    guard let proposal,proposal.templateID==chosen else { return }
+                    do { try apply(proposal);dismiss() } catch { self.error=error.localizedDescription }
+                }.frame(minHeight:44).disabled(proposal?.templateID != chosen)
+                    .accessibilityIdentifier("apply-vector-template")
+            }.padding(.horizontal,20)
+            HStack(spacing:6) {
+                ForEach(JournalTemplateComposition.choices.indices,id:\.self) { index in
+                    let choice=JournalTemplateComposition.choices[index]
+                    Button {
+                        proposal=nil; chosen=choice.0
+                    } label: {
+                        Text(choice.1).font(.system(size:11,weight:.semibold))
+                            .frame(maxWidth:.infinity,minHeight:44)
+                            .background(theme.tint.opacity(chosen==choice.0 ? 0.8 : 0.12),in:RoundedRectangle(cornerRadius:10))
+                    }.buttonStyle(.plain).accessibilityIdentifier("vector-template-"+choice.0)
+                        .accessibilityAddTraits(chosen==choice.0 ? .isSelected : [])
+                }
+            }.padding(.horizontal,20)
+            if let proposal {
+                ScrollView {
+                    let extent=PaperBoardGeometry.extent(proposal.page.items)
+                    let board=PaperBoardGeometry(extent:extent,unit:290/max(1,extent.width))
+                    JournalStaticCanvas(page:proposal.page,board:board,visibleHeight:board.size.height,store:store)
+                        .padding(12).background { PersonalPaper(theme:theme,finish:proposal.page.finish) }
+                        .frame(maxWidth:.infinity)
+                }.scrollIndicators(.hidden).accessibilityIdentifier("vector-template-preview")
+            } else { Spacer() }
+            if let error { Text(error).font(.caption).padding(.horizontal,20) }
+            Text("\(request.keys.count) stickers · Editable layers").font(.caption).foregroundStyle(.secondary)
+        }.foregroundStyle(theme.ink).padding(.vertical,12)
+        .background(Color(red:0.997,green:0.991,blue:0.979).ignoresSafeArea())
+        .task(id:chosen) {
+            do { proposal=try store.prepareVectorTemplate(request,templateID:chosen);error=nil }
+            catch { proposal=nil;self.error=error.localizedDescription }
+        }
+    }
+}

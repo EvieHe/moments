@@ -1429,6 +1429,46 @@ final class PersonalStoreTests: XCTestCase {
         try store.remove(copy.id,day:day)
         XCTAssertEqual(store.page(day).items,[layer])
     }
+    func testVectorTemplatePreviewApplyUndoAndStaleGuard() throws {
+        let root=directory(), destination=directory()
+        defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root), day=PersonalDay.today, sourceDay="2024-10-05"
+        var keys:[String]=[]
+        for i in 0..<30 {
+            let hue=CGFloat(i)/30
+            let layer=try store.place(png(UIColor(hue:hue,saturation:0.9,brightness:0.8,alpha:1)),original:nil,day:sourceDay,at:.center).layer
+            keys.append(layer.sticker)
+        }
+        XCTAssertEqual(Set(keys).count,30)
+        let existing=try store.addText("Keep my note",day:day)
+        let before=store.notebook
+        let source=store.displayPage(day)
+        for id in ["compression","objects","food-notes"] {
+            for n in [1,3,6,9,12,15,30] {
+                let selected=Array(keys.prefix(n))
+                let request=JournalTemplateRequest(day:day,source:source,keys:selected,initialTemplate:id)
+                let p=try store.prepareVectorTemplate(request,templateID:id)
+                XCTAssertEqual(store.notebook,before,"Preview must not write")
+                XCTAssertEqual(p.page.items.first,existing)
+                XCTAssertEqual(Array(p.page.items.dropFirst(source.items.count)).filter(\.isSticker).map(\.sticker),selected)
+                XCTAssertTrue(p.page.items.contains { $0.decoration?.kitAssetID=="e-09" && $0.decoration?.kind == .kitComponent })
+                XCTAssertTrue(p.page.items.contains { $0.isText && $0.content?.contains("MOMENTS /")==true })
+                XCTAssertFalse(p.page.items.contains { $0.content?.contains("{{")==true })
+            }
+        }
+        let request=JournalTemplateRequest(day:day,source:source,keys:Array(keys.prefix(3)),initialTemplate:"compression")
+        let proposal=try store.prepareVectorTemplate(request,templateID:"compression")
+        store.beginHistory()
+        try store.applyVectorTemplate(proposal)
+        XCTAssertEqual(store.page(day),proposal.page)
+        XCTAssertEqual(PersonalStore(root:root).page(day),proposal.page)
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),proposal.page)
+        XCTAssertThrowsError(try store.applyVectorTemplate(proposal))
+        try store.undo()
+        XCTAssertEqual(store.notebook,before)
+    }
     func testV31FontOutlineAndFrameCodable() throws {
         var object=PersonalLayer(sticker:"",at:.center,kind:.text)
         object.fontPostScriptName="PingFangSC-Regular"; object.content="时光 Aa"

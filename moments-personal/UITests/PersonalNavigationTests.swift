@@ -557,6 +557,47 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testVectorKitTemplateNormalTrayPreviewAndApply() throws {
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        app.buttons["write-today"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        tapEditorTool(app,"Templates")
+        app.buttons["choose-vector-template-compression"].tap()
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout:5))
+        sticker.tap()
+        let generate=app.buttons["generate-vector-template"]
+        XCTAssertTrue(generate.isEnabled)
+        generate.tap()
+        let apply=app.buttons["apply-vector-template"]
+        XCTAssertTrue(apply.waitForExistence(timeout:5))
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
+        captureScreenshot(app,name:"VectorKit-COMPRESSION-preview")
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        captureScreenshot(app,name:"VectorKit-COMPRESSION-editable")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    @MainActor
+    func testVectorKitDecorFromExistingInspector() throws {
+        let app=app(run:UUID().uuidString)
+        app.buttons["write-today"].tap()
+        tapEditorTool(app,"Decor")
+        app.buttons["vector-category-editorial"].tap()
+        let asset=app.buttons["vector-add-a-01"]
+        XCTAssertTrue(asset.waitForExistence(timeout:5))
+        asset.tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        captureScreenshot(app,name:"VectorKit-independent-decoration")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    @MainActor
     func testNotebookFirstCoverIsCentered() throws {
         let app = app(run: UUID().uuidString, backup: try photoBackup())
         openLibrary(app, section: "Journals")

@@ -9,18 +9,24 @@ enum VectorKitBundle {
     static func isVectorArtwork(_ asset: VectorKitCatalog.Asset) -> Bool {
         asset.kind == "vector" || asset.kind == "text-style"
     }
+    static func isNativeComponent(_ asset: VectorKitCatalog.Asset) -> Bool {
+        asset.kind == "component" && ["e-06","e-09"].contains(asset.id)
+    }
+    static func isSupported(_ asset: VectorKitCatalog.Asset) -> Bool { isVectorArtwork(asset) || isNativeComponent(asset) }
     static func valid(_ value: JournalDecoration) -> Bool {
         guard value.valid else { return false }
-        guard value.isKitVector else { return true }
+        guard value.isKitArtwork else { return true }
         guard let id = value.kitAssetID, let asset = asset(id) else { return false }
-        return isVectorArtwork(asset)
+        return value.isKitVector ? isVectorArtwork(asset) : isNativeComponent(asset)
     }
     static func decoration(_ asset: VectorKitCatalog.Asset) -> JournalDecoration {
         let ratio = asset.aspectRatio
         let w = max(12,min(148,148*ratio))
         let h = max(12,min(148,148/ratio))
-        var value = JournalDecoration(kind:.kitVector,width:w,height:h)
+        var value = JournalDecoration(kind:isNativeComponent(asset) ? .kitComponent : .kitVector,width:w,height:h)
         value.kitAssetID = asset.id
+        if asset.id == "e-09" { value.kitColors=JournalDecoration.originalKitColors }
+        if asset.id == "e-06" { value.kitText="My Daily"; value.color=JournalRGB(r:25.0/255,g:25.0/255,b:25.0/255) }
         return value
     }
 

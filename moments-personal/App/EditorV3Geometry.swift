@@ -184,8 +184,8 @@ enum JournalStrokePattern: String, Codable, CaseIterable {
 }
 enum JournalDecorationKind: String, Codable, CaseIterable {
     case rectangle = "Frame", curve = "Curve", ellipse = "Circle", stamp = "Stamp", star = "Star"
-    case kitVector = "Kit vector"
-    static var nativePresets: [Self] { allCases.filter { $0 != .kitVector } }
+    case kitVector = "Kit vector", kitComponent = "Kit component"
+    static var nativePresets: [Self] { allCases.filter { $0 != .kitVector && $0 != .kitComponent } }
 }
 struct JournalDecoration: Codable, Equatable {
     var kind: JournalDecorationKind
@@ -203,17 +203,33 @@ struct JournalDecoration: Codable, Equatable {
     // New enum case deliberately makes older readers fail closed rather than silently losing art.
     var kitAssetID: String?
     var kitTint: JournalRGB?
+    var kitText: String?
+    var kitColors: [JournalRGB]?
     var isKitVector: Bool { kind == .kitVector }
-    static let tintableKitIDs: Set<String> = Set("a-01 a-03 a-04 a-06 a-07 a-11 a-17 a-18 a-19 a-21 a-22 a-23 a-24 a-25 a-26 a-27 a-28 a-29 a-30 a-36 b-27 b-28 b-29 b-31 b-32 b-33 b-34 b-35 c-01 c-02 c-03 c-04 c-05 c-06 c-07 c-08 c-09 c-13 c-14 c-15 c-17 c-18 c-25 c-26 c-27 c-28 c-29 c-30 c-31 c-32 c-33 c-34 c-35 c-36 c-38 c-39 c-40 c-41 c-42 c-43 c-44 c-45 c-46 c-47 c-48 d-11 d-12 d-13 d-14 d-17 d-18 d-27 d-29 d-31 d-34 d-36 e-02 e-03 e-04 e-05 e-08 e-10 e-11 e-12 e-13 e-14 e-15 e-16 e-18 e-19 e-20 e-23 e-24 e-25".split(separator:" ").map(String.init))
-    var canTintKit: Bool { kitAssetID.map { Self.tintableKitIDs.contains($0) } ?? false }
+    var isKitArtwork: Bool { kind == .kitVector || kind == .kitComponent }
+    static let tintableKitIDs: Set<String> = Set("a-01 a-03 a-04 a-06 a-07 a-11 a-17 a-18 a-19 a-21 a-22 a-23 a-24 a-25 a-26 a-27 a-28 a-29 a-30 a-36 b-27 b-28 b-29 b-31 b-32 b-33 b-34 b-35 c-01 c-02 c-03 c-04 c-05 c-06 c-07 c-08 c-09 c-13 c-14 c-15 c-17 c-18 c-25 c-26 c-27 c-28 c-29 c-30 c-31 c-32 c-33 c-34 c-35 c-36 c-38 c-39 c-40 c-41 c-42 c-43 c-44 c-45 c-46 c-47 c-48 d-11 d-12 d-13 d-14 d-17 d-18 d-27 d-29 d-31 d-34 d-36 e-02 e-03 e-04 e-05 e-08 e-10 e-11 e-12 e-13 e-14 e-15 e-16 e-18 e-19 e-20 e-21 e-23 e-24 e-25".split(separator:" ").map(String.init))
+    var canTintKit: Bool { isKitVector && (kitAssetID.map { Self.tintableKitIDs.contains($0) } ?? false) }
+    static let originalKitColors = [JournalRGB(r:88.0/255,g:67.0/255,b:54.0/255), JournalRGB(r:165.0/255,g:139.0/255,b:124.0/255), JournalRGB(r:222.0/255,g:208.0/255,b:200.0/255)]
+    private var kitFieldsValid: Bool {
+        switch kind {
+        case .kitVector:
+            return kitAssetID?.range(of:"^[a-e]-[0-9]{2}(-ui)?$",options:.regularExpression) != nil &&
+                kitText == nil && kitColors == nil && (kitTint == nil || (canTintKit && kitTint?.valid == true))
+        case .kitComponent:
+            guard kitTint == nil else { return false }
+            if kitAssetID == "e-09" { return kitText == nil && kitColors?.count == 3 && kitColors?.allSatisfy(\.valid) == true }
+            if kitAssetID == "e-06" { return kitColors == nil && kitText != nil && (kitText?.count ?? 0) <= 60 }
+            return false
+        default: return kitAssetID == nil && kitTint == nil && kitText == nil && kitColors == nil
+        }
+    }
     var valid: Bool {
         [width,height,stroke,corner,spacing,bend].allSatisfy(\.isFinite) &&
         (12...680).contains(width) && (12...680).contains(height) &&
         (0.5...12).contains(stroke) && (0...40).contains(corner) &&
         (0.5...3).contains(spacing) && (-1...1).contains(bend) &&
         color.valid && caption.count <= 60 && date.count <= 40 &&
-        (isKitVector ? (kitAssetID?.range(of:"^[a-e]-[0-9]{2}(-ui)?$",options:.regularExpression) != nil &&
-                       (kitTint == nil || (canTintKit && kitTint?.valid == true))) : (kitAssetID == nil && kitTint == nil))
+        kitFieldsValid
     }
     static func preset(_ kind: JournalDecorationKind, date: String) -> Self {
         var value = Self(kind:kind)
@@ -224,6 +240,7 @@ struct JournalDecoration: Codable, Equatable {
         case .stamp: value.width=92; value.height=92; value.date=date
         case .star: value.width=54; value.height=54
         case .kitVector: value.width=90; value.height=90; value.kitAssetID="a-06"
+        case .kitComponent: value.width=116; value.height=30; value.kitAssetID="e-09"; value.kitColors=Self.originalKitColors
         }
         return value
     }

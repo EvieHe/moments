@@ -11,7 +11,7 @@ struct VectorKitLibrary: View {
     private let categories = [("native","Shapes"),("editorial","Editorial"),("food-weekly","Food & Weekly"),("shared","Shared")]
     private var assets: [VectorKitCatalog.Asset] {
         (VectorKitBundle.bundledCatalog?.assets ?? []).filter {
-            $0.category == category && VectorKitBundle.isVectorArtwork($0) &&
+            $0.category == category && VectorKitBundle.isSupported($0) &&
             (kind == "all" || $0.kind == kind)
         }
     }
@@ -50,9 +50,9 @@ struct VectorKitLibrary: View {
                 }.scrollIndicators(.hidden)
             } else {
                 HStack(spacing:14) {
-                    ForEach(["all","vector","text-style"],id:\.self) { filter in
+                    ForEach(["all","vector","text-style","component"],id:\.self) { filter in
                         Button { kind=filter } label: {
-                            Text(MomentL10n.text(filter == "all" ? "All" : filter == "vector" ? "Decor" : "Lettering"))
+                            Text(MomentL10n.text(filter == "all" ? "All" : filter == "vector" ? "Decor" : filter == "text-style" ? "Lettering" : "Components"))
                                 .font(.caption).fontWeight(kind == filter ? .semibold : .regular)
                                 .frame(minHeight:44)
                         }.buttonStyle(.plain)
@@ -67,8 +67,7 @@ struct VectorKitLibrary: View {
                         LazyHGrid(rows:[GridItem(.fixed(54)),GridItem(.fixed(54))],spacing:10) {
                             ForEach(assets,id:\.id) { asset in
                                 Button { add(VectorKitBundle.decoration(asset)) } label: {
-                                    Image(asset.xcodeAssetName).renderingMode(.original)
-                                        .resizable().scaledToFit().padding(6)
+                                    JournalDecorationArt(value:VectorKitBundle.decoration(asset),unit:0.4).padding(6)
                                         .frame(width:78,height:48)
                                         .contentShape(Rectangle())
                                 }.buttonStyle(.plain)

@@ -542,3 +542,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - VK01/VK04 资源 checkpoint：187 原 SVG、40 variants、候选 Xcode SVG imageset、bundle loader、局部避碰及真实配置 XCTest 已入独立分支；原 PDF、授权、原生与 UI/视觉证据尚缺。详见 VECTOR-TEMPLATE-KIT.md。不得视为交付。
 
 - VK02 first source slice: run 47848567872 device SDK/Linux passed, simulator XCTest build type-check timeout; corrected fixture without dropping assertions. Independent asset decoration ID, shared renderer, classified browser and monochrome tint, store/backup checks and regression added; native compile and acceptance pending. VK02 P; no full gate claim.
+
+- VK02/04/05 source checkpoint: supported 110 art/component IDs, existing tray Templates→Generate→shared actual renderer→atomic editable layers/undo. Native e-06/e-09; 67 components, 10 photo layouts, text alternatives/alpha and visual fidelity remain open. Added 21 store cases plus stale/backup/undo and 2 native UI screenshot tests. Full requested, no PASS/D; see VECTOR-TEMPLATE-KIT.md.

@@ -732,7 +732,7 @@ final class PersonalStore: ObservableObject {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
                 let decoded = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
-                if decoded.books != nil || (Array(decoded.pages.values)+Array((decoded.deletedPages ?? [:]).values)).contains(where: { $0.items.contains { $0.decoration?.isKitVector == true } }) { try Self.validateNotebook(decoded) }
+                if decoded.books != nil || (Array(decoded.pages.values)+Array((decoded.deletedPages ?? [:]).values)).contains(where: { $0.items.contains {  $0.decoration?.isKitArtwork == true } }) { try Self.validateNotebook(decoded) }
                 notebook = hydrateLegacyPhotoGeometry(decoded)
             }
             openingError = nil
@@ -1354,6 +1354,43 @@ final class PersonalStore: ObservableObject {
                 guard expected == after, before.locked != true || before == after else { throw PersonalStorageError.invalid }
             }
             try Self.save(proposed, day: day, in: &$0)
+        }
+    }
+
+
+    /// Generate a normal editable page without writing or updating recency.
+    func prepareVectorTemplate(_ request: JournalTemplateRequest, templateID: String) throws -> JournalTemplateProposal {
+        guard Self.canEdit(request.day,in:notebook), displayPage(request.day)==request.source,
+              !request.keys.isEmpty, Set(request.keys).count==request.keys.count else { throw PersonalStorageError.invalid }
+        var records: [PersonalSticker] = []
+        var aspects: [Double] = []
+        for key in request.keys {
+            guard let record=notebook.stickers[key], let aspect=mediaAspect(key), aspect.isFinite, aspect>0,
+                  (0.01...100).contains(aspect) else { throw PersonalStorageError.invalid }
+            records.append(record); aspects.append(aspect)
+        }
+        let template=try VectorKitBundle.template(templateID)
+        let page=try JournalTemplateComposition.make(source:request.source, records:records, aspects:aspects,
+            template:template, day:request.day)
+        return JournalTemplateProposal(request:request,templateID:templateID,records:records,page:page)
+    }
+
+    /// Same atomic manifest/history path as existing auto-layout and sticker placement.
+    func applyVectorTemplate(_ proposal: JournalTemplateProposal) throws {
+        try write {
+            let request=proposal.request
+            guard Self.openPage(request.day,in:$0)==request.source,
+                  proposal.records.map(\.id)==request.keys,
+                  proposal.records.allSatisfy({ $0 == notebook.stickers[$0.id] }),
+                  Array(proposal.page.items.prefix(request.source.items.count))==request.source.items,
+                  proposal.page.finish==request.source.finish,
+                  proposal.page.representative==request.source.representative else { throw PersonalStorageError.invalid }
+            let appended=Array(proposal.page.items.dropFirst(request.source.items.count))
+            guard appended.filter(\.isSticker).map(\.sticker)==request.keys,
+                  appended.allSatisfy({ $0.isSticker || $0.isText || $0.isDecoration }) else { throw PersonalStorageError.invalid }
+            for key in request.keys { $0.stickers[key]?.lastUsed = .now }
+            try Self.save(proposal.page,day:request.day,in:&$0)
+            try Self.validateNotebook($0)
         }
     }
 
