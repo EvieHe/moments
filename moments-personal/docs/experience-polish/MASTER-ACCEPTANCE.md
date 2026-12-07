@@ -553,3 +553,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 
 ### Object Atlas 增量（OA01–04）
 关联 F02/F04/F05/A07 和 VK04/05/07/08。见 [VECTOR-TEMPLATE-KIT.md](VECTOR-TEMPLATE-KIT.md) 的 OA 子项。源码候选，不关闭任何原有行；原生、真实素材视觉和真机证据待补。
+
+- OA alpha checkpoint: sampled silhouette/luminance, store/geometry/UI regression added; original full 47858440332 fast passed, native pending. New source evidence pending. Preserve all prior VK/F acceptance rows.

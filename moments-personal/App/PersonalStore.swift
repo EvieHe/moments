@@ -1374,8 +1374,9 @@ final class PersonalStore: ObservableObject {
         }
         let atlas = templateID == ObjectAtlasPlanner.id
         let template = atlas ? nil : try VectorKitBundle.template(templateID)
+        let shapes: [ObjectAtlasShape?] = atlas ? request.keys.map { bytes($0).flatMap { ObjectAtlasShapeReader.read($0) } } : []
         let page=try JournalTemplateComposition.make(source:request.source, records:records, aspects:aspects,
-            template:template, day:request.day, atlas:atlas)
+            template:template, day:request.day, atlas:atlas, atlasShapes:shapes)
         return JournalTemplateProposal(request:request,templateID:templateID,records:records,page:page)
     }
 

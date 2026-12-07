@@ -22,14 +22,14 @@ struct JournalTemplateProposal {
 enum JournalTemplateComposition {
     static let choices = [("compression","COMPRESSION"),("objects","OBJECTS"),("food-notes","Food Notes"),(ObjectAtlasPlanner.id,"Object Atlas")]
     static func make(source:PersonalPage,records:[PersonalSticker],aspects:[Double],
-                     template:VectorKitTemplate?,day:String,atlas:Bool = false) throws -> PersonalPage {
+                     template:VectorKitTemplate?,day:String,atlas:Bool = false,atlasShapes:[ObjectAtlasShape?] = []) throws -> PersonalPage {
         guard !records.isEmpty, records.count == aspects.count,
               aspects.allSatisfy({ $0.isFinite && (0.01...100).contains($0) }) else { throw PersonalStorageError.invalid }
         let input = zip(records,aspects).map { record,ratio in
             VectorKitPlanner.Sticker(mediaID:record.id,visibleSize:CGSize(width:ratio,height:1))
         }
         let planned: [VectorKitPlanner.Page]
-        if atlas { planned = try ObjectAtlasPlanner.plan(input) }
+        if atlas { planned = try ObjectAtlasPlanner.plan(input,shapes:atlasShapes) }
         else if let template { planned = try VectorKitPlanner.plan(input,template:template) }
         else { throw VectorKitError.invalidTemplate }
         let occupied=PaperBoardGeometry.occupied(source.items)

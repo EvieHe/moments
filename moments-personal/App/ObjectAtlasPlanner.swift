@@ -1,8 +1,8 @@
 import Foundation
 
 /// A pure adaptive strategy sharing VectorKitPlanner's existing output contract.
-/// No preset slots, no text/decorations, no persistence. V1 uses conservative
-/// rotated rectangles for collision; silhouette-based nesting is a future step.
+/// No preset slots, text/decorations or persistence. Optional sampled alpha
+/// permits padded silhouette nesting; unknown masks keep rectangle safety.
 enum ObjectAtlasPlanner {
     static let id = "object-atlas"
     static let capacity = 15
@@ -12,10 +12,13 @@ enum ObjectAtlasPlanner {
         let aspect: CGFloat
         let weight: CGFloat
         let group: Int
+        let shape: ObjectAtlasShape?
     }
 
-    static func plan(_ selection: [VectorKitPlanner.Sticker], logicalWidth: CGFloat = 340) throws -> [VectorKitPlanner.Page] {
-        guard logicalWidth.isFinite, logicalWidth >= 100, logicalWidth <= 1000,
+    static func plan(_ selection: [VectorKitPlanner.Sticker], shapes: [ObjectAtlasShape?] = [], logicalWidth: CGFloat = 340) throws -> [VectorKitPlanner.Page] {
+        guard (shapes.isEmpty || shapes.count == selection.count),
+              shapes.allSatisfy({ $0?.valid ?? true }),
+              logicalWidth.isFinite, logicalWidth >= 100, logicalWidth <= 1000,
               selection.allSatisfy({ !$0.mediaID.isEmpty && $0.visibleSize.width.isFinite && $0.visibleSize.height.isFinite &&
                   $0.visibleSize.width > 0 && $0.visibleSize.height > 0 &&
                   (0.01...100).contains($0.visibleSize.width/$0.visibleSize.height) }) else {
@@ -32,16 +35,17 @@ enum ObjectAtlasPlanner {
             let count = base + (page < extra ? 1 : 0)
             let end = start+count
             let chunk = Array(selection[start..<end])
-            let layout = try arrange(chunk, offset:start, canvas:canvas)
+            let masks = shapes.isEmpty ? Array<ObjectAtlasShape?>(repeating:nil,count:count) : Array(shapes[start..<end])
+            let layout = try arrange(chunk, shapes:masks, offset:start, canvas:canvas)
             pages.append(.init(number:page+1,canvasSize:canvas,stickers:layout,elements:[]))
             start=end
         }
         return pages
     }
 
-    private static func arrange(_ chunk: [VectorKitPlanner.Sticker], offset: Int, canvas: CGSize) throws -> [VectorKitPlanner.Placement] {
+    private static func arrange(_ chunk: [VectorKitPlanner.Sticker], shapes: [ObjectAtlasShape?], offset: Int, canvas: CGSize) throws -> [VectorKitPlanner.Placement] {
         let n = chunk.count, w = canvas.width, h = canvas.height
-        let margin = w*0.055, gap = w*0.018
+        let margin = w*0.055, gap = w*0.014, cell = w/80
         let field = CGRect(x:margin,y:margin,width:w-2*margin,height:h-2*margin)
         let groups = min(4,max(1,(n+2)/4))
         // Interleave larger anchors across the selection rather than assigning
@@ -57,7 +61,9 @@ enum ObjectAtlasPlanner {
         let items = order.enumerated().map { rank,index -> Item in
             let ratio = chunk[index].visibleSize.width/chunk[index].visibleSize.height
             let weight: CGFloat = rank < groups ? 1.85 : (rank < max(groups+1,(n*2+2)/3) ? 0.95 : 0.38)
-            return Item(index:offset+index,sticker:chunk[index],aspect:ratio,weight:weight,group:rank%groups)
+            let shape=shapes[index]
+            let compensation=min(CGFloat(1.25),max(CGFloat(0.85),sqrt(0.7/max(0.15,shape?.coverage ?? 0.7))))
+            return Item(index:offset+index,sticker:chunk[index],aspect:ratio,weight:weight*compensation,group:rank%groups,shape:shape)
         }
         let weightSum = items.reduce(CGFloat(0)) { $0+$1.weight }
         var best: [VectorKitPlanner.Placement]?
@@ -73,6 +79,7 @@ enum ObjectAtlasPlanner {
             for shrink in [CGFloat(1),0.87,0.74,0.61] {
                 var placed: [VectorKitPlanner.Placement] = []
                 var anchorCenters: [Int:CGPoint] = [:]
+                var footprints: [Int:ObjectAtlasFootprint] = [:]
                 for (rank,item) in items.enumerated() {
                     let area = field.width*field.height*0.63*item.weight/weightSum
                     let cap = min(w*(n==1 ? 0.77 : (rank<groups ? 0.59 : 0.46)),w*0.77)
@@ -85,12 +92,13 @@ enum ObjectAtlasPlanner {
                     let rw = c*size.width+s*size.height+2*gap
                     let rh = s*size.width+c*size.height+2*gap
                     guard rw<=field.width, rh<=field.height else { break }
+                    let footprint=item.shape.flatMap { ObjectAtlasFootprint.make($0,size:size,rotation:angle,cell:cell,padding:gap) }
                     let target = n==1 ? CGPoint(x:field.midX,y:field.midY) : (anchorCenters[item.group] ?? anchors[item.group])
                     let minX=field.minX+rw/2, maxX=field.maxX-rw/2
                     let minY=field.minY+rh/2, maxY=field.maxY-rh/2
                     var xs = [minX,maxX,min(maxX,max(minX,target.x))]
                     var ys = [minY,maxY,min(maxY,max(minY,target.y))]
-                    let step = w*0.027
+                    let step = w*0.034
                     var x=minX+step
                     while x<maxX { xs.append(x);x+=step }
                     var y=minY+step
@@ -103,10 +111,20 @@ enum ObjectAtlasPlanner {
                     }
                     var candidate: VectorKitPlanner.Placement?
                     var cost = CGFloat.infinity
-                    for px in xs where px>=minX && px<=maxX {
-                        for py in ys where py>=minY && py<=maxY {
+                    let gx=Set(xs.map { Int(($0/cell).rounded()) }).sorted()
+                    let gy=Set(ys.map { Int(($0/cell).rounded()) }).sorted()
+                    for ix in gx {
+                        let px=CGFloat(ix)*cell
+                        guard px>=minX && px<=maxX else { continue }
+                        for iy in gy {
+                            let py=CGFloat(iy)*cell
+                            guard py>=minY && py<=maxY else { continue }
                             let rect=CGRect(x:px-rw/2,y:py-rh/2,width:rw,height:rh)
-                            if placed.contains(where:{ $0.collisionFrame.intersects(rect) }) { continue }
+                            if placed.contains(where:{ p in
+                                guard p.collisionFrame.intersects(rect) else { return false }
+                                guard let a=footprint,let b=footprints[p.selectionIndex] else { return true }
+                                return a.intersects(b,x:ix,y:iy,otherX:Int((p.center.x/cell).rounded()),otherY:Int((p.center.y/cell).rounded()))
+                            }) { continue }
                             let distance=hypot(px-target.x,py-target.y)/w
                             var nearest = CGFloat.infinity
                             var aligned: CGFloat = 0
@@ -127,14 +145,22 @@ enum ObjectAtlasPlanner {
                     }
                     guard let p=candidate else { break }
                     placed.append(p)
+                    if let footprint { footprints[p.selectionIndex]=footprint }
                     if anchorCenters[item.group] == nil { anchorCenters[item.group]=p.center }
                 }
                 guard placed.count==n else { continue }
-                let total=placed.reduce(CGFloat(0)) { $0+$1.size.width*$1.size.height }
-                let cx=placed.reduce(CGFloat(0)) { $0+$1.center.x*$1.size.width*$1.size.height }/total
-                let cy=placed.reduce(CGFloat(0)) { $0+$1.center.y*$1.size.width*$1.size.height }/total
+                func area(_ p:VectorKitPlanner.Placement) -> CGFloat {
+                    p.size.width*p.size.height*(shapes[p.selectionIndex-offset]?.coverage ?? 1)
+                }
+                func mass(_ p:VectorKitPlanner.Placement) -> CGFloat {
+                    area(p)*(0.65+0.7*(shapes[p.selectionIndex-offset]?.darkness ?? 0.5))
+                }
+                let total=placed.reduce(CGFloat(0)) { $0+area($1) }
+                let massTotal=placed.reduce(CGFloat(0)) { $0+mass($1) }
+                let cx=placed.reduce(CGFloat(0)) { $0+$1.center.x*mass($1) }/massTotal
+                let cy=placed.reduce(CGFloat(0)) { $0+$1.center.y*mass($1) }/massTotal
                 let balance=hypot((cx-field.midX)/w,(cy-field.midY)/h)
-                let score=Double(total/(field.width*field.height)-0.25*balance)
+                let score=Double(total/(field.width*field.height)-0.35*balance)
                 if score>bestScore { bestScore=score;best=placed }
                 break // prefer largest feasible scale for each constellation
             }

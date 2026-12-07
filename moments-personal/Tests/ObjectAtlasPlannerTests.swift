@@ -37,4 +37,32 @@ final class ObjectAtlasPlannerTests: XCTestCase {
         XCTAssertNotEqual(a.map(\.center),try ObjectAtlasPlanner.plan(changed).flatMap(\.stickers).map(\.center))
         XCTAssertThrowsError(try ObjectAtlasPlanner.plan([.init(mediaID:"bad",visibleSize:.zero)]))
     }
+
+    func testSampledFootprintsAllowInterlockingAndRejectRealCollision() throws {
+        let side=ObjectAtlasShape.side
+        let left=ObjectAtlasShape(occupied:(0..<side*side).map{$0%side<9},darkness:0.8)
+        let right=ObjectAtlasShape(occupied:(0..<side*side).map{$0%side>22},darkness:0.2)
+        let a=try XCTUnwrap(ObjectAtlasFootprint.make(left,size:CGSize(width:100,height:100),rotation:0,cell:2.5,padding:2))
+        let b=try XCTUnwrap(ObjectAtlasFootprint.make(right,size:CGSize(width:100,height:100),rotation:0,cell:2.5,padding:2))
+        XCTAssertFalse(a.intersects(b,x:30,y:30,otherX:30,otherY:30))
+        XCTAssertTrue(a.intersects(a,x:30,y:30,otherX:30,otherY:30))
+        XCTAssertTrue(a.intersects(b,x:30,y:30,otherX:2,otherY:30))
+        XCTAssertFalse(a.intersects(b,x:30,y:30,otherX:30,otherY:150))
+        let input=(0..<12).map { VectorKitPlanner.Sticker(mediaID:"s\($0)",visibleSize:CGSize(width:1,height:1)) }
+        let shapes:[ObjectAtlasShape?]=input.indices.map { $0%2==0 ? left : right }
+        let pages=try ObjectAtlasPlanner.plan(input,shapes:shapes)
+        XCTAssertEqual(pages.flatMap(\.stickers).map(\.mediaID),input.map(\.mediaID))
+        for page in pages {
+            let cell:CGFloat=page.canvasSize.width/80
+            let padding:CGFloat=page.canvasSize.width*0.014
+            for (i,p) in page.stickers.enumerated() {
+                _ = try p.editorSizing()
+                for q in page.stickers.prefix(i) where p.collisionFrame.intersects(q.collisionFrame) {
+                    let first=try XCTUnwrap(ObjectAtlasFootprint.make(try XCTUnwrap(shapes[p.selectionIndex]),size:p.size,rotation:p.rotation,cell:cell,padding:padding))
+                    let second=try XCTUnwrap(ObjectAtlasFootprint.make(try XCTUnwrap(shapes[q.selectionIndex]),size:q.size,rotation:q.rotation,cell:cell,padding:padding))
+                    XCTAssertFalse(first.intersects(second,x:Int((p.center.x/cell).rounded()),y:Int((p.center.y/cell).rounded()),otherX:Int((q.center.x/cell).rounded()),otherY:Int((q.center.y/cell).rounded())))
+                }
+            }
+        }
+    }
 }

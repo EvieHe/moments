@@ -54,3 +54,6 @@ Linux Swift CLI compiled exact planner Git blob ddfedaf273bc521134efebaf8ae5e58f
 - OA02：纯 Swift 多候选动态矩形布局，实际宽高比、大中小权重、局部聚集、轻旋转、边缘候选、平衡/覆盖评分、保守碰撞/安全间距、确定性无丢失 fallback；不读取固定槽位。V1 尚无真实 alpha 碰撞、语义主件或色彩权重；不能冒充轮廓嵌合或最终审美达标。
 - OA03：复用原始素材、现有白边宽度 1 与无阴影，验证预览/编辑/重开/高清导出；不用概念图做内置模板。
 - OA04：1/3/6/9/12/15/16/30 数量、宽窄混合、无越界/交叠、编辑尺寸、原始顺序、确定性及不同输入产生不同布局；新增 XCTest。真实贴纸截图、耗时和视觉审批、原生 UI/全量/设备验收未完成。OA01–04 P/N，所有 VK 原有未闭环项保留。
+
+### OA02 alpha checkpoint
+Original media ImageIO oriented 128px thumbnail → 32×32 alpha sampling + luminance; no persisted crop. Full bitmap coordinates match existing layer aspect. Rotated occupied-cell conservative padded footprints share an 80-cell-wide quantized canvas; AABB is broad phase, sampled bit rows narrow phase, unknown/unrepresentable masks fall back to AABB. Alpha coverage moderates size; luminance-weighted mass scores balance. This is approximate, not full-resolution collision proof; no semantic category inference or local refinement yet. Added footprint tests, store preview/atomic apply/reopen/stale/undo, native UI smoke+screenshots. Full original run 47858440332 Linux passed; native queued at observation. New checkpoint requested without canceling original full. No visual/physical performance acceptance yet; OA02/03/04 remain P.
