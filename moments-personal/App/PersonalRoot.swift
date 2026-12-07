@@ -27,6 +27,8 @@ struct PersonalRoot: View {
     @State private var monthPanelWidth:CGFloat=340
     @State private var monthTransitionID=UUID()
     @State private var monthSettling=false
+    @State private var outgoingMonth:Date?
+    @State private var outgoingDirection=0
     @State private var enteredHome=false
     @StateObject private var calendarScrollMemory = CalendarBrowseScrollMemory()
     @State private var libraryAnchor: String?
@@ -535,9 +537,14 @@ struct PersonalRoot: View {
             inlineFocused = false
             if case .paper(let day) = next {
                 if previous == .targets {
-                    tab = .time
-                    activeBook=targetBrowseBook
-                    currentCover=targetBrowseBook==nil ? nil : day
+                    // Destination browsing is transient. A placement started
+                    // from Stickers must return to Stickers, not the Diary.
+                    if tab == .library {
+                        activeBook=nil;currentCover=nil
+                    } else {
+                        activeBook=targetBrowseBook
+                        currentCover=targetBrowseBook==nil ? nil : day
+                    }
                 }
                 if !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
                     activeBook = store.bookRef(day); currentCover = day
@@ -706,7 +713,7 @@ struct PersonalRoot: View {
                     .navigationTitle("Go to month")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { monthJump = false } }
-                        ToolbarItem(placement: .confirmationAction) { Button("Go") { monthTransitionID=UUID();monthSettling=false;monthDrag=CalendarSwipeState();month=jumpDate;monthJump=false } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Go") { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthDrag=CalendarSwipeState();month=jumpDate;monthJump=false } }
                     }
             }.presentationDetents([.medium, .large])
         }
@@ -1085,7 +1092,7 @@ struct PersonalRoot: View {
                         if target {
                             targetMonth = .now
                             capture.selectDate(PersonalDay.today)
-                        } else { monthTransitionID=UUID();monthSettling=false;monthDrag=CalendarSwipeState();month = .now }
+                        } else { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthDrag=CalendarSwipeState();month = .now }
                     }
                     .buttonStyle(.plain)
                     .font(.callout.weight(.medium))
@@ -1112,7 +1119,7 @@ struct PersonalRoot: View {
             }
             .onDisappear {
                 if target { targetListScroll.stopHeldPan() }
-                else { monthTransitionID=UUID();monthSettling=false;monthDrag=CalendarSwipeState() }
+                else { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthDrag=CalendarSwipeState() }
             }
             .onAppear { if !target { calendarScrollMemory.resume() } }
             .onChange(of: month) { _, _ in
@@ -1122,71 +1129,92 @@ struct PersonalRoot: View {
         .background(ivory.ignoresSafeArea())
     }
 
-    private func monthPanel(_ date:Date)->some View {
+    /// Keep the native pan attached to the *unmoving* calendar-grid
+    /// container, exactly as in the last passing implementation. The
+    /// adjacent month is presentation only; it cannot own the recognizer.
+    private var calendarMonthPager:some View {
         VStack(spacing:12) {
-            AnyView(browseMonthHeader(date))
-            calendarGrid(date,target:false)
+            AnyView(browseMonthHeader(month))
+                .contentTransition(.opacity)
+            calendarGrid(month,target:false)
+                .offset(x:reduceMotion ? 0:monthDrag.offset)
+                .overlay {
+                    GeometryReader { geo in
+                        if !reduceMotion {
+                            if let outgoingMonth,monthSettling {
+                                calendarGrid(outgoingMonth,target:false)
+                                    .frame(width:geo.size.width,height:geo.size.height,alignment:.top)
+                                    .offset(x:monthDrag.offset-CGFloat(outgoingDirection)*geo.size.width)
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            } else if monthDrag.isDragging && abs(monthDrag.offset)>0.5 {
+                                let direction=monthDrag.offset<0 ? 1:-1
+                                if let adjacent=PersonalDay.calendar.date(byAdding:.month,value:direction,to:month) {
+                                    calendarGrid(adjacent,target:false)
+                                        .frame(width:geo.size.width,height:geo.size.height,alignment:.top)
+                                        .offset(x:monthDrag.offset+CGFloat(direction)*geo.size.width)
+                                        .allowsHitTesting(false).accessibilityHidden(true)
+                                }
+                            }
+                        }
+                    }.allowsHitTesting(false)
+                }
+                .clipped()
+                .background {
+                    GeometryReader { geo in
+                        Color.clear.onAppear { monthPanelWidth=geo.size.width }
+                            .onChange(of:geo.size.width) { _,value in monthPanelWidth=value }
+                    }
+                }
+                .background {
+                    CalendarHorizontalPan(
+                        enabled:capture.route == .home && activeBook==nil && tab == .time,
+                        changed:{ delta in
+                            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                            withTransaction(transaction) {
+                                if monthSettling {
+                                    monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil
+                                }
+                                monthDrag=CalendarSwipeState(translation:delta,width:monthPanelWidth)
+                            }
+                        },
+                        ended:{ delta,velocity in
+                            settleMonth(JournalMotion.monthDirection(delta,velocity:velocity,width:monthPanelWidth))
+                        })
+                }
         }
     }
 
-    private var calendarMonthPager:some View {
-        monthPanel(month)
-            .offset(x:reduceMotion ? 0:monthDrag.offset)
-            .overlay {
-                GeometryReader { geo in
-                    if monthDrag.isDragging && !reduceMotion && abs(monthDrag.offset)>0.5 {
-                        let direction=monthDrag.offset<0 ? 1:-1
-                        if let adjacent=PersonalDay.calendar.date(byAdding:.month,value:direction,to:month) {
-                            monthPanel(adjacent)
-                                .frame(width:geo.size.width,height:geo.size.height,alignment:.top)
-                                .offset(x:monthDrag.offset+CGFloat(direction)*geo.size.width)
-                                .allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
-                }.allowsHitTesting(false)
-            }
-            .background {
-                GeometryReader { geo in
-                    Color.clear.onAppear { monthPanelWidth=geo.size.width }
-                        .onChange(of:geo.size.width) { _,value in monthPanelWidth=value }
-                }
-            }
-            .clipped()
-            .background {
-                CalendarHorizontalPan(
-                    enabled:capture.route == .home && activeBook==nil && tab == .time && !monthSettling,
-                    changed:{ delta in
-                        var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-                        withTransaction(transaction) { monthDrag=CalendarSwipeState(translation:delta,width:monthPanelWidth) }
-                    },
-                    ended:{ delta,velocity in
-                        let direction=JournalMotion.monthDirection(delta,velocity:velocity,width:monthPanelWidth)
-                        settleMonth(direction)
-                    })
-            }
-    }
-
     private func settleMonth(_ direction:Int) {
-        guard !monthSettling else { return }
         guard direction != 0,
               let next=PersonalDay.calendar.date(byAdding:.month,value:direction,to:month)
         else {
             withAnimation(JournalMotion.route(reduced:reduceMotion)) { monthDrag=CalendarSwipeState() }
             return
         }
-        if reduceMotion {
-            month=next;monthDrag=CalendarSwipeState();return
+        let token=UUID();monthTransitionID=token
+        let previous=month
+        let width=max(1,monthPanelWidth)
+        var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+        withTransaction(transaction) {
+            // The logical date commits synchronously with release, before
+            // the cosmetic animation, so fast consecutive swipes and AX
+            // reads cannot see a stale month.
+            month=next
+            outgoingMonth=reduceMotion ? nil:previous
+            outgoingDirection=direction
+            monthSettling = !reduceMotion
+            monthDrag=reduceMotion ? CalendarSwipeState() :
+                CalendarSwipeState(translation:CGSize(width:monthDrag.offset+CGFloat(direction)*width,height:0),width:width)
         }
-        let token=UUID();monthTransitionID=token;monthSettling=true
-        withAnimation(.easeOut(duration:0.22)) {
-            monthDrag=CalendarSwipeState(translation:CGSize(width:-CGFloat(direction)*monthPanelWidth,height:0),width:monthPanelWidth)
-        }
+        guard !reduceMotion else { return }
         Task { @MainActor in
-            try? await Task.sleep(for:.milliseconds(230))
+            await Task.yield()
             guard monthTransitionID==token,monthSettling,capture.route == .home else { return }
-            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-            withTransaction(transaction) {
-                month=next;monthDrag=CalendarSwipeState();monthSettling=false
+            withAnimation(.easeOut(duration:0.22),completionCriteria:.logicallyComplete) {
+                monthDrag=CalendarSwipeState()
+            } completion: {
+                guard monthTransitionID==token else { return }
+                monthSettling=false;outgoingMonth=nil
             }
         }
     }

@@ -3,6 +3,15 @@ import Foundation
 @testable import MomentsPersonal
 
 final class NearbyPairingTests:XCTestCase {
+    func testTLSIdentityPreservesAllBinaryDigestBytesInPrintableEncoding() {
+        let bytes=Data([0,1,127,128,255]+Array(repeating:UInt8(0),count:27))
+        let encoded=NearbyPairing.VerifiedKey.encodeIdentity(bytes)
+        XCTAssertEqual(encoded.count,64)
+        XCTAssertEqual(String(decoding:encoded.prefix(10),as:UTF8.self),"00017f80ff")
+        XCTAssertTrue(encoded.allSatisfy { (48...57).contains($0) || (97...102).contains($0) })
+        XCTAssertNotEqual(encoded,NearbyPairing.VerifiedKey.encodeIdentity(Data(repeating:0,count:32)))
+    }
+
     func testBothCommittedRevealsDeriveSameCodeAndKey() throws {
         for _ in 0..<20 {
             let session=UUID()

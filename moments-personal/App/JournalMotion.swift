@@ -34,10 +34,12 @@ enum JournalMotion {
         return progress >= width * 0.36 || projected >= width * 0.55
     }
     static func monthDirection(_ translation:CGSize,velocity:CGSize,width:CGFloat)->Int {
-        guard abs(translation.width)>22,abs(translation.width)>abs(translation.height)*1.4 else { return 0 }
+        // Preserve the established 65pt threshold for an intentional swipe.
+        // A 30pt drag is never a month switch, even with noisy velocity.
+        guard abs(translation.width)>40,abs(translation.width)>abs(translation.height)*1.4 else { return 0 }
         let projected=translation.width+velocity.width*0.14
-        guard abs(translation.width)>=max(65,width*0.24) ||
-              (abs(velocity.width)>500 && projected*translation.width>0 && abs(projected)>width*0.32)
+        guard abs(translation.width)>65 ||
+              (abs(velocity.width)>500 && projected*translation.width>0 && abs(projected)>max(65,width*0.32))
         else { return 0 }
         return translation.width<0 ? 1:-1
     }

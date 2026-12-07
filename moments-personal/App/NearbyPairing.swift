@@ -17,6 +17,13 @@ struct NearbyPairing {
     struct VerifiedKey {
         fileprivate let key: Data
         let identity: Data
+        // TLS PSK identity is a printable, NUL-free wire representation of
+        // the complete transcript hash. Some TLS implementations pass
+        // identity through a C-string interface; binary SHA256 may truncate.
+        var tlsIdentity:Data { Self.encodeIdentity(identity) }
+        static func encodeIdentity(_ digest:Data)->Data {
+            Data(digest.map { String(format:"%02x",$0) }.joined().utf8)
+        }
         // Not exposed to UI, logs or Bonjour.
         func withKey<T>(_ use:(Data) throws -> T) rethrows -> T { try use(key) }
     }

@@ -32,6 +32,14 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: 100, height: 100)), 0)
     }
 
+    func testMonthReleaseKeepsEstablishedThresholdAndRejectsShortFlick() {
+        XCTAssertEqual(JournalMotion.monthDirection(CGSize(width:100,height:0),velocity:.zero,width:430),-1)
+        XCTAssertEqual(JournalMotion.monthDirection(CGSize(width:-100,height:0),velocity:.zero,width:430),1)
+        XCTAssertEqual(JournalMotion.monthDirection(CGSize(width:30,height:0),velocity:CGSize(width:2000,height:0),width:390),0)
+        XCTAssertEqual(JournalMotion.monthDirection(CGSize(width:55,height:0),velocity:CGSize(width:900,height:0),width:390),-1)
+        XCTAssertEqual(JournalMotion.monthDirection(CGSize(width:100,height:110),velocity:CGSize(width:1000,height:0),width:390),0)
+    }
+
     func testCalendarSwipeBlocksActivationEvenWhenMonthDoesNotChange() {
         XCTAssertFalse(CalendarSwipeState().isDragging)
         let short = CalendarSwipeState(translation: CGSize(width: 25, height: 1))

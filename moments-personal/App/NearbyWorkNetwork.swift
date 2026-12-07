@@ -37,7 +37,7 @@ enum NearbyWorkNetwork {
         sec_protocol_options_append_tls_ciphersuite(options,
             tls_ciphersuite_t(rawValue:UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
         let secret=key.withKey { $0.withUnsafeBytes { DispatchData(bytes:$0) } }
-        let identity=key.identity.withUnsafeBytes { DispatchData(bytes:$0) }
+        let identity=key.tlsIdentity.withUnsafeBytes { DispatchData(bytes:$0) }
         sec_protocol_options_add_pre_shared_key(options,secret as __DispatchData,identity as __DispatchData)
         let parameters=NWParameters(tls:tls,tcp:NWProtocolTCP.Options())
         parameters.includePeerToPeer=true
