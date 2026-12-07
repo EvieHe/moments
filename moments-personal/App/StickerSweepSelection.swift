@@ -1,0 +1,262 @@
+import SwiftUI
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+/// A UI-only scope, never persisted as a collection ID.
+enum StickerLibraryScope {
+    static let defaultID=UUID(uuidString:"00000000-0000-0000-0000-000000000001")!
+    static let importKey="library-import-photos"
+    static func matches(_ collection:UUID?,scope:UUID?)->Bool {
+        if scope==defaultID { return collection==nil }
+        return scope==nil || collection==scope
+    }
+    static func ordered(_ a:PersonalSticker,_ b:PersonalSticker,oldestFirst:Bool)->Bool {
+        if a.created==b.created { return a.id<b.id }
+        return oldestFirst ? a.created<b.created : a.created>b.created
+    }
+}
+
+/// A sweep is a transaction over selection only. Its first tile fixes the
+/// add/remove intent; crossing a tile twice never toggles it back.
+struct StickerSweepSession {
+    let initial:Set<String>
+    let adding:Bool
+    private(set) var selected:Set<String>
+    private var visited=Set<String>()
+    init(initial:Set<String>,start:String) {
+        self.initial=initial;selected=initial;adding = !initial.contains(start)
+        visit(start)
+    }
+    mutating func visit(_ key:String) {
+        guard visited.insert(key).inserted else { return }
+        if adding { selected.insert(key) } else { selected.remove(key) }
+    }
+    mutating func traverse(from a:CGPoint,to b:CGPoint,frames:[String:CGRect],viewport:CGRect) {
+        // Liang–Barsky clipping: exact intersection of a segment and a
+        // visible tile, including large pointer jumps across multiple rows.
+        for (key,frame) in frames where !visited.contains(key) {
+            let rect=frame.intersection(viewport)
+            guard !rect.isNull,!rect.isEmpty else { continue }
+            if Self.intersects(a,b,rect) { visit(key) }
+        }
+    }
+    static func intersects(_ a:CGPoint,_ b:CGPoint,_ rect:CGRect)->Bool {
+        let dx=b.x-a.x,dy=b.y-a.y
+        var low:CGFloat=0,high:CGFloat=1
+        for (p,q) in [(-dx,a.x-rect.minX),(dx,rect.maxX-a.x),(-dy,a.y-rect.minY),(dy,rect.maxY-a.y)] {
+            if abs(p)<0.0001 { if q<0 { return false };continue }
+            let r=q/p
+            if p<0 { low=max(low,r) } else { high=min(high,r) }
+            if low>high { return false }
+        }
+        return true
+    }
+}
+
+@MainActor
+final class StickerSweepController {
+    private var frames:[String:CGRect]=[:]
+    private var session:StickerSweepSession?
+    private var lastPoint:CGPoint?
+    var viewport:CGRect = .zero
+    private(set) var suppressTap=false
+    var active:Bool { session != nil }
+
+    func freshTouch() { suppressTap=false }
+    func key(at point:CGPoint)->String? {
+        guard viewport.contains(point) else { return nil }
+        return frames.keys.sorted().first { frames[$0]?.contains(point)==true }
+    }
+    func begin(_ point:CGPoint,selected:Set<String>)->Set<String>? {
+        guard let key=key(at:point) else { return nil }
+        session=StickerSweepSession(initial:selected,start:key)
+        lastPoint=point;suppressTap=true
+        return session?.selected
+    }
+    func move(_ point:CGPoint)->Set<String>? {
+        guard var current=session,let lastPoint else { return nil }
+        let previous=current.selected
+        current.traverse(from:lastPoint,to:point,frames:frames,viewport:viewport)
+        session=current;self.lastPoint=point
+        return previous==current.selected ? nil:current.selected
+    }
+    func updateFrames(_ values:[String:CGRect])->Set<String>? {
+        frames=values
+        guard let lastPoint,active else { return nil }
+        return move(lastPoint)
+    }
+    func finish() { session=nil;lastPoint=nil }
+    func cancel()->Set<String>? {
+        guard let initial=session?.initial else { return nil }
+        finish();return initial
+    }
+    func abandon() { finish();suppressTap=false }
+}
+
+struct StickerSweepFrames:PreferenceKey {
+    static var defaultValue:[String:CGRect] { [:] }
+    static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]) {
+        value.merge(nextValue(),uniquingKeysWith:{ _,new in new })
+    }
+}
+struct StickerSweepFrame:View {
+    static let space="moments-sticker-sweep-viewport"
+    let id:String
+    var body:some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key:StickerSweepFrames.self,
+                value:[id:proxy.frame(in:.named(Self.space))])
+        }.allowsHitTesting(false)
+    }
+}
+
+/// Installed on the actual enclosing UIScrollView (like CalendarHorizontalPan).
+/// In explicit selection mode, a gesture starting on a tile owns either
+/// direction. A gap starts native scrolling. A second finger cancels
+/// the provisional sweep; the independent IX01 observer still sees it.
+struct StickerSweepProbe:UIViewRepresentable {
+    let controller:StickerSweepController
+    @Binding var selection:Set<String>
+    var enabled:Bool
+
+    final class Probe:UIView {
+        weak var coordinator:Coordinator?
+        override func didMoveToWindow() { super.didMoveToWindow();coordinator?.attach(from:self) }
+        override func layoutSubviews() { super.layoutSubviews();coordinator?.attach(from:self) }
+    }
+    @MainActor
+    final class Coordinator:NSObject,UIGestureRecognizerDelegate {
+        var owner:StickerSweepProbe
+        weak var scroll:UIScrollView?
+        private var recognizer:SweepRecognizer?
+        private var link:CADisplayLink?
+        private var pointer:CGPoint?
+        init(_ owner:StickerSweepProbe) { self.owner=owner }
+        func attach(from view:Probe) {
+            guard view.window != nil else { detach();return }
+            var ancestor=view.superview
+            while let candidate=ancestor,!(candidate is UIScrollView) { ancestor=candidate.superview }
+            guard let target=ancestor as? UIScrollView else { return }
+            if target === scroll {
+                if recognizer?.isEnabled != owner.enabled { recognizer?.isEnabled=owner.enabled }
+                return
+            }
+            detach()
+            let g=SweepRecognizer(target:self,action:#selector(ignoreAction))
+            g.coordinator=self;g.delegate=self;g.cancelsTouchesInView=true
+            g.delaysTouchesBegan=false;g.delaysTouchesEnded=false
+            target.addGestureRecognizer(g)
+            target.panGestureRecognizer.require(toFail:g)
+            scroll=target;recognizer=g;g.isEnabled=owner.enabled
+        }
+        @objc private func ignoreAction() {}
+        func detach() {
+            stop()
+            if let recognizer { scroll?.removeGestureRecognizer(recognizer) }
+            recognizer=nil;scroll=nil;owner.controller.abandon()
+        }
+        func point(_ touch:UITouch)->CGPoint? {
+            guard let scroll else { return nil }
+            owner.controller.viewport=CGRect(origin:.zero,size:scroll.bounds.size)
+            let p=touch.location(in:scroll)
+            return CGPoint(x:p.x-scroll.bounds.minX,y:p.y-scroll.bounds.minY)
+        }
+        func canStart(_ p:CGPoint)->Bool {
+            owner.controller.freshTouch()
+            return owner.enabled && owner.controller.key(at:p) != nil
+        }
+        func begin(_ p:CGPoint)->Bool {
+            guard let selected=owner.controller.begin(p,selected:owner.selection) else { return false }
+            owner.selection=selected
+            return true
+        }
+        func move(_ p:CGPoint) {
+            pointer=p
+            if let changed=owner.controller.move(p) { owner.selection=changed }
+            if link==nil {
+                let display=CADisplayLink(target:self,selector:#selector(tick(_:)))
+                display.add(to:.main,forMode:.common);link=display
+            }
+        }
+        func finish(cancelled:Bool) {
+            stop()
+            if cancelled {
+                if let baseline=owner.controller.cancel(),owner.enabled { owner.selection=baseline }
+            } else { owner.controller.finish() }
+        }
+        private func stop() { link?.invalidate();link=nil;pointer=nil }
+        @objc private func tick(_ display:CADisplayLink) {
+            guard owner.enabled,owner.controller.active,let scroll,let pointer else { stop();return }
+            let height=scroll.bounds.height,edge=min(56,height/4)
+            guard edge>0,pointer.x >= -20,pointer.x <= scroll.bounds.width+20 else { return }
+            let fraction:CGFloat
+            if pointer.y<edge { fraction = -min(1,max(0,(edge-pointer.y)/edge)) }
+            else if pointer.y>height-edge { fraction=min(1,max(0,(pointer.y-height+edge)/edge)) }
+            else { return }
+            let dt=max(0,min(1.0/20,display.targetTimestamp-display.timestamp))
+            let inset=scroll.adjustedContentInset
+            let low = -inset.top,high=max(low,scroll.contentSize.height-height+inset.bottom)
+            let target=min(high,max(low,scroll.contentOffset.y+fraction*480*CGFloat(dt)))
+            if abs(target-scroll.contentOffset.y)>0.1 {
+                scroll.setContentOffset(CGPoint(x:scroll.contentOffset.x,y:target),animated:false)
+                // Preference updates hit-test the new visible tiles against
+                // the stationary finger, not the old offscreen frame map.
+            }
+        }
+        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {
+            otherGestureRecognizer !== scroll?.panGestureRecognizer
+        }
+    }
+    final class SweepRecognizer:UIGestureRecognizer {
+        weak var coordinator:Coordinator?
+        private var primary:UITouch?
+        private var start=CGPoint.zero
+        private var started=false
+        override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
+            guard let coordinator else { state = .failed;return }
+            if primary != nil || touches.count != 1 {
+                coordinator.finish(cancelled:true);started=false
+                state = state == .possible ? .failed:.cancelled
+                return
+            }
+            guard let first=touches.first,let point=coordinator.point(first),coordinator.canStart(point) else {
+                state = .failed;return
+            }
+            primary=first;start=point
+        }
+        override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
+            guard let coordinator,let primary,touches.contains(primary),let p=coordinator.point(primary) else { return }
+            if !started {
+                guard hypot(p.x-start.x,p.y-start.y)>=7 else { return }
+                guard coordinator.begin(start) else { state = .failed;return }
+                started=true;state = .began
+            } else { state = .changed }
+            coordinator.move(p)
+        }
+        override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent) {
+            guard let primary,touches.contains(primary) else { return }
+            if started {
+                if let p=coordinator?.point(primary) { coordinator?.move(p) }
+                coordinator?.finish(cancelled:false);started=false;state = .ended
+            } else { state = .failed }
+        }
+        override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent) {
+            coordinator?.finish(cancelled:true);started=false
+            state = state == .possible ? .failed:.cancelled
+        }
+        override func reset() {
+            super.reset()
+            if started { coordinator?.finish(cancelled:true) }
+            primary=nil;started=false
+        }
+    }
+    func makeCoordinator()->Coordinator { Coordinator(self) }
+    func makeUIView(context:Context)->Probe {
+        let view=Probe();view.isUserInteractionEnabled=false;view.coordinator=context.coordinator;return view
+    }
+    func updateUIView(_ view:Probe,context:Context) {
+        context.coordinator.owner=self;context.coordinator.attach(from:view)
+    }
+    static func dismantleUIView(_ view:Probe,coordinator:Coordinator) { coordinator.detach() }
+}
