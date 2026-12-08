@@ -1,7 +1,7 @@
 name: Moments Personal iOS
 on:
   push:
-    branches: ['feat/moments-personal', 'feat/notebooks-architecture']
+    branches: ['feat/moments-personal', 'feat/notebooks-architecture', 'feat/sticker-art-rendering']
     paths:
       - 'moments-personal/**'
       - '!moments-personal/docs/**'

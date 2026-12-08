@@ -537,3 +537,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 
 ## Sticker Art 增量专项 SA01–06
 见 [STICKER-ART.md](STICKER-ART.md)，关联 F02/F04/F05/F06/F07/F11/A07/A14/Q；初始 N，原验收行不关闭。
+
+- SA01/02/06 原生详情入口和 CPU 渲染源码候选，九配方单测待 CI；派生关联/批量/实例/模板及真实素材视觉尚未闭环。SA03–05 N；详见 STICKER-ART.md，不关闭既有行。

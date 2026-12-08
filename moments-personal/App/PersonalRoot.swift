@@ -4436,6 +4436,13 @@ struct PersonalRoot: View {
             original: sticker.sourcePhoto.flatMap { store.image($0) },
             loadStickerBytes: { store.bytes(sticker.id) },
             loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
+            saveArt: { data, _ in
+                guard let sourceRecord=store.notebook.stickers[sticker.id],
+                      let bitmap=UIImage(data:data)?.cgImage else { throw PersonalStorageError.invalid }
+                let original=sourceRecord.sourcePhoto.flatMap { store.bytes($0) }
+                _ = try await store.collectSticker(bitmap:bitmap,original:original,key:nil,
+                    day:sourceRecord.day,collection:sourceRecord.collectionID)
+            },
             receivedAppearance:current.receivedAppearance,
             sendWork: { appearance in
                 detail=nil;closeLibraryMenu()

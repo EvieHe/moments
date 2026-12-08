@@ -514,3 +514,18 @@
 "Zoom out" = "缩小";
 "Zoom out canvas" = "缩小画布";
 "↑ Other pages" = "↑ 其他页面";
+
+"Art" = "绘画";
+"Art style" = "绘画风格";
+"Color tone" = "色调";
+"Oil Pastel" = "油画棒";
+"Soft Crayon" = "轻蜡笔";
+"Retro Gouache" = "复古粉彩";
+"Warm Bread" = "暖焙";
+"Quiet Diary" = "静谧日记";
+"Forest Studio" = "森林画室";
+"The original sticker stays in your collection." = "原贴纸将保留在收藏中。";
+"Save art sticker" = "保存绘画贴纸";
+"Try again" = "重试";
+"Unable to render this sticker. Try again." = "暂时无法转换这张贴纸，请重试。";
+"Unable to save art sticker. Try again." = "暂时无法保存绘画贴纸，请重试。";
