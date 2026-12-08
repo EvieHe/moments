@@ -10,13 +10,15 @@ permissions:
   contents: read
 concurrency:
   group: moments-internal-testflight
-  cancel-in-progress: false
+  # Explicit opt-in replacement for a stale queued beta; ordinary requests
+  # must not cancel a valid archive/upload.
+  cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[replace-queued-beta]') }}
 jobs:
-  beta:
+  preflight:
     if: github.ref == 'refs/heads/feat/moments-personal'
-    name: Archive and upload internal beta only
-    runs-on: macos-latest
-    timeout-minutes: 35
+    name: Check Apple app record without a Mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: moments-personal
@@ -33,6 +35,23 @@ jobs:
           set -euo pipefail
           python3 scripts/asc-app-preflight.py --self-check
           python3 scripts/asc-app-preflight.py
+  beta:
+    if: github.ref == 'refs/heads/feat/moments-personal'
+    needs: preflight
+    name: Archive and upload internal beta only
+    # Alternate official hosted image; macos-15 includes Xcode 26.3.
+    # This is not a higher account concurrency quota.
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: moments-personal
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Check toolchain and generate isolated distribution project
         run: |
           set -euo pipefail
