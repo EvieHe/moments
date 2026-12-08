@@ -976,6 +976,75 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testCanvasArtNormalEditorPreviewApplyUndoAndOriginal() throws {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout:5))
+        app.buttons["write-today"].tap()
+        app.buttons["Choose from stickers"].tap()
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout:5))
+        sticker.tap()
+        XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
+        tapEditorTool(app,"Art")
+        let apply=app.buttons["canvas-art-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout:8))
+        func waitReady() {
+            let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:25),.completed)
+        }
+        waitReady()
+        XCTAssertEqual(app.staticTexts["canvas-art-count"].label,"1 / 1")
+        app.buttons["canvas-art-select-all"].tap()
+        XCTAssertFalse(apply.isEnabled)
+        app.buttons["canvas-art-select-all"].tap()
+        app.buttons["canvas-art-Retro Gouache"].tap()
+        waitReady()
+        captureScreenshot(app,name:"CanvasArt-gouache")
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        captureScreenshot(app,name:"CanvasArt-applied")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        app.buttons["Redo edit"].tap()
+        // Re-select via stable placement accessibility label, not a coordinate.
+        let placed=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).firstMatch
+        XCTAssertTrue(placed.waitForExistence(timeout:5));placed.tap()
+        tapEditorTool(app,"Art")
+        app.buttons["canvas-art-Original"].tap()
+        waitReady()
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:15))
+        captureScreenshot(app,name:"CanvasArt-restored")
+    }
+
+    @MainActor
+    func testStickerDetailArtPreviewCancelAndSave() throws {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        openLibrary(app,section:"Stickers")
+        let stickers=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
+        stickers.firstMatch.tap()
+        let open=app.buttons["sticker-art-open"]
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        let save=app.buttons["sticker-art-save"]
+        XCTAssertTrue(save.waitForExistence(timeout:8))
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:25),.completed)
+        captureScreenshot(app,name:"StickerArt-preview")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        XCTAssertTrue(save.waitForExistence(timeout:8))
+        let second=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)
+        XCTAssertEqual(XCTWaiter.wait(for:[second],timeout:25),.completed)
+        save.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:30))
+        XCTAssertFalse(save.exists)
+    }
+
+    @MainActor
     func testBlankSecondaryTextDoesNotCreateAStoredObject() {
         let run = UUID().uuidString
         let first = app(run: run)

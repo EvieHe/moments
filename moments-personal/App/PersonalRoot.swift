@@ -3950,7 +3950,7 @@ struct PersonalRoot: View {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
                 Button("Place in center") {
                     capture.placeInCenter { held,destination,original in
-                        saveDrop(held.image,original,held.stickerKey,destination,.center)
+                        saveDrop(held.image,original,held.stickerKey,destination,.center,selectAfter:true)
                     }
                 }.font(.callout.weight(.semibold))
             } else {

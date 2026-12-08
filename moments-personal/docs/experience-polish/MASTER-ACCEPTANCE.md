@@ -543,3 +543,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - SA07（P0，用户补充确认）：模板预览及编辑器画板全选/多选艺术转换、原地预览、恢复原图、原子应用及一次撤销，布局/非目标对象不变；具体范围与完整验收见 STICKER-ART.md。状态 N，未实施；SA04/05 不关闭。
 
 - SA07/04 快速编辑器验收候选：Art 全选/实例多选、实际画板预览、Original、原子提交和媒体引用保留；修复文案 catalog gate。模板及完整通用多选未完成，源码 P，原生/视觉未验。详见专项。
+
+- 5b1b959: 47981926066 Linux/native/device compile success; UI-3 10/11, existing center placement regression failed; semantic center candidate + native Art UI coverage added. No release or final acceptance. See STICKER-ART.md.

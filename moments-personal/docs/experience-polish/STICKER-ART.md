@@ -24,3 +24,6 @@ SA01 真正详情入口、9 种风格色调组合、等待/错误/取消、另�
 
 ## SA07 快速验收候选（编辑器）
 已有 Art 详情继续保留；现有编辑器 idle/贴纸上下文 dock Art 打开实际画板的复用预览，默认全选/单选，点击画板贴纸和下方实例缩略条可多选（遮挡可达），全选/取消全选、双向滚动及2倍预览按钮。三风格三色调/Original，后台按原始 cutout digest 去重渲染，预览仅内存，确认顺序渲染到临时文件、原子保存，一次 history；锁定/文字/照片/装饰不改。新增可选 layer.artOriginal，持久媒体引用纳入 GC、备份及校验，Work v1 仅发送已渲染外观（不发送艺术恢复源），新版本备份含恢复源，旧 reader 不保证支持。遗留无 aspect 图层冻结原有效比例。首轮快速检查失败为中文资源未同步候选 JSON，已同步并补审核表；不降低检查。新增 store 回归待执行。此候选非最终原地通用多选（暂在现有 Art sheet 的真实画板预览中操作）；模板专项合入后接统一模板预览，缓存/收藏批量/高清视觉和物理性能仍开放。SA07 P，SA04 P，SA05 N。原始 22efc93 双 SDK build 已成功，full UI/unit 未闭环。
+
+## 验收候选回归修复
+5b1b959 的 47981926066：Linux、模拟器及 unsigned device build 成功；ui-3 10/11，原有 testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement 在 Place in center 后未出现 Placed sticker（line453），其他分片及 unit 当时仍执行。候选修复显式 center 直接走逻辑坐标提交，绕开 viewport/basis/continuous-drop 转换，选中新摆放实例；物理拖拽及点选仍保持原行为。增加 fresh frame 存在时语义提交单测、正常详情与画板 Art UI 回归（预览、全选、取消全选、应用、撤销、恢复）。根因未由日志证明，修复必须以新 checkpoint 验证；不减旧测试。SA04/07 P，未达到安装/交付验收。

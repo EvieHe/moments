@@ -465,6 +465,23 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertFalse(capture.selectingPlacement)
     }
 
+    func testExplicitCenterUsesSemanticCommitEvenWhenGeometryExists() throws {
+        let capture=try setup()
+        capture.chooseSubject()
+        capture.selectDate(previous)
+        XCTAssertNotNil(capture.frames[.paper(previous)])
+        var commits=0
+        capture.onDrop={_,_,_,_,_ in XCTFail("Explicit semantic center must not use the physical drop callback")}
+        capture.placeInCenter { _,day,_ in
+            XCTAssertEqual(day,self.previous)
+            commits+=1
+        }
+        capture.placeInCenter { _,_,_ in commits+=1 }
+        XCTAssertEqual(commits,1)
+        XCTAssertFalse(capture.selectingPlacement)
+        XCTAssertNil(capture.held)
+    }
+
     func testTapPlacementRejectsOutsideCanvasAndSavesOnChosenDate() throws {
         let capture = try setup()
         var destinations: [String] = []

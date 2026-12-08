@@ -348,12 +348,21 @@ final class PersonalCapture: ObservableObject {
         finish(held, day: day, canvas: canvas, point: point)
     }
 
-    /// An explicit center command is semantic, not a physical hit test.
-    /// Fresh visible paper geometry is preferred; if unavailable use the
-    /// caller's logical center. Drag and arbitrary taps still need frames.
+    /// An explicit center command uses logical paper coordinates directly
+    /// when the caller supplies a semantic commit. Physical taps and drag
+    /// still require fresh frames. Do not route the button through stale
+    /// viewport/basis conversions or the continuous-drop callback.
     func placeInCenter(fallback: ((Held,String,Data?)->Void)? = nil) {
         guard selectingPlacement, case .paper(let day) = route,
               let held, canTargetPage(day) else { return }
+        if let fallback {
+            let original=held.stickerKey == nil ? source?.data:nil
+            lastDropWasContinuous=false
+            if original != nil { origin=day }
+            resetHolding()
+            fallback(held,day,original)
+            return
+        }
         if let frame=frames[.paper(day)] {
             let visible=frames[.viewport].map { frame.intersection($0) } ?? frame
             if !visible.isNull && !visible.isEmpty {
@@ -364,12 +373,6 @@ final class PersonalCapture: ObservableObject {
                 }
             }
         }
-        guard let fallback else { return }
-        let original=held.stickerKey == nil ? source?.data:nil
-        lastDropWasContinuous=false
-        if original != nil { origin=day }
-        resetHolding()
-        fallback(held,day,original)
     }
 
     private func material(at point: CGPoint) -> String? {
