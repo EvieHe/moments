@@ -1923,6 +1923,7 @@ struct PersonalRoot: View {
                                 bookCreation = false
                             }
                         }.disabled(newBookName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .accessibilityIdentifier("notebook-create-confirm")
                     }
                 }
         }.presentationDetents([.medium])
@@ -4016,10 +4017,12 @@ struct PersonalRoot: View {
             } else if capture.selectingPlacement {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
                 Button("Place in center") {
-                    capture.placeInCenter { held,destination,original in
-                        saveDrop(held.image,original,held.stickerKey,destination,.center)
+                    // Explicit center is a paper-coordinate command, not
+                    // a hit test against the transient placement prompt.
+                    capture.placeInCenter(preferVisibleGeometry:false) { held,destination,original in
+                        saveDrop(held.image,original,held.stickerKey,destination,.center,selectAfter:true)
                     }
-                }.font(.callout.weight(.semibold))
+                }.font(.callout.weight(.semibold)).accessibilityIdentifier("place-sticker-center")
             } else {
                 tool("text.cursor", "Write text") {
                     addTextOnPaper(day)

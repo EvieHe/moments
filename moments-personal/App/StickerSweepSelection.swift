@@ -67,8 +67,10 @@ final class StickerSweepController {
         guard viewport.contains(point) else { return nil }
         return frames.keys.sorted().first { frames[$0]?.contains(point)==true }
     }
-    func begin(_ point:CGPoint,selected:Set<String>)->Set<String>? {
-        guard let key=key(at:point) else { return nil }
+    func begin(_ point:CGPoint,selected:Set<String>,startKey:String?=nil)->Set<String>? {
+        // Pin the starting tile at touch-down. SwiftUI may publish a new
+        // layout between the first contact and crossing the drag threshold.
+        guard let key=startKey ?? key(at:point),frames[key] != nil else { return nil }
         session=StickerSweepSession(initial:selected,start:key)
         lastPoint=point;suppressTap=true
         return session?.selected
@@ -144,7 +146,7 @@ struct StickerSweepProbe:UIViewRepresentable {
             detach()
             let g=SweepRecognizer(target:self,action:#selector(ignoreAction))
             g.coordinator=self;g.delegate=self;g.cancelsTouchesInView=true
-            g.delaysTouchesBegan=false;g.delaysTouchesEnded=false
+            g.delaysTouchesBegan=false;g.delaysTouchesEnded=true
             target.addGestureRecognizer(g)
             target.panGestureRecognizer.require(toFail:g)
             scroll=target;recognizer=g;g.isEnabled=owner.enabled
@@ -161,12 +163,12 @@ struct StickerSweepProbe:UIViewRepresentable {
             let p=touch.location(in:scroll)
             return CGPoint(x:p.x-scroll.bounds.minX,y:p.y-scroll.bounds.minY)
         }
-        func canStart(_ p:CGPoint)->Bool {
+        func startKey(_ p:CGPoint)->String? {
             owner.controller.freshTouch()
-            return owner.enabled && owner.controller.key(at:p) != nil
+            return owner.enabled ? owner.controller.key(at:p) : nil
         }
-        func begin(_ p:CGPoint)->Bool {
-            guard let selected=owner.controller.begin(p,selected:owner.selection) else { return false }
+        func begin(_ p:CGPoint,key:String)->Bool {
+            guard owner.enabled,let selected=owner.controller.begin(p,selected:owner.selection,startKey:key) else { return false }
             owner.selection=selected
             return true
         }
@@ -213,6 +215,13 @@ struct StickerSweepProbe:UIViewRepresentable {
         private var primary:UITouch?
         private var start=CGPoint.zero
         private var started=false
+        private var startKey:String?
+        // Explicit selection owns a tile-originating single-finger drag.
+        // The independent touch observer remains simultaneous and can
+        // revoke this transaction when a second finger arrives.
+        override func canBePrevented(by preventingGestureRecognizer:UIGestureRecognizer)->Bool {
+            startKey == nil
+        }
         override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
             guard let coordinator else { state = .failed;return }
             if primary != nil || touches.count != 1 {
@@ -220,22 +229,28 @@ struct StickerSweepProbe:UIViewRepresentable {
                 state = state == .possible ? .failed:.cancelled
                 return
             }
-            guard let first=touches.first,let point=coordinator.point(first),coordinator.canStart(point) else {
+            guard let first=touches.first,let point=coordinator.point(first),let key=coordinator.startKey(point) else {
                 state = .failed;return
             }
-            primary=first;start=point
+            primary=first;start=point;startKey=key
         }
         override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
             guard let coordinator,let primary,touches.contains(primary),let p=coordinator.point(primary) else { return }
             if !started {
                 guard hypot(p.x-start.x,p.y-start.y)>=7 else { return }
-                guard coordinator.begin(start) else { state = .failed;return }
+                guard let startKey,coordinator.begin(start,key:startKey) else { state = .failed;return }
                 started=true;state = .began
             } else { state = .changed }
             coordinator.move(p)
         }
         override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent) {
             guard let primary,touches.contains(primary) else { return }
+            // A quick reverse swipe may coalesce its final movement into
+            // touch-up. Do not turn a real drag into a failed tap.
+            if !started,let coordinator,let key=startKey,let p=coordinator.point(primary),
+               hypot(p.x-start.x,p.y-start.y)>=7,coordinator.begin(start,key:key) {
+                started=true;state = .began
+            }
             if started {
                 if let p=coordinator?.point(primary) { coordinator?.move(p) }
                 coordinator?.finish(cancelled:false);started=false;state = .ended
@@ -248,7 +263,7 @@ struct StickerSweepProbe:UIViewRepresentable {
         override func reset() {
             super.reset()
             if started { coordinator?.finish(cancelled:true) }
-            primary=nil;started=false
+            primary=nil;startKey=nil;started=false
         }
     }
     func makeCoordinator()->Coordinator { Coordinator(self) }

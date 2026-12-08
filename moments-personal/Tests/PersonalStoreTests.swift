@@ -126,6 +126,22 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(sweep.active)
     }
 
+    func testSweepReverseUsesTouchDownIdentityDuringFrameRefresh() {
+        let sweep=StickerSweepController()
+        sweep.viewport=CGRect(x:0,y:0,width:120,height:100)
+        let a=CGRect(x:0,y:0,width:45,height:45),b=CGRect(x:55,y:0,width:45,height:45)
+        _=sweep.updateFrames(["a":a,"b":b])
+        let start=CGPoint(x:75,y:20)
+        let key=sweep.key(at:start)
+        XCTAssertEqual(key,"b")
+        // The first tile's position changes before threshold crossing.
+        _=sweep.updateFrames(["a":b,"b":a])
+        XCTAssertEqual(sweep.begin(start,selected:["a","b"],startKey:key),["a"])
+        XCTAssertEqual(sweep.move(CGPoint(x:20,y:20)),[])
+        sweep.finish()
+        XCTAssertFalse(sweep.active)
+    }
+
     func testVirtualDefaultDoesNotMatchNamedCollectionsAndTimeSortIsStable() {
         let named=UUID(),scope=StickerLibraryScope.defaultID
         XCTAssertTrue(StickerLibraryScope.matches(nil,scope:scope))

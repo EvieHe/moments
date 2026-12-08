@@ -128,7 +128,8 @@ final class PersonalNavigationTests: XCTestCase {
         a.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:b.coordinate(withNormalizedOffset:center))
         XCTAssertEqual(app.buttons["collection-add-confirm"].label,"Add (2)")
         b.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:a.coordinate(withNormalizedOffset:center))
-        XCTAssertEqual(app.buttons["collection-add-confirm"].label,"Add (0)")
+        let removed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@","Add (0)"),object:app.buttons["collection-add-confirm"])
+        XCTAssertEqual(XCTWaiter.wait(for:[removed],timeout:5),.completed,"Reverse sweep must remove both tiles")
         all.tap()
         XCTAssertEqual(app.buttons["collection-add-confirm"].label,"Add (6)")
         all.tap()
@@ -665,10 +666,13 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["sticker-actions"].tap()
         app.buttons["Place in a journal"].tap()
         app.buttons["Today"].tap()
-        app.buttons["Place in center"].tap()
+        let center=app.buttons["place-sticker-center"]
+        XCTAssertTrue(center.waitForExistence(timeout:5));XCTAssertTrue(center.isHittable)
+        center.tap()
 
         let placed = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch
-        XCTAssertTrue(placed.waitForExistence(timeout: 5))
+        XCTAssertTrue(placed.waitForExistence(timeout: 10),"Center placement must commit, not merely dismiss the held UI. "+app.debugDescription)
+        XCTAssertFalse(app.descendants(matching:.any)["pending-placement"].firstMatch.exists)
         placed.tap()
         tapEditorTool(app, "Rotate sticker")
         tapEditorTool(app, "Outline")
@@ -1534,7 +1538,10 @@ final class PersonalNavigationTests: XCTestCase {
         name.tap(); name.typeText("Coffee days")
         let named = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Coffee days"), object: name)
         XCTAssertEqual(XCTWaiter.wait(for: [named], timeout: 8), .completed, "Full notebook name must be delivered")
-        app.buttons["Create"].tap()
+        let confirmCreate=app.buttons["notebook-create-confirm"]
+        XCTAssertTrue(confirmCreate.waitForExistence(timeout:5))
+        XCTAssertTrue(confirmCreate.isHittable)
+        confirmCreate.tap()
         let field = app.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue((field.placeholderValue ?? "").isEmpty, "A new notebook page must be visually blank")

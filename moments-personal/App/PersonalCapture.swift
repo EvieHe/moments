@@ -349,12 +349,13 @@ final class PersonalCapture: ObservableObject {
     }
 
     /// An explicit center command is semantic, not a physical hit test.
-    /// Fresh visible paper geometry is preferred; if unavailable use the
-    /// caller's logical center. Drag and arbitrary taps still need frames.
-    func placeInCenter(fallback: ((Held,String,Data?)->Void)? = nil) {
+    /// The editor may supply a logical command which is independent of
+    /// the transient instruction row and viewport geometry. Physical taps
+    /// and drags still require the exact fresh hit-test frames.
+    func placeInCenter(preferVisibleGeometry:Bool = true, fallback: ((Held,String,Data?)->Void)? = nil) {
         guard selectingPlacement, case .paper(let day) = route,
               let held, canTargetPage(day) else { return }
-        if let frame=frames[.paper(day)] {
+        if preferVisibleGeometry,let frame=frames[.paper(day)] {
             let visible=frames[.viewport].map { frame.intersection($0) } ?? frame
             if !visible.isNull && !visible.isEmpty {
                 let point=CGPoint(x:visible.midX,y:visible.midY)
