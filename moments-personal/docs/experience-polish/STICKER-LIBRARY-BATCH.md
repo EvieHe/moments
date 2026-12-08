@@ -5,10 +5,10 @@ All 聚合全部；Default 虚拟未分类（collectionID nil），不新增持�
 ## SL02 独立取贴 P0
 首页全局 + 提供 Stickers 路径（不改原今天写手帐默认动作）；进入收藏后各分类网格首格半透明 +（包含空分类），复用首页视觉，All 导入默认归 Default，新素材写目标分类，自定义分类显式归入；重复素材保留原归类除非显式选择目标分类，保留已有源、命名和 framing。普通相册 picker 多选→复用 JournalSubjectLiftService.extractAll→共享批量 staging/immutable hash/原子 manifest；library-only 无 journal、layer、lastUsed、history 副作用；保留原图，失败/取消零可见写入，清理临时文件；删除目标分类时拒绝提交。现有手帐导入与连续取贴不变。复用现有分类添加已有素材入口。搜索/多选/held 导航不激活 +；+ 无选择 ID。
 ## SL03 滑动选择 P0
-显式选择模式；点击选择/取消；单指从 tile 横扫启动，按起点初态固定 add/remove，允许纵向/横向跨行，扫过的 tile ID 去重；逐帧线段采样防跳格；回扫不重复 toggle。普通纵滚仍可用（纵向起手默认滚动，横向启动后允许纵向；空白起手滚动）；边缘自动滚动仅在已拥有滑选会话时启动，依据真实滚动坐标和可见 frame 更新，退出/后台/第二指/离开停止；全选当前可见筛选集合，不包括 +；复用控制器于收藏、分类管理、editor tray，禁止跨界写入；未确认选择不写入。普通 tap/VoiceOver 保持。
+显式选择模式；点击选择/取消；单指从 tile 横扫启动，按起点初态固定 add/remove，允许纵向/横向跨行，扫过的 tile ID 去重；逐帧线段采样防跳格；回扫不重复 toggle。普通纵滚仍可用（显式多选模式从贴纸起手任意方向滑选，空白间隙起手滚动；未多选时原生滚动）；边缘自动滚动仅在已拥有滑选会话时启动，依据真实滚动坐标和可见 frame 更新，退出/后台/第二指/离开停止；全选当前可见筛选集合，不包括 +；复用控制器于收藏、分类管理、editor tray，禁止跨界写入；未确认选择不写入。普通 tap/VoiceOver 保持。
 ## SL04 手势 P0
 复用 IX01 touch gate：第二指取消当前未提交滑选，保留历史选择；pinch/两指 pan 归 viewport/density；正常滚动不会触发 tap/long press，滑选完成后同一序列不再激活 tile。held capture 有独立优先权，不将取贴触摸变成滑选；托盘 selection 禁止捕获。+ 排除 density 投影的真实素材 ID，保证锚点映射含首格。手帐列表保持已认可密度/翻页，验证 pinch/scroll/tap/long press 无误开；修复有证据的缺陷。
-## 验收矩阵（均 N，未执行）
+## 验收矩阵（P：已有部分验证，未完成验收）
 | ID | 验证 | 状态 |
 |---|---|---|
 | SL01a | All/Default/空/自定义、创建/重命名/删除、排序同时间稳定、搜索 | P |
@@ -39,7 +39,7 @@ All 聚合全部；Default 虚拟未分类（collectionID nil），不新增持�
 - Fix: move tray filter menu from automatic toolbar overflow into inline category strip, give select/cancel a visible 44pt direct icon alongside it; remove duplicate tray cancel action, keep search/recent/time/menu and camera/photo creation. Same existing selection controller and held-capture guards. Update UI test to exercise new explicit accessible button and assert both actions hittable (no overflow). All old selection counts, cancel, no journal-write assertions retained. Run full gate on exact new SHA. Physical photo multiselect with actual Vision results, native screenshot and device feel remain open. No lowered coverage or release/merge.
 
 ### 真机验收清单（SL02 / SL03 / SL04；未执行）
-当前完整回归目标源码为 `fb31ba9`，run [#183](https://github.com/EvieHe/moments/actions/runs/47860189492)。以下场景不以模拟器编译或已有 store 单测替代。使用隔离测试数据或已备份的设备，不覆盖用户当前手帐。
+当前完整回归目标源码为 `9599421`，run [47958624878](https://github.com/EvieHe/moments/actions/runs/47958624878)。以下场景不以模拟器编译或已有 store 单测替代。使用隔离测试数据或已备份的设备，不覆盖用户当前手帐。
 | 场景 | 操作及判定 |
 |---|---|
 | SL02a 成功链路 | 新建空分类，从全局 + → Stickers → 该分类首格 +，选 2 张不同实拍照片（其中一张至少有 2 个可分离物件）。逐图 Vision 进度可取消；成功后新贴纸归该分类，All 中同时出现，Default 不出现；新贴纸原图可查看；日历和已有手帐无新页、新对象。 |
@@ -53,3 +53,23 @@ All 聚合全部；Default 虚拟未分类（collectionID nil），不新增持�
 
 ### #183 full failure triage (2026-12-08)
 Full source fb31ba9, run 47860189492: Linux/native simulator build/unit passed; device SDK and UI-0/UI-1 cancelled, UI-2 and UI-3 failed. UI-3 reverse selection expected Add (0), actual Add (2); historical center placement missing after explicit tap. UI-2 ambiguous Create accessibility label and one AX kAXErrorIPCTimeout (runner incident; no functional assertion evidence). Candidate pins sweep start ID at physical touch-down, prevents unrelated recognizer preemption only for tile-originating selection, preserves second-finger cancellation, handles coalesced final movement and delays tap delivery until sweep resolves. Explicit center now uses semantic logical .center instead of transient prompt geometry, selects committed object; notebook confirmation has dedicated ID. Added native unit tests for frame refresh/reverse and logical center; UI keeps every assertion, waits for exact deselection and reports hierarchy on failed placement. Re-run complete full gate, including accessibility-timeout test; no retries or suppressed failures added. Status P until native evidence.
+
+### SL05 中文文案评审（待用户确认；未接入）
+对照 `9599421` 的 PersonalRoot / CollectionAddSheet 与 en、zh-Hans 两套 Localizable.strings，确认下列 7 个新增 key 未注册。English 仍默认；既有译文继续复用，不修改持久化 collectionID、用户自定义名称或 accessibilityIdentifier。当前只记录文案提案，不改源码或资源，避免干扰在途回归。
+
+| 原文 | 建议中文 | 使用场景 |
+|---|---|---|
+| Default | 未分类 | 虚拟分类，避免被理解为可编辑的默认收藏夹；也是移出自定义分类的目标 |
+| Newest first | 最新优先 | 按创建时间排序，切换为新到旧 |
+| Oldest first | 最早优先 | 按创建时间排序，切换为旧到新 |
+| Select all | 全选 | 当前分类和搜索结果，不包含 + |
+| Deselect all | 取消全选 | 当前筛选结果 |
+| Import stickers from photos | 从照片提取贴纸 | 首格 + 的无障碍文案 |
+| Saved %lld stickers · %lld new | 已收藏 %lld 张贴纸，新增 %lld 张 | 批量处理成功，区分复用与新增；保留两个整数占位符 |
+
+复用已存在的中文：Create=创建、Write today=记录今天、Stickers=贴纸、All=全部、Select stickers=选择贴纸、Cancel selection=取消选择、Adding stickers…=正在添加贴纸…、No separate subjects found.=未识别到可独立提取的主体。、%lld without subjects=%lld 张未识别到主体、Add (%lld)=添加（%lld）、Add selected (%lld)=添加所选（%lld）、Place in center=放在中央。另建议在不更改现有英文 key 的前提下将 Stickers unfiled. 的现译“贴纸已取消分类。”调整为“已移至未分类。”，与虚拟分类统一；该调整也须审批。
+
+接入验收：两套 strings 的 key 与 format 占位符保持一致；动态 Button/Label/无障碍文案走 MomentL10n，不能仅依赖系统 Locale；英文 UI 回归保持原断言，中文模式覆盖全局 +、分类标签、排序、全选/取消全选、首格 + 无障碍文案及批量成功反馈。不得未经确认切换默认语言。当前等待审阅，不影响本轮英文源码 CI。真实多图 Vision 仍需设备验收。
+
+### 当前 CI 证据
+`9599421` 全量 [47958624878](https://github.com/EvieHe/moments/actions/runs/47958624878) 已触发；本次查询 Linux fast 成功，native simulator 与 unsigned device SDK 在运行，尚无 unit/UI 结果。仅文档更新，未改变该轮测试的源码、资源或门禁。仍保持 P。
