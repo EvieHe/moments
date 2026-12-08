@@ -20,6 +20,7 @@
 | Add a photo | 添加照片 | 待审核 |
 | Photo library | 相册 | 待审核 |
 | Take photo | 拍照 | 待审核 |
+| Switch camera | 切换摄像头 | 待审核 |
 | Keep writing | 继续记录 | 待审核 |
 | Opening photos… | 正在打开照片… | 待审核 |
 | Rename notebook | 重命名手帐本 | 待审核 |
