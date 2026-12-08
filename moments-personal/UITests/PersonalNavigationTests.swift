@@ -3,6 +3,13 @@ import UIKit
 import XCTest
 
 final class PersonalNavigationTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        // The failed case is already red. Do not cascade into unrelated
+        // taps/timeouts on the wrong screen; the remaining cases still run.
+        continueAfterFailure = false
+    }
+
     private func app(run: String, backup: Data? = nil, language: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["MOMENTS_UI_RUN"] = run
