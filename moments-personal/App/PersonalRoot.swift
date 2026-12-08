@@ -4662,13 +4662,6 @@ struct PersonalRoot: View {
         return StickerPreviewModal(
             image: store.image(sticker.id),
             original: sticker.sourcePhoto.flatMap { store.image($0) },
-            loadStickerBytes: { store.bytes(sticker.id) },
-            loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
-            receivedAppearance:current.receivedAppearance,
-            sendWork: { appearance in
-                detail=nil;closeLibraryMenu()
-                workSend=WorkSendRequest(stickerIDs:[sticker.id],appearances:[sticker.id:appearance])
-            },
             name: current.name,
             created: sticker.created,
             initialFraming: current.sourceFraming ?? .initial,

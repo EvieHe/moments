@@ -379,7 +379,9 @@ struct JournalDecorationShape: Shape {
             for n in 0..<10 {
                 let a = -Double.pi/2+Double(n)*Double.pi/5
                 let radius = n.isMultiple(of:2) ? 1.0 : 0.43
-                let pt = CGPoint(x:box.midX+cos(a)*box.width*radius/2,y:box.midY+sin(a)*box.height*radius/2)
+                let dx = cos(a) * box.width * radius / 2
+                let dy = sin(a) * box.height * radius / 2
+                let pt = CGPoint(x: box.midX + dx, y: box.midY + dy)
                 if n == 0 { path.move(to:pt) } else { path.addLine(to:pt) }
             }
             path.closeSubpath()
