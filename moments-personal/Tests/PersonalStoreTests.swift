@@ -1493,6 +1493,30 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNotNil(restored.bytes(first.sticker))
     }
 
+    func testArtDraftPreservesSelectionAndNewLayoutGeometry() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let second=try store.place(png(.blue),original:nil,day:day,at:.center).layer
+        let before=store.displayPage(day)
+        let request=CanvasStickerArtRequest(day:day,source:before,initial:[first.id,second.id],allowed:[first.id],initialRecipe:nil)
+        XCTAssertEqual(request.eligible.map(\.id),[first.id])
+        XCTAssertNil(request.initialRecipe)
+        let draft=CanvasStickerArtDraft(selected:[first.id],recipe:.init(style:.gouache,tone:.forest),
+            variants:[first.id:second.sticker],images:[:])
+        var changed=before
+        let index=try XCTUnwrap(changed.items.firstIndex(where:{$0.id==first.id}))
+        changed.items[index].at=LayerPoint(x:0.3,y:0.8)
+        changed.items[index].scale=0.75
+        let result=draft.preview(on:changed)
+        var expected=changed
+        expected.items[index].sticker=second.sticker
+        XCTAssertEqual(result,expected)
+        XCTAssertEqual(store.displayPage(day),before)
+        XCTAssertEqual(draft.recipe?.tone,.forest)
+    }
+
     func testLayoutAndArtApplyTogetherPreservesUndo() throws {
         let root=directory(),temp=directory()
         defer {for folder in [root,temp] {try? FileManager.default.removeItem(at:folder)}}

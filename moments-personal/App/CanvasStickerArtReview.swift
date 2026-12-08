@@ -6,6 +6,59 @@ struct CanvasStickerArtRequest:Identifiable {
     let day:String
     let source:PersonalPage
     let initial:Set<UUID>
+    let allowed:Set<UUID>?
+    let initialRecipe:StickerArtRecipe?
+    init(day:String,source:PersonalPage,initial:Set<UUID>,allowed:Set<UUID>?=nil,
+         initialRecipe:StickerArtRecipe? = .init()) {
+        self.day=day;self.source=source;self.initial=initial
+        self.allowed=allowed;self.initialRecipe=initialRecipe
+    }
+    var eligible:[PersonalLayer] {
+        source.items.filter { $0.isSticker && $0.locked != true && (allowed?.contains($0.id) ?? true) }
+    }
+}
+
+/// Transient preview settings. Reapply only artwork to matching instances, never
+/// their positions, scale, z-order, or other properties on a new layout.
+struct CanvasStickerArtDraft {
+    let selected:Set<UUID>
+    let recipe:StickerArtRecipe?
+    let variants:[UUID:String]
+    let images:[String:UIImage]
+    func preview(on page:PersonalPage)->PersonalPage {
+        var result=page
+        for i in result.items.indices {
+            let item=result.items[i]
+            if selected.contains(item.id),item.isSticker,item.locked != true,let key=variants[item.id] {
+                result.items[i].sticker=key
+            }
+        }
+        return result
+    }
+}
+
+@MainActor
+func commitCanvasStickerArt(store:PersonalStore,source:PersonalPage,selected:Set<UUID>,
+                            recipe:StickerArtRecipe?,apply:([String:URL])throws->Void,
+                            progress:(Int)->Void) async throws {
+    let targets=source.items.filter { selected.contains($0.id) && $0.isSticker && $0.locked != true }
+    guard !selected.isEmpty,targets.count==selected.count else {throw PersonalStorageError.invalid}
+    let origins=Set(targets.map{$0.artOriginal ?? $0.sticker}).sorted()
+    let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+    defer {try? FileManager.default.removeItem(at:folder)}
+    var files:[String:URL]=[:]
+    if let recipe {
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        for key in origins {
+            try Task.checkCancellation()
+            let out=try await store.renderStickerArt(origin:key,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+            try Task.checkCancellation()
+            let url=folder.appendingPathComponent(key)
+            try out.write(to:url,options:.atomic);files[key]=url;progress(files.count)
+        }
+    }
+    try Task.checkCancellation()
+    try apply(files)
 }
 
 /// Uses the real current paper and the same renderer as journal reading.
@@ -17,6 +70,7 @@ struct CanvasStickerArtReview:View {
     let theme:PaperTheme
     let applyTitle:String
     let apply:(Set<UUID>,StickerArtRecipe?,[String:URL]) throws -> Void
+    let configure:((CanvasStickerArtDraft)->Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var selected:Set<UUID>
     @State private var style:StickerArtStyle? = .pastel
@@ -32,11 +86,15 @@ struct CanvasStickerArtReview:View {
     @State private var saveTask:Task<Void,Never>?
     @State private var zoom:CGFloat=1
     init(request:CanvasStickerArtRequest,store:PersonalStore,theme:PaperTheme,applyTitle:String="Apply",
+         configure:((CanvasStickerArtDraft)->Void)?=nil,
          apply:@escaping(Set<UUID>,StickerArtRecipe?,[String:URL])throws->Void) {
         self.request=request;self.store=store;self.theme=theme;self.apply=apply;self.applyTitle=applyTitle
-        _selected=State(initialValue:request.initial)
+        self.configure=configure
+        _selected=State(initialValue:request.initial.intersection(Set(request.eligible.map(\.id))))
+        _style=State(initialValue:request.initialRecipe?.style)
+        _tone=State(initialValue:request.initialRecipe?.tone ?? .quiet)
     }
-    private var eligible:[PersonalLayer] {request.source.items.filter{$0.isSticker && $0.locked != true}}
+    private var eligible:[PersonalLayer] {request.eligible}
     private var all:Set<UUID> {Set(eligible.map(\.id))}
     private var recipe:StickerArtRecipe? { style.map{StickerArtRecipe(style:$0,tone:tone)} }
     private var revision:String {
@@ -46,7 +104,7 @@ struct CanvasStickerArtReview:View {
     var body:some View {
         VStack(spacing:10) {
             HStack {
-                Button(MomentL10n.text("Cancel")) {dismiss()}.disabled(saving)
+                Button(MomentL10n.text("Cancel")) {if saving {saveTask?.cancel()} else {dismiss()}}
                     .accessibilityIdentifier("canvas-art-cancel")
                 Spacer()
                 Text(MomentL10n.text("Art")).font(.headline)
@@ -194,27 +252,19 @@ struct CanvasStickerArtReview:View {
         }
     }
     private func save() {
-        guard canApply else {return}
+        guard canApply,let preview else {return}
         let ids=selected,current=recipe
-        let sources=Set(eligible.filter{ids.contains($0.id)}.map{$0.artOriginal ?? $0.sticker}).sorted()
+        if let configure {
+            let variants=Dictionary(uniqueKeysWithValues:preview.items.filter{ids.contains($0.id)}.map{($0.id,$0.sticker)})
+            configure(CanvasStickerArtDraft(selected:ids,recipe:current,variants:variants,images:images))
+            dismiss();return
+        }
+        let sources=Set(eligible.filter{ids.contains($0.id)}.map{$0.artOriginal ?? $0.sticker})
         saving=true;failure=nil;done=0;total=sources.count
         saveTask=Task {
-            let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
-            defer {try? FileManager.default.removeItem(at:directory)}
             do {
-                try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-                var files:[String:URL]=[:]
-                if let current {
-                    for key in sources {
-                        try Task.checkCancellation()
-                        let out=try await store.renderStickerArt(origin:key,recipe:current,maxEdge:StickerArtRenderer.saveEdge)
-                        try Task.checkCancellation()
-                        let url=directory.appendingPathComponent(key)
-                        try out.write(to:url,options:.atomic);files[key]=url;done+=1
-                    }
-                }
-                try Task.checkCancellation()
-                try apply(ids,current,files)
+                try await commitCanvasStickerArt(store:store,source:request.source,selected:ids,recipe:current,
+                    apply:{try apply(ids,current,$0)},progress:{done=$0})
                 saving=false;dismiss()
             } catch {
                 saving=false

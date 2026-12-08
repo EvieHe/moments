@@ -553,3 +553,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - e333474 / 47988291276：141/141 unit passed; UI-1 duplicate Cancel AX query, UI-3 center placement still failed. Dedicated center controls and synchronous existing-media transaction + specific Art Cancel AX ID, retain assertions, collect diagnostic tree/screenshot on failure. Focus rerun then full; no acceptance claim.
 
 - SA02/03/07 持久高清渲染缓存增量候选：独立可丢弃缓存目录，按源摘要/配方/版本/尺寸隔离，原子写入及校验回退、64 MiB/48 项上限，新增缓存单测；待全量 CI、真实批量性能与视觉验收，状态 P。
+
+- SA02 c5872c4 / 47996467093 全量 CI success，142/142 unit（含持久缓存），四 UI 分片均通过。SA05/07 当前 Auto layout 临时 Art 配方/选区保持及最终原子提交候选；新增 native 单测/UI，尚待验证；vector/Atlas 未合入、真实素材及真机性能仍开放。

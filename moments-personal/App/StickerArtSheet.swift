@@ -54,7 +54,7 @@ struct StickerArtSheet: View {
             .foregroundStyle(ink).background(paper)
             .navigationTitle(MomentL10n.text("Art"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.cancellationAction) { Button(MomentL10n.text("Cancel")) { dismiss() }.disabled(saving) } }
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button(MomentL10n.text("Cancel")) { if saving {saveTask?.cancel()} else {dismiss()} } } }
         }.interactiveDismissDisabled(saving)
             .task(id:"\(recipe.style.rawValue)-\(recipe.tone.rawValue)-\(attempt)") { await refresh() }
             .onDisappear { saveTask?.cancel() }
@@ -97,8 +97,8 @@ struct StickerArtSheet: View {
                 try await save(bytes,current)
                 saving=false;dismiss()
             } catch {
-                guard !Task.isCancelled else {return}
-                saving=false;failure=MomentL10n.text("Unable to save art sticker. Try again.")
+                saving=false
+                if !Task.isCancelled {failure=MomentL10n.text("Unable to save art sticker. Try again.")}
             }
         }
     }

@@ -565,6 +565,38 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        tapEditorTool(app,"Auto layout")
+        let open=app.buttons["layout-art-open"],apply=app.buttons["canvas-art-apply"]
+        XCTAssertTrue(open.waitForExistence(timeout:8));open.tap()
+        XCTAssertTrue(apply.waitForExistence(timeout:8))
+        let style=app.buttons["canvas-art-Retro Gouache"]
+        style.tap()
+        let enabled=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+        XCTAssertEqual(XCTWaiter.wait(for:[enabled],timeout:25),.completed)
+        let count=app.staticTexts["canvas-art-count"].label
+        apply.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:8))
+        app.buttons["layout-template-Photo story"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout:8));open.tap()
+        XCTAssertTrue(style.waitForExistence(timeout:8))
+        XCTAssertTrue(style.isSelected)
+        XCTAssertEqual(app.staticTexts["canvas-art-count"].label,count)
+        app.buttons["canvas-art-cancel"].tap()
+        let finish=app.buttons["apply-auto-layout"]
+        XCTAssertTrue(finish.waitForExistence(timeout:8));finish.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    @MainActor
     func testNotebookFirstCoverIsCentered() throws {
         let app = app(run: UUID().uuidString, backup: try photoBackup())
         openLibrary(app, section: "Journals")
