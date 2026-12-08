@@ -15,6 +15,7 @@ FLAGS=()
 while IFS= read -r test_id; do FLAGS+=("-only-testing:$test_id"); done < "$RUNNER_TEMP/focused-ids.txt"
 [[ ${#FLAGS[@]} -gt 0 ]]
 xcrun simctl bootstatus "$MOMENTS_CI_UDID" -b
+bash scripts/ci-seed-capture-photo.sh "$RUNNER_TEMP/focused-ids.txt"
 TEST_STATUS=0
 xcodebuild test-without-building -xctestrun "${RUNS[0]}" \
   -destination "platform=iOS Simulator,id=$MOMENTS_CI_UDID" \

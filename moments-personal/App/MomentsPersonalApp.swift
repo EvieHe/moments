@@ -71,7 +71,7 @@ struct PersonalCamera: UIViewControllerRepresentable {
     private func makeCaptureControls(_ picker: UIImagePickerController, coordinator:Coordinator)->UIView {
         // UIKit still owns capture, exposure, focus, orientation and image
         // delivery. Only the minimal four controls are supplied by Moments.
-        let overlay=UIView(frame:picker.view.bounds)
+        let overlay=CaptureControls(frame:picker.view.bounds)
         overlay.backgroundColor = .clear
         overlay.autoresizingMask=[.flexibleWidth,.flexibleHeight]
         func control(_ symbol:String,_ label:String,_ id:String,action:@escaping ()->Void)->UIButton {
@@ -123,6 +123,14 @@ struct PersonalCamera: UIViewControllerRepresentable {
             flip.centerYAnchor.constraint(equalTo:shutter.centerYAnchor)
         ])
         return overlay
+    }
+
+    // Transparent preview space must not swallow native focus/exposure taps.
+    private final class CaptureControls:UIView {
+        override func hitTest(_ point:CGPoint,with event:UIEvent?)->UIView? {
+            let hit=super.hitTest(point,with:event)
+            return hit === self ? nil : hit
+        }
     }
 
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {

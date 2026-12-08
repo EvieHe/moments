@@ -37,7 +37,7 @@ GROUPS = {
         {"testSourcePreviewHasUnifiedDockAndReturnsToSameJournal", "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto",
          "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement", "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection",
          "testCustomNotebookCreatePageBrowseAndReopen", "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen",
-         "testGlobalCaptureDirectPhotoPickerCancelDoesNotCreateJournal"}),
+         "testGlobalCaptureDirectPhotoPickerCancelDoesNotCreateJournal","testGlobalCapturePickerSelectionUsesExistingTodayJournal"}),
     "editor": (
         {"EditorV3CropArtwork.swift", "EditorV3Geometry.swift", "EditorV3Inspector.swift", "JournalPhotoMask.swift",
          "JournalTextMetrics.swift", "PaperAlignment.swift", "PaperBoardGeometry.swift", "PaperObjectEditor.swift", "StickerContourCache.swift"},

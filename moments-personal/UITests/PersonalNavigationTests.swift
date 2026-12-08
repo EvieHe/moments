@@ -68,6 +68,44 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(reopened.staticTexts["No pages yet"].waitForExistence(timeout:5))
     }
 
+    /// The CI harness seeds a real image into the isolated simulator Photos
+    /// library. No app-side route or picker result is injected.
+    @MainActor
+    func testGlobalCapturePickerSelectionUsesExistingTodayJournal() throws {
+        let fixture=try mixedJournalBackup()
+        let run=UUID().uuidString
+        let app=app(run:run,backup:fixture.data)
+        let plus=app.buttons["write-today"]
+        XCTAssertTrue(plus.waitForExistence(timeout:5))
+        plus.tap()
+        let gallery=app.buttons["global-camera-gallery"]
+        if gallery.waitForExistence(timeout:2) { gallery.tap() }
+        let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout:10))
+        let photo=app.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label == %@","Photo,","Image,","Photo")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:10),"Seeded Photos item missing: "+app.debugDescription)
+        XCTAssertTrue(photo.isHittable)
+        photo.tap()
+        let add=app.buttons.matching(NSPredicate(format:"label == %@ OR label BEGINSWITH %@ OR label == %@","Add","Add (","Done")).firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout:8),"Confirm actual picker selection: "+app.debugDescription)
+        add.tap()
+        XCTAssertTrue(app.buttons["photo-back"].waitForExistence(timeout:12),"Single selected photo must open the shared source preview")
+        XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["photo-add-all"].exists)
+        app.buttons["photo-keep"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10))
+        let photos=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo"))
+        let stickers=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker"))
+        XCTAssertEqual(photos.count,2,"Today's existing photo and newly selected photo must coexist")
+        XCTAssertEqual(stickers.count,2,"Existing stickers must survive the global capture entry")
+        app.terminate()
+        let restored=self.app(run:run)
+        restored.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout:10))
+        XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,2)
+        XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,2)
+    }
+
     @MainActor
     func testStickerTabShowsDefaultAndEmptyCategoryImport() throws {
         let id=UUID()
