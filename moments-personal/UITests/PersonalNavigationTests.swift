@@ -1562,7 +1562,8 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     func testCanvasArtNormalEditorPreviewApplyUndoAndOriginal() throws {
         continueAfterFailure=false
-        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        let run=UUID().uuidString
+        var app=self.app(run:run,backup:try stickerBackup())
         tapWriteToday(app)
         let choose=app.buttons["Choose from stickers"]
         XCTAssertTrue(choose.waitForExistence(timeout:8))
@@ -1593,6 +1594,19 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
         app.buttons["Redo edit"].tap()
+        // P0: a persisted Art placement must survive repeated editor entry and cold restart.
+        for cycle in 0..<3 {
+            XCTAssertTrue(app.buttons["journal-back"].waitForExistence(timeout:5))
+            app.buttons["journal-back"].tap()
+            tapWriteToday(app)
+            XCTAssertEqual(app.state,.runningForeground,"Art journal entry cycle \(cycle)")
+            XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)
+        }
+        app.terminate()
+        app=self.app(run:run)
+        tapWriteToday(app)
+        XCTAssertEqual(app.state,.runningForeground,"Persisted Art journal must open after cold restart")
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)
         // Re-select via stable placement accessibility label, not a coordinate.
         let placed=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).firstMatch
         XCTAssertTrue(placed.waitForExistence(timeout:5));placed.tap()
