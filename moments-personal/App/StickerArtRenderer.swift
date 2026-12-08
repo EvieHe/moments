@@ -175,8 +175,8 @@ enum StickerArtRenderer {
         guard !data.isEmpty,data.count<=40_000_000,
               let source=CGImageSourceCreateWithData(data as CFData,nil),
               CGImageSourceGetCount(source)==1,
-              CGImageSourceGetStatus(source)==.statusComplete,
-              let type=CGImageSourceGetType(source),type as String==UTType.png.identifier,
+              CGImageSourceGetStatus(source) == .statusComplete,
+              let type=CGImageSourceGetType(source),(type as String) == UTType.png.identifier,
               let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
               let w=(props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
               let h=(props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue else {return false}
