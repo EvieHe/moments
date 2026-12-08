@@ -608,7 +608,10 @@ final class PersonalNavigationTests: XCTestCase {
             $0.isEnabled && $0.isHittable && $0.frame.midX>app.frame.width*0.30 && $0.frame.midX<app.frame.width*0.55
         }) else {XCTFail("No visible central date for physical month gesture");return}
         let start=date.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
-        start.press(forDuration:0.04,thenDragTo:start.withOffset(CGVector(dx:100,dy:0)))
+        // A full intentional swipe in this context test, not a threshold probe.
+        // The dedicated date-gesture test independently checks 100pt and 30pt drags.
+        let end=app.coordinate(withNormalizedOffset:CGVector(dx:0.90,dy:(date.frame.midY-app.frame.minY)/app.frame.height))
+        start.press(forDuration:0.05,thenDragTo:end)
         let changed=NSPredicate {_,_ in (month.value as? String) != initialMonth}
         let outcome=XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:changed,object:month)],timeout:5)
         if outcome != .completed {captureScreenshot(app,name:"Calendar-month-context-failure");print(app.debugDescription)}

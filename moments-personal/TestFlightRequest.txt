@@ -1,0 +1,1 @@
+Internal beta request 1 — initial camera/motion candidate; full native regression remains independent.
