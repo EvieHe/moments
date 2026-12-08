@@ -25,17 +25,29 @@ enum JournalStickerAlpha {
         let image=try uprightImage(url)
         let w=image.width,h=image.height
         guard w>0,h>0,w<=8192,h<=8192,w*h<=32_000_000 else { throw PersonalStorageError.invalid }
-        var alpha=[UInt8](repeating:0,count:w*h)
-        let drew=alpha.withUnsafeMutableBytes { bytes -> Bool in
+        // The iOS CGContext initializer requires a nonoptional color space.
+        // Explicit RGBA byte order also makes alpha extraction independent of
+        // the source format (indexed PNG, gray, RGB or premultiplied RGBA).
+        // One sticker at a time; reuse the RGBA allocation in place for alpha.
+        var pixels=[UInt8](repeating:0,count:w*h*4)
+        let drew=pixels.withUnsafeMutableBytes { bytes -> Bool in
+            let flags=CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
             guard let context=CGContext(data:bytes.baseAddress,width:w,height:h,bitsPerComponent:8,
-                    bytesPerRow:w,space:nil,bitmapInfo:CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
+                    bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:flags) else { return false }
             context.setBlendMode(.copy)
             context.interpolationQuality = .none
             context.draw(image,in:CGRect(x:0,y:0,width:w,height:h))
+            context.flush()
             return true
         }
         guard drew else { throw PersonalStorageError.invalid }
-        return try alpha.withUnsafeBufferPointer { try KitAlphaBounds.analyze($0,width:w,height:h) }
+        return try pixels.withUnsafeMutableBufferPointer { bytes in
+            guard let base=bytes.baseAddress else { throw PersonalStorageError.invalid }
+            // The write index is always earlier than the next read index.
+            for index in 0..<(w*h) { base[index]=base[index*4+3] }
+            let alpha=UnsafeBufferPointer(start:base,count:w*h)
+            return try KitAlphaBounds.analyze(alpha,width:w,height:h)
+        }
     }
 
     /// Display uses a derived crop of the current preview tier, never mutates
