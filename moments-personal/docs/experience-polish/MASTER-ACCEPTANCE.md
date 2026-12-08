@@ -640,3 +640,5 @@ Repair-first [47981492199](https://github.com/EvieHe/moments/actions/runs/479814
 - SA05/07 ce22ba5 / 48000198437 full CI success (双 SDK、unit、四 UI 分片及 verified gate)。PR #6 已合入 bea2c61；在艺术分支合并双方变更，不覆盖主线，合并后的 CI/视觉仍待验证。
 
 - SA05/07 主线 bea2c61 与艺术 ce22ba5 双亲集成候选：矢量模板、Object Atlas 复用 Art 临时配方、稳定实例 ID 与追加范围，最终模板/绘画一次原子保存、撤销及备份；新增 native 与 UI 回归，待合并后全量 CI，真实素材及设备性能仍开放。
+
+- SA05/07 ac224b6 / 48014421375 dual SDK/Linux and UI-2 passed; UI-1 14/16, two failures (creation menu contract and AX timeout). Repair-first candidate uses real create menu and sheet-dismiss postcondition, retains assertions, adds render progress. SA06 native CC0 full-photo nine-recipe/actual source-resolution attachments and warm repeat timing test added; actual results and further visual/device evaluation pending.

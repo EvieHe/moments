@@ -126,6 +126,8 @@ struct JournalLayoutReview: View {
     @State private var artRequest: CanvasStickerArtRequest?
     @State private var artDraft:CanvasStickerArtDraft?
     @State private var saving=false
+    @State private var renderedCount=0
+    @State private var renderTotal=0
     @State private var saveTask:Task<Void,Never>?
 
     var body: some View {
@@ -138,11 +140,12 @@ struct JournalLayoutReview: View {
                 Button("Apply") {
                     guard let proposed else { return }
                     if let artDraft {
-                        saving=true;error=nil
+                        saving=true;error=nil;renderedCount=0
+                        renderTotal=artDraft.recipe == nil ? 0 : Set(proposed.items.filter{artDraft.selected.contains($0.id)}.map{$0.artOriginal ?? $0.sticker}).count
                         saveTask=Task {
                             do {
                                 try await commitCanvasStickerArt(store:store,source:proposed,selected:artDraft.selected,recipe:artDraft.recipe,
-                                    apply:{try applyArt(proposed,artDraft.selected,artDraft.recipe,$0)},progress:{_ in})
+                                    apply:{try applyArt(proposed,artDraft.selected,artDraft.recipe,$0)},progress:{renderedCount=$0})
                                 saving=false;dismiss()
                             } catch {
                                 saving=false
@@ -194,7 +197,12 @@ struct JournalLayoutReview: View {
             } else {
                 Spacer()
             }
-            if saving {ProgressView().accessibilityIdentifier("layout-art-saving")}
+            if saving {
+                HStack {
+                    ProgressView()
+                    Text("\(renderedCount) / \(renderTotal)").monospacedDigit()
+                }.font(.caption).accessibilityIdentifier("layout-art-saving")
+            }
             if let error { Text(error).font(.caption).foregroundStyle(.secondary).padding(.horizontal) }
             if request.source.items.contains(where: { $0.locked == true }) {
                 Text("Locked objects stay in place.").font(.caption).foregroundStyle(.secondary)

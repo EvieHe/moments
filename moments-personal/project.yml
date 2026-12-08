@@ -63,7 +63,11 @@ targets:
   MomentsPersonalTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources:
+      - path: Tests
+        excludes: [ArtPhotoFixtures]
+      - path: Tests/ArtPhotoFixtures
+        buildPhase: resources
     dependencies:
       - target: MomentsPersonal
     settings:

@@ -977,7 +977,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["canvas-art-count"].label,count)
         app.buttons["canvas-art-cancel"].tap()
         let finish=app.buttons["apply-auto-layout"]
-        XCTAssertTrue(finish.waitForExistence(timeout:8));finish.tap()
+        XCTAssertTrue(finish.waitForExistence(timeout:8))
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            !app.buttons["canvas-art-cancel"].exists && finish.isEnabled && finish.isHittable
+        },object:finish)],timeout:15),.completed)
+        finish.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:30))
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
@@ -1407,9 +1411,10 @@ final class PersonalNavigationTests: XCTestCase {
     func testCanvasArtNormalEditorPreviewApplyUndoAndOriginal() throws {
         continueAfterFailure=false
         let app=app(run:UUID().uuidString,backup:try stickerBackup())
-        XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout:5))
-        app.buttons["write-today"].tap()
-        app.buttons["Choose from stickers"].tap()
+        tapWriteToday(app)
+        let choose=app.buttons["Choose from stickers"]
+        XCTAssertTrue(choose.waitForExistence(timeout:8))
+        choose.tap()
         let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout:5))
         sticker.tap()
@@ -1451,9 +1456,10 @@ final class PersonalNavigationTests: XCTestCase {
     func testPaperMultiSelectUsesCurrentCanvasAndArtScope() throws {
         continueAfterFailure=false
         let app=app(run:UUID().uuidString,backup:try stickerBackup())
-        XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout:5))
-        app.buttons["write-today"].tap()
-        app.buttons["Choose from stickers"].tap()
+        tapWriteToday(app)
+        let choose=app.buttons["Choose from stickers"]
+        XCTAssertTrue(choose.waitForExistence(timeout:8))
+        choose.tap()
         app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
         let multi=app.buttons["paper-multi-open"]
