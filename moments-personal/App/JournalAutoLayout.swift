@@ -118,10 +118,13 @@ struct JournalLayoutReview: View {
     @ObservedObject var store: PersonalStore
     let theme: PaperTheme
     let apply: (PersonalPage) throws -> Void
+    let applyArt: (PersonalPage,Set<UUID>,StickerArtRecipe?,[String:URL]) throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var template: JournalLayoutTemplate = .everyday
     @State private var proposed: PersonalPage?
     @State private var error: String?
+    @State private var artRequest: CanvasStickerArtRequest?
+    @State private var artApplied=false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -152,6 +155,14 @@ struct JournalLayoutReview: View {
                 }
             }.padding(.horizontal, 20)
             if let proposed {
+                if proposed.items.contains(where:{$0.isSticker && $0.locked != true}) {
+                    Button {
+                        let ids=Set(proposed.items.filter{$0.isSticker && $0.locked != true}.map(\.id))
+                        artRequest=CanvasStickerArtRequest(day:request.day,source:proposed,initial:ids)
+                    } label: {
+                        Label(MomentL10n.text("Art"),systemImage:"paintbrush.pointed").frame(minHeight:44)
+                    }.buttonStyle(.plain).accessibilityIdentifier("layout-art-open")
+                }
                 ScrollView {
                     let extent = PaperBoardGeometry.extent(proposed.items)
                     let board = PaperBoardGeometry(extent: extent, unit: 290 / max(1, extent.width))
@@ -172,6 +183,12 @@ struct JournalLayoutReview: View {
         .foregroundStyle(theme.ink)
         .padding(.vertical, 12)
         .background(Color(red: 0.997, green: 0.991, blue: 0.979).ignoresSafeArea())
+        .sheet(item:$artRequest,onDismiss:{if artApplied {dismiss()}}) { art in
+            CanvasStickerArtReview(request:art,store:store,theme:theme,applyTitle:"Apply layout and art") { ids,recipe,files in
+                try applyArt(art.source,ids,recipe,files)
+                artApplied=true
+            }
+        }
         .task(id: template) {
             do {
                 proposed = try JournalAutoLayout.preview(request.source, template: template)

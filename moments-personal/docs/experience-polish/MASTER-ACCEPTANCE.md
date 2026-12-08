@@ -545,3 +545,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - SA07/04 快速编辑器验收候选：Art 全选/实例多选、实际画板预览、Original、原子提交和媒体引用保留；修复文案 catalog gate。模板及完整通用多选未完成，源码 P，原生/视觉未验。详见专项。
 
 - 5b1b959: 47981926066 Linux/native/device compile success; UI-3 10/11, existing center placement regression failed; semantic center candidate + native Art UI coverage added. No release or final acceptance. See STICKER-ART.md.
+
+- SA02/03/05：收藏批量 Art、可选持久派生关联、有限内存缓存及已有收藏变体复用、当前 Auto layout 预览的画板 Art 原子应用候选；新模板并行分支仍待接入；单测与全量 CI 待验证。

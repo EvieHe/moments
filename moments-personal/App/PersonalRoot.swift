@@ -59,6 +59,7 @@ struct PersonalRoot: View {
     @State private var editorSession = EditorV3Session()
     @State private var copiedStickerStyle: PersonalLayer?
     @State private var canvasArtRequest: CanvasStickerArtRequest?
+    @State private var libraryArtRequest: LibraryStickerArtRequest?
     @GestureState private var cropGestureActive = false
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
@@ -694,17 +695,22 @@ struct PersonalRoot: View {
         .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
         .sheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
         .sheet(item:$batchStickerShare) { request in BatchStickerShareSheet(store:store,request:request) }
+        .sheet(item:$libraryArtRequest) { request in
+            LibraryStickerArtSheet(request:request,store:store,theme:theme) {
+                selectingLibrary=false;librarySelection.removeAll()
+                show(MomentL10n.text("Saved to stickers."))
+            }
+        }
         .sheet(isPresented:$workReceive,onDismiss:{presentPendingWork()}) { WorkReceiveSheet(store:store) }
         .sheet(item:$workOpen,onDismiss:{presentPendingWork()}) { request in WorkReceiveSheet(store:store,initialURL:request.url) }
         .sheet(item: $layoutReview) { request in
-            JournalLayoutReview(request: request, store: store, theme: theme) { proposed in
-                try store.applyAutoLayout(proposed, source: request.source, day: request.day)
-                selection = nil
-                boardReserve = nil
-                paperZoom = 1
-                boardFitting = true
-                fitRequest = UUID()
-            }
+            JournalLayoutReview(request:request,store:store,theme:theme,apply:{ proposed in
+                try store.applyAutoLayout(proposed,source:request.source,day:request.day)
+                selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
+            },applyArt:{ proposed,selected,recipe,files in
+                try store.applyCanvasArt(source:request.source,day:request.day,selected:selected,recipe:recipe,rendered:files,layout:proposed)
+                selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
+            })
         }
         .sheet(item:$canvasArtRequest) { request in
             CanvasStickerArtReview(request:request,store:store,theme:theme) { selected,recipe,files in
@@ -2234,6 +2240,13 @@ struct PersonalRoot: View {
                         }
                         .accessibilityLabel("Move selected")
                         .disabled(librarySelection.isEmpty)
+                        Button {
+                            let records=items.filter{librarySelection.contains($0.id)}
+                            if !records.isEmpty {libraryArtRequest=LibraryStickerArtRequest(records:records)}
+                        } label: {
+                            MomentIcon("paintbrush.pointed",size:21).frame(width:44,height:44)
+                        }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Art"))
+                            .accessibilityIdentifier("library-art-selected").disabled(librarySelection.isEmpty)
                         Menu {
                             Button("Share images") {
                                 batchStickerShare=BatchStickerShareRequest(keys:librarySelection.sorted())
@@ -4458,12 +4471,15 @@ struct PersonalRoot: View {
             original: sticker.sourcePhoto.flatMap { store.image($0) },
             loadStickerBytes: { store.bytes(sticker.id) },
             loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
-            saveArt: { data, _ in
-                guard let sourceRecord=store.notebook.stickers[sticker.id],
-                      let bitmap=UIImage(data:data)?.cgImage else { throw PersonalStorageError.invalid }
-                let original=sourceRecord.sourcePhoto.flatMap { store.bytes($0) }
-                _ = try await store.collectSticker(bitmap:bitmap,original:original,key:nil,
-                    day:sourceRecord.day,collection:sourceRecord.collectionID)
+            loadArtBytes: {store.bytes(current.artOrigin?.original ?? current.id)},
+            saveArt: { data, recipe in
+                guard let sourceRecord=store.notebook.stickers[sticker.id],sourceRecord==current else {throw PersonalStorageError.invalid}
+                let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer {try? FileManager.default.removeItem(at:url)}
+                try data.write(to:url,options:.atomic)
+                try Task.checkCancellation()
+                _=try store.collectArtVariants([sourceRecord],recipe:recipe,
+                    rendered:[sourceRecord.artOrigin?.original ?? sourceRecord.id:url])
             },
             receivedAppearance:current.receivedAppearance,
             sendWork: { appearance in

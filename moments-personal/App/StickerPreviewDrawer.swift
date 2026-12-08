@@ -16,6 +16,7 @@ struct StickerPreviewModal<Options: View>: View {
     let original: UIImage?
     let loadStickerBytes: () -> Data?
     let loadOriginalBytes: () -> Data?
+    let loadArtBytes: () -> Data?
     let saveArt: (Data, StickerArtRecipe) async throws -> Void
     let receivedAppearance: WorkStickerAppearance?
     let sendWork: (WorkStickerAppearance) -> Void
@@ -169,7 +170,7 @@ struct StickerPreviewModal<Options: View>: View {
             }
         }
         .sheet(isPresented:$artOpen) {
-            StickerArtSheet(source:loadStickerBytes(),ink:ink,paper:paper,save:saveArt)
+            StickerArtSheet(source:loadArtBytes(),ink:ink,paper:paper,save:saveArt)
         }
         .sheet(isPresented: $originalOpen) {
             if let original {

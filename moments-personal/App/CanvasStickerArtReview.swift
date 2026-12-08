@@ -15,6 +15,7 @@ struct CanvasStickerArtReview:View {
     let request:CanvasStickerArtRequest
     @ObservedObject var store:PersonalStore
     let theme:PaperTheme
+    let applyTitle:String
     let apply:(Set<UUID>,StickerArtRecipe?,[String:URL]) throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selected:Set<UUID>
@@ -30,9 +31,9 @@ struct CanvasStickerArtReview:View {
     @State private var attempt=0
     @State private var saveTask:Task<Void,Never>?
     @State private var zoom:CGFloat=1
-    init(request:CanvasStickerArtRequest,store:PersonalStore,theme:PaperTheme,
+    init(request:CanvasStickerArtRequest,store:PersonalStore,theme:PaperTheme,applyTitle:String="Apply",
          apply:@escaping(Set<UUID>,StickerArtRecipe?,[String:URL])throws->Void) {
-        self.request=request;self.store=store;self.theme=theme;self.apply=apply
+        self.request=request;self.store=store;self.theme=theme;self.apply=apply;self.applyTitle=applyTitle
         _selected=State(initialValue:request.initial)
     }
     private var eligible:[PersonalLayer] {request.source.items.filter{$0.isSticker && $0.locked != true}}
@@ -49,7 +50,7 @@ struct CanvasStickerArtReview:View {
                 Spacer()
                 Text(MomentL10n.text("Art")).font(.headline)
                 Spacer()
-                Button(MomentL10n.text("Apply")) {save()}.disabled(!canApply)
+                Button(MomentL10n.text(applyTitle)) {save()}.disabled(!canApply)
                     .accessibilityIdentifier("canvas-art-apply")
             }.frame(minHeight:44).padding(.horizontal,20)
             HStack {
@@ -168,9 +169,9 @@ struct CanvasStickerArtReview:View {
             var variants:[String:String]=[:],bitmaps:[String:UIImage]=[:]
             for key in sources {
                 try Task.checkCancellation()
-                guard let data=store.bytes(key) else {throw PersonalStorageError.invalid}
+                guard store.bytes(key) != nil else {throw PersonalStorageError.invalid}
                 if let current {
-                    let out=try await StickerArtRenderer.render(data,recipe:current,maxEdge:StickerArtRenderer.previewEdge)
+                    let out=try await store.renderStickerArt(origin:key,recipe:current,maxEdge:StickerArtRenderer.previewEdge)
                     try Task.checkCancellation()
                     guard token==revision,let image=UIImage(data:out) else {throw PersonalStorageError.invalid}
                     let digest=PersonalStore.digest(out)
@@ -205,8 +206,7 @@ struct CanvasStickerArtReview:View {
                 if let current {
                     for key in sources {
                         try Task.checkCancellation()
-                        guard let data=store.bytes(key) else {throw PersonalStorageError.invalid}
-                        let out=try await StickerArtRenderer.render(data,recipe:current,maxEdge:StickerArtRenderer.saveEdge)
+                        let out=try await store.renderStickerArt(origin:key,recipe:current,maxEdge:StickerArtRenderer.saveEdge)
                         try Task.checkCancellation()
                         let url=directory.appendingPathComponent(key)
                         try out.write(to:url,options:.atomic);files[key]=url;done+=1

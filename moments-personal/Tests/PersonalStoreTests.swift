@@ -1453,4 +1453,62 @@ final class PersonalStoreTests: XCTestCase {
         try store.applyCanvasArt(source:after,day:day,selected:[first.id,second.id],recipe:nil,rendered:[:])
         XCTAssertEqual(store.displayPage(day),before)
     }
+
+    func testArtLibraryVariantsAtomicDedupOriginalRetentionAndReuse() async throws {
+        let root=directory(),temp=directory(),destination=directory()
+        defer {for folder in [root,temp,destination] {try? FileManager.default.removeItem(at:folder)}}
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let second=try store.place(png(.blue),original:nil,day:day,at:.center).layer
+        let records=try [first,second].map{try XCTUnwrap(store.notebook.stickers[$0.sticker])}
+        let recipe=StickerArtRecipe()
+        var files:[String:URL]=[:]
+        for record in records {
+            let output=try await store.renderStickerArt(origin:record.id,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+            let url=temp.appendingPathComponent(record.id);try output.write(to:url);files[record.id]=url
+        }
+        let before=store.notebook
+        XCTAssertThrowsError(try store.collectArtVariants(records,recipe:recipe,rendered:[first.sticker:try XCTUnwrap(files[first.sticker])]))
+        XCTAssertEqual(store.notebook,before)
+        let keys=try store.collectArtVariants(records,recipe:recipe,rendered:files)
+        XCTAssertEqual(keys.count,2)
+        XCTAssertEqual(store.notebook.stickers.count,4)
+        XCTAssertEqual(try store.collectArtVariants(records,recipe:recipe,rendered:files),keys)
+        XCTAssertEqual(store.notebook.stickers.count,4)
+        for (key,record) in zip(keys,records) {
+            XCTAssertEqual(store.notebook.stickers[key]?.artOrigin?.original,record.id)
+            let cached=try await store.renderStickerArt(origin:record.id,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+            XCTAssertEqual(cached,store.bytes(key))
+        }
+        let layer=try store.reuse(keys[0],day:day,at:.center).layer
+        XCTAssertEqual(layer.artOriginal,first.sticker)
+        try store.removeSticker(first.sticker)
+        try store.remove(first.id,day:day)
+        _=try store.cleanUnusedMedia()
+        XCTAssertNotNil(store.bytes(first.sticker))
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.notebook,store.notebook)
+        XCTAssertNotNil(restored.bytes(first.sticker))
+    }
+
+    func testLayoutAndArtApplyTogetherPreservesUndo() throws {
+        let root=directory(),temp=directory()
+        defer {for folder in [root,temp] {try? FileManager.default.removeItem(at:folder)}}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let before=store.displayPage(day)
+        let layout=try JournalAutoLayout.preview(before,template:.everyday)
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let url=temp.appendingPathComponent("art")
+        try StickerArtRenderer.renderSync(try XCTUnwrap(store.bytes(first.sticker)),recipe:.init(),maxEdge:480).write(to:url)
+        store.beginHistory()
+        try store.applyCanvasArt(source:before,day:day,selected:[first.id],recipe:.init(),rendered:[first.sticker:url],layout:layout)
+        let after=store.displayPage(day)
+        XCTAssertEqual(after.items.first?.at,layout.items.first?.at)
+        XCTAssertEqual(after.items.first?.artOriginal,first.sticker)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),before)
+    }
 }

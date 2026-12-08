@@ -1,19 +1,26 @@
 import Foundation
+import CryptoKit
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 
-enum StickerArtStyle: String, CaseIterable, Hashable, Sendable {
+enum StickerArtStyle: String, CaseIterable, Hashable, Codable, Sendable {
     case pastel = "Oil Pastel", crayon = "Soft Crayon", gouache = "Retro Gouache"
 }
 
-enum StickerArtTone: String, CaseIterable, Hashable, Sendable {
+enum StickerArtTone: String, CaseIterable, Hashable, Codable, Sendable {
     case warm = "Warm Bread", quiet = "Quiet Diary", forest = "Forest Studio"
 }
 
-struct StickerArtRecipe: Hashable, Sendable {
+struct StickerArtRecipe: Hashable, Codable, Sendable {
     var style: StickerArtStyle = .pastel
     var tone: StickerArtTone = .quiet
+}
+
+struct StickerArtOrigin: Codable, Equatable, Sendable {
+    let original: String
+    let recipe: StickerArtRecipe
+    let version: Int
 }
 
 enum StickerArtError: LocalizedError {
@@ -102,9 +109,24 @@ enum StickerArtRenderer {
         let a=max(Float(bytes[i+3]),1)
         return RGB(r:clamp(Float(bytes[i])/a),g:clamp(Float(bytes[i+1])/a),b:clamp(Float(bytes[i+2])/a))
     }
+    private static let cache:NSCache<NSString,NSData> = {
+        let c=NSCache<NSString,NSData>(); c.totalCostLimit=48*1024*1024;c.countLimit=64;return c
+    }()
     static func render(_ data:Data, recipe:StickerArtRecipe, maxEdge:Int) async throws -> Data {
-        let job=Task.detached(priority:.userInitiated) { try renderSync(data,recipe:recipe,maxEdge:maxEdge) }
-        return try await withTaskCancellationHandler(operation:{ try await job.value },onCancel:{ job.cancel() })
+        try Task.checkCancellation()
+        let job=Task.detached(priority:.userInitiated) { () throws -> Data in
+            try Task.checkCancellation()
+            let digest=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
+            let key="\(version)|\(maxEdge)|\(recipe.style.rawValue)|\(recipe.tone.rawValue)|\(digest)" as NSString
+            if let cached=cache.object(forKey:key) {return cached as Data}
+            let result=try renderSync(data,recipe:recipe,maxEdge:maxEdge)
+            try Task.checkCancellation()
+            cache.setObject(result as NSData,forKey:key,cost:result.count)
+            return result
+        }
+        let output=try await withTaskCancellationHandler(operation:{try await job.value},onCancel:{job.cancel()})
+        try Task.checkCancellation()
+        return output
     }
     static func renderSync(_ data:Data,recipe:StickerArtRecipe,maxEdge:Int)throws->Data {
         guard (1...saveEdge).contains(maxEdge),

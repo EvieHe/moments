@@ -27,3 +27,8 @@ SA01 真正详情入口、9 种风格色调组合、等待/错误/取消、另�
 
 ## 验收候选回归修复
 5b1b959 的 47981926066：Linux、模拟器及 unsigned device build 成功；ui-3 10/11，原有 testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement 在 Place in center 后未出现 Placed sticker（line453），其他分片及 unit 当时仍执行。候选修复显式 center 直接走逻辑坐标提交，绕开 viewport/basis/continuous-drop 转换，选中新摆放实例；物理拖拽及点选仍保持原行为。增加 fresh frame 存在时语义提交单测、正常详情与画板 Art UI 回归（预览、全选、取消全选、应用、撤销、恢复）。根因未由日志证明，修复必须以新 checkpoint 验证；不减旧测试。SA04/07 P，未达到安装/交付验收。
+
+## SA02/03/05 下一轮实现候选
+- 现有收藏库多选操作栏 Art：真实选中素材预览、配方切换、顺序去重渲染、可取消、全部成功后一次保存。同分类/来源/原始 cutout 保留。单贴纸另存改用相同持久事务。StickerArtOrigin（原始 digest/配方/版本）为可选字段，纳入备份、清理及校验；入纸继承原始引用，Work v1 仍仅分享显示结果。重复相同配方不新增相同 digest 或移动既有变体；完整源图不叠加绘画。内存 NSCache 48MiB/64项 + 已收藏完整尺寸变体校验 digest 后跨重启复用；画板专用变体尚无持久配方索引。旧 reader 不支持新派生语义，禁止降级覆盖。
+- 当前已有 Auto layout 的模板预览新增 Art，使用同一画板选择/绘画面板，默认全部可编辑贴纸；取消回排版预览，确认“应用排版与绘画”一次原子写入/撤销，保持当前预览布局；不提前合入并行 vector/object atlas 分支。新模板的生成预览适配、跨模板保留配方、原地通用多选仍待集成。新增 library 原始保留/去重/备份、布局和绘画事务单测待 CI。SA02/03/05/07 P，SA06 视觉性能待真机。
+- 上一轮 5b1b959 原生 138/138 单测通过（含九配方与 CanvasArt），其余全量 UI 分片成功但 ui-3 有已记录的失败。cdc6064 checkpoint 双 SDK/Linux、ui-1 已过，其余待结果；此次新 full 不取消 checkpoint。

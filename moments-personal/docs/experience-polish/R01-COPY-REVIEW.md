@@ -554,3 +554,7 @@
 - Unable to save art sticker. Try again. → 暂时无法保存绘画贴纸，请重试。
 - Deselect all → 取消全选
 - Select all → 全选
+
+## Art 批量与排版新增候选（待审核）
+- Save art stickers → 保存绘画贴纸
+- Apply layout and art → 应用排版与绘画
