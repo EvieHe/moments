@@ -58,6 +58,7 @@ struct PersonalRoot: View {
     @State private var stylePreview: PersonalLayer?
     @State private var editorSession = EditorV3Session()
     @State private var copiedStickerStyle: PersonalLayer?
+    @State private var canvasArtRequest: CanvasStickerArtRequest?
     @GestureState private var cropGestureActive = false
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
@@ -703,6 +704,11 @@ struct PersonalRoot: View {
                 paperZoom = 1
                 boardFitting = true
                 fitRequest = UUID()
+            }
+        }
+        .sheet(item:$canvasArtRequest) { request in
+            CanvasStickerArtReview(request:request,store:store,theme:theme) { selected,recipe,files in
+                try store.applyCanvasArt(source:request.source,day:request.day,selected:selected,recipe:recipe,rendered:files)
             }
         }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
@@ -3380,6 +3386,8 @@ struct PersonalRoot: View {
                                 } else if layer.isSticker {
                                     editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
                                     editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
+                                    editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:layer.id) }
+                                        .accessibilityIdentifier("editor-sticker-art")
                                     editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
                                     editorDuplicateButton(layer, day: day)
                                 } else {
@@ -3397,6 +3405,10 @@ struct PersonalRoot: View {
                                 editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
                                 editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
                                 editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
+                                if page.items.contains(where: { $0.isSticker && $0.locked != true }) {
+                                    editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:nil) }
+                                        .accessibilityIdentifier("editor-canvas-art")
+                                }
                                 editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                                 editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
                                 editorDockButton("sparkles", "Auto layout", "Auto layout") { requestAutoLayout(day) }
@@ -3720,6 +3732,16 @@ struct PersonalRoot: View {
                 }
             }.buttonStyle(.plain)
         }
+    }
+
+    private func openCanvasArt(_ day:String,selected:UUID?) {
+        guard commitEditorProposal(day),finishInline(day) else {return}
+        typing=false
+        editorSession.editorInspector=nil
+        let page=store.displayPage(day)
+        let eligible=page.items.filter{$0.isSticker && $0.locked != true}.map(\.id)
+        guard !eligible.isEmpty else {return}
+        canvasArtRequest=CanvasStickerArtRequest(day:day,source:page,initial: selected.map{Set([$0])} ?? Set(eligible))
     }
 
     private func editorDockButton(_ icon: String, _ title: String, _ label: String, action: @escaping () -> Void) -> some View {

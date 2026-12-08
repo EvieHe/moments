@@ -1414,4 +1414,43 @@ final class PersonalStoreTests: XCTestCase {
         }
     }
 
+
+    func testCanvasArtSelectionUndoRestoreAndBackup() throws {
+        let root=directory(),destination=directory(),temp=directory()
+        defer {for folder in [root,destination,temp] {try? FileManager.default.removeItem(at:folder)}}
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let second=try store.reuse(first.sticker,day:day,at:LayerPoint(x:0.6,y:1.2)).layer
+        var locked=try store.place(png(.blue),original:nil,day:day,at:LayerPoint(x:0.3,y:1.5)).layer
+        locked.locked=true;try store.update(locked,day:day)
+        _=try store.addText("Unchanged",day:day)
+        let before=store.displayPage(day),initial=store.notebook
+        let input=try XCTUnwrap(store.bytes(first.sticker))
+        let output=try StickerArtRenderer.renderSync(input,recipe:.init(),maxEdge:480)
+        let url=temp.appendingPathComponent("art.png");try output.write(to:url)
+        store.beginHistory()
+        XCTAssertThrowsError(try store.applyCanvasArt(source:before,day:day,selected:[locked.id],recipe:.init(),rendered:[locked.sticker:url]))
+        XCTAssertEqual(store.notebook,initial)
+        try store.applyCanvasArt(source:before,day:day,selected:[first.id,second.id],recipe:.init(),rendered:[first.sticker:url])
+        let after=store.displayPage(day)
+        XCTAssertEqual(after.items.map(\.id),before.items.map(\.id))
+        for (old,new) in zip(before.items,after.items) {
+            if [first.id,second.id].contains(old.id) {
+                var expected=old;expected.sticker=PersonalStore.digest(output);expected.artOriginal=old.sticker
+                XCTAssertEqual(new,expected)
+            } else {XCTAssertEqual(old,new)}
+        }
+        XCTAssertEqual(store.notebook.stickers,initial.stickers)
+        XCTAssertEqual(try XCTUnwrap(store.bytes(first.sticker)),input)
+        XCTAssertThrowsError(try store.applyCanvasArt(source:before,day:day,selected:[first.id],recipe:nil,rendered:[:]))
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.displayPage(day),after)
+        XCTAssertEqual(restored.bytes(first.sticker),input)
+        try store.undoEdit();XCTAssertEqual(store.displayPage(day),before)
+        try store.redoEdit();XCTAssertEqual(store.displayPage(day),after)
+        try store.applyCanvasArt(source:after,day:day,selected:[first.id,second.id],recipe:nil,rendered:[:])
+        XCTAssertEqual(store.displayPage(day),before)
+    }
 }

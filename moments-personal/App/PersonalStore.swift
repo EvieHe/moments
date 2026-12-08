@@ -119,6 +119,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var crop: PhotoCrop?
     var photoAspect: Double?
     var stickerAspect: Double?
+    // Original cutout retained even if removed from the sticker library.
+    var artOriginal: String?
     var textWidth: Double?
     var fontSize: Double?
     var typeface: NoteTypeface?
@@ -495,7 +497,7 @@ struct PersonalNotebook: Codable, Equatable {
         if !(books ?? []).isEmpty || !(pageNames ?? [:]).isEmpty || !(receivedWorkIDs ?? []).isEmpty || stickers.values.contains(where: { $0.receivedAppearance != nil }) { return true }
         return (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains { page in
             page.items.contains { item in
-                item.isDecoration || item.fontPostScriptName != nil || item.outlinePattern != nil ||
+                item.artOriginal != nil || item.isDecoration || item.fontPostScriptName != nil || item.outlinePattern != nil ||
                 item.photoFrame == .vintage || item.photoFrame == .film || item.photoFrame == .tape
             }
         }
@@ -1357,6 +1359,56 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// Art is a layer-local appearance change. Source IDs and geometry stay
+    /// intact; original cutouts participate in backup and media retention.
+    func applyCanvasArt(source:PersonalPage,day:String,selected:Set<UUID>,recipe:StickerArtRecipe?,
+                        rendered:[String:URL]) throws {
+        guard openingError==nil,pendingPlacement==nil,!stagingPlacement,
+              displayPage(day)==source,!selected.isEmpty,canOpen(day) else {throw PersonalStorageError.invalid}
+        let targets=source.items.filter { selected.contains($0.id) }
+        guard targets.count==selected.count,targets.allSatisfy({$0.isSticker && $0.locked != true}) else {throw PersonalStorageError.invalid}
+        let origins=Set(targets.map{$0.artOriginal ?? $0.sticker})
+        guard (recipe == nil ? rendered.isEmpty : Set(rendered.keys)==origins) else {throw PersonalStorageError.invalid}
+        var replacements:[String:String]=[:],created:[URL]=[]
+        do {
+            for key in origins.sorted() {
+                guard let original=bytes(key),Self.digest(original)==key else {throw PersonalStorageError.invalid}
+                if recipe != nil {
+                    guard let url=rendered[key] else {throw PersonalStorageError.invalid}
+                    let data=try Data(contentsOf:url,options:.mappedIfSafe)
+                    let digest=Self.digest(data)
+                    let target=mediaDirectory.appendingPathComponent(digest)
+                    let existed=FileManager.default.fileExists(atPath:target.path)
+                    // Stage only decodable, bounded media; never overwrite.
+                    let output=try Self.stageImmutable(data,in:mediaDirectory)
+                    if !existed {created.append(target)}
+                    replacements[key]=output
+                } else { replacements[key]=key }
+            }
+            try write { next in
+                let current=Self.openPage(day,in:next)
+                guard current==source else {throw PersonalStorageError.invalid}
+                var result=current
+                for i in result.items.indices where selected.contains(result.items[i].id) {
+                    let origin=result.items[i].artOriginal ?? result.items[i].sticker
+                    guard let output=replacements[origin] else {throw PersonalStorageError.invalid}
+                    // For legacy layers, freeze the original effective aspect
+                    // before the thumbnail decoder can round the pixel ratio.
+                    if result.items[i].stickerAspect == nil {
+                        result.items[i].stickerAspect=mediaAspect(result.items[i].sticker).map{min(100,max(0.01,$0))}
+                    }
+                    result.items[i].sticker=output
+                    result.items[i].artOriginal=output==origin ? nil:origin
+                }
+                try Self.save(result,day:day,in:&next)
+            }
+        } catch {
+            let retained=Self.referencedKeys(notebook)
+            for file in created where !retained.contains(file.lastPathComponent) {try? FileManager.default.removeItem(at:file)}
+            throw error
+        }
+    }
+
     func update(_ layer: PersonalLayer, day: String) throws {
         try write {
             var page = Self.openPage(day, in: $0)
@@ -1793,6 +1845,7 @@ final class PersonalStore: ObservableObject {
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
             result.formUnion(page.items.filter(\.hasMedia).map(\.sticker))
             result.formUnion(page.items.compactMap(\.sourcePhoto))
+            result.formUnion(page.items.compactMap(\.artOriginal))
         }
         return result
     }
@@ -1841,6 +1894,7 @@ final class PersonalStore: ObservableObject {
                       item.outlineGap.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
                       item.fontPostScriptName.map({ !$0.isEmpty && $0.count <= 256 }) ?? true,
                       item.isDecoration ? (item.decoration?.valid == true && item.sticker.isEmpty && item.sourcePhoto == nil) : item.decoration == nil,
+                      item.artOriginal == nil || (item.isSticker && item.artOriginal != item.sticker),
                       item.crop?.valid ?? true,
                       item.photoAspect.map({ $0.isFinite && $0 > 0 }) ?? true,
                       item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,
@@ -1892,6 +1946,8 @@ final class PersonalStore: ObservableObject {
                 if page.items[index].id == page.representative { representative=id }
                 page.items[index].id=id
                 if !includeSources { page.items[index].sourcePhoto=nil }
+                // Work v1 transfers rendered artwork, not the private undo source.
+                page.items[index].artOriginal=nil
             }
             page.representative=representative
             manifest.pages.append(WorkPageRecord(title:String(pageLabel(key).prefix(100)),page:page))
