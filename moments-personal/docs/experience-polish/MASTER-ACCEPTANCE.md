@@ -577,3 +577,18 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - SL #183 full fb31ba9 / 47860189492 failed (Linux/simulator build/unit green; two UI shards failed, two UI and device build cancelled). Candidate fixes tile-originated reverse-sweep ownership and coalesced touch-up, explicit logical center commit, and ambiguous notebook confirmation accessibility ID. New native unit coverage and exact UI assertions retained; AX timeout needs clean rerun, not waiver. Full gate required; SL acceptance remains P. See specialist ledger.
 
 - Exact source `9599421` / full run [47958624878](https://github.com/EvieHe/moments/actions/runs/47958624878): Linux fast, simulator build (app + test bundles), unsigned iPhoneOS arm64 all succeeded; unit and four UI suites queued at latest inspection. No test result inferred. Local Swift 6 portable excerpt from `StickerSweepSelection.swift`, blob `b85c56f539dc3232067b0c512662373a0fb28fec`, 3951 chars after `/// A UI-only scope` and before `struct StickerSweepFrames:`, FNV32 1292858004 verified: 9,000 assertions passed across 1,000 repeated sequences covering locked start identity through swapped frames, reverse deselection, revisit, cancellation/finish, tap suppression reset, disappeared starting tile. Foundation plus minimal PersonalSticker stub only; not UIKit, real finger, native unit or full gate evidence. SL05 copy draft remains unapproved; docs-only commits leave exact tested code unchanged. SL remains P.
+
+### Object Atlas 增量（OA01–04）
+关联 F02/F04/F05/A07 和 VK04/05/07/08。见 [VECTOR-TEMPLATE-KIT.md](VECTOR-TEMPLATE-KIT.md) 的 OA 子项。源码候选，不关闭任何原有行；原生、真实素材视觉和真机证据待补。
+
+- OA alpha checkpoint: sampled silhouette/luminance, store/geometry/UI regression added; original full 47858440332 fast passed, native pending. New source evidence pending. Preserve all prior VK/F acceptance rows.
+
+- OA local compile correction + exact Swift algorithm geometry: 19 cases / 196 placements, 78 AABB intersections pass sampled alpha check; see OA evidence in linked ledger. Native and visual acceptance open.
+
+- OA05 composition refinement: 12 candidate constellations plus bounded local move/growth scoring, portable 19/19 cases, 196 placements and 79 sampled silhouette checks; no native/visual acceptance claimed. See OA ledger.
+
+- OA06 candidate cycling and pair swaps: exact portable 23 cases / 244 placements / 125 sampled collision checks. Native preview/apply/undo and full integration/visual gates remain open. No existing acceptance row closed.
+
+
+### Integration evidence (2026-12-08)
+Pinned visual 3fea957, SL a965021 and Atlas a95f65b. Merge preserves SL semantic center command and visual select/reveal after durable commit, independent text input guard, original editorial trim, photo layouts and native component rendering. Atlas uses its existing full-bitmap mask/aspect convention (no per-instance trim) so footprint coordinates match its rendered sticker; shared async preview, cancellation, stale guard and apply transaction reused. Atlas test uses async API and shared creation helper. Existing exact template title assertion retained. Atlas localization candidate synchronized with resource; not user-approved. Both source specialist branches unchanged. No native acceptance yet. See CI-INTEGRATION.md.

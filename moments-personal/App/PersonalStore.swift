@@ -1364,9 +1364,39 @@ final class PersonalStore: ObservableObject {
 
 
     /// Generate a normal editable page without writing or updating recency.
-    func prepareVectorTemplate(_ request: JournalTemplateRequest, templateID: String) async throws -> JournalTemplateProposal {
+    func prepareVectorTemplate(_ request: JournalTemplateRequest, templateID: String,atlasVariant:Int=0) async throws -> JournalTemplateProposal {
         guard Self.canEdit(request.day,in:notebook), displayPage(request.day)==request.source,
               !request.keys.isEmpty, Set(request.keys).count==request.keys.count else { throw PersonalStorageError.invalid }
+        // Atlas collision masks were designed in full-bitmap coordinates.
+        // Keep its original aspect and untrimmed renderer in agreement; the
+        // editorial families use the exact visible crop below.
+        if templateID==ObjectAtlasPlanner.id {
+            var records:[PersonalSticker]=[],aspects:[Double]=[],urls:[URL]=[]
+            for key in request.keys {
+                guard let record=notebook.stickers[key],let url=thumbnailURL(key),
+                      let aspect=mediaAspect(key),aspect.isFinite,(0.01...100).contains(aspect) else {
+                    throw PersonalStorageError.invalid
+                }
+                records.append(record);aspects.append(aspect);urls.append(url)
+            }
+            let inputs=urls
+            let worker=Task.detached(priority:.userInitiated) { () throws -> [ObjectAtlasShape?] in
+                var shapes:[ObjectAtlasShape?]=[]
+                for url in inputs {
+                    try Task.checkCancellation()
+                    shapes.append(try autoreleasepool { ObjectAtlasShapeReader.read(try Data(contentsOf:url)) })
+                }
+                return shapes
+            }
+            let shapes=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+            try Task.checkCancellation()
+            guard Self.canEdit(request.day,in:notebook),displayPage(request.day)==request.source,
+                  records.allSatisfy({ $0==notebook.stickers[$0.id] }) else { throw PersonalStorageError.invalid }
+            let page=try JournalTemplateComposition.make(source:request.source,records:records,aspects:aspects,
+                trims:Array(repeating:nil,count:records.count),template:nil,day:request.day,atlas:true,
+                atlasShapes:shapes,atlasVariant:atlasVariant)
+            return JournalTemplateProposal(request:request,templateID:templateID,records:records,page:page)
+        }
         var records: [PersonalSticker] = []
         var missing: [String:URL] = [:]
         var geometry: [String:KitStickerVisibleGeometry] = [:]

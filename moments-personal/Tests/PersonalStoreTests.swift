@@ -1890,4 +1890,42 @@ final class PersonalStoreTests: XCTestCase {
         }
     }
 
+
+    func testObjectAtlasPreviewApplyAndReopen() async throws {
+        let root=directory()
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root), day=PersonalDay.today
+        var keys:[String]=[]
+        for i in 0..<9 {
+            let size=CGSize(width:60+10*i,height:100)
+            let image=UIGraphicsImageRenderer(size:size).image { c in
+                UIColor(hue:CGFloat(i)/9,saturation:0.8,brightness:0.7,alpha:1).setFill()
+                c.cgContext.fillEllipse(in:CGRect(x:5,y:8,width:size.width-10,height:size.height-16))
+            }
+            let data=try XCTUnwrap(image.pngData())
+            let shape=try XCTUnwrap(ObjectAtlasShapeReader.read(data))
+            XCTAssertGreaterThan(shape.coverage,0.1)
+            XCTAssertLessThan(shape.coverage,0.9)
+            let layer=try store.place(data,original:nil,day:"2024-10-05",at:.center).layer
+            keys.append(layer.sticker)
+        }
+        let old=try store.addText("Preserve this",day:day)
+        let before=store.notebook
+        let source=store.displayPage(day)
+        let request=JournalTemplateRequest(day:day,source:source,keys:keys,initialTemplate:ObjectAtlasPlanner.id)
+        let first=try await store.prepareVectorTemplate(request,templateID:ObjectAtlasPlanner.id)
+        let proposal=try await store.prepareVectorTemplate(request,templateID:ObjectAtlasPlanner.id,atlasVariant:1)
+        XCTAssertEqual(first.page.items.dropFirst(source.items.count).map(\.sticker),keys)
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertEqual(proposal.page.items.first,old)
+        let layers=Array(proposal.page.items.dropFirst(source.items.count))
+        XCTAssertEqual(layers.map(\.sticker),keys)
+        XCTAssertTrue(layers.allSatisfy { $0.isSticker && $0.displayEdge == .white && $0.displayEdgeWidth==1 && !$0.displayShadow })
+        store.beginHistory()
+        try store.applyVectorTemplate(proposal)
+        XCTAssertEqual(PersonalStore(root:root).page(day),proposal.page)
+        XCTAssertThrowsError(try store.applyVectorTemplate(proposal))
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+    }
 }

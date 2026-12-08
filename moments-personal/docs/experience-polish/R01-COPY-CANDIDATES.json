@@ -514,5 +514,6 @@
   "%@, %lld pages": "%@，%lld 页",
   "%@\n\nRestoring replaces your current journals, drafts, sticker collections and notebook settings. Export a backup first if you want to keep them. The file is checked before replacement.": "%@\n\n恢复将替换当前手帐、草稿、贴纸收藏夹及手帐设置。如需保留，请先导出备份。替换前会检查文件。",
   "Split long image": "长图分段",
-  "Layout could not be applied.": "无法应用排版。"
+  "Layout could not be applied.": "无法应用排版。",
+  "Try another layout": "换个排版"
 }
