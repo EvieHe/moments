@@ -515,6 +515,7 @@
 "Zoom out canvas" = "Zoom out canvas";
 "↑ Other pages" = "↑ Other pages";
 
+"Try another layout" = "Try another layout";
 "Art" = "Art";
 "Art style" = "Art style";
 "Color tone" = "Color tone";
@@ -529,11 +530,7 @@
 "Try again" = "Try again";
 "Unable to render this sticker. Try again." = "Unable to render this sticker. Try again.";
 "Unable to save art sticker. Try again." = "Unable to save art sticker. Try again.";
-
 "Deselect all" = "Deselect all";
-
 "Select all" = "Select all";
-
 "Save art stickers" = "Save art stickers";
-
 "Apply layout and art" = "Apply layout and art";

@@ -1,0 +1,1970 @@
+{
+  "schemaVersion": 1,
+  "id": "compression",
+  "name": "COMPRESSION / 生活切片",
+  "canvas": {
+    "width": 900,
+    "height": 1200,
+    "background": "#faf8f5",
+    "units": "normalized"
+  },
+  "maxStickersPerPage": 12,
+  "input": "selectedStickerIds",
+  "selectionOrder": "preserve",
+  "overflow": "paginate-without-dropping",
+  "emptySelection": "do-not-generate",
+  "assetRendering": "vector",
+  "stickerRendering": {
+    "fit": "contain",
+    "trimTransparentBounds": true,
+    "whiteEdge": "optional",
+    "shadow": "optional",
+    "maxRotationDegrees": 6
+  },
+  "variants": {
+    "1": {
+      "slots": [
+        {
+          "x": 0.23,
+          "y": 0.22,
+          "w": 0.54,
+          "h": 0.48,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "2": {
+      "slots": [
+        {
+          "x": 0.08,
+          "y": 0.24,
+          "w": 0.41,
+          "h": 0.4,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.54,
+          "y": 0.36,
+          "w": 0.38,
+          "h": 0.38,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "3": {
+      "slots": [
+        {
+          "x": 0.08,
+          "y": 0.21,
+          "w": 0.4,
+          "h": 0.34,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.53,
+          "y": 0.24,
+          "w": 0.36,
+          "h": 0.34,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.3,
+          "y": 0.58,
+          "w": 0.38,
+          "h": 0.26,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "4": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.49121,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.19,
+          "w": 0.37279,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.54,
+          "w": 0.49121,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.54,
+          "w": 0.37279,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "5": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.49121,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.19,
+          "w": 0.37279,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.54,
+          "w": 0.31285,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.54,
+          "w": 0.23743,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.54,
+          "w": 0.28771,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "6": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.54,
+          "w": 0.31285,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.54,
+          "w": 0.23743,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.54,
+          "w": 0.28771,
+          "h": 0.322,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "7": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.49121,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.42333,
+          "w": 0.37279,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.49121,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.65667,
+          "w": 0.37279,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "8": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.49121,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.57221,
+          "y": 0.42333,
+          "w": 0.37279,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.65667,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.65667,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "9": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.42333,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.42333,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.65667,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.65667,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "10": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.42333,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.42333,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.22736,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.30836,
+          "y": 0.65667,
+          "w": 0.17255,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.50691,
+          "y": 0.65667,
+          "w": 0.20909,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.742,
+          "y": 0.65667,
+          "w": 0.203,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "11": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.19,
+          "w": 0.31285,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.39385,
+          "y": 0.19,
+          "w": 0.23743,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.65729,
+          "y": 0.19,
+          "w": 0.28771,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.42333,
+          "w": 0.22736,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.30836,
+          "y": 0.42333,
+          "w": 0.17255,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.50691,
+          "y": 0.42333,
+          "w": 0.20909,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.742,
+          "y": 0.42333,
+          "w": 0.203,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.65667,
+          "w": 0.22736,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.30836,
+          "y": 0.65667,
+          "w": 0.17255,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.50691,
+          "y": 0.65667,
+          "w": 0.20909,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.742,
+          "y": 0.65667,
+          "w": 0.203,
+          "h": 0.20533,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.05,
+            "y": 0.06,
+            "w": 0.73,
+            "h": 0.105,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "Little things worth keeping.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.91,
+            "w": 0.68,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        }
+      ]
+    },
+    "12": {
+      "slots": [
+        {
+          "x": 0.0423572744014733,
+          "y": 0.15607734806629833,
+          "w": 0.3001841620626151,
+          "h": 0.25,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.34990791896869244,
+          "y": 0.14917127071823205,
+          "w": 0.20441988950276244,
+          "h": 0.23204419889502761,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.565377532228361,
+          "y": 0.1574585635359116,
+          "w": 0.27992633517495397,
+          "h": 0.23066298342541436,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.42173112338858193,
+          "y": 0.4088397790055249,
+          "w": 0.2541436464088398,
+          "h": 0.14917127071823205,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.6998158379373849,
+          "y": 0.4143646408839779,
+          "w": 0.26151012891344383,
+          "h": 0.12430939226519337,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.04604051565377532,
+          "y": 0.574585635359116,
+          "w": 0.31860036832412525,
+          "h": 0.13535911602209943,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.3701657458563536,
+          "y": 0.5704419889502762,
+          "w": 0.141804788213628,
+          "h": 0.08701657458563536,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5395948434622467,
+          "y": 0.5414364640883977,
+          "w": 0.20810313075506445,
+          "h": 0.12292817679558012,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.7587476979742173,
+          "y": 0.5552486187845304,
+          "w": 0.2007366482504604,
+          "h": 0.2527624309392265,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.1289134438305709,
+          "y": 0.712707182320442,
+          "w": 0.2559852670349908,
+          "h": 0.23480662983425415,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.3885819521178637,
+          "y": 0.835635359116022,
+          "w": 0.20626151012891344,
+          "h": 0.05110497237569061,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.6095764272559853,
+          "y": 0.8066298342541437,
+          "w": 0.07366482504604052,
+          "h": 0.13812154696132597,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "C{{pageNumber}}",
+          "rect": {
+            "x": 0.040515653775322284,
+            "y": 0.020718232044198894,
+            "w": 0.09576427255985268,
+            "h": 0.020718232044198894,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.8766114180478821,
+            "y": 0.020718232044198894,
+            "w": 0.0865561694290976,
+            "h": 0.016574585635359115,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.1270718232044199,
+            "y": 0.026243093922651933,
+            "w": 0.7274401473296501,
+            "h": 0.0027624309392265192,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-03",
+          "rect": {
+            "x": 0.040515653775322284,
+            "y": 0.03314917127071823,
+            "w": 0.6685082872928176,
+            "h": 0.11464088397790055,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "COMPRESSION"
+        },
+        {
+          "kind": "text",
+          "text": "what a day.",
+          "rect": {
+            "x": 0.7274401473296501,
+            "y": 0.08149171270718232,
+            "w": 0.2265193370165746,
+            "h": 0.03867403314917127,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "italic",
+          "rotation": -8
+        },
+        {
+          "assetId": "e-08",
+          "rect": {
+            "x": 0.7826887661141805,
+            "y": 0.13121546961325967,
+            "w": 0.14732965009208104,
+            "h": 0.012430939226519336,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "a-18",
+          "rect": {
+            "x": 0.04419889502762431,
+            "y": 0.17403314917127072,
+            "w": 0.040515653775322284,
+            "h": 0.034530386740331494,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-46",
+          "rect": {
+            "x": 0.8821362799263351,
+            "y": 0.17403314917127072,
+            "w": 0.07734806629834254,
+            "h": 0.13121546961325967,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "rotation": 90
+        },
+        {
+          "assetId": "a-18",
+          "rect": {
+            "x": 0.8876611418047882,
+            "y": 0.3287292817679558,
+            "w": 0.040515653775322284,
+            "h": 0.03314917127071823,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.03683241252302026,
+            "y": 0.39640883977900554,
+            "w": 0.9244935543278084,
+            "h": 0.0027624309392265192,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-05",
+          "rect": {
+            "x": 0.04419889502762431,
+            "y": 0.4198895027624309,
+            "w": 0.26703499079189685,
+            "h": 0.0649171270718232,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "Quiet"
+        },
+        {
+          "assetId": "e-01",
+          "rect": {
+            "x": 0.31675874769797424,
+            "y": 0.425414364640884,
+            "w": 0.08103130755064457,
+            "h": 0.05939226519337017,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A little space for myself.\nA few things worth keeping.",
+          "rect": {
+            "x": 0.04419889502762431,
+            "y": 0.49171270718232046,
+            "w": 0.32044198895027626,
+            "h": 0.05386740331491713,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "serif"
+        },
+        {
+          "assetId": "e-02",
+          "rect": {
+            "x": 0.31123388581952116,
+            "y": 0.5193370165745856,
+            "w": 0.09023941068139964,
+            "h": 0.03314917127071823,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.04419889502762431,
+            "y": 0.56353591160221,
+            "w": 0.35174953959484345,
+            "h": 0.0027624309392265192,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-03",
+          "rect": {
+            "x": 0.9060773480662984,
+            "y": 0.5593922651933702,
+            "w": 0.04604051565377532,
+            "h": 0.031767955801104975,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-06",
+          "rect": {
+            "x": 0.03867403314917127,
+            "y": 0.7430939226519337,
+            "w": 0.15101289134438306,
+            "h": 0.07458563535911603,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "My Daily"
+        },
+        {
+          "assetId": "e-04",
+          "rect": {
+            "x": 0.0423572744014733,
+            "y": 0.7168508287292817,
+            "w": 0.027624309392265192,
+            "h": 0.023480662983425413,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A few things worth keeping.",
+          "rect": {
+            "x": 0.4014732965009208,
+            "y": 0.675414364640884,
+            "w": 0.29097605893186,
+            "h": 0.04419889502762431,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "sans",
+          "background": "#ded1db"
+        },
+        {
+          "kind": "text",
+          "text": "More little moments.",
+          "rect": {
+            "x": 0.4014732965009208,
+            "y": 0.7292817679558011,
+            "w": 0.20441988950276244,
+            "h": 0.024861878453038673,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "sans",
+          "background": "#ded1db"
+        },
+        {
+          "kind": "text",
+          "text": "A day to remember.",
+          "rect": {
+            "x": 0.4014732965009208,
+            "y": 0.761049723756906,
+            "w": 0.2965009208103131,
+            "h": 0.03729281767955801,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "sans",
+          "background": "#ded1db"
+        },
+        {
+          "assetId": "e-11",
+          "rect": {
+            "x": 0.4143646408839779,
+            "y": 0.9033149171270718,
+            "w": 0.16574585635359115,
+            "h": 0.026243093922651933,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-08",
+          "rect": {
+            "x": 0.7274401473296501,
+            "y": 0.835635359116022,
+            "w": 0.23204419889502761,
+            "h": 0.07596685082872928,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "DELETE THE DRAMA"
+        },
+        {
+          "assetId": "e-12",
+          "rect": {
+            "x": 0.7403314917127072,
+            "y": 0.9171270718232044,
+            "w": 0.21915285451197053,
+            "h": 0.016574585635359115,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.040515653775322284,
+            "y": 0.9640883977900553,
+            "w": 0.7826887661141805,
+            "h": 0.0027624309392265192,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.848987108655617,
+            "y": 0.9502762430939227,
+            "w": 0.11233885819521179,
+            "h": 0.024861878453038673,
+            "fit": "contain",
+            "rotation": 0
+          }
+        }
+      ]
+    }
+  },
+  "applyPolicy": "preview-then-commit; retain sticker media IDs; separate editable layers; cancel does not mutate page; preserve previous pages and undo",
+  "textVariables": [
+    "date",
+    "pageNumber",
+    "startDate",
+    "endDate",
+    "count"
+  ],
+  "nativeIntegration": "Map slots to PersonalLayer normalized canvas positions; preserve original media keys; decorations and text become independent layers; do not flatten.",
+  "componentPolicy": {
+    "vectorAsset": "move, scale, rotate, delete independently; fixed lettering is an outlined vector, changing the string uses native text alternative",
+    "text": "native editable text, fit without clipping",
+    "dynamicStatistics": "actual selected sticker count and selected date range only",
+    "preview": "do not store reference/demo objects in the user’s library"
+  }
+}

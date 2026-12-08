@@ -8,46 +8,69 @@ from pathlib import Path
 SHARDS = 4
 UI_TARGET = "MomentsPersonalUITests"
 UNIT_TARGET = "MomentsPersonalTests"
-# Measured 47648752075 / 47651669468, rounded seconds (including failed cases).
-# Unknown/new cases receive conservative 60s weight.
+# Measured 12 completed shards from 47755684640, 47803243913,
+# 47804781669 and 47860189492. Rounded-up median of successful runs;
+# if no success, use the larger of prior/default weight and failure median.
+# Weights schedule tests only; never affect selection or acceptance.
+UNIT_RESERVE = 120  # Integrated 160 native units took 98.9s (117.9s wall) in 47961528685.
 WEIGHTS = {
-    "testAddIndependentTextUndoRedoAndRestart": 180,
-    "testAutoLayoutPreviewCancelApplyAndUndo": 38,
-    "testBlankSecondaryTextDoesNotCreateAStoredObject": 30,
-    "testCalendarBannerReturnRestoresBrowsePosition": 28,
-    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 44,
-    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 51,
-    "testChinesePreviewUsesStableNavigationAndDirectSearch": 26,
-    "testCollectionSearchRenameAndReuseToday": 58,
-    "testCustomNotebookCreatePageBrowseAndReopen": 100,
-    "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 84,
-    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 31,
-    "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 46,
-    "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 119,
-    "testIterationColdLaunchWithPersistedLegacyPhotoJournal": 62,
-    "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing": 22,
-    "testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate": 73,
-    "testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone": 23,
+    "testKitPhotoLayoutSeparateFromStickerTemplates": 60,
+    "testVectorKitNativeLabelEditingAndUndo": 60,
+    "testVectorKitDecorFromExistingInspector": 17,
+    "testVectorKitTrackerNativeToggle": 40,
+    "testVectorKitTemplateNormalTrayPreviewAndApply": 34,
+    "testObjectAtlasAlternativePreviewThenApply": 30,
+    "testObjectAtlasNormalTrayPreviewApplyUndo": 68,
+    "testAddIndependentTextUndoRedoAndRestart": 94,
+    "testAutoLayoutPreviewCancelApplyAndUndo": 23,
+    "testBlankSecondaryTextDoesNotCreateAStoredObject": 64,
+    "testCalendarBannerReturnRestoresBrowsePosition": 24,
+    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 138,
+    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 92,
+    "testChinesePreviewUsesStableNavigationAndDirectSearch": 39,
+    "testCollectionSearchRenameAndReuseToday": 112,
+    "testCustomNotebookCreatePageBrowseAndReopen": 117,
+    "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 59,
+    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 84,
+    "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 35,
+    "testGlobalCreateStickersShowsDefaultAndEmptyCategoryImport": 48,
+    "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 68,
+    "testIterationColdLaunchWithPersistedLegacyPhotoJournal": 52,
+    "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing": 19,
+    "testJournalShareSocialCardTemplateAndBrandStayInPreview": 18,
+    "testLibraryImportPhotoPickerCancelKeepsNamedCategory": 23,
+    "testMixedJournalBrowseSurfacesOpenOneCompositionAndKeepStickerLibrarySeparate": 31,
+    "testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone": 30,
     "testNotebookFirstCoverIsCentered": 24,
-    "testPaperChoiceCommitsUndoAndRestart": 34,
-    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 61,
-    "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 92,
-    "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement": 36,
-    "testSearchResultReturnsToSameSearch": 21,
-    "testSourcePreviewHasUnifiedDockAndReturnsToSameJournal": 18,
-    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 64,
-    "testStickerGridCanResizeAndOpenSameSticker": 72,
-    "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 38,
-    "testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing": 50,
+    "testPaperChoiceCommitsUndoAndRestart": 58,
+    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 72,
+    "testPhysicalBookPinchReflowsWithoutOpeningEditor": 22,
+    "testPhysicalPaperPinchOnPhotoChangesViewportNotObject": 28,
+    "testPhysicalStickerPinchDoesNotOpenOrSelectTile": 21,
+    "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 114,
+    "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement": 18,
+    "testSearchResultReturnsToSameSearch": 35,
+    "testSelectedStickerFlatShareIsSeparateFromEditableGift": 22,
+    "testSelectedStickerPinchPreservesSelectionAndNextTapWorks": 23,
+    "testSourcePreviewHasUnifiedDockAndReturnsToSameJournal": 13,
+    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 74,
+    "testStickerGridCanResizeAndOpenSameSticker": 24,
+    "testStickerLibrarySweepAcrossRowAndColumnAndSelectAll": 31,
+    "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 27,
+    "testStickerOriginalPreviewReturnsToSameDrawerWithoutEditing": 21,
     "testStickerShareFormatsPreserveDefaultAndSourceAccess": 18,
-    "testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal": 29,
-    "testSwipeAcrossJournalCoversDoesNotEnterEditor": 42,
-    "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen": 30,
-    "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter": 24,
-    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 90,
-    "testUnfinishedWritingAppearsInJournalsAfterRestart": 48,
-    "testV3PhotoShapeInspectorAndOnPaperCrop": 33,
-    "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 66,
+    "testStickerShareStudioChangesOutlineAndSizeWithoutSwitchingFormat": 32,
+    "testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal": 20,
+    "testStickerSweepEdgeAutoScrollDoesNotOpenDetail": 44,
+    "testSwipeAcrossJournalCoversDoesNotEnterEditor": 24,
+    "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen": 45,
+    "testTrayAndCollectionManagementShareSelectAllWithoutJournalWritesUntilConfirmed": 60,
+    "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter": 20,
+    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 46,
+    "testUnfinishedWritingAppearsInJournalsAfterRestart": 39,
+    "testV3PhotoShapeInspectorAndOnPaperCrop": 31,
+    "testWorkSendShowsSelectedStickerAndSourceOptInDefaultsOff": 17,
+    "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 91,
 }
 # One real restart for iteration feedback; keep the original three-restart
 # stress test in full inventory and strict affected analysis.
@@ -70,13 +93,18 @@ def discover(directory, target):
         raise SystemExit(f"{target} discovery empty or duplicate")
     return sorted(tests)
 
-def partition(tests, count=SHARDS):
-    if len(tests) < count:
-        raise SystemExit("Fewer UI tests than shards")
+def partition(tests, count=SHARDS, unit_reserve=0):
+    if len(tests) < count or count < 1 or unit_reserve < 0:
+        raise SystemExit("Invalid UI shard count or unit reserve")
     shards = [[] for _ in range(count)]
-    loads = [0] * count
-    for test in sorted(tests, key=lambda t: (-WEIGHTS.get(t.rsplit("/", 1)[-1], 60), t)):
-        index = min(range(count), key=lambda i: (loads[i], i))
+    loads = [unit_reserve] + [0] * (count - 1)
+    ordered = sorted(tests, key=lambda t: (-WEIGHTS.get(t.rsplit("/", 1)[-1], 60), t))
+    for position, test in enumerate(ordered):
+        # Reserve room for native units on ui-0. Even a tiny checkpoint
+        # must assign at least one UI test to every declared shard.
+        empty = [i for i in range(count) if not shards[i]]
+        eligible = empty if len(ordered) - position == len(empty) else range(count)
+        index = min(eligible, key=lambda i: (loads[i], i))
         shards[index].append(test)
         loads[index] += WEIGHTS.get(test.rsplit("/", 1)[-1], 60)
     assert sorted(test for shard in shards for test in shard) == sorted(tests)
@@ -92,8 +120,22 @@ def read_plan(path):
         raise SystemExit("Duplicate tests in shard plan")
     return shards
 
+def normalize_interleaved_xctest(log):
+    # 47961528685: app stderr interrupted the XCTest outcome token:
+    # "... ]' p2026-12-08 ... MomentsPersonal[3626:19080] [Client] XPC connection interrupted\nassed (0.003 seconds)."
+    # Recover only a complete, exact outcome with the observed diagnostic
+    # format. Unknown truncation/missing results still fail closed.
+    return re.sub(
+        r"(Test Case '-\[MomentsPersonal(?:UI)?Tests\.\w+\s+test\w+\]' )p"
+        r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+\+\d{4} "
+        r"MomentsPersonal\[\d+:\d+\] \[Client\] XPC connection interrupted\r?\n"
+        r"assed(?= \([\d.]+ seconds\)\.)",
+        r"\g<1>passed", log,
+    )
+
 def verify(expected, log, target):
     # Apple's XCTest log prints Objective-C-style test case identifiers.
+    log = normalize_interleaved_xctest(log)
     outcomes = re.findall(
         r"Test Case '-\[(" + re.escape(target) + r")\.(\w+)\s+(test\w+)\]' (passed|failed|skipped)",
         log,
@@ -106,7 +148,7 @@ def verify(expected, log, target):
 def main():
     command = sys.argv[1]
     if command == "plan":
-        shards, loads = partition(discover(sys.argv[2], UI_TARGET))
+        shards, loads = partition(discover(sys.argv[2], UI_TARGET), unit_reserve=UNIT_RESERVE)
         Path(sys.argv[3]).write_text(json.dumps(shards, indent=2) + "\n", encoding="utf-8")
         print(f"Complete UI plan: {sum(map(len, shards))} tests, shard sizes {list(map(len, shards))}, estimated seconds {loads}")
     elif command == "plan-checkpoint":
@@ -124,9 +166,30 @@ def main():
         # One to three selected UI tests stay on the build runner. Larger
         # checkpoints use bounded parallelism; no extra simulators for smoke.
         count = 1 if len(selected) <= 3 else min(SHARDS, (len(selected) + 3) // 4)
-        plan, loads = partition(sorted(selected), count)
+        plan, loads = partition(sorted(selected), count, unit_reserve=UNIT_RESERVE)
         Path(sys.argv[3]).write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         print(f"{mode}: {len(selected)}/{len(inventory)} UI methods; estimated seconds {loads}")
+    elif command == "plan-repair":
+        inventory = discover(sys.argv[2], UI_TARGET)
+        names = [n.strip() for n in sys.argv[5].split(",") if n.strip()]
+        if not 1 <= len(names) <= 8 or len(names) != len(set(names)):
+            raise SystemExit("Repair requires 1–8 distinct UI methods")
+        selected = set()
+        for name in names + [SMOKE]:
+            match = [t for t in inventory if t == name or t.rsplit("/",1)[-1] == name]
+            if len(match) != 1:
+                raise SystemExit("Unknown or ambiguous repair method: " + name)
+            selected.add(match[0])
+        remaining = sorted(set(inventory)-selected)
+        if not remaining:
+            raise SystemExit("Empty remainder: use full")
+        first, first_load = partition(sorted(selected),1)
+        rest, rest_load = partition(remaining,min(SHARDS,len(remaining)))
+        assert not selected.intersection(remaining)
+        assert sorted(selected|set(remaining)) == inventory
+        Path(sys.argv[3]).write_text(json.dumps(first,indent=2)+"\n",encoding="utf-8")
+        Path(sys.argv[4]).write_text(json.dumps(rest,indent=2)+"\n",encoding="utf-8")
+        print(f"Repair-first: {len(selected)} priority UI + all units; {len(remaining)} remaining UI; estimates {first_load}/{rest_load}")
     elif command == "plan-focus":
         all_tests = discover(sys.argv[2], UI_TARGET)
         requested = [name.strip() for name in sys.argv[4].split(",") if name.strip()]

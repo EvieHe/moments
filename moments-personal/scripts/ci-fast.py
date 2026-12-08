@@ -11,6 +11,14 @@ ROOT = Path(__file__).resolve().parents[2]
 P = "moments-personal/"
 WORKFLOW = ".github/workflows/moments-personal.yml"
 SUITES = {
+    "vector-kit": ("verify-vector-kit-contract.sh", {
+        "App/EditorV3Geometry.swift", "App/VectorKitPlanner.swift", "App/VectorKitBundle.swift",
+        "App/TemplateStickerTrim.swift", "App/JournalStickerAlpha.swift",
+        "App/VectorKitComponentArt.swift", "App/KitMultiFieldEditor.swift", "App/VectorKitLibrary.swift",
+        "App/JournalTemplateComposition.swift", "App/KitPhotoLayoutReview.swift", "App/VectorKitResources/asset-manifest.json",
+        "App/VectorKitResources/compression.json", "App/VectorKitResources/objects.json", "App/VectorKitResources/food-notes.json",
+        "scripts/vector-kit-contract-check.swift", "scripts/verify-vector-kit-contract.sh",
+    }),
     "editor-geometry": ("verify-editor-v3-geometry.sh", {
         "App/EditorV3Geometry.swift", "App/EditorV3CropArtwork.swift",
         "App/EditorV3Inspector.swift", "App/JournalPhotoMask.swift",
@@ -54,7 +62,9 @@ def selection(paths, full=False):
 
 def self_check():
     assert selection({P+"App/NotebookDensity.swift"}) == ["notebook-density"]
-    assert selection({P+"App/EditorV3Geometry.swift"}) == ["editor-geometry"]
+    assert selection({P+"App/EditorV3Geometry.swift"}) == ["editor-geometry","vector-kit"]
+    assert selection({P+"App/VectorKitPlanner.swift"}) == ["vector-kit"]
+    assert selection({P+"App/VectorKitResources/compression.json"}) == ["vector-kit"]
     assert selection({P+"App/StickerSourceFraming.swift"}) == ["capture-geometry"]
     assert selection({P+"App/PersonalRoot.swift"}) == sorted(SUITES)
     assert selection({P+"App/FutureFeature.swift"}) == sorted(SUITES)
@@ -62,7 +72,7 @@ def self_check():
     assert selection({P+"UITests/PersonalNavigationTests.swift"}) == []
     assert selection({WORKFLOW}) == sorted(SUITES)
     assert selection(set(), full=True) == sorted(SUITES)
-    print("Selection policy: 9 contract checks passed.", flush=True)
+    print("Selection policy: 11 contract checks passed.", flush=True)
 
 def all_paths():
     return set(run(["git","ls-files","-z","--",P,WORKFLOW],
@@ -103,6 +113,8 @@ def main():
     self_check()
     run(["python3", P+"scripts/ci-native-scope.py", "--self-check"])
     run(["python3", P+"scripts/verify-copy.py"])
+    run(["python3", P+"scripts/ci-result-report.py", "--self-check"])
+    run(["python3", P+"scripts/ci-cache-fingerprint.py", "--self-check"])
     paths, full = changes()
     selected = selection(paths,full)
     # Checking all sources on control changes catches accidental syntax damage
@@ -148,7 +160,46 @@ def main():
             assert len(set(ids("parallel"))) == 7
             assert set(ids("parallel")) == set(iteration_ids) | {t for t in full_ids if t.rsplit("/",1)[-1] in names}
             assert len(json.loads(Path(tmp+"/iteration.json").read_text())) == 1
-            print("CI iteration/checkpoint inventory, parallel scope and invalid scope checks passed.")
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("ci_shards", ROOT/planner)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            tiny = [f"MomentsPersonalUITests/Fake/testTiny{i}" for i in range(4)]
+            for i in range(4):
+                module.WEIGHTS[f"testTiny{i}"] = 1
+            for count in range(1,5):
+                for reserve in (0,120,10000):
+                    plan, loads = module.partition(tiny,count,unit_reserve=reserve)
+                    assert len(plan)==count and all(plan)
+                    assert sorted(t for shard in plan for t in shard)==sorted(tiny)
+                    assert sum(loads)==4+reserve
+            unit = "MomentsPersonalTests/Fake/testUnit"
+            ui_case = tiny[0]
+            log = ("Test Case '-[MomentsPersonalTests.Fake testUnit]' passed (0.1 seconds).\n"
+                   "Test Case '-[MomentsPersonalUITests.Fake testTiny0]' passed (0.1 seconds).\n")
+            module.verify([unit],log,module.UNIT_TARGET)
+            module.verify([ui_case],log,module.UI_TARGET)
+            split = log.replace("passed", "p2026-12-08 01:45:08.625007+0000 MomentsPersonal[3626:19080] [Client] XPC connection interrupted\nassed", 1)
+            assert module.normalize_interleaved_xctest(split)==log
+            module.verify([unit],split,module.UNIT_TARGET)
+            for invalid in (log.replace("passed", "failed",1), log+log, log.splitlines()[1],
+                            split.replace("assed (0.1 seconds).","",1), split.replace("XPC connection interrupted","other diagnostic",1),
+                            log+split, log.replace("passed", "skipped",1)):
+                try:
+                    module.verify([unit],invalid,module.UNIT_TARGET)
+                except SystemExit:
+                    pass
+                else:
+                    raise AssertionError("Missing, failed, skipped, truncated or duplicate unit outcome accepted")
+            run(["python3",planner,"plan-repair",ui,tmp+"/repair.json",tmp+"/remaining.json",",".join(names)])
+            priority, remaining = ids("repair"), ids("remaining")
+            assert set(priority) == set(iteration_ids) | {t for t in full_ids if t.rsplit("/",1)[-1] in names}
+            assert not set(priority) & set(remaining)
+            assert sorted(priority+remaining) == sorted(full_ids)
+            for bad in ("","not-a-test",names[0]+","+names[0]):
+                rejected = subprocess.run(["python3",planner,"plan-repair",ui,tmp+"/bad1.json",tmp+"/bad2.json",bad],cwd=ROOT)
+                assert rejected.returncode != 0
+            print("CI iteration/checkpoint/repair exact complement, unit co-location and split-log checks passed.")
     elapsed = time.monotonic()-started
     lines = [
         "### Fast feedback — partial validation only",

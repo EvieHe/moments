@@ -152,6 +152,10 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoSaturation: Double?
     var photoBorderWidth: Double?
     var photoBorderColor: JournalRGB?
+    // Small template folios use real glyph metrics, not the old 40pt note minimum.
+    var templateCompactText: Bool?
+    var templateStickerBaseEdge: Double?
+    var templateStickerTrim: TemplateStickerTrim?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -194,7 +198,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     func logicalSize(aspect: Double? = nil) -> CGSize {
         switch objectKind {
         case .sticker:
-            let edge = 340 * 0.32 * displayScale
+            let edge = (templateStickerBaseEdge ?? 340 * 0.32) * displayScale
             let ratio = min(100, max(0.01, stickerAspect ?? aspect ?? 1))
             return ratio >= 1 ? CGSize(width: edge, height: edge / ratio) : CGSize(width: edge * ratio, height: edge)
         case .photo:
@@ -210,7 +214,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
             let height = JournalTextMetrics.height(text: content ?? "", width: noteWidth, size: noteSize,
                                                   typeface: typeface ?? .system, bold: bold == true,
                                                   italic: italic == true, spacing: letterSpacing ?? 0,
-                                                  lineSpacing: lineSpacing ?? 0, postScriptName: fontPostScriptName)
+                                                  lineSpacing: lineSpacing ?? 0, postScriptName: fontPostScriptName, compact:templateCompactText == true)
             return CGSize(width: noteWidth * displayScale, height: height * displayScale)
         }
     }
@@ -498,7 +502,7 @@ struct PersonalNotebook: Codable, Equatable {
         if !(books ?? []).isEmpty || !(pageNames ?? [:]).isEmpty || !(receivedWorkIDs ?? []).isEmpty || stickers.values.contains(where: { $0.receivedAppearance != nil || $0.artOrigin != nil }) { return true }
         return (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains { page in
             page.items.contains { item in
-                item.artOriginal != nil || item.isDecoration || item.fontPostScriptName != nil || item.outlinePattern != nil ||
+                item.artOriginal != nil || item.isDecoration || item.templateCompactText == true || item.templateStickerBaseEdge != nil || item.templateStickerTrim != nil || item.fontPostScriptName != nil || item.outlinePattern != nil ||
                 item.photoFrame == .vintage || item.photoFrame == .film || item.photoFrame == .tape
             }
         }
@@ -720,6 +724,7 @@ final class PersonalStore: ObservableObject {
         guard let url = thumbnailURL(key) else { return nil }
         return await thumbnailLoader.image(url, tier: tier)
     }
+    private var templateAlphaCache: [String:KitStickerVisibleGeometry] = [:]
     private var manifest: URL { root.appendingPathComponent("Notebook.json") }
     private var mediaDirectory: URL { root.appendingPathComponent("Media", isDirectory: true) }
 
@@ -735,7 +740,7 @@ final class PersonalStore: ObservableObject {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
                 let decoded = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
-                if decoded.books != nil { try Self.validateNotebook(decoded) }
+                if decoded.books != nil || (Array(decoded.pages.values)+Array((decoded.deletedPages ?? [:]).values)).contains(where: { $0.items.contains {  $0.decoration?.isKitArtwork == true } }) { try Self.validateNotebook(decoded) }
                 notebook = hydrateLegacyPhotoGeometry(decoded)
             }
             openingError = nil
@@ -1216,7 +1221,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func addDecoration(_ value: JournalDecoration, day: String) throws -> PersonalLayer {
-        guard value.valid else { throw PersonalStorageError.invalid }
+        guard VectorKitBundle.valid(value) else { throw PersonalStorageError.invalid }
         var object = PersonalLayer(sticker:"",at:.center,kind:.decoration)
         object.decoration = value
         try write {
@@ -1418,7 +1423,200 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+
+    /// Generate a normal editable page without writing or updating recency.
+    func prepareVectorTemplate(_ request: JournalTemplateRequest, templateID: String,atlasVariant:Int=0) async throws -> JournalTemplateProposal {
+        guard Self.canEdit(request.day,in:notebook), displayPage(request.day)==request.source,
+              !request.keys.isEmpty, Set(request.keys).count==request.keys.count else { throw PersonalStorageError.invalid }
+        // Atlas collision masks were designed in full-bitmap coordinates.
+        // Keep its original aspect and untrimmed renderer in agreement; the
+        // editorial families use the exact visible crop below.
+        if templateID==ObjectAtlasPlanner.id {
+            var records:[PersonalSticker]=[],aspects:[Double]=[],urls:[URL]=[]
+            for key in request.keys {
+                guard let record=notebook.stickers[key],let url=thumbnailURL(key),
+                      let aspect=mediaAspect(key),aspect.isFinite,(0.01...100).contains(aspect) else {
+                    throw PersonalStorageError.invalid
+                }
+                records.append(record);aspects.append(aspect);urls.append(url)
+            }
+            let inputs=urls
+            let worker=Task.detached(priority:.userInitiated) { () throws -> [ObjectAtlasShape?] in
+                var shapes:[ObjectAtlasShape?]=[]
+                for url in inputs {
+                    try Task.checkCancellation()
+                    shapes.append(try autoreleasepool { ObjectAtlasShapeReader.read(try Data(contentsOf:url)) })
+                }
+                return shapes
+            }
+            let shapes=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+            try Task.checkCancellation()
+            guard Self.canEdit(request.day,in:notebook),displayPage(request.day)==request.source,
+                  records.allSatisfy({ $0==notebook.stickers[$0.id] }) else { throw PersonalStorageError.invalid }
+            let page=try JournalTemplateComposition.make(source:request.source,records:records,aspects:aspects,
+                trims:Array(repeating:nil,count:records.count),template:nil,day:request.day,atlas:true,
+                atlasShapes:shapes,atlasVariant:atlasVariant)
+            return JournalTemplateProposal(request:request,templateID:templateID,records:records,page:try request.stablePage(page))
+        }
+        var records: [PersonalSticker] = []
+        var missing: [String:URL] = [:]
+        var geometry: [String:KitStickerVisibleGeometry] = [:]
+        for key in request.keys {
+            guard let record=notebook.stickers[key],let url=thumbnailURL(key) else { throw PersonalStorageError.invalid }
+            records.append(record)
+            if let cached=templateAlphaCache[key] { geometry[key]=cached }
+            else { missing[key]=url }
+        }
+        if !missing.isEmpty {
+            let urls=missing
+            let worker=Task.detached(priority:.userInitiated) { () throws -> [String:KitStickerVisibleGeometry] in
+                var output:[String:KitStickerVisibleGeometry]=[:]
+                for (key,url) in urls {
+                    try Task.checkCancellation()
+                    output[key]=try autoreleasepool { try JournalStickerAlpha.analyze(url) }
+                }
+                return output
+            }
+            let scanned=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+            try Task.checkCancellation()
+            if templateAlphaCache.count+scanned.count>256 { templateAlphaCache.removeAll(keepingCapacity:true) }
+            for (key,value) in scanned { templateAlphaCache[key]=value; geometry[key]=value }
+        }
+        try Task.checkCancellation()
+        guard Self.canEdit(request.day,in:notebook),displayPage(request.day)==request.source,
+              records.allSatisfy({ $0==notebook.stickers[$0.id] }) else { throw PersonalStorageError.invalid }
+        let ordered=try request.keys.map { key -> KitStickerVisibleGeometry in
+            guard let value=geometry[key] else { throw PersonalStorageError.invalid }
+            return value
+        }
+        let template=try VectorKitBundle.template(templateID)
+        let page=try JournalTemplateComposition.make(source:request.source,records:records,
+            aspects:ordered.map(\.aspect),trims:ordered.map(\.trim),template:template,day:request.day)
+        return JournalTemplateProposal(request:request,templateID:templateID,records:records,page:try request.stablePage(page))
+    }
+
+    func prepareKitPhotoLayout(_ request:KitPhotoLayoutRequest,layoutID:String,data:[Data]) throws -> KitPhotoLayoutProposal {
+        guard Self.canEdit(request.day,in:notebook),displayPage(request.day)==request.source,
+              let asset=VectorKitBundle.asset(layoutID),let layout=asset.layout,layout.valid,
+              data.count==layout.slots.count else { throw PersonalStorageError.invalid }
+        var records:[KitPhotoLayoutMedia]=[]
+        var images:[String:UIImage]=[:]
+        for bytes in data {
+            guard !bytes.isEmpty,bytes.count<=40_000_000,let image=Self.previewImage(bytes),
+                  let source=CGImageSourceCreateWithData(bytes as CFData,nil),
+                  let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+                  let w=(props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+                  let h=(props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+                  w>0,h>0 else { throw PersonalStorageError.invalid }
+            let orientation=(props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+            let aspect=(5...8).contains(orientation) ? h/w:w/h
+            guard aspect.isFinite,(0.01...100).contains(aspect) else { throw PersonalStorageError.invalid }
+            let key=Self.digest(bytes)
+            records.append(KitPhotoLayoutMedia(key:key,bytes:bytes,aspect:aspect))
+            images[key]=image
+        }
+        let occupied=PaperBoardGeometry.occupied(request.source.items)
+        let top=occupied.isNull ? 18 : max(18,occupied.maxY+24)
+        let frames=layout.frames(width:280)
+        var page=request.source
+        for (record,frame) in zip(records,frames) {
+            let target=Double(frame.width/frame.height)
+            guard let crop=EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),
+                  sourceAspect:record.aspect,targetAspect:target) else { throw PersonalStorageError.invalid }
+            var layer=PersonalLayer(sticker:record.key,at:LayerPoint(x:(30+frame.midX)/340,y:(top+frame.midY)/340),kind:.photo)
+            layer.photoAspect=record.aspect
+            layer.crop=PhotoCrop(x:crop.minX,y:crop.minY,width:crop.width,height:crop.height)
+            layer.photoFrame = .original
+            layer.scale=Double(frame.width/layer.logicalSize().width)
+            let size=layer.logicalSize()
+            guard (0.25...2.5).contains(layer.scale ?? 0),
+                  abs(size.width-frame.width)<0.00001,abs(size.height-frame.height)<0.00001 else { throw PersonalStorageError.invalid }
+            page.items.append(layer)
+        }
+        return KitPhotoLayoutProposal(request:request,layoutID:layoutID,records:records,page:page,images:images)
+    }
+
+    func applyKitPhotoLayout(_ proposal:KitPhotoLayoutProposal) throws {
+        let request=proposal.request
+        guard Self.canEdit(request.day,in:notebook),Self.openPage(request.day,in:notebook)==request.source,
+              Array(proposal.page.items.prefix(request.source.items.count))==request.source.items,
+              proposal.page.finish==request.source.finish,proposal.page.representative==request.source.representative,
+              let layout=VectorKitBundle.asset(proposal.layoutID)?.layout,
+              layout.valid,layout.slots.count==proposal.records.count else { throw PersonalStorageError.invalid }
+        let additions=Array(proposal.page.items.dropFirst(request.source.items.count))
+        guard additions.allSatisfy(\.isPhoto),additions.map(\.sticker)==proposal.records.map(\.key) else { throw PersonalStorageError.invalid }
+        for media in proposal.records {
+            guard try stage(media.bytes)==media.key else { throw PersonalStorageError.invalid }
+        }
+        try write {
+            try Self.save(proposal.page,day:request.day,in:&$0)
+            try Self.validateNotebook($0)
+        }
+    }
+
+    func exportTrimmedSticker(_ layer:PersonalLayer,maximum:Int) throws -> UIImage {
+        guard layer.isSticker,let trim=layer.templateStickerTrim,let url=thumbnailURL(layer.sticker) else { throw PersonalStorageError.invalid }
+        return try JournalStickerAlpha.exportImage(url,trim:trim,maximum:maximum)
+    }
+
+    /// Same atomic manifest/history path as existing auto-layout and sticker placement.
+    func applyVectorTemplate(_ proposal: JournalTemplateProposal,selected:Set<UUID>=[],
+                             recipe:StickerArtRecipe?=nil,rendered:[String:URL]=[:]) throws {
+        let request=proposal.request
+        guard openingError==nil,pendingPlacement==nil,!stagingPlacement,canOpen(request.day),
+              displayPage(request.day)==request.source,
+              proposal.records.map(\.id)==request.keys,
+              proposal.records.allSatisfy({ $0==notebook.stickers[$0.id] }),
+              Array(proposal.page.items.prefix(request.source.items.count))==request.source.items,
+              proposal.page.finish==request.source.finish,proposal.page.representative==request.source.representative else {
+            throw PersonalStorageError.invalid
+        }
+        let appended=Array(proposal.page.items.dropFirst(request.source.items.count))
+        guard appended.filter(\.isSticker).map(\.sticker)==request.keys,
+              appended.allSatisfy({$0.isSticker || $0.isText || $0.isDecoration}) else {throw PersonalStorageError.invalid}
+        let targets=appended.filter{selected.contains($0.id)}
+        guard targets.count==selected.count,targets.allSatisfy({$0.isSticker && $0.locked != true}),
+              !selected.isEmpty || (recipe==nil && rendered.isEmpty) else {throw PersonalStorageError.invalid}
+        let origins=Set(targets.map{$0.artOriginal ?? $0.sticker})
+        guard recipe==nil ? rendered.isEmpty : Set(rendered.keys)==origins else {throw PersonalStorageError.invalid}
+        var replacements:[String:String]=[:],created:[URL]=[]
+        do {
+            for key in origins.sorted() {
+                guard let input=bytes(key),Self.digest(input)==key else {throw PersonalStorageError.invalid}
+                if recipe != nil {
+                    guard let url=rendered[key] else {throw PersonalStorageError.invalid}
+                    let data=try Data(contentsOf:url,options:.mappedIfSafe)
+                    let digest=Self.digest(data),target=mediaDirectory.appendingPathComponent(digest)
+                    let existed=FileManager.default.fileExists(atPath:target.path)
+                    let output=try Self.stageImmutable(data,in:mediaDirectory)
+                    if !existed {created.append(target)}
+                    replacements[key]=output
+                } else {replacements[key]=key}
+            }
+            var page=proposal.page
+            for index in page.items.indices where selected.contains(page.items[index].id) {
+                let origin=page.items[index].artOriginal ?? page.items[index].sticker
+                guard let output=replacements[origin] else {throw PersonalStorageError.invalid}
+                page.items[index].sticker=output
+                page.items[index].artOriginal=output==origin ? nil:origin
+            }
+            try write {
+                guard Self.openPage(request.day,in:$0)==request.source else {throw PersonalStorageError.invalid}
+                for key in request.keys { $0.stickers[key]?.lastUsed = .now }
+                try Self.save(page,day:request.day,in:&$0)
+                try Self.validateNotebook($0)
+            }
+        } catch {
+            let retained=Self.referencedKeys(notebook)
+            for file in created where !retained.contains(file.lastPathComponent) {try? FileManager.default.removeItem(at:file)}
+            throw error
+        }
+    }
+
     func update(_ layer: PersonalLayer, day: String) throws {
+        if layer.isDecoration {
+            guard let value=layer.decoration, VectorKitBundle.valid(value) else { throw PersonalStorageError.invalid }
+        }
         try write {
             var page = Self.openPage(day, in: $0)
             guard let index = page.items.firstIndex(where: { $0.id == layer.id }) else { return }
@@ -1461,7 +1659,7 @@ final class PersonalStore: ObservableObject {
 
     /// Library-only collection: same immutable media storage and atomic manifest
     /// as paper placement, but no synthetic page or layer is created.
-    func collectSticker(bitmap:CGImage?,original:Data?,key:String?,day:String,collection:UUID?) async throws ->String {
+    func collectSticker(bitmap:CGImage?,original:Data?,key:String?,day:String,collection:UUID?,assignDefault:Bool=false) async throws ->String {
         guard openingError==nil,pendingPlacement==nil,!stagingPlacement,!historyActive,
               PageRef.targetSyntax(day),
               collection==nil || collections.contains(where:{$0.id==collection})
@@ -1496,6 +1694,7 @@ final class PersonalStore: ObservableObject {
             }
             // All is not a request to unfile an existing sticker.
             if let collection { next.stickers[media]?.collectionID=collection }
+            else if assignDefault { next.stickers[media]?.collectionID=nil }
         }
         return media
     }
@@ -1768,6 +1967,7 @@ final class PersonalStore: ObservableObject {
     struct BatchReceipt {
         let layers: [PersonalLayer]
         let collected: Int
+        var processed: Int = 0
     }
 
     private struct BatchMedia: Sendable {
@@ -1778,9 +1978,24 @@ final class PersonalStore: ObservableObject {
 
     /// Stage each immutable media file off-main. Only the final move and one
     /// manifest write happen on the main actor. No visible partial batch.
-    func placeExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL) async throws -> BatchReceipt {
+    func collectExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL,
+                               collection: UUID?, assignDefault: Bool = false) async throws -> BatchReceipt {
+        try await placeExtractedBatch(sources, day: day, workspace: workspace,
+                                     libraryOnly: true, collection: collection, assignDefault: assignDefault)
+    }
+
+    func placeExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL,
+                             libraryOnly: Bool = false, collection: UUID? = nil,
+                             assignDefault: Bool = false) async throws -> BatchReceipt {
+        func validDestination() -> Bool {
+            if libraryOnly {
+                return !historyActive && PageRef.targetSyntax(day) &&
+                    (collection == nil || collections.contains { $0.id == collection })
+            }
+            return Self.canEdit(day, in: notebook)
+        }
         guard !stagingPlacement, pendingPlacement == nil, openingError == nil,
-              Self.canEdit(day, in: notebook) else { throw PersonalStorageError.unavailable }
+              validDestination() else { throw PersonalStorageError.unavailable }
         guard !sources.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
         stagingPlacement = true
         defer { stagingPlacement = false }
@@ -1812,7 +2027,7 @@ final class PersonalStore: ObservableObject {
             try await worker.value
         }, onCancel: { worker.cancel() })
         try Task.checkCancellation()
-        guard pendingPlacement == nil, Self.canEdit(day, in: notebook), openingError == nil else {
+        guard pendingPlacement == nil, validDestination(), openingError == nil else {
             throw PersonalStorageError.unavailable
         }
         guard !prepared.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
@@ -1820,14 +2035,30 @@ final class PersonalStore: ObservableObject {
         var inserted: [PersonalLayer] = []
         var collected: [String: PersonalSticker] = [:]
         do {
-            for key in Set(prepared.flatMap { [$0.key, $0.source] }) {
+            let requiredMedia=Set(prepared.flatMap { item -> [String] in
+                if libraryOnly && notebook.stickers[item.key] != nil { return [item.key] }
+                return [item.key,item.source]
+            })
+            for key in requiredMedia {
                 let target = mediaDirectory.appendingPathComponent(key)
                 if !FileManager.default.fileExists(atPath: target.path) {
                     try FileManager.default.moveItem(at: staging.appendingPathComponent(key), to: target)
                     moved.append(target)
                 }
             }
-            try write {
+            try write(record: !libraryOnly) {
+                if libraryOnly {
+                    for item in prepared {
+                        if $0.stickers[item.key] == nil {
+                            let sticker = PersonalSticker(id: item.key, sourcePhoto: item.source, day: day, created: .now)
+                            $0.stickers[item.key] = sticker
+                            collected[item.key] = sticker
+                        }
+                        if let collection { $0.stickers[item.key]?.collectionID = collection }
+                        else if assignDefault { $0.stickers[item.key]?.collectionID = nil }
+                    }
+                    return
+                }
                 var page = Self.openPage(day, in: $0)
                 for item in prepared {
                     if $0.stickers[item.key] == nil {
@@ -1859,7 +2090,7 @@ final class PersonalStore: ObservableObject {
                 undoHistory[index].stickers[key] = value
             }
         }
-        return BatchReceipt(layers: inserted, collected: collected.count)
+        return BatchReceipt(layers: inserted, collected: collected.count, processed: prepared.count)
     }
 
     func reuseBatch(_ keys: [String], day: String) throws -> [PersonalLayer] {
@@ -1968,13 +2199,16 @@ final class PersonalStore: ObservableObject {
                       item.edgeWidth.map({ $0.isFinite && (1...6).contains($0) }) ?? true,
                       item.outlineGap.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
                       item.fontPostScriptName.map({ !$0.isEmpty && $0.count <= 256 }) ?? true,
-                      item.isDecoration ? (item.decoration?.valid == true && item.sticker.isEmpty && item.sourcePhoto == nil) : item.decoration == nil,
+                      item.isDecoration ? (item.decoration.map(VectorKitBundle.valid) == true && item.sticker.isEmpty && item.sourcePhoto == nil) : item.decoration == nil,
                       item.artOriginal == nil || (item.isSticker && item.artOriginal != item.sticker),
                       item.crop?.valid ?? true,
                       item.photoAspect.map({ $0.isFinite && $0 > 0 }) ?? true,
                       item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,
                       item.textWidth.map({ $0.isFinite && (36...320).contains($0) }) ?? true,
                       item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true,
+                      item.templateCompactText != true || item.isText,
+                      item.templateStickerBaseEdge.map({ item.isSticker && $0.isFinite && (0.5...108.8).contains($0) }) ?? true,
+                      item.templateStickerTrim.map({ item.isSticker && $0.valid && item.stickerAspect != nil }) ?? true,
                       item.cornerFraction.map({ $0.isFinite && (0...0.5).contains($0) }) ?? true,
                       item.objectOpacity.map({ $0.isFinite && (0.15...1).contains($0) }) ?? true,
                       item.letterSpacing.map({ $0.isFinite && (0...5).contains($0) }) ?? true,

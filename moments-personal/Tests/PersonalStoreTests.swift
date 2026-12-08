@@ -16,6 +16,144 @@ final class PersonalStoreTests: XCTestCase {
         return try XCTUnwrap(image.pngData())
     }
 
+    func testLibraryOnlyBatchDoesNotWriteJournalAndPreservesExistingMetadata() async throws {
+        let root=directory(),workspace=directory()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:workspace) }
+        try FileManager.default.createDirectory(at:workspace,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root)
+        let day=PersonalDay.today
+        let a=try store.createCollection(name:"A"),b=try store.createCollection(name:"B")
+        let redBytes=try png(.red),originalBytes=try png(.brown)
+        let placed=try store.place(redBytes,original:originalBytes,day:day,at:.center)
+        let key=placed.layer.sticker
+        try store.renameSticker(key,name:"Original name")
+        try store.assignCollection([key],to:a)
+        store.endHistory()
+        let before=store.notebook
+        let original=workspace.appendingPathComponent("original"),red=workspace.appendingPathComponent("red.png"),blue=workspace.appendingPathComponent("blue.png")
+        try png(.white).write(to:original);try redBytes.write(to:red);try png(.blue).write(to:blue)
+        let source=JournalBatchSource(original:original,cutouts:[red,blue,red])
+        let receipt=try await store.collectExtractedBatch([source,source],day:day,workspace:workspace,collection:b)
+        XCTAssertEqual(receipt.processed,2)
+        XCTAssertEqual(receipt.collected,1)
+        XCTAssertTrue(receipt.layers.isEmpty)
+        XCTAssertEqual(store.notebook.pages,before.pages)
+        XCTAssertEqual(store.notebook.drafts,before.drafts)
+        XCTAssertFalse(store.canUndoEdit)
+        let originalSticker=try XCTUnwrap(store.notebook.stickers[key])
+        XCTAssertEqual(originalSticker.collectionID,b)
+        XCTAssertEqual(originalSticker.name,"Original name")
+        XCTAssertEqual(originalSticker.sourcePhoto,before.stickers[key]?.sourcePhoto)
+        XCTAssertEqual(originalSticker.lastUsed,before.stickers[key]?.lastUsed)
+        let added=try XCTUnwrap(store.notebook.stickers.values.first { $0.id != key })
+        XCTAssertEqual(added.collectionID,b)
+        XCTAssertNil(added.lastUsed)
+        XCTAssertEqual(store.bytes(try XCTUnwrap(added.sourcePhoto)),try Data(contentsOf:original))
+        XCTAssertEqual(PersonalStore(root:root).notebook,store.notebook)
+        let all=try await store.collectExtractedBatch([source],day:day,workspace:workspace,collection:nil)
+        XCTAssertEqual(all.collected,0)
+        XCTAssertEqual(store.notebook.stickers[key]?.collectionID,b)
+        _=try await store.collectExtractedBatch([source],day:day,workspace:workspace,collection:nil,assignDefault:true)
+        XCTAssertTrue(store.notebook.stickers.values.allSatisfy { $0.collectionID==nil })
+        try store.assignCollection([key],to:a)
+        _=try await store.collectSticker(bitmap:nil,original:nil,key:key,day:day,collection:nil,assignDefault:true)
+        XCTAssertNil(store.notebook.stickers[key]?.collectionID)
+        XCTAssertEqual(store.notebook.pages,before.pages)
+    }
+
+    func testLibraryOnlyBatchInvalidDestinationAndCancelAreAtomic() async throws {
+        let root=directory(),workspace=directory()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:workspace) }
+        try FileManager.default.createDirectory(at:workspace,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root)
+        let original=workspace.appendingPathComponent("original"),red=workspace.appendingPathComponent("red.png")
+        try png(.white).write(to:original);try png(.red).write(to:red)
+        let source=JournalBatchSource(original:original,cutouts:[red])
+        let before=store.notebook
+        do {
+            _=try await store.collectExtractedBatch([source],day:PersonalDay.today,workspace:workspace,collection:UUID())
+            XCTFail("Unknown collection cannot commit")
+        } catch {}
+        let invalid=JournalBatchSource(original:original,cutouts:[red,workspace.appendingPathComponent("missing")])
+        do {
+            _=try await store.collectExtractedBatch([invalid],day:PersonalDay.today,workspace:workspace,collection:nil)
+            XCTFail("Partial media cannot commit")
+        } catch {}
+        let task=Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await store.collectExtractedBatch([source],day:PersonalDay.today,workspace:workspace,collection:nil)
+        }
+        do { _=try await task.value;XCTFail("Cancelled collection cannot commit") }
+        catch is CancellationError {}
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertEqual(PersonalStore(root:root).notebook,before)
+        let collected=try await store.collectExtractedBatch([source],day:PersonalDay.today,workspace:workspace,collection:nil)
+        XCTAssertEqual(collected.processed,1)
+        XCTAssertEqual(collected.collected,1)
+        XCTAssertTrue(collected.layers.isEmpty)
+        XCTAssertTrue(store.notebook.pages.isEmpty)
+        XCTAssertTrue(store.notebook.drafts.isEmpty)
+        XCTAssertEqual(store.notebook.stickers.count,1)
+        XCTAssertEqual(PersonalStore(root:root).notebook,store.notebook)
+    }
+
+    func testSweepSegmentAcrossRowsAndReverseDoesNotToggleTwice() {
+        let frames=["a":CGRect(x:0,y:0,width:40,height:40),"b":CGRect(x:50,y:0,width:40,height:40),
+                    "c":CGRect(x:100,y:0,width:40,height:40),"d":CGRect(x:100,y:50,width:40,height:40),
+                    "e":CGRect(x:100,y:100,width:40,height:40),"off":CGRect(x:100,y:180,width:40,height:40)]
+        let visible=CGRect(x:0,y:0,width:150,height:150)
+        var sweep=StickerSweepSession(initial:["existing"],start:"a")
+        sweep.traverse(from:CGPoint(x:20,y:20),to:CGPoint(x:120,y:20),frames:frames,viewport:visible)
+        sweep.traverse(from:CGPoint(x:120,y:20),to:CGPoint(x:120,y:200),frames:frames,viewport:visible)
+        sweep.traverse(from:CGPoint(x:120,y:120),to:CGPoint(x:120,y:20),frames:frames,viewport:visible)
+        XCTAssertEqual(sweep.selected,["existing","a","b","c","d","e"])
+        var remove=StickerSweepSession(initial:sweep.selected,start:"e")
+        remove.traverse(from:CGPoint(x:120,y:120),to:CGPoint(x:120,y:20),frames:frames,viewport:visible)
+        remove.traverse(from:CGPoint(x:120,y:20),to:CGPoint(x:20,y:20),frames:frames,viewport:visible)
+        XCTAssertEqual(remove.selected,["existing"])
+    }
+
+    func testSweepRefreshNewVisibleFrameAndCancelRestoresInitialSelection() {
+        let sweep=StickerSweepController()
+        sweep.viewport=CGRect(x:0,y:0,width:120,height:100)
+        _=sweep.updateFrames(["one":CGRect(x:0,y:40,width:60,height:60)])
+        XCTAssertEqual(sweep.begin(CGPoint(x:30,y:80),selected:["previous"]),["previous","one"])
+        XCTAssertEqual(sweep.updateFrames(["two":CGRect(x:0,y:45,width:60,height:55)]),["previous","one","two"])
+        XCTAssertEqual(sweep.cancel(),["previous"])
+        XCTAssertTrue(sweep.suppressTap)
+        sweep.freshTouch()
+        XCTAssertFalse(sweep.suppressTap)
+        XCTAssertFalse(sweep.active)
+    }
+
+    func testSweepReverseUsesTouchDownIdentityDuringFrameRefresh() {
+        let sweep=StickerSweepController()
+        sweep.viewport=CGRect(x:0,y:0,width:120,height:100)
+        let a=CGRect(x:0,y:0,width:45,height:45),b=CGRect(x:55,y:0,width:45,height:45)
+        _=sweep.updateFrames(["a":a,"b":b])
+        let start=CGPoint(x:75,y:20)
+        let key=sweep.key(at:start)
+        XCTAssertEqual(key,"b")
+        // The first tile's position changes before threshold crossing.
+        _=sweep.updateFrames(["a":b,"b":a])
+        XCTAssertEqual(sweep.begin(start,selected:["a","b"],startKey:key),["a"])
+        XCTAssertEqual(sweep.move(CGPoint(x:20,y:20)),[])
+        sweep.finish()
+        XCTAssertFalse(sweep.active)
+    }
+
+    func testVirtualDefaultDoesNotMatchNamedCollectionsAndTimeSortIsStable() {
+        let named=UUID(),scope=StickerLibraryScope.defaultID
+        XCTAssertTrue(StickerLibraryScope.matches(nil,scope:scope))
+        XCTAssertFalse(StickerLibraryScope.matches(named,scope:scope))
+        XCTAssertTrue(StickerLibraryScope.matches(named,scope:nil))
+        let older=PersonalSticker(id:"b",sourcePhoto:nil,day:PersonalDay.today,created:Date(timeIntervalSince1970:1))
+        let newer=PersonalSticker(id:"a",sourcePhoto:nil,day:PersonalDay.today,created:Date(timeIntervalSince1970:2))
+        let tied=PersonalSticker(id:"c",sourcePhoto:nil,day:PersonalDay.today,created:newer.created)
+        XCTAssertEqual([tied,older,newer].sorted { StickerLibraryScope.ordered($0,$1,oldestFirst:false) }.map(\.id),["a","c","b"])
+        XCTAssertEqual([tied,older,newer].sorted { StickerLibraryScope.ordered($0,$1,oldestFirst:true) }.map(\.id),["b","a","c"])
+    }
+
     func testExtractedBatchAtomicDedupAndUndoKeepsLibrary() async throws {
         let root = directory(), workspace = directory()
         defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: workspace) }
@@ -929,6 +1067,37 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.page(day).items.first?.content, "New text")
     }
 
+    func testNewSecondNoteUndoRedoColdReloadPreservesBothObjects() throws {
+        let root=directory()
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        try store.draft("First line of the day",day:day)
+        try store.finish(day)
+        let original=store.page(day)
+        XCTAssertEqual(original.items.count,1)
+        store.beginHistory();store.closeDraftGroup()
+        var note=PersonalLayer(sticker:"",at:.center,kind:.text)
+        note.primaryNote=false;note.content="";note.autoTextWidth=true
+        note.at=original.nextPosition(size:note.logicalSize(),topIfEmpty:true)
+        note.at.x=(30+note.logicalSize().width/2)/340
+        let expected="Second note"
+        for count in 1...expected.count {
+            note=note.reflowingText(String(expected.prefix(count)))
+            try store.editIndependentText(note,day:day,index:1)
+        }
+        try store.editIndependentText(note.reflowingText(expected),day:day,index:1)
+        store.closeDraftGroup()
+        let both=store.page(day)
+        XCTAssertEqual(both.items.map(\.content),["First line of the day","Second note"])
+        XCTAssertEqual(PersonalStore(root:root).page(day),both)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day),original)
+        try store.redoEdit()
+        XCTAssertEqual(store.page(day),both)
+        try store.finish(day);store.endHistory()
+        XCTAssertEqual(PersonalStore(root:root).page(day),both)
+    }
+
     func testTextMeasurementUsesGlyphsAndPreservesRotatedTopAnchor() throws {
         let narrow = JournalTextMetrics.height(text: String(repeating: "i", count: 80), width: 140,
                                                 size: 18, typeface: .system, bold: false)
@@ -1400,6 +1569,313 @@ final class PersonalStoreTests: XCTestCase {
         try restored.restoreRemovedLayer(copy,day:day,index:0)
         XCTAssertEqual(restored.page(day).items.first,copy)
     }
+    func testVectorKitLayerIdentityTintAndBackup() throws {
+        let root=directory(), destination=directory()
+        defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root), day=PersonalDay.today
+        let asset=try XCTUnwrap(VectorKitBundle.asset("a-06"))
+        var layer=try store.addDecoration(VectorKitBundle.decoration(asset),day:day)
+        XCTAssertTrue(layer.isDecoration)
+        XCTAssertFalse(layer.hasMedia)
+        XCTAssertEqual(layer.decoration?.kitAssetID,"a-06")
+        XCTAssertNil(store.representativeLayer(day))
+        layer.scale=1.5; layer.angle=24
+        layer.decoration?.kitTint=JournalRGB(r:0.2,g:0.4,b:0.6)
+        try store.update(layer,day:day)
+        XCTAssertEqual(PersonalStore(root:root).page(day).items,[layer])
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day).items,[layer])
+        XCTAssertTrue(PersonalStore.referencedKeys(store.notebook).isEmpty)
+        var invalid=layer
+        invalid.decoration?.kitAssetID="a-99"
+        invalid.decoration?.kitTint=nil
+        XCTAssertThrowsError(try store.update(invalid,day:day))
+        XCTAssertEqual(store.page(day).items,[layer])
+        let copy=try store.duplicateLayer(layer,day:day)
+        XCTAssertNotEqual(copy.id,layer.id)
+        XCTAssertEqual(copy.decoration,layer.decoration)
+        try store.remove(copy.id,day:day)
+        XCTAssertEqual(store.page(day).items,[layer])
+    }
+    func testCompactTemplateTextNeverWrapsIntoRuleAtRenderScale() async throws {
+        let root=directory()
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let sticker=try store.place(png(.brown),original:nil,day:"2024-10-05",at:.center).layer
+        let request=JournalTemplateRequest(day:day,source:store.displayPage(day),keys:[sticker.sticker],initialTemplate:"compression")
+        let proposal=try await store.prepareVectorTemplate(request,templateID:"compression")
+        let footer=try XCTUnwrap(proposal.page.items.first { $0.content=="Little things worth keeping." })
+        let rule=try XCTUnwrap(proposal.page.items.filter { $0.decoration?.kitAssetID=="c-42" }.max { $0.at.y<$1.at.y })
+        func bounds(_ item:PersonalLayer)->CGRect {
+            let s=item.logicalSize()
+            return CGRect(x:item.at.x*340-s.width/2,y:item.at.y*340-s.height/2,width:s.width,height:s.height)
+        }
+        XCTAssertLessThan(bounds(footer).maxY,bounds(rule).minY,"Footer must clear the lower rule")
+        let labels=proposal.page.items.filter { $0.templateCompactText==true }
+        for item in labels {
+            let lines=(item.content ?? "").components(separatedBy:"\n").count
+            for unit in [CGFloat(0.4),1,2,4] {
+                let logical=item.logicalSize()
+                let size=CGSize(width:logical.width*unit,height:logical.height*unit)
+                let ink=JournalCompactTextArt.inkLines(layer:item,size:size,unit:unit)
+                XCTAssertEqual(ink.count,lines)
+                for line in ink {
+                    XCTAssertTrue(CGRect(origin:.zero,size:size).insetBy(dx:-0.0001,dy:-0.0001).contains(line.rect))
+                }
+            }
+        }
+        var multi=footer
+        multi.content="A little space for myself.\nA few things worth keeping."
+        let size=multi.logicalSize()
+        let ink=JournalCompactTextArt.inkLines(layer:multi,size:size,unit:1)
+        XCTAssertEqual(ink.count,2)
+        if ink.count==2 { XCTAssertLessThanOrEqual(ink[0].rect.maxY,ink[1].rect.minY) }
+    }
+
+    func testSourceLabelInkBoundsAndEditedUnicodeFit() throws {
+        let catalog=try VectorKitBundle.catalog()
+        let assets=catalog.assets.filter { KitLabelTypography.source[$0.id] != nil }
+        XCTAssertEqual(assets.count,44)
+        for asset in assets {
+            let metrics=try XCTUnwrap(KitLabelTypography.source[asset.id])
+            XCTAssertTrue(VectorKitBundle.isNativeComponent(asset))
+            let original=VectorKitBundle.defaultComponentText(asset)
+            let color=KitComponentSpec.rgb(0x191919)
+            for (text,isOriginal) in [(original,true),("今天的 Moments / A little longer",false)] {
+                let line=metrics.line(text,color:color)
+                let fit=try XCTUnwrap(metrics.fitted(line,isOriginal:isOriginal),asset.id)
+                XCTAssertGreaterThan(fit.scale,0)
+                XCTAssertLessThanOrEqual(fit.bounds.width*fit.scale,(isOriginal ? metrics.width:metrics.editableWidth)+0.00001)
+                XCTAssertLessThanOrEqual(fit.bounds.height*fit.scale,metrics.height+0.00001)
+                let native=VectorKitBundle.decoration(asset)
+                XCTAssertTrue(VectorKitBundle.valid(native))
+            }
+        }
+    }
+
+    func testNativeKitComponentFieldsAndRoundTrip() throws {
+        let root=directory(), destination=directory()
+        defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root), day=PersonalDay.today
+        let catalog=try VectorKitBundle.catalog()
+        let native=catalog.assets.filter(VectorKitBundle.isNativeComponent)
+        XCTAssertEqual(native.count,69)
+        XCTAssertEqual(Set(native.map(\.id)),Set(KitComponentSpec.specs.keys))
+        for asset in native {
+            let original=VectorKitBundle.decoration(asset,day:day)
+            let spec=try XCTUnwrap(original.kitComponentSpec)
+            XCTAssertEqual(spec.fields,asset.editableFields)
+            XCTAssertTrue(VectorKitBundle.valid(original),asset.id)
+            var layer=try store.addDecoration(original,day:day)
+            if var data=layer.decoration?.kitData {
+                for key in data.strings.keys {
+                    if key=="startDate" { data.strings[key]="2024-02-29" }
+                    else if key=="endDate" { data.strings[key]="2024-03-06" }
+                    else { data.strings[key]="Edited" }
+                }
+                if data.scalar != nil { data.scalar=spec.family == .count ? 7.5 : 0.62 }
+                if data.flags != nil { data.flags=[true,false,true,false,true,false,true] }
+                if data.items != nil { data.items=[KitChecklistItem(text:"Read",checked:true),KitChecklistItem(text:"Walk"),KitChecklistItem(text:"Write",checked:true)] }
+                XCTAssertTrue(data.valid(for:spec),asset.id)
+                layer.decoration?.kitData=data
+            } else if spec.family == .palette {
+                layer.decoration?.kitColors=[KitComponentSpec.rgb(0xff0000),KitComponentSpec.rgb(0x00ff00),KitComponentSpec.rgb(0x0000ff)]
+            } else if spec.textKind == "date" {
+                layer.decoration?.kitText="2024-02-29"
+            } else if spec.textKind == "number" {
+                layer.decoration?.kitText="123"
+            } else { layer.decoration?.kitText="今天的 Moments" }
+            if spec.colorEditable {
+                layer.decoration?.color=KitComponentSpec.rgb(0x24372a)
+                layer.decoration?.kitBackground=KitComponentSpec.rgb(0xf4e8d9)
+            }
+            try store.update(layer,day:day)
+            XCTAssertEqual(store.page(day).items.last,layer,asset.id)
+        }
+        let source=store.page(day)
+        XCTAssertEqual(source.items.count,69)
+        XCTAssertEqual(PersonalStore(root:root).page(day),source)
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),source)
+        for id in ["a-12","a-31","e-09","a-20","b-05","b-08","b-09","c-19"] {
+            var invalid=try XCTUnwrap(source.items.first { $0.decoration?.kitAssetID==id })
+            if id=="a-12" { invalid.decoration?.kitText="abc" }
+            if id=="a-31" { invalid.decoration?.kitText="2026-02-29" }
+            if id=="e-09" { invalid.decoration?.kitColors=[] }
+            if id=="a-20" { invalid.decoration?.kitData?.scalar=1.5 }
+            if id=="b-05" { invalid.decoration?.kitData?.strings["endDate"]="2020-01-01" }
+            if id=="b-08" { invalid.decoration?.kitData?.flags=[] }
+            if id=="b-09" { invalid.decoration?.kitData?.items=[] }
+            if id=="c-19" { invalid.decoration?.kitData?.strings["url"]="https://example.invalid" }
+            XCTAssertThrowsError(try store.update(invalid,day:day))
+        }
+        XCTAssertEqual(store.page(day),source)
+    }
+    func testOptionalKitPhotoLayoutsAtomicNativePhotos() throws {
+        let root=directory(),destination=directory()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let existing=try store.addText("Keep me",day:day)
+        let source=store.displayPage(day),before=store.notebook
+        let assets=try VectorKitBundle.catalog().assets.filter { $0.kind=="layout" }
+        XCTAssertEqual(assets.count,10)
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
+        let sizes=[CGSize(width:160,height:100),CGSize(width:90,height:190),CGSize(width:110,height:110)]
+        let data=try sizes.enumerated().map { i,size in
+            try XCTUnwrap(UIGraphicsImageRenderer(size:size,format:format).image { _ in
+                [UIColor.red,.blue,.green][i].setFill()
+                UIRectFill(CGRect(origin:.zero,size:size))
+            }.pngData())
+        }
+        for asset in assets {
+            let layout=try XCTUnwrap(asset.layout)
+            let request=KitPhotoLayoutRequest(day:day,source:source)
+            let proposal=try store.prepareKitPhotoLayout(request,layoutID:asset.id,data:Array(data.prefix(layout.slots.count)))
+            XCTAssertEqual(store.notebook,before)
+            XCTAssertEqual(proposal.page.items.first,existing)
+            let photos=Array(proposal.page.items.dropFirst(source.items.count))
+            XCTAssertEqual(photos.count,layout.slots.count)
+            for (i,photo) in photos.enumerated() {
+                XCTAssertTrue(photo.isPhoto)
+                XCTAssertEqual(photo.sticker,PersonalStore.digest(data[i]))
+                XCTAssertNil(store.bytes(photo.sticker),"Preview must not stage media")
+                let frame=layout.frames(width:280)[i],size=photo.logicalSize()
+                XCTAssertEqual(size.width,frame.width,accuracy:0.00001)
+                XCTAssertEqual(size.height,frame.height,accuracy:0.00001)
+                XCTAssertTrue(photo.normalizedCrop.valid)
+            }
+        }
+        let request=KitPhotoLayoutRequest(day:day,source:source)
+        let proposal=try store.prepareKitPhotoLayout(request,layoutID:"d-10",data:data)
+        store.beginHistory()
+        try store.applyKitPhotoLayout(proposal)
+        XCTAssertEqual(store.page(day),proposal.page)
+        XCTAssertThrowsError(try store.applyKitPhotoLayout(proposal))
+        for media in proposal.records { XCTAssertEqual(store.bytes(media.key),media.bytes) }
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),proposal.page)
+        let original=try XCTUnwrap(store.page(day).items.last)
+        var changed=original;changed.angle=15
+        try store.update(changed,day:day)
+        XCTAssertEqual(store.page(day).items.last,changed)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day),proposal.page)
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+    }
+
+    func testTemplateAlphaTrimPreservesOriginalAndExportGeometry() async throws {
+        let root=directory(),destination=directory()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root)
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:200,height:160),format:format).image { ctx in
+            UIColor.red.setFill();ctx.cgContext.fill(CGRect(x:20,y:40,width:60,height:30))
+            UIColor.blue.withAlphaComponent(0.02).setFill();ctx.cgContext.fill(CGRect(x:80,y:69,width:1,height:1))
+        }
+        let bytes=try XCTUnwrap(image.pngData())
+        let original=try store.place(bytes,original:nil,day:"2024-10-05",at:.center).layer
+        let day=PersonalDay.today,source=store.displayPage(day)
+        let req=JournalTemplateRequest(day:day,source:source,keys:[original.sticker],initialTemplate:"compression")
+        let proposal=try await store.prepareVectorTemplate(req,templateID:"compression")
+        let placed=try XCTUnwrap(proposal.page.layers.first)
+        let trim=try XCTUnwrap(placed.templateStickerTrim)
+        XCTAssertEqual(trim.x,0.1,accuracy:1e-6)
+        XCTAssertEqual(trim.y,0.25,accuracy:1e-6)
+        XCTAssertEqual(trim.width,61.0/200,accuracy:1e-6)
+        XCTAssertEqual(trim.height,30.0/160,accuracy:1e-6)
+        XCTAssertEqual(try XCTUnwrap(placed.stickerAspect),61.0/30,accuracy:1e-6)
+        let display=try XCTUnwrap(JournalStickerAlpha.crop(image,trim:trim)?.cgImage)
+        XCTAssertEqual(display.width,61);XCTAssertEqual(display.height,30)
+        let exported=try store.exportTrimmedSticker(placed,maximum:2160)
+        XCTAssertEqual(exported.cgImage?.width,61);XCTAssertEqual(exported.cgImage?.height,30)
+        XCTAssertEqual(UIImage(cgImage:display).pngData(),exported.pngData())
+        try store.applyVectorTemplate(proposal)
+        XCTAssertEqual(store.bytes(original.sticker),bytes)
+        XCTAssertEqual(store.page("2024-10-05").layers,[original])
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.page(day),proposal.page)
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),proposal.page)
+        let export1=try JournalExport.render(day:day,page:proposal.page,theme:.coffee,images:[:],trimmedImages:[placed.id:exported])
+        let export2=try JournalExport.render(day:day,page:restored.page(day),theme:.coffee,images:[:],
+            trimmedImages:[placed.id:try restored.exportTrimmedSticker(placed,maximum:2160)])
+        XCTAssertEqual(export1.cgImage?.width,export2.cgImage?.width)
+        XCTAssertEqual(export1.pngData(),export2.pngData())
+        var invalid=placed
+        invalid.templateStickerTrim=TemplateStickerTrim(x:0.8,y:0,width:0.5,height:1)
+        var invalidBook=store.notebook
+        invalidBook.pages[day]?.items=proposal.page.items.map { $0.id==placed.id ? invalid:$0 }
+        XCTAssertThrowsError(try PersonalStore.validateNotebook(invalidBook))
+    }
+
+    func testVectorTemplatePreviewApplyUndoAndStaleGuard() async throws {
+        let root=directory(), destination=directory()
+        defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
+        let store=PersonalStore(root:root), day=PersonalDay.today, sourceDay="2024-10-05"
+        var keys:[String]=[]
+        for i in 0..<30 {
+            let hue=CGFloat(i)/30
+            let layer=try store.place(png(UIColor(hue:hue,saturation:0.9,brightness:0.8,alpha:1)),original:nil,day:sourceDay,at:.center).layer
+            keys.append(layer.sticker)
+        }
+        XCTAssertEqual(Set(keys).count,30)
+        let existing=try store.addText("Keep my note",day:day)
+        let before=store.notebook
+        let source=store.displayPage(day)
+        for id in ["compression","objects","food-notes"] {
+            for n in [1,3,6,9,12,15,30] {
+                let selected=Array(keys.prefix(n))
+                let request=JournalTemplateRequest(day:day,source:source,keys:selected,initialTemplate:id)
+                let p=try await store.prepareVectorTemplate(request,templateID:id)
+                XCTAssertEqual(store.notebook,before,"Preview must not write")
+                XCTAssertEqual(p.page.items.first,existing)
+                XCTAssertEqual(Array(p.page.items.dropFirst(source.items.count)).filter(\.isSticker).map(\.sticker),selected)
+                XCTAssertTrue(p.page.items.contains { $0.decoration?.kitAssetID=="e-09" && $0.decoration?.kind == .kitComponent })
+                // Derive the complete text sequence from the frozen original JSON,
+                // including the confirmed COMPRESSION/12 title C1 (not MOMENTS / date).
+                let config=try VectorKitBundle.template(id)
+                let capacity=config.maxStickersPerPage
+                var expectedTexts:[String]=[]
+                for start in stride(from:0,to:n,by:capacity) {
+                    let count=min(capacity,n-start)
+                    let variant=try XCTUnwrap(config.variants[String(count)])
+                    let variables=["date":day,"pageNumber":String(start/capacity+1),
+                                   "startDate":sourceDay,"endDate":sourceDay,"count":String(count)]
+                    for element in variant.elements {
+                        guard var text=element.text else { continue }
+                        for (key,value) in variables { text=text.replacingOccurrences(of:"{{"+key+"}}",with:value) }
+                        expectedTexts.append(text)
+                    }
+                }
+                let actualTexts=p.page.items.dropFirst(source.items.count).filter(\.isText).compactMap(\.content)
+                XCTAssertEqual(actualTexts,expectedTexts,"Original text content/order: \(id) / \(n)")
+                XCTAssertFalse(p.page.items.contains { $0.content?.contains("{{")==true })
+                XCTAssertTrue(p.page.items.filter { $0.isText && $0.id != existing.id }.allSatisfy { $0.templateCompactText == true })
+                if id == "compression", n == 12 {
+                    let rules=p.page.items.compactMap(\.decoration).filter { $0.kitAssetID=="c-42" }
+                    XCTAssertTrue(rules.contains { $0.height < 2 && $0.kitStretchRule == true && $0.valid })
+                    XCTAssertTrue(p.page.layers.contains { $0.templateStickerBaseEdge != nil })
+                }
+            }
+        }
+        let request=JournalTemplateRequest(day:day,source:source,keys:Array(keys.prefix(3)),initialTemplate:"compression")
+        let proposal=try await store.prepareVectorTemplate(request,templateID:"compression")
+        store.beginHistory()
+        try store.applyVectorTemplate(proposal)
+        XCTAssertEqual(store.page(day),proposal.page)
+        XCTAssertEqual(PersonalStore(root:root).page(day),proposal.page)
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),proposal.page)
+        XCTAssertThrowsError(try store.applyVectorTemplate(proposal))
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+    }
     func testV31FontOutlineAndFrameCodable() throws {
         var object=PersonalLayer(sticker:"",at:.center,kind:.text)
         object.fontPostScriptName="PingFangSC-Regular"; object.content="时光 Aa"
@@ -1414,6 +1890,84 @@ final class PersonalStoreTests: XCTestCase {
         }
     }
 
+
+    func testObjectAtlasPreviewApplyAndReopen() async throws {
+        let root=directory()
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root), day=PersonalDay.today
+        var keys:[String]=[]
+        for i in 0..<9 {
+            let size=CGSize(width:60+10*i,height:100)
+            let image=UIGraphicsImageRenderer(size:size).image { c in
+                UIColor(hue:CGFloat(i)/9,saturation:0.8,brightness:0.7,alpha:1).setFill()
+                c.cgContext.fillEllipse(in:CGRect(x:5,y:8,width:size.width-10,height:size.height-16))
+            }
+            let data=try XCTUnwrap(image.pngData())
+            let shape=try XCTUnwrap(ObjectAtlasShapeReader.read(data))
+            XCTAssertGreaterThan(shape.coverage,0.1)
+            XCTAssertLessThan(shape.coverage,0.9)
+            let layer=try store.place(data,original:nil,day:"2024-10-05",at:.center).layer
+            keys.append(layer.sticker)
+        }
+        let old=try store.addText("Preserve this",day:day)
+        let before=store.notebook
+        let source=store.displayPage(day)
+        let request=JournalTemplateRequest(day:day,source:source,keys:keys,initialTemplate:ObjectAtlasPlanner.id)
+        let first=try await store.prepareVectorTemplate(request,templateID:ObjectAtlasPlanner.id)
+        let proposal=try await store.prepareVectorTemplate(request,templateID:ObjectAtlasPlanner.id,atlasVariant:1)
+        XCTAssertEqual(first.page.items.dropFirst(source.items.count).map(\.sticker),keys)
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertEqual(proposal.page.items.first,old)
+        let layers=Array(proposal.page.items.dropFirst(source.items.count))
+        XCTAssertEqual(layers.map(\.sticker),keys)
+        XCTAssertTrue(layers.allSatisfy { $0.isSticker && $0.displayEdge == .white && $0.displayEdgeWidth==1 && !$0.displayShadow })
+        store.beginHistory()
+        try store.applyVectorTemplate(proposal)
+        XCTAssertEqual(PersonalStore(root:root).page(day),proposal.page)
+        XCTAssertThrowsError(try store.applyVectorTemplate(proposal))
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+    }
+
+    func testVectorAtlasArtStableSelectionAtomicAppendAndUndo() async throws {
+        let root=directory(),temp=directory(),restoredRoot=directory()
+        defer {for folder in [root,temp,restoredRoot] {try? FileManager.default.removeItem(at:folder)}}
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:"2024-10-05",at:.center).layer
+        let second=try store.place(png(.blue),original:nil,day:"2024-10-05",at:.center).layer
+        let existing=try store.reuse(first.sticker,day:day,at:.center).layer
+        let source=store.displayPage(day),before=store.notebook
+        let request=JournalTemplateRequest(day:day,source:source,keys:[first.sticker,second.sticker],initialTemplate:"compression")
+        let editorial=try await store.prepareVectorTemplate(request,templateID:"compression")
+        let atlas=try await store.prepareVectorTemplate(request,templateID:ObjectAtlasPlanner.id)
+        let shuffled=try await store.prepareVectorTemplate(request,templateID:ObjectAtlasPlanner.id,atlasVariant:1)
+        let layers=Array(atlas.page.items.dropFirst(source.items.count).filter(\.isSticker))
+        XCTAssertEqual(editorial.page.items.dropFirst(source.items.count).filter(\.isSticker).map(\.id),layers.map(\.id))
+        XCTAssertEqual(shuffled.page.items.dropFirst(source.items.count).filter(\.isSticker).map(\.id),layers.map(\.id))
+        let recipe=StickerArtRecipe(style:.gouache,tone:.forest)
+        let rendered=try StickerArtRenderer.renderSync(try XCTUnwrap(store.bytes(first.sticker)),recipe:recipe,maxEdge:480)
+        let url=temp.appendingPathComponent("art.png")
+        try rendered.write(to:url)
+        store.beginHistory()
+        XCTAssertThrowsError(try store.applyVectorTemplate(atlas,selected:[existing.id],recipe:recipe,rendered:[first.sticker:url]))
+        XCTAssertThrowsError(try store.applyVectorTemplate(atlas,selected:[layers[0].id,layers[1].id],recipe:recipe,rendered:[first.sticker:url]))
+        XCTAssertEqual(store.notebook,before)
+        try store.applyVectorTemplate(atlas,selected:[layers[0].id],recipe:recipe,rendered:[first.sticker:url])
+        var expected=atlas.page
+        let index=try XCTUnwrap(expected.items.firstIndex(where:{$0.id==layers[0].id}))
+        expected.items[index].sticker=PersonalStore.digest(rendered)
+        expected.items[index].artOriginal=first.sticker
+        XCTAssertEqual(store.displayPage(day),expected)
+        XCTAssertEqual(store.displayPage(day).items.first,existing)
+        let restored=PersonalStore(root:restoredRoot)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.displayPage(day),expected)
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),expected)
+    }
 
     func testCanvasArtSelectionUndoRestoreAndBackup() throws {
         let root=directory(),destination=directory(),temp=directory()

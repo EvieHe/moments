@@ -33,8 +33,8 @@ struct PaperObjectArt: View {
     var body: some View {
         switch layer.objectKind {
         case .sticker:
-            if let image {
-                PersonalCutout(image: image, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
+            if let image,let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
+                PersonalCutout(image: visible, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
                                width: layer.displayEdgeWidth, hasShadow: layer.displayShadow,
                                customTint: layer.customEdge?.color, backingTint: layer.backing?.color, raised: layer.raisedShadow == true,
                                outlinePattern:layer.outlinePattern, outlineGap:layer.outlineGap ?? 0, outlineUnit:unit*layer.displayScale)
@@ -58,6 +58,9 @@ struct PaperObjectArt: View {
                 JournalDecorationArt(value:value,unit:unit*layer.displayScale).opacity(layer.displayOpacity)
             }
         case .text:
+            if layer.templateCompactText==true {
+                JournalCompactTextArt(layer:layer,unit:unit)
+            } else {
             Text(layer.content ?? "")
                 .underline(layer.underlined == true)
                 .tracking((layer.letterSpacing ?? 0) * layer.displayScale * unit)
@@ -69,6 +72,7 @@ struct PaperObjectArt: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: layer.noteTextAlignment == .leading ? .leading : layer.noteTextAlignment == .trailing ? .trailing : .center)
                 .background(layer.textBackground?.color ?? .clear)
+            }
         }
     }
 }
@@ -362,6 +366,7 @@ struct JournalDecorationShape: Shape {
         case .rectangle:
             return RoundedRectangle(cornerRadius:min(box.width/2,box.height/2,value.corner*box.width/max(1,value.width))).path(in:box)
         case .ellipse, .stamp: return Ellipse().path(in:box)
+        case .kitVector, .kitComponent: return Path(box)
         case .curve:
             var path=Path()
             path.move(to:CGPoint(x:box.minX,y:box.midY))
@@ -386,6 +391,30 @@ struct JournalDecorationArt: View {
     let value: JournalDecoration
     let unit: CGFloat
     var body: some View {
+        if value.kind == .kitComponent {
+            VectorKitComponentArt(value:value)
+        } else if value.kitAssetID == "c-42", value.kitStretchRule == true {
+            // The source line runs (12,60) to (288,60) inside viewBox
+            // (9.8,57.8,280.4,4.4). This is the sole stretchable template rule.
+            GeometryReader { geo in
+                Path { path in
+                    let inset=geo.size.width*2.2/280.4
+                    path.move(to:CGPoint(x:inset,y:geo.size.height/2))
+                    path.addLine(to:CGPoint(x:geo.size.width-inset,y:geo.size.height/2))
+                }.stroke((value.kitTint ?? JournalRGB(r:25.0/255,g:25.0/255,b:25.0/255)).color,
+                    style:StrokeStyle(lineWidth:max(0.1,geo.size.height*2/4.4),lineCap:.round))
+            }
+        } else if value.isKitVector {
+            if let id=value.kitAssetID, let asset=VectorKitBundle.asset(id) {
+                if let tint=value.kitTint {
+                    Image(asset.xcodeAssetName).renderingMode(.template).resizable().scaledToFit().foregroundStyle(tint.color)
+                } else {
+                    Image(asset.xcodeAssetName).renderingMode(.original).resizable().scaledToFit()
+                }
+            } else {
+                Image(systemName:"exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+        } else {
         GeometryReader { geo in
             let stroke = max(0.1,value.stroke*unit)
             let shape = JournalDecorationShape(value:value)
@@ -407,6 +436,7 @@ struct JournalDecorationArt: View {
                 }
             }.frame(width:geo.size.width,height:geo.size.height)
         }
+        }
     }
 }
 struct JournalObjectHitShape: Shape {
@@ -414,7 +444,7 @@ struct JournalObjectHitShape: Shape {
     let chosen: Bool
     func path(in rect:CGRect) -> Path {
         guard !chosen, let value=layer.decoration, layer.isDecoration,
-              !value.filled, value.kind != .stamp else { return Path(rect) }
+              !value.filled, value.kind != .stamp, !value.isKitArtwork else { return Path(rect) }
         let outline=JournalDecorationShape(value:value).path(in:rect)
         return Path(outline.cgPath.copy(strokingWithWidth:18,lineCap:.round,lineJoin:.round,miterLimit:2))
     }

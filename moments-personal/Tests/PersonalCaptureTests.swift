@@ -465,6 +465,21 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertFalse(capture.selectingPlacement)
     }
 
+    func testExplicitLogicalCenterIgnoresTransientVisibleGeometry() throws {
+        let capture=try setup()
+        capture.chooseSubject()
+        capture.selectDate(previous)
+        var commits=0
+        capture.onDrop={_,_,_,_,_ in XCTFail("Explicit logical center must not use hit-test mapping")}
+        capture.placeInCenter(preferVisibleGeometry:false) { _,day,_ in
+            XCTAssertEqual(day,self.previous)
+            commits+=1
+        }
+        capture.placeInCenter(preferVisibleGeometry:false) { _,_,_ in commits+=1 }
+        XCTAssertEqual(commits,1)
+        XCTAssertNil(capture.held)
+    }
+
     func testExplicitCenterUsesSemanticCommitEvenWhenGeometryExists() throws {
         let capture=try setup()
         capture.chooseSubject()
@@ -472,11 +487,11 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertNotNil(capture.frames[.paper(previous)])
         var commits=0
         capture.onDrop={_,_,_,_,_ in XCTFail("Explicit semantic center must not use the physical drop callback")}
-        capture.placeInCenter { _,day,_ in
+        capture.placeInCenter(preferVisibleGeometry:false) { _,day,_ in
             XCTAssertEqual(day,self.previous)
             commits+=1
         }
-        capture.placeInCenter { _,_,_ in commits+=1 }
+        capture.placeInCenter(preferVisibleGeometry:false) { _,_,_ in commits+=1 }
         XCTAssertEqual(commits,1)
         XCTAssertFalse(capture.selectingPlacement)
         XCTAssertNil(capture.held)
