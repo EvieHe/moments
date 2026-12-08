@@ -17,35 +17,62 @@ final class PersonalNavigationTests: XCTestCase {
         return app
     }
 
+    // Text-only creation belongs to the existing date entry, not global +.
     @MainActor
     private func tapWriteToday(_ app:XCUIApplication) {
-        let create=app.buttons["write-today"]
-        XCTAssertTrue(create.exists || create.waitForExistence(timeout:5))
-        create.tap()
-        // SwiftUI's system confirmation dialog exposes virtual AX actions:
-        // requiring isHittable can reject an action that XCTest can tap.
-        // Use the proven ID/label query (as in the green integrated full),
-        // then verify the actual destination, not the virtual hit-test flag.
-        let action=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","create-journal","Write today")).firstMatch
-        guard action.waitForExistence(timeout:5) else {
-            XCTFail("Write today action not exposed: "+app.debugDescription)
-            return
+        let tab=app.buttons["tab-Journal"]
+        XCTAssertTrue(tab.waitForExistence(timeout:5))
+        if !tab.isSelected { tab.tap() }
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX")
+        formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.dateFormat="yyyy-MM-dd"
+        let day=app.buttons["day-"+formatter.string(from:.now)]
+        let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout:5))
+        if !day.exists {
+            let today=app.buttons["Today"]
+            if !today.isHittable { browse.swipeUp() }
+            XCTAssertTrue(today.waitForExistence(timeout:5));today.tap()
         }
-        action.tap()
-        // Do not continue on home or mask navigation failure with retries.
-        guard app.buttons["journal-done"].waitForExistence(timeout:10) else {
-            XCTFail("Write today did not open the editable journal: "+app.debugDescription)
-            return
-        }
+        for _ in 0..<4 where !day.isHittable { browse.swipeDown() }
+        XCTAssertTrue(day.waitForExistence(timeout:5))
+        XCTAssertTrue(day.isHittable)
+        day.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10),"Today did not open the editable journal: "+app.debugDescription)
     }
 
     @MainActor
-    func testGlobalCreateStickersShowsDefaultAndEmptyCategoryImport() throws {
+    func testGlobalCaptureDirectPhotoPickerCancelDoesNotCreateJournal() throws {
+        let run=UUID().uuidString
+        let app=app(run:run)
+        let create=app.buttons["write-today"]
+        XCTAssertTrue(create.waitForExistence(timeout:5))
+        for _ in 0..<2 {
+            create.tap()
+            // Hosted simulator has no camera; it must immediately use the
+            // actual PhotosPicker. A physical camera uses the same gallery.
+            let gallery=app.buttons["global-camera-gallery"]
+            if gallery.exists { gallery.tap() }
+            let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
+            XCTAssertTrue(cancel.waitForExistence(timeout:10),"Global + must present capture or the system photo picker")
+            XCTAssertFalse(app.buttons["create-journal"].exists)
+            XCTAssertFalse(app.buttons["create-stickers"].exists)
+            cancel.tap()
+            XCTAssertTrue(create.waitForExistence(timeout:5))
+            XCTAssertFalse(app.buttons["journal-done"].exists)
+        }
+        app.terminate()
+        let reopened=self.app(run:run)
+        openLibrary(reopened,section:"Journals")
+        XCTAssertTrue(reopened.staticTexts["No pages yet"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testStickerTabShowsDefaultAndEmptyCategoryImport() throws {
         let id=UUID()
         let app=app(run:UUID().uuidString,backup:try stickerBackup(collectionID:id))
-        app.buttons["write-today"].tap()
-        let action=app.buttons.matching(NSPredicate(format:"identifier == %@ OR (label == %@ AND identifier != %@)","create-stickers","Stickers","tab-Stickers")).firstMatch
-        XCTAssertTrue(action.waitForExistence(timeout:5));action.tap()
+        openLibrary(app,section:"Stickers")
         let grid=app.scrollViews["sticker-library-grid"]
         XCTAssertTrue(grid.waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["library-import-photos"].isHittable)
@@ -64,8 +91,8 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["library-options"].tap()
         app.buttons["Recently used"].tap()
         XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout:5))
-        app.buttons["write-today"].tap()
-        XCTAssertTrue(action.waitForExistence(timeout:5));action.tap()
+        app.buttons["library-options"].tap()
+        app.buttons["library-filter-all"].tap()
         XCTAssertTrue(app.buttons["library-import-photos"].waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["library-import-photos"].isHittable)
         XCTAssertTrue(app.buttons["library-import-photos"].isEnabled)
@@ -695,7 +722,8 @@ final class PersonalNavigationTests: XCTestCase {
             let predicate=NSPredicate { _,_ in
                 object.exists && peer.exists && abs(relativeX(object,peer)-expected)<tolerance
             }
-            XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:predicate,object:app)],timeout:7),.completed)
+            let result=XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:predicate,object:app)],timeout:7)
+            XCTAssertEqual(result,.completed,"Expected relative X \(expected), actual \(relativeX(object,peer)); undo enabled: \(app.buttons["Undo edit"].isEnabled)")
         }
         object.tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
@@ -706,8 +734,8 @@ final class PersonalNavigationTests: XCTestCase {
             start.press(forDuration:0.05,thenDragTo:start.withOffset(CGVector(dx:32,dy:0)))
             XCTAssertEqual(app.state,.runningForeground,"Dragging a selected sticker must not terminate the process")
             XCTAssertTrue(app.buttons["journal-done"].exists)
+            XCTAssertTrue(app.buttons["Undo edit"].isEnabled,"A body drag must commit one actual edit")
             waitForX(initial+CGFloat(step)*32)
-            XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         }
         let moved=relativeX(object,peer)
         app.buttons["Undo edit"].tap()
@@ -1365,6 +1393,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
         app.buttons["journal-back"].tap()
+        // Text-only journal entry is now the date route. The existing
+        // library filter must still survive the trip through that route.
+        openLibrary(app,section:"Stickers")
         XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout: 5))
     }
 

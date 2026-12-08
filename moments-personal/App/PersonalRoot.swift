@@ -42,7 +42,8 @@ struct PersonalRoot: View {
     @State private var librarySweep=StickerSweepController()
     @State private var libraryOldestFirst=false
     @State private var trayOldestFirst=false
-    @State private var createMenu=false
+    // Non-persistent capture intent: never open/create a journal until media is chosen.
+    @State private var globalCaptureDay: String?
     @State private var libraryGallery=false
     @State private var libraryPicker:[PhotosPickerItem]=[]
     @State private var libraryImportTarget:LibraryImportTarget?
@@ -232,6 +233,9 @@ struct PersonalRoot: View {
     @State private var photoBrowseDay: String?
     @State private var photoBrowseKey: String?
     @State private var camera = false
+    @State private var cameraPermissionInFlight = false
+    @State private var cameraChoice: CameraChoice?
+    private enum CameraChoice { case gallery, photo(Data) }
     @State private var loadingPhoto = false
     @State private var batchSelection: JournalPhotoSelection?
     @State private var batchTask: Task<Void, Never>?
@@ -652,6 +656,10 @@ struct PersonalRoot: View {
         .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 12 : 1, matching: .images)
         .onChange(of: picker) { _, items in
             guard !items.isEmpty, let day = pickerDay else { return }
+            if capture.route == .home, globalCaptureDay == day {
+                guard store.canOpen(day) else { picker=[];globalCaptureDay=nil;return }
+                open(day, edit:true)
+            }
             importPhotos(items, day: day)
         }
         .onChange(of: gallery) { _, shown in
@@ -679,12 +687,15 @@ struct PersonalRoot: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             }
         }
-        .fullScreenCover(isPresented: $camera) {
-            PersonalCamera { image in
+        .fullScreenCover(isPresented: $camera, onDismiss: finishCameraPresentation) {
+            PersonalCamera(onGallery: globalCaptureDay == nil ? nil : {
+                cameraChoice = .gallery
                 camera = false
-                if let image, let day = pickerDay, let data = image.jpegData(compressionQuality: 0.88) {
-                    openPhoto(data, day: day)
-                }
+            }) { image in
+                if let image, let data=image.jpegData(compressionQuality:0.88) {
+                    cameraChoice = .photo(data)
+                } else { cameraChoice = nil }
+                camera = false
             }
             .ignoresSafeArea()
         }
@@ -1077,27 +1088,15 @@ struct PersonalRoot: View {
     private var navigation: some View {
         HStack(spacing: 8) {
             navigationItem(.time)
-            Button { createMenu=true } label: {
+            Button { beginGlobalCapture() } label: {
                 MomentIcon("plus", size: 24)
                     .foregroundStyle(browseInk)
                     .frame(width: 54, height: 54)
                     .background(browseTile, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Create")
+            .accessibilityLabel(MomentL10n.text("Take photo"))
             .accessibilityIdentifier("write-today")
-            .confirmationDialog("Create",isPresented:$createMenu,titleVisibility:.hidden) {
-                Button("Write today") { open(PersonalDay.today,edit:true) }.accessibilityIdentifier("create-journal")
-                Button("Stickers") {
-                    closeLibraryMenu()
-                    if tab == .time { calendarScrollMemory.remember() }
-                    librarySweep.abandon();selectingLibrary=false;librarySelection.removeAll()
-                    librarySearchFocused=false;librarySearchVisible=false;libraryQuery=""
-                    recentOnly=false;libraryAnchor=nil
-                    withAnimation(JournalMotion.local(reduced:reduceMotion)) { tab = .library }
-                }.accessibilityIdentifier("create-stickers")
-                Button("Cancel",role:.cancel) {}
-            }
             navigationItem(.library)
         }
         .padding(.horizontal, 24)
@@ -2854,7 +2853,9 @@ struct PersonalRoot: View {
                     }
                 })
         }
-        .scrollDisabled(transformOwner != nil || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
+        // A body drag has priority on the artwork itself; toggling the native
+        // scroll recognizer mid-sequence can cancel its active gesture.
+        .scrollDisabled((transformOwner != nil && objectMoveSession == nil) || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
         .scrollDismissesKeyboard(inlineText != nil || typing ? .never : .interactively)
         .task(id: day) {
             // Visible paper items load independently first. Only a bounded
@@ -3199,10 +3200,14 @@ struct PersonalRoot: View {
                 let next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
                 if move != next { move=next }
             }
-            .onEnded { _ in
+            .onEnded { value in
                 guard transformOwner==layer.id,let session=objectMoveSession,
                       session.original.id==layer.id,session.day==day else { return }
-                let translation=move
+                let raw=value.translation,u=session.board.unit
+                let rect=CGRect(x:session.center.x+raw.width-session.bounds.width*u/2,
+                    y:session.center.y+raw.height-session.bounds.height*u/2,width:session.bounds.width*u,height:session.bounds.height*u)
+                let alignment=PaperAlignment.resolve(rect:rect,paper:CGRect(origin:.zero,size:session.paperSize),peers:session.peers,previous:activeAlignment)
+                let translation=CGSize(width:raw.width+alignment.dx,height:raw.height+alignment.dy)
                 // Consume the session once, even if SwiftUI delivers a late
                 // end/cancel from a rebuilt view. Never overwrite a newer edit.
                 var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
@@ -3222,6 +3227,9 @@ struct PersonalRoot: View {
         let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
+            // Artwork owns its body drag; corner handles are separate overlay
+            // siblings so their higher-priority gestures remain independent.
+            .highPriorityGesture(transform, including: editing && layer.locked != true ? .all : .none)
             .overlay {
                 if chosen {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
@@ -3255,8 +3263,7 @@ struct PersonalRoot: View {
                 if editing && !(layer.content ?? "").isEmpty && layer.isPrimary {
                     typing = false; selection = layer.id
                 }
-            }
-            .gesture(transform, including: editing && layer.locked != true ? .all : .subviews))
+            })
         let observed = AnyView(tapped.onChange(of: objectGestureActive) { wasActive, active in
                 guard wasActive, !active, transformOwner == layer.id else { return }
                 // onEnded commits synchronously; interruption has no commit.
@@ -5234,6 +5241,7 @@ struct PersonalRoot: View {
 
     private func open(_ day: String, edit: Bool = true) {
         guard store.canOpen(day) else { show(MomentL10n.text("This page is unavailable.")); return }
+        globalCaptureDay = nil
         if capture.route == .home && tab == .time && activeBook == nil { calendarScrollMemory.remember() }
         if !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
             activeBook = store.bookRef(day); currentCover = day
@@ -5305,14 +5313,56 @@ struct PersonalRoot: View {
         }
     }
 
+    /// Global + is a capture shortcut; the library and editor keep their
+    /// existing entry points. Opening/cancelling a picker never writes data.
+    private func beginGlobalCapture() {
+        guard capture.route == .home, activeBook == nil, !camera, !gallery,
+              !cameraPermissionInFlight, !loadingPhoto, batchTask == nil else { return }
+        let day=PersonalDay.today
+        guard store.canOpen(day) else { show(MomentL10n.text("This page is unavailable."));return }
+        closeLibraryMenu();librarySearchFocused=false
+        replacementID=nil;picker=[];pickerDay=day;globalCaptureDay=day
+        takePhoto()
+    }
+
+    /// Serialize full-screen camera dismissal before presenting PhotosPicker
+    /// or the source preview. The same preview/drag/commit pipeline is used
+    /// for global capture and editor-local camera actions.
+    private func finishCameraPresentation() {
+        let choice=cameraChoice
+        cameraChoice=nil
+        guard let choice else { globalCaptureDay=nil;return }
+        switch choice {
+        case .gallery:
+            guard capture.route == .home, globalCaptureDay == pickerDay else { globalCaptureDay=nil;return }
+            gallery=true
+        case .photo(let data):
+            guard let day=pickerDay else { globalCaptureDay=nil;return }
+            if capture.route == .home,globalCaptureDay == day {
+                guard store.canOpen(day) else { globalCaptureDay=nil;return }
+                open(day,edit:true)
+            }
+            guard capture.route == .paper(day) else { return }
+            openPhoto(data,day:day)
+        }
+    }
+
     private func takePhoto() {
+        guard !camera, !cameraPermissionInFlight else { return }
+        cameraChoice=nil
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             show(MomentL10n.text("Camera unavailable. Choose a photo from your library."))
             gallery = true
             return
         }
+        cameraPermissionInFlight=true
+        let requestedDay=pickerDay
+        let requestedGlobal=globalCaptureDay
         Task { @MainActor in
+            defer { cameraPermissionInFlight=false }
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
+            guard pickerDay==requestedDay,globalCaptureDay==requestedGlobal,
+                  requestedGlobal == nil || capture.route == .home else { return }
             if allowed { camera = true }
             else { show(MomentL10n.text("Camera access is off. Choose a photo instead.")); gallery = true }
         }
