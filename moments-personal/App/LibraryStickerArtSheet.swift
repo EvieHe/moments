@@ -57,7 +57,7 @@ struct LibraryStickerArtSheet:View {
                 if busy || saving {HStack {ProgressView();Text("\(count) / \(origins.count)").monospacedDigit()}.font(.caption)}
                 if let failure {
                     Text(failure).font(.caption)
-                    Button(MomentL10n.text("Try again")) {attempt+=1;failure=nil}
+                    Button(MomentL10n.text("Try again")) {attempt+=1;self.failure=nil}
                 }
                 Text(MomentL10n.text("The original sticker stays in your collection.")).font(.footnote)
                 Button {save()} label:{
