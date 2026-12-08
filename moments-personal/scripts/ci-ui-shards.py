@@ -14,17 +14,24 @@ UNIT_TARGET = "MomentsPersonalTests"
 # Weights schedule tests only; never affect selection or acceptance.
 UNIT_RESERVE = 120  # Integrated 160 native units took 98.9s (117.9s wall) in 47961528685.
 WEIGHTS = {
-    "testAddIndependentTextUndoRedoAndRestart": 66,
+    "testKitPhotoLayoutSeparateFromStickerTemplates": 60,
+    "testVectorKitNativeLabelEditingAndUndo": 60,
+    "testVectorKitDecorFromExistingInspector": 17,
+    "testVectorKitTrackerNativeToggle": 40,
+    "testVectorKitTemplateNormalTrayPreviewAndApply": 34,
+    "testObjectAtlasAlternativePreviewThenApply": 30,
+    "testObjectAtlasNormalTrayPreviewApplyUndo": 68,
+    "testAddIndependentTextUndoRedoAndRestart": 94,
     "testAutoLayoutPreviewCancelApplyAndUndo": 23,
     "testBlankSecondaryTextDoesNotCreateAStoredObject": 64,
     "testCalendarBannerReturnRestoresBrowsePosition": 24,
-    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 28,
-    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 186,
+    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 138,
+    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 92,
     "testChinesePreviewUsesStableNavigationAndDirectSearch": 39,
-    "testCollectionSearchRenameAndReuseToday": 116,
+    "testCollectionSearchRenameAndReuseToday": 112,
     "testCustomNotebookCreatePageBrowseAndReopen": 117,
     "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 59,
-    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 24,
+    "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 84,
     "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 35,
     "testGlobalCreateStickersShowsDefaultAndEmptyCategoryImport": 48,
     "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 68,
@@ -36,17 +43,17 @@ WEIGHTS = {
     "testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone": 30,
     "testNotebookFirstCoverIsCentered": 24,
     "testPaperChoiceCommitsUndoAndRestart": 58,
-    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 77,
+    "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 72,
     "testPhysicalBookPinchReflowsWithoutOpeningEditor": 22,
     "testPhysicalPaperPinchOnPhotoChangesViewportNotObject": 28,
     "testPhysicalStickerPinchDoesNotOpenOrSelectTile": 21,
-    "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 164,
+    "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 114,
     "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement": 18,
     "testSearchResultReturnsToSameSearch": 35,
     "testSelectedStickerFlatShareIsSeparateFromEditableGift": 22,
     "testSelectedStickerPinchPreservesSelectionAndNextTapWorks": 23,
     "testSourcePreviewHasUnifiedDockAndReturnsToSameJournal": 13,
-    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 80,
+    "testStartupWithPersistedLegacyPhotoJournalAndRepeatedColdLaunch": 74,
     "testStickerGridCanResizeAndOpenSameSticker": 24,
     "testStickerLibrarySweepAcrossRowAndColumnAndSelectAll": 31,
     "testStickerModalSwipeFormatsAndOutsideDismissKeepLibraryContext": 27,
@@ -63,7 +70,7 @@ WEIGHTS = {
     "testUnfinishedWritingAppearsInJournalsAfterRestart": 39,
     "testV3PhotoShapeInspectorAndOnPaperCrop": 31,
     "testWorkSendShowsSelectedStickerAndSourceOptInDefaultsOff": 17,
-    "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 57,
+    "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart": 91,
 }
 # One real restart for iteration feedback; keep the original three-restart
 # stress test in full inventory and strict affected analysis.
@@ -162,6 +169,27 @@ def main():
         plan, loads = partition(sorted(selected), count, unit_reserve=UNIT_RESERVE)
         Path(sys.argv[3]).write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         print(f"{mode}: {len(selected)}/{len(inventory)} UI methods; estimated seconds {loads}")
+    elif command == "plan-repair":
+        inventory = discover(sys.argv[2], UI_TARGET)
+        names = [n.strip() for n in sys.argv[5].split(",") if n.strip()]
+        if not 1 <= len(names) <= 8 or len(names) != len(set(names)):
+            raise SystemExit("Repair requires 1–8 distinct UI methods")
+        selected = set()
+        for name in names + [SMOKE]:
+            match = [t for t in inventory if t == name or t.rsplit("/",1)[-1] == name]
+            if len(match) != 1:
+                raise SystemExit("Unknown or ambiguous repair method: " + name)
+            selected.add(match[0])
+        remaining = sorted(set(inventory)-selected)
+        if not remaining:
+            raise SystemExit("Empty remainder: use full")
+        first, first_load = partition(sorted(selected),1)
+        rest, rest_load = partition(remaining,min(SHARDS,len(remaining)))
+        assert not selected.intersection(remaining)
+        assert sorted(selected|set(remaining)) == inventory
+        Path(sys.argv[3]).write_text(json.dumps(first,indent=2)+"\n",encoding="utf-8")
+        Path(sys.argv[4]).write_text(json.dumps(rest,indent=2)+"\n",encoding="utf-8")
+        print(f"Repair-first: {len(selected)} priority UI + all units; {len(remaining)} remaining UI; estimates {first_load}/{rest_load}")
     elif command == "plan-focus":
         all_tests = discover(sys.argv[2], UI_TARGET)
         requested = [name.strip() for name in sys.argv[4].split(",") if name.strip()]

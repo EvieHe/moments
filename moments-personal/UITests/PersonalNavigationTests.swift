@@ -247,9 +247,9 @@ final class PersonalNavigationTests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: end)
         }
         func fullyVisible() -> Bool {
-            guard button.exists, button.isHittable else { return false }
+            guard button.exists else { return false }
             let frame = button.frame
-            return !frame.isEmpty && dock.frame.insetBy(dx: -1, dy: -1).contains(frame)
+            return !frame.isEmpty && dock.frame.insetBy(dx: -1, dy: -1).contains(frame) && button.isHittable
         }
         for _ in 0..<12 {
             if fullyVisible() { button.tap(); return }
@@ -1654,10 +1654,10 @@ final class PersonalNavigationTests: XCTestCase {
         let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 5))
         func createVisible() -> Bool {
-            guard create.exists, create.isHittable else { return false }
+            guard create.exists else { return false }
             let frame = create.frame
             let navTop = app.buttons["write-today"].frame.minY
-            return !frame.isEmpty && browse.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.maxY <= navTop
+            return !frame.isEmpty && browse.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.maxY <= navTop && create.isHittable
         }
         for _ in 0..<6 where !createVisible() {
             let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
@@ -1712,9 +1712,10 @@ final class PersonalNavigationTests: XCTestCase {
         let reopenedBrowse = reopened.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(reopenedBrowse.waitForExistence(timeout: 5), "Reopen must reach Journal, not storage error")
         func bookVisible() -> Bool {
-            guard book.exists, book.isHittable else { return false }
-            return reopenedBrowse.frame.insetBy(dx: -1, dy: -1).contains(book.frame)
-                && book.frame.maxY <= reopened.buttons["write-today"].frame.minY
+            guard book.exists else { return false }
+            let frame = book.frame
+            return !frame.isEmpty && reopenedBrowse.frame.insetBy(dx: -1, dy: -1).contains(frame)
+                && frame.maxY <= reopened.buttons["write-today"].frame.minY && book.isHittable
         }
         for _ in 0..<6 where !bookVisible() {
             let start = reopenedBrowse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))

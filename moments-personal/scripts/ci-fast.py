@@ -113,6 +113,7 @@ def main():
     self_check()
     run(["python3", P+"scripts/ci-native-scope.py", "--self-check"])
     run(["python3", P+"scripts/verify-copy.py"])
+    run(["python3", P+"scripts/ci-result-report.py", "--self-check"])
     paths, full = changes()
     selected = selection(paths,full)
     # Checking all sources on control changes catches accidental syntax damage
@@ -189,7 +190,15 @@ def main():
                     pass
                 else:
                     raise AssertionError("Missing, failed, skipped, truncated or duplicate unit outcome accepted")
-            print("CI iteration/checkpoint inventory, parallel scope, unit co-location and split-log checks passed.")
+            run(["python3",planner,"plan-repair",ui,tmp+"/repair.json",tmp+"/remaining.json",",".join(names)])
+            priority, remaining = ids("repair"), ids("remaining")
+            assert set(priority) == set(iteration_ids) | {t for t in full_ids if t.rsplit("/",1)[-1] in names}
+            assert not set(priority) & set(remaining)
+            assert sorted(priority+remaining) == sorted(full_ids)
+            for bad in ("","not-a-test",names[0]+","+names[0]):
+                rejected = subprocess.run(["python3",planner,"plan-repair",ui,tmp+"/bad1.json",tmp+"/bad2.json",bad],cwd=ROOT)
+                assert rejected.returncode != 0
+            print("CI iteration/checkpoint/repair exact complement, unit co-location and split-log checks passed.")
     elapsed = time.monotonic()-started
     lines = [
         "### Fast feedback — partial validation only",

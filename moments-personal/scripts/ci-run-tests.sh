@@ -13,7 +13,7 @@ RUNS=("$INPUTS"/Products/*.xctestrun)
 FLAGS=()
 RUN_UNITS=false
 case "$MOMENTS_CI_MODE" in
-  full|parallel-checkpoint) ;;
+  full|parallel-checkpoint|repair) ;;
   *) echo "Invalid parallel test mode"; exit 2 ;;
 esac
 case "$MOMENTS_CI_SUITE" in
@@ -24,7 +24,7 @@ case "$MOMENTS_CI_SUITE" in
     [[ ${#FLAGS[@]} -gt 0 ]]
     # Exactly one matrix job executes the full unit target, alongside
     # its UI slice in the same XCTest invocation and isolated simulator.
-    if [[ "$INDEX" == 0 ]]; then
+    if [[ "$INDEX" == 0 && "$MOMENTS_CI_MODE" != repair ]]; then
       test -s "$INPUTS/unit-tests.json"
       FLAGS+=("-only-testing:MomentsPersonalTests")
       RUN_UNITS=true
@@ -40,6 +40,9 @@ xcodebuild test-without-building -xctestrun "${RUNS[0]}" \
   -parallel-testing-enabled NO \
   -resultBundlePath "$RESULT" "${FLAGS[@]}" 2>&1 | tee "$LOG"
 test -d "$RESULT"
+REPORT_UNIT="-"
+if [[ "$RUN_UNITS" == true ]]; then REPORT_UNIT="$INPUTS/unit-tests.json"; fi
+python3 scripts/ci-result-report.py "$RESULT" "$INPUTS/ui-shards.json" "$REPORT_UNIT" "$RUNNER_TEMP/ci-structured-result.json" "$INDEX" || echo "::warning::Structured result pilot unavailable or mismatched"
 python3 scripts/ci-ui-shards.py verify "$INPUTS/ui-shards.json" "$INDEX" "$LOG"
 if [[ "$RUN_UNITS" == true ]]; then
   python3 scripts/ci-ui-shards.py verify-unit "$INPUTS/unit-tests.json" "$LOG"
