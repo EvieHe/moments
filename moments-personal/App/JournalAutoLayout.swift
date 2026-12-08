@@ -118,23 +118,45 @@ struct JournalLayoutReview: View {
     @ObservedObject var store: PersonalStore
     let theme: PaperTheme
     let apply: (PersonalPage) throws -> Void
+    let applyArt: (PersonalPage,Set<UUID>,StickerArtRecipe?,[String:URL]) throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var template: JournalLayoutTemplate = .everyday
     @State private var proposed: PersonalPage?
     @State private var error: String?
+    @State private var artRequest: CanvasStickerArtRequest?
+    @State private var artDraft:CanvasStickerArtDraft?
+    @State private var saving=false
+    @State private var renderedCount=0
+    @State private var renderTotal=0
+    @State private var saveTask:Task<Void,Never>?
 
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Button("Cancel") { dismiss() }.frame(minHeight: 44)
+                Button("Cancel") { if saving {saveTask?.cancel()} else {dismiss()} }.frame(minHeight: 44)
                 Spacer()
                 Text("Preview layout").font(.headline)
                 Spacer()
                 Button("Apply") {
                     guard let proposed else { return }
-                    do { try apply(proposed); dismiss() }
-                    catch { self.error = error.localizedDescription }
-                }.frame(minHeight: 44).disabled(proposed == nil)
+                    if let artDraft {
+                        saving=true;error=nil;renderedCount=0
+                        renderTotal=artDraft.recipe == nil ? 0 : Set(proposed.items.filter{artDraft.selected.contains($0.id)}.map{$0.artOriginal ?? $0.sticker}).count
+                        saveTask=Task {
+                            do {
+                                try await commitCanvasStickerArt(store:store,source:proposed,selected:artDraft.selected,recipe:artDraft.recipe,
+                                    apply:{try applyArt(proposed,artDraft.selected,artDraft.recipe,$0)},progress:{renderedCount=$0})
+                                saving=false;dismiss()
+                            } catch {
+                                saving=false
+                                if !Task.isCancelled {self.error=error.localizedDescription}
+                            }
+                        }
+                    } else {
+                        do { try apply(proposed); dismiss() }
+                        catch { self.error = error.localizedDescription }
+                    }
+                }.frame(minHeight: 44).disabled(proposed == nil || saving)
                     .accessibilityIdentifier("apply-auto-layout")
             }.padding(.horizontal, 20)
             HStack(spacing: 8) {
@@ -150,12 +172,23 @@ struct JournalLayoutReview: View {
                         .accessibilityAddTraits(template == choice ? .isSelected : [])
                         .accessibilityIdentifier("layout-template-" + choice.rawValue)
                 }
-            }.padding(.horizontal, 20)
+            }.padding(.horizontal, 20).disabled(saving)
             if let proposed {
+                if proposed.items.contains(where:{$0.isSticker && $0.locked != true}) {
+                    Button {
+                        let ids=Set(proposed.items.filter{$0.isSticker && $0.locked != true}.map(\.id))
+                        let selection=artDraft?.selected ?? ids
+                        artRequest=CanvasStickerArtRequest(day:request.day,source:proposed,initial:selection,allowed:ids,
+                            initialRecipe:artDraft == nil ? .init():artDraft?.recipe)
+                    } label: {
+                        Label(MomentL10n.text("Art"),systemImage:"paintbrush.pointed").frame(minHeight:44)
+                    }.buttonStyle(.plain).disabled(saving).accessibilityIdentifier("layout-art-open")
+                }
                 ScrollView {
                     let extent = PaperBoardGeometry.extent(proposed.items)
                     let board = PaperBoardGeometry(extent: extent, unit: 290 / max(1, extent.width))
-                    JournalStaticCanvas(page: proposed, board: board, visibleHeight: board.size.height, store: store)
+                    JournalStaticCanvas(page: artDraft?.preview(on:proposed) ?? proposed, board: board,
+                        visibleHeight: board.size.height, images:artDraft?.images ?? [:],store: store)
                         .padding(16)
                         .background { PersonalPaper(theme: theme, finish: proposed.finish) }
                         .frame(maxWidth: .infinity)
@@ -163,6 +196,12 @@ struct JournalLayoutReview: View {
                     .accessibilityIdentifier("auto-layout-preview")
             } else {
                 Spacer()
+            }
+            if saving {
+                HStack {
+                    ProgressView()
+                    Text("\(renderedCount) / \(renderTotal)").monospacedDigit()
+                }.font(.caption).accessibilityIdentifier("layout-art-saving")
             }
             if let error { Text(error).font(.caption).foregroundStyle(.secondary).padding(.horizontal) }
             if request.source.items.contains(where: { $0.locked == true }) {
@@ -172,6 +211,12 @@ struct JournalLayoutReview: View {
         .foregroundStyle(theme.ink)
         .padding(.vertical, 12)
         .background(Color(red: 0.997, green: 0.991, blue: 0.979).ignoresSafeArea())
+        .sheet(item:$artRequest) { art in
+            CanvasStickerArtReview(request:art,store:store,theme:theme,
+                configure:{artDraft=$0}) {_,_,_ in throw PersonalStorageError.invalid}
+        }
+        .interactiveDismissDisabled(saving)
+        .onDisappear {saveTask?.cancel()}
         .task(id: template) {
             do {
                 proposed = try JournalAutoLayout.preview(request.source, template: template)

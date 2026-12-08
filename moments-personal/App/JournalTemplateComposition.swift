@@ -7,6 +7,27 @@ struct JournalTemplateRequest: Identifiable {
     let source: PersonalPage
     let keys: [String]
     let initialTemplate: String
+    // One identity per selected instance for this preview session, independent
+    // of the chosen template or Atlas variation. Existing pages are untouched.
+    private let placementIDs:[String:UUID]
+    init(day:String,source:PersonalPage,keys:[String],initialTemplate:String) {
+        self.day=day;self.source=source;self.keys=keys;self.initialTemplate=initialTemplate
+        var ids:[String:UUID]=[:]
+        for key in keys where ids[key]==nil { ids[key]=UUID() }
+        placementIDs=ids
+    }
+    func stablePage(_ page:PersonalPage) throws -> PersonalPage {
+        guard Array(page.items.prefix(source.items.count))==source.items else {throw PersonalStorageError.invalid}
+        var result=page
+        let indices=result.items.indices.dropFirst(source.items.count).filter{result.items[$0].isSticker}
+        guard indices.map({result.items[$0].sticker})==keys,Set(keys).count==keys.count else {throw PersonalStorageError.invalid}
+        for i in indices {
+            guard let id=placementIDs[result.items[i].sticker] else {throw PersonalStorageError.invalid}
+            result.items[i].id=id
+        }
+        guard Set(result.items.map(\.id)).count==result.items.count else {throw PersonalStorageError.invalid}
+        return result
+    }
 }
 
 struct JournalTemplateProposal {
@@ -88,6 +109,7 @@ enum JournalTemplateComposition {
                 let ratio=aspects[placement.selectionIndex]
                 var layer=PersonalLayer(sticker:record.id,at:.center,sourcePhoto:record.sourcePhoto)
                 layer.stickerAspect=ratio
+                layer.artOriginal=record.artOrigin?.original
                 layer.templateStickerTrim=trims[placement.selectionIndex]
                 layer.whiteEdge=atlas;layer.edge=atlas ? .white:.original;layer.shadow=false
                 if atlas { layer.edgeWidth=1 }
@@ -108,27 +130,48 @@ struct JournalTemplateReview: View {
     let request: JournalTemplateRequest
     @ObservedObject var store:PersonalStore
     let theme:PaperTheme
-    let apply:(JournalTemplateProposal) throws -> Void
+    let apply:(JournalTemplateProposal,Set<UUID>,StickerArtRecipe?,[String:URL]) throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var atlasVariant=0
     @State private var chosen:String
     @State private var proposal:JournalTemplateProposal?
     @State private var error:String?
-    init(request:JournalTemplateRequest,store:PersonalStore,theme:PaperTheme,apply:@escaping(JournalTemplateProposal)throws->Void) {
+    @State private var artRequest:CanvasStickerArtRequest?
+    @State private var artDraft:CanvasStickerArtDraft?
+    @State private var saving=false
+    @State private var saveTask:Task<Void,Never>?
+    @State private var progress=0
+    init(request:JournalTemplateRequest,store:PersonalStore,theme:PaperTheme,
+         apply:@escaping(JournalTemplateProposal,Set<UUID>,StickerArtRecipe?,[String:URL])throws->Void) {
         self.request=request;self.store=store;self.theme=theme;self.apply=apply
         _chosen=State(initialValue:request.initialTemplate)
     }
     var body:some View {
         VStack(spacing:10) {
             HStack {
-                Button("Cancel") { dismiss() }.frame(minHeight:44)
+                Button("Cancel") { if saving {saveTask?.cancel()} else {dismiss()} }.frame(minHeight:44)
                 Spacer()
                 Text("Template preview").font(.headline)
                 Spacer()
                 Button("Apply") {
                     guard let proposal,proposal.templateID==chosen else { return }
-                    do { try apply(proposal);dismiss() } catch { self.error=error.localizedDescription }
-                }.frame(minHeight:44).disabled(proposal?.templateID != chosen)
+                    if let artDraft {
+                        saving=true;progress=0;error=nil
+                        saveTask=Task {
+                            do {
+                                try await commitCanvasStickerArt(store:store,source:proposal.page,selected:artDraft.selected,
+                                    recipe:artDraft.recipe,apply:{try apply(proposal,artDraft.selected,artDraft.recipe,$0)},
+                                    progress:{progress=$0})
+                                saving=false;dismiss()
+                            } catch {
+                                saving=false
+                                if !Task.isCancelled {self.error=error.localizedDescription}
+                            }
+                        }
+                    } else {
+                        do { try apply(proposal,[],nil,[:]);dismiss() } catch { self.error=error.localizedDescription }
+                    }
+                }.frame(minHeight:44).disabled(proposal?.templateID != chosen || saving)
                     .accessibilityIdentifier("apply-vector-template")
             }.padding(.horizontal,20)
             HStack(spacing:6) {
@@ -144,12 +187,23 @@ struct JournalTemplateReview: View {
                     }.buttonStyle(.plain).accessibilityIdentifier("vector-template-"+choice.0)
                         .accessibilityAddTraits(chosen==choice.0 ? .isSelected : [])
                 }
-            }.padding(.horizontal,20)
+            }.padding(.horizontal,20).disabled(saving)
             if let proposal {
+                let ids=Set(proposal.page.items.dropFirst(request.source.items.count).filter{$0.isSticker && $0.locked != true}.map(\.id))
+                if !ids.isEmpty {
+                    Button {
+                        artRequest=CanvasStickerArtRequest(day:request.day,source:proposal.page,
+                            initial:artDraft?.selected ?? ids,allowed:ids,
+                            initialRecipe:artDraft == nil ? .init():artDraft?.recipe)
+                    } label:{
+                        Label(MomentL10n.text("Art"),systemImage:"paintbrush.pointed").frame(minHeight:44)
+                    }.buttonStyle(.plain).disabled(saving).accessibilityIdentifier("vector-template-art")
+                }
                 ScrollView {
                     let extent=PaperBoardGeometry.extent(proposal.page.items)
                     let board=PaperBoardGeometry(extent:extent,unit:290/max(1,extent.width))
-                    JournalStaticCanvas(page:proposal.page,board:board,visibleHeight:board.size.height,store:store)
+                    JournalStaticCanvas(page:artDraft?.preview(on:proposal.page) ?? proposal.page,board:board,
+                        visibleHeight:board.size.height,images:artDraft?.images ?? [:],store:store)
                         .padding(12).background { PersonalPaper(theme:theme,finish:proposal.page.finish) }
                         .frame(maxWidth:.infinity)
                 }.scrollIndicators(.hidden).accessibilityIdentifier("vector-template-preview")
@@ -163,13 +217,21 @@ struct JournalTemplateReview: View {
                 } label: {
                     Label(MomentL10n.text("Try another layout"),systemImage:"shuffle")
                         .font(.system(size:14,weight:.medium)).frame(minHeight:44)
-                }.buttonStyle(.plain).disabled(proposal==nil)
+                }.buttonStyle(.plain).disabled(proposal==nil || saving)
                     .accessibilityIdentifier("atlas-next-layout").accessibilityValue(String(atlasVariant+1))
             }
+            if saving {HStack {ProgressView();Text("\(progress)")}.font(.caption)}
             if let error { Text(error).font(.caption).padding(.horizontal,20) }
             Text("\(request.keys.count) stickers · Editable layers").font(.caption).foregroundStyle(.secondary)
         }.foregroundStyle(theme.ink).padding(.vertical,12)
         .background(Color(red:0.997,green:0.991,blue:0.979).ignoresSafeArea())
+        .sheet(item:$artRequest) { art in
+            CanvasStickerArtReview(request:art,store:store,theme:theme,configure:{artDraft=$0}) {_,_,_ in
+                throw PersonalStorageError.invalid
+            }
+        }
+        .interactiveDismissDisabled(saving)
+        .onDisappear {saveTask?.cancel()}
         .task(id:"\(chosen)-\(atlasVariant)") {
             let choice=chosen,variant=atlasVariant
             error=nil

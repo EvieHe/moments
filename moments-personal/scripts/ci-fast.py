@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parents[2]
 P = "moments-personal/"
 WORKFLOW = ".github/workflows/moments-personal.yml"
 SUITES = {
+    "art-stroke-bounds": ("verify-art-stroke-bounds.sh", {
+        "App/StickerArtStrokeBounds.swift", "App/StickerArtRenderer.swift", "App/StickerArtKernel.swift",
+        "scripts/art-stroke-bounds-check.swift", "scripts/art-kernel-check.swift", "scripts/verify-art-stroke-bounds.sh",
+    }),
     "vector-kit": ("verify-vector-kit-contract.sh", {
         "App/EditorV3Geometry.swift", "App/VectorKitPlanner.swift", "App/VectorKitBundle.swift",
         "App/TemplateStickerTrim.swift", "App/JournalStickerAlpha.swift",
@@ -72,7 +76,8 @@ def self_check():
     assert selection({P+"UITests/PersonalNavigationTests.swift"}) == []
     assert selection({WORKFLOW}) == sorted(SUITES)
     assert selection(set(), full=True) == sorted(SUITES)
-    print("Selection policy: 11 contract checks passed.", flush=True)
+    assert selection({P+"App/StickerArtRenderer.swift"}) == ["art-stroke-bounds"]
+    print("Selection policy: 12 contract checks passed.", flush=True)
 
 def all_paths():
     return set(run(["git","ls-files","-z","--",P,WORKFLOW],

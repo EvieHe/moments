@@ -44,7 +44,7 @@ enum StickerShareExport {
                      style: StickerShareStyle, pixelWidth: CGFloat = targetWidth) throws -> Data {
         let logicalWidth = StickerShareLayout.canvasWidth
         let renderer = ImageRenderer(content: StickerShareArtwork(image: image, original: original,
-            caption: caption, framing: framing, width: logicalWidth))
+            caption: caption, framing: framing, width: logicalWidth, placement: placement, appearance: style))
         renderer.scale = pixelWidth / logicalWidth
         renderer.isOpaque = false
         guard let raster = renderer.uiImage else { throw PersonalStorageError.invalid }

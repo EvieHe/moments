@@ -633,12 +633,64 @@ Repair-first [47981492199](https://github.com/EvieHe/moments/actions/runs/479814
 User requested paper-first staged artwork in month swipe, notebook open/page turn, actual editor entry, sticker-grid entry/scroll; stable pinch focus. Candidate: shared JournalContentReveal and native scrollTransition on artwork only; template/decorations/dates and controls stay stable, bypass held/drop and reduce motion. JournalStaticCanvas default immediate for exports; same reveal for normal cover/editor. Density centroid translation ignored, nonpublished frame cache, fixed raster/tier overlay, selection-only sweep geometry. No changes to store, artwork recipes, editor template data or art branch. Added unit bounds and density drift tests; existing physical pinch, month, cover/return and sweep tests retained. Parallel checkpoint distinct from pending camera/P0 repair run 48038240465 (Linux and both SDKs passed, priority native in progress at inspection). Native checkpoint and later accumulated full release/physical video/profile evidence pending; no PASS, no measured performance claim. Paper canvas two-finger pan intentionally preserved under IX01.
 
 
+## Sticker Art 增量专项 SA01–06
+见 [STICKER-ART.md](STICKER-ART.md)，关联 F02/F04/F05/F06/F07/F11/A07/A14/Q；初始 N，原验收行不关闭。
+
+- SA01/02/06 原生详情入口和 CPU 渲染源码候选，九配方单测待 CI；派生关联/批量/实例/模板及真实素材视觉尚未闭环。SA03–05 N；详见 STICKER-ART.md，不关闭既有行。
+
+- SA07（P0，用户补充确认）：模板预览及编辑器画板全选/多选艺术转换、原地预览、恢复原图、原子应用及一次撤销，布局/非目标对象不变；具体范围与完整验收见 STICKER-ART.md。状态 N，未实施；SA04/05 不关闭。
+
+- SA07/04 快速编辑器验收候选：Art 全选/实例多选、实际画板预览、Original、原子提交和媒体引用保留；修复文案 catalog gate。模板及完整通用多选未完成，源码 P，原生/视觉未验。详见专项。
+
+- 5b1b959: 47981926066 Linux/native/device compile success; UI-3 10/11, existing center placement regression failed; semantic center candidate + native Art UI coverage added. No release or final acceptance. See STICKER-ART.md.
+
+- SA02/03/05：收藏批量 Art、可选持久派生关联、有限内存缓存及已有收藏变体复用、当前 Auto layout 预览的画板 Art 原子应用候选；新模板并行分支仍待接入；单测与全量 CI 待验证。
+
+- SA07 原地贴纸多选：右上角/上下文 Select、画板点选和缩略条、全选、Art、取消恢复；源码候选，待 UI/真机。批量 Art 编译错误已修，仍需回归。详见专项。
+
+- e333474 / 47988291276：141/141 unit passed; UI-1 duplicate Cancel AX query, UI-3 center placement still failed. Dedicated center controls and synchronous existing-media transaction + specific Art Cancel AX ID, retain assertions, collect diagnostic tree/screenshot on failure. Focus rerun then full; no acceptance claim.
+
+- SA02/03/07 持久高清渲染缓存增量候选：独立可丢弃缓存目录，按源摘要/配方/版本/尺寸隔离，原子写入及校验回退、64 MiB/48 项上限，新增缓存单测；待全量 CI、真实批量性能与视觉验收，状态 P。
+
+- SA02 c5872c4 / 47996467093 全量 CI success，142/142 unit（含持久缓存），四 UI 分片均通过。SA05/07 当前 Auto layout 临时 Art 配方/选区保持及最终原子提交候选；新增 native 单测/UI，尚待验证；vector/Atlas 未合入、真实素材及真机性能仍开放。
+
+- SA05/07 ce22ba5 / 48000198437 full CI success (双 SDK、unit、四 UI 分片及 verified gate)。PR #6 已合入 bea2c61；在艺术分支合并双方变更，不覆盖主线，合并后的 CI/视觉仍待验证。
+
+- SA05/07 主线 bea2c61 与艺术 ce22ba5 双亲集成候选：矢量模板、Object Atlas 复用 Art 临时配方、稳定实例 ID 与追加范围，最终模板/绘画一次原子保存、撤销及备份；新增 native 与 UI 回归，待合并后全量 CI，真实素材及设备性能仍开放。
+
+- SA05/07 ac224b6 / 48014421375 dual SDK/Linux and UI-2 passed; UI-1 14/16, two failures (creation menu contract and AX timeout). Repair-first candidate uses real create menu and sheet-dismiss postcondition, retains assertions, adds render progress. SA06 native CC0 full-photo nine-recipe/actual source-resolution attachments and warm repeat timing test added; actual results and further visual/device evaluation pending.
+
+- SA02/03/06/07 ebd6562 / 48018112587: 169/169 units + 5/5 priority UI, 3 complement UI shards green, 1 remaining failure CalendarMonthAndTabContext; real-photo preview 3.056–6.232s, warm repeat 30/2 originals 0.016s. Consolidated candidate: precomputed colors/maps, conservative stroke bounds (1600 local Swift cases exact accepted order, 51.08% scanned), verified background source reads, single detail/cache reuse, shared strict staging, progressive preview, native distinct crop/HD synthetic/cancel/corruption tests, contact sheet evidence; main 3ed1e4b compile fixes with verified sharing preserved. Final native and device acceptance open; one repair-first push only.
+
+- SA06 actual Linux pre-push full paint kernel evidence: same Git Swift source, 67/67 exact pre/post raster comparisons (49 base + 18 flower/garment fabric), exact alpha; base 2.7102s -> 1.4729s (-45.65%), not iPhone end-to-end. Local 9-recipe full kernel, invalid/empty/cancel/HD sizing and 1600 randomized brush tests passed. Complicated seed expression fixed before push. Additional licensed native fixtures and test-only resources documented. Native CI and physical/aesthetic acceptance remain open.
+
+- SA02/06 3836f6f / 48030551654 Linux pass, dual SDK blocked by identical operator whitespace error in PNG status guard. Corrected, locally compiled equivalent status guard; native repair-first pending. No acceptance weakening.
+
+
+- SA01–07 0974856 / 48032944932: both SDKs, Linux, native units, all priority and complement UI and final verified simulator gate passed. Integrated candidate merges active main 6d54ff3 (four later commits), retains camera-first navigation, real picker seeding, selected-object drag session and history, shared Art/store/template implementation, all both-branch regression tests (obsolete global create menu replaced by approved sticker tab and camera-first tests). Explicitly guard stale drag callbacks during Art multi-selection. Main and Art evidence retained separately; combined SHA requires full gate. Real-device/aesthetic acceptance remains open.
+
+- Active main also advanced to 95fd683 during integration. Preserved M17/M18 paper-first reveal, fixed density focal point and both added native tests; integrated candidate now includes all five later main commits. Native combined gate still pending.
+
+- ec1f9c3 / 48043654560 dual SDK/Linux pass; priority 182/183, actual picker photo exists but not hittable before tap. Repair candidate waits for actual hittable tile and captures diagnostics; all downstream assertions retained. Combined full gate remains open.
+
+- 5a18882 / 48053546934: dual SDK/Linux pass, 182/183 priority; remote Photos AX dump confirms seeded tile has valid frame but no hittable node. Candidate uses scoped individual image and visible center tap, enabled confirmation and unchanged downstream assertions. Full gate pending; no release.
+
 ### E-20261208-MOTION / GLOBAL-CAPTURE checkpoint and repair
 - Exact motion checkpoint 90f3e2f [48043365500](https://github.com/EvieHe/moments/actions/runs/48043365500) success, 2026-12-08 10:47:53–11:07:48 UTC; Linux/both SDKs, 163/163 units and 9/9 selected UI (165,3,4 exact structured outcomes; zero missing/extra/duplicates). Includes month swipe, repeated date/cover return, 20 cover cycles, physical sticker/book pinch and selection/sweep. Full release gate intentionally skipped; physical recording/frame pacing pending.
 - Prior 6d54ff3 [48038240465](https://github.com/EvieHe/moments/actions/runs/48038240465): Linux and both SDKs passed; 161/161 units and 8/9 UI, including real selected sticker drag + undo/redo/cold restart and global picker cancel. Exact structured 170 outcomes. Only testGlobalCapturePickerSelectionUsesExistingTodayJournal failed at line 87, first broad photo descendant exists but isHittable false; actual selection, import and persistence not executed. No evidence of a product import failure yet. Candidate resolves a physically visible photo tile via typed picker queries and bounded wait, logs full AX hierarchy/screenshot on failure; still taps actual system photo, requires shared preview, Keep photo, preserves both existing stickers and original photo, checks new photo and cold restart. No bypass, no weakened assertion, no app-side injection. Re-run repair-first at cumulative HEAD with actual picker case and selected paper drag, then full complement; no claim of green until evidence. Device crash stack and physical camera remain open.
+
+### E-20261208-ART-MAIN integration follow-up (F04/SA07)
+- Candidate merges main f79e3b9 into art 9ce8b0d. Main changes limited to Photos picker UI test and acceptance evidence. Retain the Art branch's scoped visible image frame interaction (real tap, enabled confirmation, all original import and persistence assertions), incorporate main checkpoint evidence above, preserve camera-first global + and all product code. Prior Art run 48063612588 still executing at inspection; this cumulative merge needs its own full gate. Physical crash report not resolved by CI alone.
+
+### E-20261208-V1-STABILITY — F04/F13/C09/C10/C11/F18/M10/SA07
+User reported termination on entering/editing a journal; release-blocking P0, exact device crash stack/installed SHA unavailable. Freeze feature expansion for V1 acceptance. Extend existing Canvas Art UI case after apply/undo/redo with three real calendar-to-editor return cycles, cold restart and exact persisted sticker count before restoring original; preserve every prior assertion. This synthetic fixture is not a device memory stress test or a confirmed crash fix. Main f79e3b9 run 48064355796 failed remote Photos AX resolution; integrated art predecessor 9ce8b0d passed native priority, remaining shards in flight at inspection. Merge d0d9689 changed only docs versus its first parent, excluded by push path filters; this actual regression change requests full cumulative gate. No release or device acceptance claim.
 
 - Follow-up f79e3b9 [48064355796](https://github.com/EvieHe/moments/actions/runs/48064355796): Linux, simulator build and device build passed, 163/163 native units and 3/4 priority UI; exact 167 outcomes, sole failure actual picker selection at line 93: remote AX query interrupted by waiter after repeated image frame/hit-test requests; logs identify `PXGGridLayout-Info` virtual Image nodes. The preceding actual picker cancel and actual selected sticker drag/undo/restart passed. Replace nested predicate traversal with bounded exact image identifier + label query, one existence wait, actual visible rectangle coordinate tap, enabled confirmation and existing preview/Keep photo/two stickers/two photos/cold restart postconditions. Screenshots before selection and on failure. This exercises real system picker, not test injection or a waived business assertion. No app source change. Do not claim selection or import passed until native evidence. Re-run only priority picker + adjacent cancellation/drag and all units, then exact remaining complement on this SHA. Full delivery and true device acceptance remain open.
 
 
 ### REL12/REL13 — internal TestFlight first distribution
 User confirms registered com.eviehe.moments.ios, new App Store Connect record and four Actions secrets. Add independent manual/push-request workflow using Xcode automatic signing/API authentication; ephemeral new bundle ID only, existing local ID and app data preserved. Archive checks manifest/identity/version/permissions and signed code, export with internal-only flag and upload; no public release or automated App Review. See [TESTFLIGHT.md](../release-v1/TESTFLIGHT.md). Current full repair run 48070287372 remains independent; no passing claim for signing, upload, device or full regression before evidence.
+
+
+### E-20261208-V1 convergence — F04/SA07/M17/REL12/REL13
+- Integrated main 14e8c97 into Art 60c6155. Retain Art's actual scoped photo tile selection: 48070392218 UI-1 confirmed testGlobalCapturePickerSelectionUsesExistingTodayJournal passed (53.413s), UI-2 confirmed custom notebook creation (66.182s), UI-3 confirmed testCanvasArtNormalEditorPreviewApplyUndoAndOriginal including repeated entry and restart (109.656s). Main's competing remote-picker implementation targets the same regression, not a second feature; preserve its evidence above, not replace the proven scoped implementation. Retain all TestFlight files verbatim. TestFlight 48074273194 archive failed because Apple team has no registered device/development provisioning profile; upload not performed. Full 48070392218 Linux/SDKs and all but one UI passed: calendar physical horizontal gesture did not change month; AX shows app remained on December, not a confirmed crash. Context test uses a full physical swipe from a visible enabled date; dedicated 100pt/30pt gesture threshold checks retained unchanged. This is a diagnostic correction, not proof of production root cause. Prior launch/background assertion failures and device crash report remain open pending full cumulative gate and physical acceptance. Do not ship final release.

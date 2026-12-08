@@ -16,6 +16,9 @@ struct StickerPreviewModal<Options: View>: View {
     let original: UIImage?
     let loadStickerBytes: () -> Data?
     let loadOriginalBytes: () -> Data?
+    let loadArtBytes: () -> Data?
+    let renderArt: (StickerArtRecipe,Int) async throws -> Data
+    let saveArt: (Data, StickerArtRecipe) async throws -> Void
     let receivedAppearance: WorkStickerAppearance?
     let sendWork: (WorkStickerAppearance) -> Void
     let name: String?
@@ -30,6 +33,7 @@ struct StickerPreviewModal<Options: View>: View {
 
     @State private var shared: JournalSharedFile?
     @State private var originalOpen = false
+    @State private var artOpen = false
     @State private var format: StickerExportFormat = .composite
     @State private var saving = false
     @State private var feedback: String?
@@ -166,6 +170,9 @@ struct StickerPreviewModal<Options: View>: View {
                 appearances[request.format]=style
             }
         }
+        .sheet(isPresented:$artOpen) {
+            StickerArtSheet(source:loadArtBytes(),ink:ink,paper:paper,render:renderArt,save:saveArt)
+        }
         .sheet(isPresented: $originalOpen) {
             if let original {
                 JournalReadingPhotoView(photo: JournalReadingPhoto(id: "sticker-original", image: original))
@@ -250,6 +257,12 @@ struct StickerPreviewModal<Options: View>: View {
         HStack(spacing: 6) {
             if currentFormat != .transparent { toolButton(.size, icon: "arrow.up.left.and.arrow.down.right") }
             toolButton(.outline, icon: "scribble")
+            Button { artOpen=true } label: {
+                VStack(spacing:3) {
+                    Image(systemName:"paintbrush.pointed").font(.system(size:16))
+                    Text(MomentL10n.text("Art")).font(.caption2)
+                }.frame(minWidth:44,minHeight:44).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("sticker-art-open")
             if currentFormat != .transparent { toolButton(.background, icon: "paintpalette") }
             Button {
                 let style=appearance(currentFormat)

@@ -82,49 +82,31 @@ final class PersonalNavigationTests: XCTestCase {
         if gallery.waitForExistence(timeout:2) { gallery.tap() }
         let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout:10))
-        // PHPicker's remote PXGGridLayout-Info nodes are virtual image
-        // representations. They report the real tile rectangle but can
-        // reject XCTest's hit test. Do not query every remote descendant
-        // within an XCTWaiter predicate (the previous run was interrupted).
-        // Tap a coordinate derived from the visible image's actual frame;
-        // the system picker still owns selection and returns real media.
-        let tiles=app.images.matching(NSPredicate(format:
-            "identifier == %@ AND (label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label == %@)",
-            "PXGGridLayout-Info","Photo,","Image,","Photo"))
-        let first=tiles.firstMatch
-        guard first.waitForExistence(timeout:10) else {
-            captureScreenshot(app,name:"GlobalCapture-PhotosPicker-no-image")
-            XCTFail("Photo grid image missing: "+app.debugDescription)
+        // iOS 26 exposes remote photo tiles as Image nodes with valid frames
+        // but no AX activation point. Select the actual visible tile by its
+        // frame, never the aggregate grid label or an arbitrary screen point.
+        let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let tiles=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,"))
+        let photo=tiles.firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:10))
+        let frame=photo.frame
+        let visible=grid.frame.intersection(app.frame)
+        let center=CGPoint(x:frame.midX,y:frame.midY)
+        guard !frame.isEmpty, !frame.isInfinite, center.x.isFinite, center.y.isFinite,
+              visible.contains(center) else {
+            captureScreenshot(app,name:"Global-picker-photo-invalid-frame")
+            XCTFail("Seeded Photos tile has no visible center: "+app.debugDescription)
             return
         }
-        let surface=app.frame
-        // Bound the number of remote queries; no nested wait/AX traversal.
-        let count=min(tiles.count,12)
-        var point:CGPoint?
-        for i in 0..<count {
-            let frame=tiles.element(boundBy:i).frame
-            let center=CGPoint(x:frame.midX,y:frame.midY)
-            if !frame.isEmpty,frame.width>=24,frame.height>=24,
-               frame.width<surface.width*0.8,frame.height<surface.height*0.55,
-               center.y>surface.minY+80,center.y<surface.maxY-64,surface.contains(center) {
-                point=center
-                break
-            }
+        if photo.isHittable {
+            photo.tap()
+        } else {
+            app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()
         }
-        guard let point else {
-            captureScreenshot(app,name:"GlobalCapture-PhotosPicker-no-visible-photo")
-            XCTFail("No visible photo rectangle in real system picker: "+app.debugDescription)
-            return
-        }
-        captureScreenshot(app,name:"GlobalCapture-PhotosPicker-before-select")
-        app.coordinate(withNormalizedOffset:.zero)
-            .withOffset(CGVector(dx:point.x-surface.minX,dy:point.y-surface.minY)).tap()
-        let add=app.buttons.matching(NSPredicate(format:"label == %@ OR label BEGINSWITH %@ OR label == %@","Add","Add (","Done")).firstMatch
-        guard add.waitForExistence(timeout:8),add.isEnabled else {
-            captureScreenshot(app,name:"GlobalCapture-PhotosPicker-selection-failed")
-            XCTFail("Actual photo tap must enable picker confirmation: "+app.debugDescription)
-            return
-        }
+        let add=app.navigationBars["Photos"].buttons.matching(NSPredicate(format:"label == %@ OR label BEGINSWITH %@ OR label == %@","Add","Add (","Done")).firstMatch
+        let selected=NSPredicate { _,_ in add.exists && add.isEnabled }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:selected,object:nil)],timeout:8),.completed,"Confirm actual picker selection: "+app.debugDescription)
         add.tap()
         XCTAssertTrue(app.buttons["photo-back"].waitForExistence(timeout:12),"Single selected photo must open the shared source preview")
         XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout:5))
@@ -618,14 +600,23 @@ final class PersonalNavigationTests: XCTestCase {
         let month = app.buttons["Go to month"]
         XCTAssertTrue(month.waitForExistence(timeout: 5))
         let initialMonth = month.value as? String
-        let firstDay = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "day-")).firstMatch
-        XCTAssertTrue(firstDay.waitForExistence(timeout: 5))
-        let y = (firstDay.frame.midY - app.frame.minY) / app.frame.height
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: y))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: y)))
-        let changed = NSPredicate { _, _ in (month.value as? String) != initialMonth }
-        expectation(for: changed, evaluatedWith: month)
-        waitForExpectations(timeout: 5)
+        // Use the same real date-origin gesture as the passing calendar
+        // interaction test; do not start from an unverified app coordinate.
+        let dates=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","day-"))
+        XCTAssertTrue(dates.firstMatch.waitForExistence(timeout:5))
+        guard let date=dates.allElementsBoundByIndex.first(where:{
+            $0.isEnabled && $0.isHittable && $0.frame.midX>app.frame.width*0.30 && $0.frame.midX<app.frame.width*0.55
+        }) else {XCTFail("No visible central date for physical month gesture");return}
+        let start=date.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        // A full intentional swipe in this context test, not a threshold probe.
+        // The dedicated date-gesture test independently checks 100pt and 30pt drags.
+        let end=app.coordinate(withNormalizedOffset:CGVector(dx:0.90,dy:(date.frame.midY-app.frame.minY)/app.frame.height))
+        start.press(forDuration:0.05,thenDragTo:end)
+        let changed=NSPredicate {_,_ in (month.value as? String) != initialMonth}
+        let outcome=XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:changed,object:month)],timeout:5)
+        if outcome != .completed {captureScreenshot(app,name:"Calendar-month-context-failure");print(app.debugDescription)}
+        XCTAssertEqual(outcome,.completed,"Physical horizontal date gesture must change month")
+        XCTAssertFalse(app.buttons["journal-done"].exists)
         XCTAssertFalse(app.buttons["Previous month"].exists)
         XCTAssertFalse(app.buttons["Next month"].exists)
         let before = month.frame
@@ -987,6 +978,40 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testVectorAtlasArtRecipeSurvivesSwitchAndUndo() throws {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        tapWriteToday(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        tapEditorTool(app,"Templates")
+        app.buttons["choose-vector-template-compression"].tap()
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout:5));sticker.tap()
+        app.buttons["generate-vector-template"].tap()
+        let art=app.buttons["vector-template-art"],apply=app.buttons["canvas-art-apply"]
+        XCTAssertTrue(art.waitForExistence(timeout:15));art.tap()
+        XCTAssertTrue(apply.waitForExistence(timeout:8))
+        let style=app.buttons["canvas-art-Retro Gouache"]
+        style.tap()
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)],timeout:25),.completed)
+        let count=app.staticTexts["canvas-art-count"].label
+        apply.tap()
+        XCTAssertTrue(art.waitForExistence(timeout:8))
+        let atlas=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","vector-template-")).matching(NSPredicate(format:"label == %@","Object Atlas")).firstMatch
+        XCTAssertTrue(atlas.waitForExistence(timeout:8));atlas.tap()
+        XCTAssertTrue(art.waitForExistence(timeout:15));art.tap()
+        XCTAssertTrue(style.waitForExistence(timeout:8));XCTAssertTrue(style.isSelected)
+        XCTAssertEqual(app.staticTexts["canvas-art-count"].label,count)
+        app.buttons["canvas-art-cancel"].tap()
+        let finish=app.buttons["apply-vector-template"]
+        XCTAssertTrue(finish.waitForExistence(timeout:8));finish.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    @MainActor
     func testVectorKitNativeLabelEditingAndUndo() throws {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
@@ -1075,6 +1100,42 @@ final class PersonalNavigationTests: XCTestCase {
         asset.tap()
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         captureScreenshot(app,name:"VectorKit-independent-decoration")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    @MainActor
+    func testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        tapEditorTool(app,"Auto layout")
+        let open=app.buttons["layout-art-open"],apply=app.buttons["canvas-art-apply"]
+        XCTAssertTrue(open.waitForExistence(timeout:8));open.tap()
+        XCTAssertTrue(apply.waitForExistence(timeout:8))
+        let style=app.buttons["canvas-art-Retro Gouache"]
+        style.tap()
+        let enabled=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+        XCTAssertEqual(XCTWaiter.wait(for:[enabled],timeout:25),.completed)
+        let count=app.staticTexts["canvas-art-count"].label
+        apply.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:8))
+        app.buttons["layout-template-Photo story"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout:8));open.tap()
+        XCTAssertTrue(style.waitForExistence(timeout:8))
+        XCTAssertTrue(style.isSelected)
+        XCTAssertEqual(app.staticTexts["canvas-art-count"].label,count)
+        app.buttons["canvas-art-cancel"].tap()
+        let finish=app.buttons["apply-auto-layout"]
+        XCTAssertTrue(finish.waitForExistence(timeout:8))
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            !app.buttons["canvas-art-cancel"].exists && finish.isEnabled && finish.isHittable
+        },object:finish)],timeout:15),.completed)
+        finish.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
     }
@@ -1499,6 +1560,118 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout: 5))
         tapEditorTool(app, "Deselect")
         XCTAssertTrue(app.buttons["Choose from stickers"].isHittable)
+    }
+
+    @MainActor
+    func testCanvasArtNormalEditorPreviewApplyUndoAndOriginal() throws {
+        continueAfterFailure=false
+        let run=UUID().uuidString
+        var app=self.app(run:run,backup:try stickerBackup())
+        tapWriteToday(app)
+        let choose=app.buttons["Choose from stickers"]
+        XCTAssertTrue(choose.waitForExistence(timeout:8))
+        choose.tap()
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout:5))
+        sticker.tap()
+        XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
+        tapEditorTool(app,"Art")
+        let apply=app.buttons["canvas-art-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout:8))
+        func waitReady() {
+            let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:25),.completed)
+        }
+        waitReady()
+        XCTAssertEqual(app.staticTexts["canvas-art-count"].label,"1 / 1")
+        app.buttons["canvas-art-select-all"].tap()
+        XCTAssertFalse(apply.isEnabled)
+        app.buttons["canvas-art-select-all"].tap()
+        app.buttons["canvas-art-Retro Gouache"].tap()
+        waitReady()
+        captureScreenshot(app,name:"CanvasArt-gouache")
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        captureScreenshot(app,name:"CanvasArt-applied")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        app.buttons["Redo edit"].tap()
+        // P0: a persisted Art placement must survive repeated editor entry and cold restart.
+        for cycle in 0..<3 {
+            XCTAssertTrue(app.buttons["journal-back"].waitForExistence(timeout:5))
+            app.buttons["journal-back"].tap()
+            tapWriteToday(app)
+            XCTAssertEqual(app.state,.runningForeground,"Art journal entry cycle \(cycle)")
+            XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)
+        }
+        app.terminate()
+        app=self.app(run:run)
+        tapWriteToday(app)
+        XCTAssertEqual(app.state,.runningForeground,"Persisted Art journal must open after cold restart")
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)
+        // Re-select via stable placement accessibility label, not a coordinate.
+        let placed=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).firstMatch
+        XCTAssertTrue(placed.waitForExistence(timeout:5));placed.tap()
+        tapEditorTool(app,"Art")
+        app.buttons["canvas-art-Original"].tap()
+        waitReady()
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:15))
+        captureScreenshot(app,name:"CanvasArt-restored")
+    }
+
+    @MainActor
+    func testPaperMultiSelectUsesCurrentCanvasAndArtScope() throws {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        tapWriteToday(app)
+        let choose=app.buttons["Choose from stickers"]
+        XCTAssertTrue(choose.waitForExistence(timeout:8))
+        choose.tap()
+        app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
+        let multi=app.buttons["paper-multi-open"]
+        XCTAssertTrue(multi.waitForExistence(timeout:5));multi.tap()
+        XCTAssertTrue(app.staticTexts["paper-multi-count"].waitForExistence(timeout:5))
+        let all=app.buttons["paper-multi-all"],art=app.buttons["paper-multi-art"]
+        XCTAssertTrue(art.isEnabled)
+        all.tap();XCTAssertFalse(art.isEnabled)
+        let thumb=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","paper-multi-thumb-")).firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout:5));thumb.tap()
+        XCTAssertTrue(art.isEnabled)
+        art.tap()
+        XCTAssertTrue(app.buttons["canvas-art-apply"].waitForExistence(timeout:8))
+        XCTAssertEqual(app.staticTexts["canvas-art-count"].label,"1 / 1")
+        app.buttons["canvas-art-cancel"].tap()
+        XCTAssertTrue(app.buttons["paper-multi-art"].waitForExistence(timeout:5))
+        app.buttons["paper-multi-cancel"].tap()
+        XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testStickerDetailArtPreviewCancelAndSave() throws {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        openLibrary(app,section:"Stickers")
+        let stickers=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
+        stickers.firstMatch.tap()
+        let open=app.buttons["sticker-art-open"]
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        let save=app.buttons["sticker-art-save"]
+        XCTAssertTrue(save.waitForExistence(timeout:8))
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:25),.completed)
+        captureScreenshot(app,name:"StickerArt-preview")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        XCTAssertTrue(save.waitForExistence(timeout:8))
+        let second=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)
+        XCTAssertEqual(XCTWaiter.wait(for:[second],timeout:25),.completed)
+        save.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:30))
+        XCTAssertFalse(save.exists)
     }
 
     @MainActor

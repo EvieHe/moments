@@ -537,3 +537,28 @@
 
 ## 核对方法
 `python3 scripts/verify-copy.py` 验证候选 JSON、英中文资源及占位符一致。动态文字必须保持用户内容原样。R01 真机走查和用户审核仍开放。
+
+## Sticker Art 新增文案（待审核）
+- Art → 绘画
+- Art style → 绘画风格
+- Color tone → 色调
+- Oil Pastel → 油画棒
+- Soft Crayon → 轻蜡笔
+- Retro Gouache → 复古粉彩
+- Warm Bread → 暖焙
+- Quiet Diary → 静谧日记
+- Forest Studio → 森林画室
+- The original sticker stays in your collection. → 原贴纸将保留在收藏中。
+- Save art sticker → 保存绘画贴纸
+- Try again → 重试
+- Unable to render this sticker. Try again. → 暂时无法转换这张贴纸，请重试。
+- Unable to save art sticker. Try again. → 暂时无法保存绘画贴纸，请重试。
+- Deselect all → 取消全选
+- Select all → 全选
+
+## Art 批量与排版新增候选（待审核）
+- Save art stickers → 保存绘画贴纸
+- Apply layout and art → 应用排版与绘画
+
+## 编辑器多选新增候选（待审核）
+
