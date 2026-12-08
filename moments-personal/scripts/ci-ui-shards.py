@@ -33,7 +33,7 @@ WEIGHTS = {
     "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection": 59,
     "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 84,
     "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 35,
-    "testGlobalCreateStickersShowsDefaultAndEmptyCategoryImport": 48,
+    "testStickerTabShowsDefaultAndEmptyCategoryImport": 48,
     "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 68,
     "testIterationColdLaunchWithPersistedLegacyPhotoJournal": 52,
     "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing": 19,

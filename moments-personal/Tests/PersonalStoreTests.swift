@@ -608,6 +608,29 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.text(day), "Keep this edit")
     }
 
+    func testSelectedStickerMoveOnlyChangesOnePlacementAndPersistsEachUndo() throws {
+        let root=directory()
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let bytes=try png(.red),original=try png(.brown)
+        let first=try store.place(bytes,original:original,day:day,at:.center).layer
+        let second=try store.place(bytes,original:original,day:day,at:LayerPoint(x:0.8,y:0.8)).layer
+        store.endHistory();store.beginHistory()
+        let library=store.notebook.stickers
+        var moved=first
+        moved.at=LayerPoint(x:-0.2,y:1.1)
+        try store.update(moved,day:day)
+        XCTAssertEqual(PersonalStore(root:root).page(day).layers,[moved,second])
+        XCTAssertEqual(store.notebook.stickers,library)
+        XCTAssertEqual(store.bytes(first.sticker),bytes)
+        XCTAssertEqual(store.bytes(try XCTUnwrap(first.sourcePhoto)),original)
+        try store.undoEdit()
+        XCTAssertEqual(PersonalStore(root:root).page(day).layers,[first,second])
+        XCTAssertFalse(store.canUndoEdit)
+        try store.redoEdit()
+        XCTAssertEqual(PersonalStore(root:root).page(day).layers,[moved,second])
+    }
+
     func testStickerStyleAndTransformSurviveRestartAndBackup() throws {
         let root = directory(), dest = directory()
         defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: dest) }

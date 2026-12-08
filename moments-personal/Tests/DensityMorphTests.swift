@@ -17,6 +17,26 @@ final class DensityMorphTests:XCTestCase {
             XCTAssertLessThan(session.visible(density:density,translation:.zero,settled:false).count,121)
         }
     }
+    func testDensityCentroidDriftDoesNotMoveLockedFocus() throws {
+        let viewport=CGSize(width:390,height:640)
+        let frame=CGRect(x:18,y:100,width:81.75,height:81.75)
+        let keys=(0..<1000).map(String.init)
+        for kind in [DensityMorphSession.Kind.stickers,.book] {
+            let session=try XCTUnwrap(DensityMorphSession(kind:kind,keys:keys,viewport:viewport,
+                start:4,frames:["400":frame],point:CGPoint(x:frame.midX+8,y:frame.midY-6)))
+            for scale in [CGFloat(0.55),0.8,1,1.3,2] {
+                let d=session.density(scale)
+                for settled in [false,true] {
+                    let expected=session.rect(400,density:d,translation:.zero,settled:settled)
+                    let actual=session.rect(400,density:d,translation:CGSize(width:67,height:-92),settled:settled)
+                    XCTAssertEqual(actual,expected)
+                    XCTAssertEqual(session.visible(density:d,translation:.zero,settled:settled).map(\.frame),
+                        session.visible(density:d,translation:CGSize(width:-43,height:101),settled:settled).map(\.frame))
+                }
+            }
+        }
+    }
+
     func testBookSingleCoverToOverviewKeepsKeyAndInterpolates() throws {
         let keys=(0..<90).map(String.init)
         let viewport=CGSize(width:390,height:560)

@@ -36,7 +36,8 @@ GROUPS = {
          "PersonalCapture.swift", "NotebookTargetGeometry.swift"},
         {"testSourcePreviewHasUnifiedDockAndReturnsToSameJournal", "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto",
          "testSavedPhotoSourcesSwitchWithoutAddingAnotherPlacement", "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection",
-         "testCustomNotebookCreatePageBrowseAndReopen", "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen"}),
+         "testCustomNotebookCreatePageBrowseAndReopen", "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen",
+         "testGlobalCaptureDirectPhotoPickerCancelDoesNotCreateJournal","testGlobalCapturePickerSelectionUsesExistingTodayJournal"}),
     "editor": (
         {"EditorV3CropArtwork.swift", "EditorV3Geometry.swift", "EditorV3Inspector.swift", "JournalPhotoMask.swift",
          "JournalTextMetrics.swift", "PaperAlignment.swift", "PaperBoardGeometry.swift", "PaperObjectEditor.swift", "StickerContourCache.swift"},
@@ -51,7 +52,7 @@ GROUPS = {
          "testStickerLibrarySweepAcrossRowAndColumnAndSelectAll", "testStickerSweepEdgeAutoScrollDoesNotOpenDetail",
          "testTrayAndCollectionManagementShareSelectAllWithoutJournalWritesUntilConfirmed",
          "testSelectedStickerPinchPreservesSelectionAndNextTapWorks", "testPhysicalStickerPinchDoesNotOpenOrSelectTile",
-         "testGlobalCreateStickersShowsDefaultAndEmptyCategoryImport", "testLibraryImportPhotoPickerCancelKeepsNamedCategory"}),
+         "testStickerTabShowsDefaultAndEmptyCategoryImport", "testLibraryImportPhotoPickerCancelKeepsNamedCategory"}),
     "vector-kit": (
         {"VectorKitBundle.swift","VectorKitPlanner.swift","VectorKitComponentArt.swift","VectorKitLibrary.swift",
          "JournalTemplateComposition.swift","JournalStickerAlpha.swift","TemplateStickerTrim.swift","KitLabelTypography.swift","KitMultiFieldEditor.swift","KitPhotoLayoutReview.swift"},

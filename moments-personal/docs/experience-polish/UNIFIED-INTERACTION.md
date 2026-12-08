@@ -23,3 +23,7 @@ IX03: cold start, repeated tab/back, neighboring months reveal and cancel, veloc
 IX04: existing photo→paper, tray→paper, photo→calendar→diary/custom notebook→page→drop; repeated back/month/library navigation; edge scroll and clipped rows; original return; exact once; no stale hit/phantom writes. Compare ordinary and held visuals with screenshots, actual device continuous video.
 IX05: new/duplicate/collection/All/reused sticker, invalid release, disk error, retry, reopen, unchanged journal/pages; file/backup/share compatibility.
 All rows open until native regression plus device criteria; no assertions removed; scope is the whole interaction quality专项, not just the first implementation slice. Candidate decisions above require device feedback; report actual SHA/results.
+
+
+### IX02/IX03 amendment — fixed zoom focus and paper-first reveal (2026-12-08)
+For the sticker and notebook density pinch, ignore movement of the centroid after the first two-finger anchor is chosen; a separate ordinary scroll/pan changes the viewport. Keep the same intra-item fraction, stable IDs and scroll bounds. Paper-canvas pure two-finger pan/zoom contract remains IX01, and held targets remain immediate. Shared M17/M18 content reveal and performance criteria in MOTION.md supersede the earlier undifferentiated reveal. No data writes on animation.

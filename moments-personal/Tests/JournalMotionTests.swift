@@ -54,6 +54,18 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: -100, height: 5)), 1)
     }
 
+    func testContentRevealTimingIsBoundedAndConsistent() {
+        for style in [JournalRevealStyle.calendar,.paper,.tile] {
+            XCTAssertGreaterThan(style.duration,0)
+            XCTAssertLessThanOrEqual(style.duration,0.30)
+            XCTAssertEqual(style.delay(order:-100),style.delay(order:0))
+            XCTAssertEqual(style.delay(order:999),style.delay(order:7))
+            XCTAssertLessThan(style.delay(order:7)+style.duration,0.46)
+            XCTAssertGreaterThanOrEqual(style.initialScale,0.9)
+            XCTAssertLessThanOrEqual(style.lift,5)
+        }
+    }
+
     func testReduceMotionDisablesCustomTransitions() {
         XCTAssertNil(JournalMotion.route(reduced: true))
         XCTAssertNil(JournalMotion.panel(reduced: true))

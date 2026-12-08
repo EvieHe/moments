@@ -51,22 +51,108 @@ struct NotebookFile: FileDocument {
 }
 
 struct PersonalCamera: UIViewControllerRepresentable {
+    // Only the global capture entry needs a gallery shortcut. The editor's
+    // existing camera continues to use the native camera controls.
+    var onGallery: (() -> Void)? = nil
     let completion: (UIImage?) -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(completion: completion) }
+    func makeCoordinator() -> Coordinator { Coordinator(completion: completion, onGallery:onGallery) }
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = .camera
         picker.delegate = context.coordinator
+        if onGallery != nil {
+            picker.showsCameraControls=false
+            picker.cameraOverlayView=makeCaptureControls(picker,coordinator:context.coordinator)
+        }
         return picker
     }
     func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    private func makeCaptureControls(_ picker: UIImagePickerController, coordinator:Coordinator)->UIView {
+        // UIKit still owns capture, exposure, focus, orientation and image
+        // delivery. Only the minimal four controls are supplied by Moments.
+        let overlay=CaptureControls(frame:picker.view.bounds)
+        overlay.backgroundColor = .clear
+        overlay.autoresizingMask=[.flexibleWidth,.flexibleHeight]
+        func control(_ symbol:String,_ label:String,_ id:String,action:@escaping ()->Void)->UIButton {
+            let button=UIButton(type:.system)
+            button.setImage(UIImage(systemName:symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:23,weight:.medium)),for:.normal)
+            button.tintColor = .white
+            button.backgroundColor=UIColor.black.withAlphaComponent(0.36)
+            button.layer.cornerRadius=24
+            button.accessibilityLabel=MomentL10n.text(label)
+            button.accessibilityIdentifier=id
+            button.translatesAutoresizingMaskIntoConstraints=false
+            button.addAction(UIAction { _ in action() },for:.touchUpInside)
+            overlay.addSubview(button)
+            NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant:48),button.heightAnchor.constraint(equalToConstant:48)])
+            return button
+        }
+        let close=control("xmark","Cancel","global-camera-close") { coordinator.finish(nil) }
+        let gallery=control("photo.on.rectangle","Photo library","global-camera-gallery") { coordinator.chooseGallery() }
+        let flip=control("arrow.triangle.2.circlepath.camera","Switch camera","global-camera-flip") { [weak picker] in
+            guard let picker,!coordinator.capturing else { return }
+            picker.cameraDevice = picker.cameraDevice == .rear ? .front : .rear
+        }
+        flip.isHidden = !UIImagePickerController.isCameraDeviceAvailable(.front) || !UIImagePickerController.isCameraDeviceAvailable(.rear)
+        let shutter=UIButton(type:.system)
+        shutter.translatesAutoresizingMaskIntoConstraints=false
+        shutter.backgroundColor = .white
+        shutter.layer.cornerRadius=32
+        shutter.layer.borderWidth=3
+        shutter.layer.borderColor=UIColor(white:0.82,alpha:1).cgColor
+        shutter.accessibilityLabel=MomentL10n.text("Take photo")
+        shutter.accessibilityIdentifier="global-camera-shutter"
+        shutter.addAction(UIAction { [weak picker,weak shutter] _ in
+            guard let picker,!coordinator.capturing,!coordinator.finished else { return }
+            coordinator.capturing=true
+            shutter?.isEnabled=false
+            picker.takePicture()
+        },for:.touchUpInside)
+        overlay.addSubview(shutter)
+        let safe=overlay.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            close.leadingAnchor.constraint(equalTo:safe.leadingAnchor,constant:16),
+            close.topAnchor.constraint(equalTo:safe.topAnchor,constant:14),
+            shutter.centerXAnchor.constraint(equalTo:safe.centerXAnchor),
+            shutter.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-18),
+            shutter.widthAnchor.constraint(equalToConstant:64),shutter.heightAnchor.constraint(equalToConstant:64),
+            gallery.leadingAnchor.constraint(equalTo:safe.leadingAnchor,constant:26),
+            gallery.centerYAnchor.constraint(equalTo:shutter.centerYAnchor),
+            flip.trailingAnchor.constraint(equalTo:safe.trailingAnchor,constant:-26),
+            flip.centerYAnchor.constraint(equalTo:shutter.centerYAnchor)
+        ])
+        return overlay
+    }
+
+    // Transparent preview space must not swallow native focus/exposure taps.
+    private final class CaptureControls:UIView {
+        override func hitTest(_ point:CGPoint,with event:UIEvent?)->UIView? {
+            let hit=super.hitTest(point,with:event)
+            return hit === self ? nil : hit
+        }
+    }
+
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
         let completion: (UIImage?) -> Void
-        init(completion: @escaping (UIImage?) -> Void) { self.completion = completion }
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { completion(nil) }
+        let onGallery: (() -> Void)?
+        var capturing=false
+        private(set) var finished=false
+        init(completion: @escaping (UIImage?) -> Void, onGallery:(()->Void)?) {
+            self.completion=completion;self.onGallery=onGallery
+        }
+        func finish(_ image:UIImage?) {
+            guard !finished else { return }
+            finished=true;completion(image)
+        }
+        func chooseGallery() {
+            guard !finished,!capturing,let onGallery else { return }
+            finished=true;onGallery()
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { finish(nil) }
         func imagePickerController(_ picker: UIImagePickerController,
                                    didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            completion(info[.originalImage] as? UIImage)
+            finish(info[.originalImage] as? UIImage)
         }
     }
 }

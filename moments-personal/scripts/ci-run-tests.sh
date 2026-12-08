@@ -35,6 +35,7 @@ esac
 echo "Simulator boot wait begins $(date -u +%FT%TZ)"
 xcrun simctl bootstatus "$MOMENTS_CI_UDID" -b
 echo "Simulator ready $(date -u +%FT%TZ)"
+bash scripts/ci-seed-capture-photo.sh "$INPUTS/assigned.txt"
 TEST_STATUS=0
 xcodebuild test-without-building -xctestrun "${RUNS[0]}" \
   -destination "platform=iOS Simulator,id=$MOMENTS_CI_UDID" \
