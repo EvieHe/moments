@@ -3346,7 +3346,29 @@ struct PersonalRoot: View {
 
     @ViewBuilder
     private func paperToolbar(_ day: String, page: PersonalPage) -> some View {
-        if capture.held != nil || capture.selectingPlacement {
+        if capture.selectingPlacement {
+            // Explicit tap placement has its own stationary touch targets.
+            // Do not compete with the legacy scrolling transform toolbar.
+            HStack(spacing:12) {
+                Button {capture.cancel()} label:{
+                    Text(MomentL10n.text("Cancel placement")).font(.callout)
+                        .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Button {
+                    capture.placeInCenter { held,destination,original in
+                        commitExplicitCenter(held,destination:destination,original:original)
+                    }
+                } label:{
+                    Text(MomentL10n.text("Place in center")).font(.callout.weight(.semibold))
+                        .frame(maxWidth:.infinity,minHeight:44)
+                        .background(theme.ink.opacity(0.10),in:RoundedRectangle(cornerRadius:10))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityIdentifier("place-in-center")
+                    .accessibilityLabel(MomentL10n.text("Place in center"))
+            }.padding(.horizontal,16).padding(.vertical,6)
+                .background(ivory)
+        } else if capture.held != nil {
             legacyPaperToolbar(day, page: page)
         } else if let selected=paperMultiSelection {
             paperMultiToolbar(day,page:page,selected:selected)
@@ -5317,6 +5339,33 @@ struct PersonalRoot: View {
                 })
             }
         }
+    }
+
+    /// Reusing a saved sticker has no asynchronous pixel staging. Commit the
+    /// pending sidecar and manifest in the button event, then expose selection.
+    /// New cutouts still use the existing background encoding/recovery flow.
+    private func commitExplicitCenter(_ held:PersonalCapture.Held,destination day:String,original:Data?) {
+        guard !savingDrop,pendingDrop==nil else {return}
+        guard let key=held.stickerKey else {
+            saveDrop(held.image,original,nil,day,.center,selectAfter:true)
+            return
+        }
+        editing=true
+        store.beginHistory()
+        let id=UUID()
+        pendingArt=PendingArt(id:id,day:day,point:.center,image:held.image)
+        func commit() {
+            do {
+                let pending=try store.preparePending(id:id,data:nil,original:nil,key:key,day:day,point:.center)
+                let receipt=try store.commitPending(pending)
+                completeDrop(receipt,select:true)
+            } catch {
+                notice=nil;retry=nil;undoAction=nil
+                pendingDrop=commit
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            }
+        }
+        commit()
     }
 
     private func saveDrop(_ image: UIImage, _ original: Data?, _ key: String?, _ day: String, _ point: LayerPoint, selectAfter: Bool = false) {

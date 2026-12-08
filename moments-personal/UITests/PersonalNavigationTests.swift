@@ -447,10 +447,18 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["sticker-actions"].tap()
         app.buttons["Place in a journal"].tap()
         app.buttons["Today"].tap()
-        app.buttons["Place in center"].tap()
+        let center=app.buttons["place-in-center"]
+        XCTAssertTrue(center.waitForExistence(timeout:5))
+        XCTAssertTrue(center.isHittable)
+        center.tap()
 
         let placed = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch
-        XCTAssertTrue(placed.waitForExistence(timeout: 5))
+        let didPlace=placed.waitForExistence(timeout:5)
+        if !didPlace {
+            captureScreenshot(app,name:"Center-placement-failure")
+            print("Center placement accessibility tree: \(app.debugDescription)")
+        }
+        XCTAssertTrue(didPlace,"Explicit center must create a visible editable placement")
         placed.tap()
         tapEditorTool(app, "Rotate sticker")
         tapEditorTool(app, "Outline")
@@ -1040,7 +1048,7 @@ final class PersonalNavigationTests: XCTestCase {
         art.tap()
         XCTAssertTrue(app.buttons["canvas-art-apply"].waitForExistence(timeout:8))
         XCTAssertEqual(app.staticTexts["canvas-art-count"].label,"1 / 1")
-        app.buttons["Cancel"].tap()
+        app.buttons["canvas-art-cancel"].tap()
         XCTAssertTrue(app.buttons["paper-multi-art"].waitForExistence(timeout:5))
         app.buttons["paper-multi-cancel"].tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))

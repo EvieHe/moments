@@ -47,6 +47,7 @@ struct CanvasStickerArtReview:View {
         VStack(spacing:10) {
             HStack {
                 Button(MomentL10n.text("Cancel")) {dismiss()}.disabled(saving)
+                    .accessibilityIdentifier("canvas-art-cancel")
                 Spacer()
                 Text(MomentL10n.text("Art")).font(.headline)
                 Spacer()

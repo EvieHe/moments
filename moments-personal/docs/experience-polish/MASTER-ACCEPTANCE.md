@@ -549,3 +549,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - SA02/03/05：收藏批量 Art、可选持久派生关联、有限内存缓存及已有收藏变体复用、当前 Auto layout 预览的画板 Art 原子应用候选；新模板并行分支仍待接入；单测与全量 CI 待验证。
 
 - SA07 原地贴纸多选：右上角/上下文 Select、画板点选和缩略条、全选、Art、取消恢复；源码候选，待 UI/真机。批量 Art 编译错误已修，仍需回归。详见专项。
+
+- e333474 / 47988291276：141/141 unit passed; UI-1 duplicate Cancel AX query, UI-3 center placement still failed. Dedicated center controls and synchronous existing-media transaction + specific Art Cancel AX ID, retain assertions, collect diagnostic tree/screenshot on failure. Focus rerun then full; no acceptance claim.
