@@ -19,10 +19,19 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     private func tapWriteToday(_ app:XCUIApplication) {
-        app.buttons["write-today"].tap()
-        let action=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","create-journal","Write today")).firstMatch
-        XCTAssertTrue(action.waitForExistence(timeout:5))
+        let create=app.buttons["write-today"]
+        XCTAssertTrue(create.waitForExistence(timeout:5))
+        create.tap()
+        let action=app.buttons["create-journal"]
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            action.exists && action.isHittable
+        },object:action)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:10),.completed,"Create journal action must be visible before tapping")
         action.tap()
+        // A real navigation postcondition: never continue with editor actions
+        // while the confirmation dialog/home is still on screen.
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10),
+                      "Write today must open the editable journal")
     }
 
     @MainActor
