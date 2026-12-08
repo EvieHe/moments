@@ -547,3 +547,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - 5b1b959: 47981926066 Linux/native/device compile success; UI-3 10/11, existing center placement regression failed; semantic center candidate + native Art UI coverage added. No release or final acceptance. See STICKER-ART.md.
 
 - SA02/03/05：收藏批量 Art、可选持久派生关联、有限内存缓存及已有收藏变体复用、当前 Auto layout 预览的画板 Art 原子应用候选；新模板并行分支仍待接入；单测与全量 CI 待验证。
+
+- SA07 原地贴纸多选：右上角/上下文 Select、画板点选和缩略条、全选、Art、取消恢复；源码候选，待 UI/真机。批量 Art 编译错误已修，仍需回归。详见专项。

@@ -1020,6 +1020,33 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPaperMultiSelectUsesCurrentCanvasAndArtScope() throws {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout:5))
+        app.buttons["write-today"].tap()
+        app.buttons["Choose from stickers"].tap()
+        app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
+        let multi=app.buttons["paper-multi-open"]
+        XCTAssertTrue(multi.waitForExistence(timeout:5));multi.tap()
+        XCTAssertTrue(app.staticTexts["paper-multi-count"].waitForExistence(timeout:5))
+        let all=app.buttons["paper-multi-all"],art=app.buttons["paper-multi-art"]
+        XCTAssertTrue(art.isEnabled)
+        all.tap();XCTAssertFalse(art.isEnabled)
+        let thumb=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","paper-multi-thumb-")).firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout:5));thumb.tap()
+        XCTAssertTrue(art.isEnabled)
+        art.tap()
+        XCTAssertTrue(app.buttons["canvas-art-apply"].waitForExistence(timeout:8))
+        XCTAssertEqual(app.staticTexts["canvas-art-count"].label,"1 / 1")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["paper-multi-art"].waitForExistence(timeout:5))
+        app.buttons["paper-multi-cancel"].tap()
+        XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
     func testStickerDetailArtPreviewCancelAndSave() throws {
         continueAfterFailure=false
         let app=app(run:UUID().uuidString,backup:try stickerBackup())

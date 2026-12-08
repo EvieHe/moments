@@ -558,3 +558,6 @@
 ## Art 批量与排版新增候选（待审核）
 - Save art stickers → 保存绘画贴纸
 - Apply layout and art → 应用排版与绘画
+
+## 编辑器多选新增候选（待审核）
+
