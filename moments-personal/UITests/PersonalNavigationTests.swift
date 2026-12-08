@@ -82,9 +82,20 @@ final class PersonalNavigationTests: XCTestCase {
         if gallery.waitForExistence(timeout:2) { gallery.tap() }
         let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout:10))
-        let photo=app.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label == %@","Photo,","Image,","Photo")).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout:10),"Seeded Photos item missing: "+app.debugDescription)
-        XCTAssertTrue(photo.isHittable)
+        // The remote PhotosPicker can expose a non-interactive matching
+        // accessibility node before its actual photo tile becomes hittable.
+        let candidates=app.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label == %@","Photo,","Image,","Photo"))
+        var photo:XCUIElement?
+        let ready=NSPredicate { _,_ in
+            photo=candidates.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+            return photo != nil
+        }
+        let outcome=XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:10)
+        guard outcome == .completed, let photo else {
+            captureScreenshot(app,name:"Global-picker-photo-not-hittable")
+            XCTFail("Seeded Photos tile not hittable: "+app.debugDescription)
+            return
+        }
         photo.tap()
         let add=app.buttons.matching(NSPredicate(format:"label == %@ OR label BEGINSWITH %@ OR label == %@","Add","Add (","Done")).firstMatch
         XCTAssertTrue(add.waitForExistence(timeout:8),"Confirm actual picker selection: "+app.debugDescription)
