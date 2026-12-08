@@ -43,10 +43,19 @@ enum JournalTextMetrics {
     }
 
     static func height(text: String, width: CGFloat, size: CGFloat, typeface: NoteTypeface, bold: Bool,
-                       italic: Bool = false, spacing: CGFloat = 0, lineSpacing: CGFloat = 0, postScriptName: String? = nil) -> CGFloat {
-        let key = "\(width)|\(size)|\(typeface.rawValue)|\(postScriptName ?? "")|\(bold)|\(italic)|\(spacing)|\(lineSpacing)|\(text)" as NSString
+                       italic: Bool = false, spacing: CGFloat = 0, lineSpacing: CGFloat = 0, postScriptName: String? = nil, compact: Bool = false) -> CGFloat {
+        let key = "\(width)|\(size)|\(typeface.rawValue)|\(postScriptName ?? "")|\(bold)|\(italic)|\(spacing)|\(lineSpacing)|\(compact)|\(text)" as NSString
         if let value = cache.object(forKey: key) { return CGFloat(value.doubleValue) }
         let font = font(size: size, typeface: typeface, bold: bold, italic: italic, postScriptName: postScriptName)
+        // Template folios use intentional explicit lines. Implicit wrapping
+        // changes their occupied frame at different render scales, so keep
+        // the height deterministic and fit glyphs to the planned width.
+        if compact {
+            let count=max(1,text.components(separatedBy:"\n").count)
+            let height=ceil(max(1,font.lineHeight)*CGFloat(count)+max(0,lineSpacing)*CGFloat(count-1))+1
+            cache.setObject(NSNumber(value:Double(height)),forKey:key,cost:key.length*2+80)
+            return height
+        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.lineSpacing = lineSpacing
@@ -58,7 +67,7 @@ enum JournalTextMetrics {
         // Keep six points of breathing room on either side for the native
         // multiline input caret and font fallback. The same logical frame is
         // used by paper, cover, occupied bounds and export.
-        let height = max(40, ceil(max(font.lineHeight, bounds.height)) + 12)
+        let height = max(40,ceil(max(font.lineHeight,bounds.height))+12)
         cache.setObject(NSNumber(value: Double(height)), forKey: key, cost: key.length * 2 + 80)
         return height
     }

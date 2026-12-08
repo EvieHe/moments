@@ -1,0 +1,3369 @@
+{
+  "schemaVersion": 1,
+  "id": "objects",
+  "name": "OBJECTS / 生活周报",
+  "canvas": {
+    "width": 900,
+    "height": 1200,
+    "background": "#faf8f5",
+    "units": "normalized"
+  },
+  "maxStickersPerPage": 16,
+  "input": "selectedStickerIds",
+  "selectionOrder": "preserve",
+  "overflow": "paginate-without-dropping",
+  "emptySelection": "do-not-generate",
+  "assetRendering": "vector",
+  "stickerRendering": {
+    "fit": "contain",
+    "trimTransparentBounds": true,
+    "whiteEdge": "optional",
+    "shadow": "optional",
+    "maxRotationDegrees": 6
+  },
+  "variants": {
+    "1": {
+      "slots": [
+        {
+          "x": 0.23,
+          "y": 0.22,
+          "w": 0.54,
+          "h": 0.48,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "2": {
+      "slots": [
+        {
+          "x": 0.08,
+          "y": 0.24,
+          "w": 0.41,
+          "h": 0.4,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.54,
+          "y": 0.36,
+          "w": 0.38,
+          "h": 0.38,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "3": {
+      "slots": [
+        {
+          "x": 0.08,
+          "y": 0.22,
+          "w": 0.4,
+          "h": 0.34,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.53,
+          "y": 0.24,
+          "w": 0.36,
+          "h": 0.34,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.3,
+          "y": 0.58,
+          "w": 0.38,
+          "h": 0.26,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "4": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.4325,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125000000000001,
+          "y": 0.22,
+          "w": 0.4325,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.56,
+          "w": 0.4325,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125000000000001,
+          "y": 0.56,
+          "w": 0.4325,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "5": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.56,
+          "w": 0.4325,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125000000000001,
+          "y": 0.56,
+          "w": 0.4325,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "6": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.56,
+          "w": 0.27999999999999997,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.56,
+          "w": 0.27999999999999997,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.56,
+          "w": 0.27999999999999997,
+          "h": 0.313,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "7": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.44666666666666666,
+          "w": 0.4325,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125000000000001,
+          "y": 0.44666666666666666,
+          "w": 0.4325,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.6733333333333333,
+          "w": 0.4325,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125000000000001,
+          "y": 0.6733333333333333,
+          "w": 0.4325,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "8": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.44666666666666666,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.44666666666666666,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.44666666666666666,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.6733333333333333,
+          "w": 0.4325,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125000000000001,
+          "y": 0.6733333333333333,
+          "w": 0.4325,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "9": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.22,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.44666666666666666,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.44666666666666666,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.44666666666666666,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.6733333333333333,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.6733333333333333,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.6733333333333333,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "10": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.44666666666666666,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.44666666666666666,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.44666666666666666,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.6733333333333333,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.6733333333333333,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.6733333333333333,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "11": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.44666666666666666,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.44666666666666666,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.44666666666666666,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.44666666666666666,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.6733333333333333,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.6733333333333333,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.6733333333333333,
+          "w": 0.27999999999999997,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "12": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.44666666666666666,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.44666666666666666,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.44666666666666666,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.44666666666666666,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.6733333333333333,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.6733333333333333,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.6733333333333333,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.6733333333333333,
+          "w": 0.20375,
+          "h": 0.1996666666666667,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "13": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.39,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.39,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.39,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.56,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.56,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.56,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.73,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.73,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.73,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "14": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.56,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.56,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.56,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.73,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.73,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.73,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "15": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.56,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.56,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.56,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.56,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.73,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.36,
+          "y": 0.73,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.665,
+          "y": 0.73,
+          "w": 0.27999999999999997,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    },
+    "16": {
+      "slots": [
+        {
+          "x": 0.055,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.22,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.39,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.56,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.56,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.56,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.56,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.055,
+          "y": 0.73,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.28375,
+          "y": 0.73,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.5125,
+          "y": 0.73,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        },
+        {
+          "x": 0.74125,
+          "y": 0.73,
+          "w": 0.20375,
+          "h": 0.14300000000000002,
+          "fit": "contain",
+          "rotation": 0
+        }
+      ],
+      "elements": [
+        {
+          "kind": "text",
+          "text": "MOMENTS / {{date}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.025,
+            "w": 0.51,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "VOL. {{pageNumber}}",
+          "rect": {
+            "x": 0.78,
+            "y": 0.025,
+            "w": 0.17,
+            "h": 0.026,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.047,
+            "w": 0.89,
+            "h": 0.015,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.957,
+            "w": 0.72,
+            "h": 0.013,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-09",
+          "rect": {
+            "x": 0.8,
+            "y": 0.948,
+            "w": 0.15,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          }
+        },
+        {
+          "assetId": "e-13",
+          "rect": {
+            "x": 0.055,
+            "y": 0.06,
+            "w": 0.58,
+            "h": 0.095,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "editableText": "OBJECTS"
+        },
+        {
+          "kind": "text",
+          "text": "WEEKLY ARCHIVE",
+          "rect": {
+            "x": 0.64,
+            "y": 0.09,
+            "w": 0.31,
+            "h": 0.05,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "bold"
+        },
+        {
+          "kind": "text",
+          "text": "{{startDate}} — {{endDate}}",
+          "rect": {
+            "x": 0.055,
+            "y": 0.16,
+            "w": 0.55,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "kind": "text",
+          "text": "{{count}} moments",
+          "rect": {
+            "x": 0.67,
+            "y": 0.16,
+            "w": 0.28,
+            "h": 0.035,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        },
+        {
+          "assetId": "c-42",
+          "rect": {
+            "x": 0.055,
+            "y": 0.195,
+            "w": 0.89,
+            "h": 0.012,
+            "fit": "stretch-rule-only",
+            "rotation": 0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "A WEEK IN LITTLE THINGS.",
+          "rect": {
+            "x": 0.055,
+            "y": 0.925,
+            "w": 0.65,
+            "h": 0.025,
+            "fit": "contain",
+            "rotation": 0
+          },
+          "style": "mono"
+        }
+      ]
+    }
+  },
+  "applyPolicy": "preview-then-commit; retain sticker media IDs; separate editable layers; cancel does not mutate page; preserve previous pages and undo",
+  "textVariables": [
+    "date",
+    "pageNumber",
+    "startDate",
+    "endDate",
+    "count"
+  ],
+  "nativeIntegration": "Map slots to PersonalLayer normalized canvas positions; preserve original media keys; decorations and text become independent layers; do not flatten.",
+  "componentPolicy": {
+    "vectorAsset": "move, scale, rotate, delete independently; fixed lettering is an outlined vector, changing the string uses native text alternative",
+    "text": "native editable text, fit without clipping",
+    "dynamicStatistics": "actual selected sticker count and selected date range only",
+    "preview": "do not store reference/demo objects in the user’s library"
+  }
+}

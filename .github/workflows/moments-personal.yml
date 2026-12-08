@@ -1,7 +1,7 @@
 name: Moments Personal iOS
 on:
   push:
-    branches: ['feat/moments-personal', 'feat/notebooks-architecture']
+    branches: ['feat/moments-personal', 'feat/notebooks-architecture', 'feat/vector-template-kit-v1', 'feat/vector-kit-native-components', 'feat/vector-kit-visual-polish', 'feat/sticker-library-batch', 'feat/object-atlas-layout', 'integration/ios-v1']
     paths:
       - 'moments-personal/**'
       - '!moments-personal/docs/**'
@@ -12,10 +12,10 @@ on:
       mode:
         description: 'Iteration feedback, explicit checkpoint, strict affected (auto), full delivery, or diagnostics'
         type: choice
-        options: [iteration, checkpoint, auto, full, fast, focus, build]
+        options: [iteration, checkpoint, repair, auto, full, fast, focus, build]
         default: auto
       focus_tests:
-        description: 'Exact comma-separated UI methods; checkpoint/focus require them, auto adds them'
+        description: 'Exact comma-separated UI methods; repair/checkpoint/focus require them, auto adds them'
         type: string
         required: false
 permissions:
@@ -24,7 +24,7 @@ permissions:
 concurrency:
   # Separate groups from legacy required runs, and protect explicit release
   # validation from later iteration/diagnostic pushes.
-  group: moments-personal-${{ github.ref }}-v2-${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration' }}
+  group: moments-personal-${{ github.ref }}-v2-${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration' }}
   cancel-in-progress: true
 
 jobs:
@@ -78,6 +78,12 @@ jobs:
             FOCUS="$REQUEST_TESTS"
           elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* && ( "$COMMIT_MESSAGE" == *"[ci:build]"* || "$COMMIT_MESSAGE" == *"[ci:full]"* ) ]] || [[ "$COMMIT_MESSAGE" == *"[ci:build]"* && "$COMMIT_MESSAGE" == *"[ci:full]"* ]]; then
             echo "Conflicting CI modes"; exit 2
+          elif [[ "$COMMIT_MESSAGE" == *"[ci:repair]"* ]]; then
+            if [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* || "$COMMIT_MESSAGE" == *"[ci:full]"* || "$COMMIT_MESSAGE" == *"[ci:build]"* ]]; then
+              echo "Conflicting repair mode"; exit 2
+            fi
+            FOCUS="$(sed -n 's/^CI-Tests: //p' <<< "$COMMIT_MESSAGE")"
+            MODE=repair
           elif [[ "$COMMIT_MESSAGE" == *"[ci:full]"* ]]; then
             MODE=full
           elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* ]]; then
@@ -98,24 +104,33 @@ jobs:
             full)
               python3 scripts/ci-ui-shards.py plan UITests "$RUNNER_TEMP/ci-inputs/ui-shards.json"
               python3 scripts/ci-ui-shards.py plan-unit Tests "$RUNNER_TEMP/ci-inputs/unit-tests.json"
-              python3 -c 'import json,sys; print("suites="+json.dumps(["unit"]+["ui-"+str(i) for i in range(len(json.load(open(sys.argv[1]))))],separators=(",",":")))' "$RUNNER_TEMP/ci-inputs/ui-shards.json" >> "$GITHUB_OUTPUT"
+              python3 -c 'import json,sys; print("suites="+json.dumps(["ui-"+str(i) for i in range(len(json.load(open(sys.argv[1]))))],separators=(",",":")))' "$RUNNER_TEMP/ci-inputs/ui-shards.json" >> "$GITHUB_OUTPUT"
               ;;
             iteration|checkpoint)
               if ! python3 scripts/ci-ui-shards.py plan-checkpoint UITests "$RUNNER_TEMP/ci-inputs/ui-shards.json" "$MODE" "$FOCUS"; then
                 echo "Invalid checkpoint scope; falling back to complete native regression."
                 MODE=full
                 python3 scripts/ci-ui-shards.py plan UITests "$RUNNER_TEMP/ci-inputs/ui-shards.json"
-                python3 -c 'import json,sys; print("suites="+json.dumps(["unit"]+["ui-"+str(i) for i in range(len(json.load(open(sys.argv[1]))))],separators=(",",":")))' "$RUNNER_TEMP/ci-inputs/ui-shards.json" >> "$GITHUB_OUTPUT"
+                python3 -c 'import json,sys; print("suites="+json.dumps(["ui-"+str(i) for i in range(len(json.load(open(sys.argv[1]))))],separators=(",",":")))' "$RUNNER_TEMP/ci-inputs/ui-shards.json" >> "$GITHUB_OUTPUT"
               else
                 COUNT="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/ci-inputs/ui-shards.json")"
                 if [[ "$MODE" == checkpoint && "$COUNT" -gt 1 ]]; then
                   MODE=parallel-checkpoint
-                  python3 -c 'import json,sys; print("suites="+json.dumps(["unit"]+["ui-"+str(i) for i in range(len(json.load(open(sys.argv[1]))))],separators=(",",":")))' "$RUNNER_TEMP/ci-inputs/ui-shards.json" >> "$GITHUB_OUTPUT"
+                  python3 -c 'import json,sys; print("suites="+json.dumps(["ui-"+str(i) for i in range(len(json.load(open(sys.argv[1]))))],separators=(",",":")))' "$RUNNER_TEMP/ci-inputs/ui-shards.json" >> "$GITHUB_OUTPUT"
                 else
                   echo 'suites=[]' >> "$GITHUB_OUTPUT"
                 fi
               fi
               python3 scripts/ci-ui-shards.py plan-unit Tests "$RUNNER_TEMP/ci-inputs/unit-tests.json"
+              ;;
+            repair)
+              if ! python3 scripts/ci-ui-shards.py plan-repair UITests "$RUNNER_TEMP/ci-inputs/repair-ui-shards.json" "$RUNNER_TEMP/ci-inputs/ui-shards.json" "$FOCUS"; then
+                echo "Invalid repair scope; using complete native regression."
+                MODE=full
+                python3 scripts/ci-ui-shards.py plan UITests "$RUNNER_TEMP/ci-inputs/ui-shards.json"
+              fi
+              python3 scripts/ci-ui-shards.py plan-unit Tests "$RUNNER_TEMP/ci-inputs/unit-tests.json"
+              python3 -c 'import json,sys; print("suites="+json.dumps(["ui-"+str(i) for i in range(len(json.load(open(sys.argv[1]))))],separators=(",",":")))' "$RUNNER_TEMP/ci-inputs/ui-shards.json" >> "$GITHUB_OUTPUT"
               ;;
             affected)
               # Strict scope planner has already generated both exact plans.
@@ -134,13 +149,15 @@ jobs:
             echo "Required affected native regression; not full release validation." >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$MODE" == iteration || "$MODE" == checkpoint || "$MODE" == parallel-checkpoint ]]; then
             echo "Native units and selected UI only; not a full release or strict affected baseline." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$MODE" == repair ]]; then
+            echo "Repair-first: all units and priority UI, then exact remaining UI on the same SHA; full gate only after both stages." >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$MODE" != full ]]; then
             echo "Diagnostic only; no feature or release acceptance." >> "$GITHUB_STEP_SUMMARY"
           fi
           xcodebuild -version > "$RUNNER_TEMP/ci-inputs/xcode-version.txt"
           uname -m > "$RUNNER_TEMP/ci-inputs/architecture.txt"
       - name: Start focus simulator while native build proceeds
-        if: contains(fromJSON('["focus","affected","iteration","checkpoint"]'), steps.plan.outputs.mode)
+        if: contains(fromJSON('["focus","affected","iteration","checkpoint","repair"]'), steps.plan.outputs.mode)
         run: |
           set -euo pipefail
           RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
@@ -156,10 +173,10 @@ jobs:
         id: simulator-cache
         run: |
           set -euo pipefail
-          FINGERPRINT="$( { xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-path; xcrun --sdk iphonesimulator --show-sdk-version; uname -m; printf '%s\\n' "${ImageVersion:-unknown}" "$RUNNER_TEMP"; } | shasum -a 256 | cut -d' ' -f1)"
-          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci-cache-fingerprint.py iphonesimulator "$RUNNER_TEMP/ci-inputs/xcode-version.txt" "$RUNNER_TEMP/ci-inputs/architecture.txt"
       - name: Restore SDK module cache only (pilot)
         id: simulator-modules
+        if: steps.simulator-cache.outputs.usable == 'true'
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
@@ -184,7 +201,7 @@ jobs:
             ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
       - name: Save SDK module cache after successful compilation
-        if: steps.simulator-modules.outputs.cache-hit != 'true'
+        if: steps.simulator-cache.outputs.usable == 'true' && steps.simulator-modules.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
@@ -198,7 +215,7 @@ jobs:
           PRODUCTS="$RUNNER_TEMP/MomentsPersonal-build/Build/Products"
           test -d "$PRODUCTS/Debug-iphonesimulator/MomentsPersonal.app"
           # Cross-runner validation uses exact products built for this SHA.
-          if [[ "$CI_MODE" == full || "$CI_MODE" == parallel-checkpoint ]]; then
+          if [[ "$CI_MODE" == full || "$CI_MODE" == parallel-checkpoint || "$CI_MODE" == repair ]]; then
             shopt -s nullglob
             RUNS=("$PRODUCTS"/*.xctestrun)
             [[ ${#RUNS[@]} -eq 1 ]]
@@ -207,7 +224,7 @@ jobs:
           ditto -c -k --keepParent "$PRODUCTS/Debug-iphonesimulator/MomentsPersonal.app" \
             "$RUNNER_TEMP/MomentsPersonal-simulator.zip"
       - name: Upload shared test inputs
-        if: steps.plan.outputs.mode == 'full' || steps.plan.outputs.mode == 'parallel-checkpoint'
+        if: steps.plan.outputs.mode == 'full' || steps.plan.outputs.mode == 'parallel-checkpoint' || steps.plan.outputs.mode == 'repair'
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-test-products
@@ -228,6 +245,12 @@ jobs:
         env:
           MOMENTS_CI_MODE: ${{ steps.plan.outputs.mode }}
         run: bash scripts/ci-run-focus.sh
+      - name: Run repair-first priority UI and all units
+        if: steps.plan.outputs.mode == 'repair'
+        env:
+          MOMENTS_CI_MODE: repair
+          MOMENTS_CI_UI_PLAN: ${{ runner.temp }}/ci-inputs/repair-ui-shards.json
+        run: bash scripts/ci-run-focus.sh
       - name: Run required affected native regression
         if: steps.plan.outputs.mode == 'affected'
         env:
@@ -237,15 +260,23 @@ jobs:
         if: steps.plan.outputs.mode == 'focus'
         run: bash scripts/ci-run-focus.sh
       - name: Attach focus log
-        if: always() && !cancelled() && contains(fromJSON('["focus","affected","iteration","checkpoint"]'), steps.plan.outputs.mode)
+        if: always() && !cancelled() && contains(fromJSON('["focus","affected","iteration","checkpoint","repair"]'), steps.plan.outputs.mode)
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-focused-log
           path: ${{ runner.temp }}/MomentsPersonal-focused.log
           if-no-files-found: ignore
           retention-days: 7
+      - name: Attach structured focus evidence (pilot)
+        if: always() && !cancelled() && contains(fromJSON('["focus","affected","iteration","checkpoint","repair"]'), steps.plan.outputs.mode)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-structured-focus
+          path: ${{ runner.temp }}/ci-structured-focus.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Attach focus results
-        if: always() && !cancelled() && contains(fromJSON('["focus","affected","iteration","checkpoint"]'), steps.plan.outputs.mode)
+        if: always() && !cancelled() && contains(fromJSON('["focus","affected","iteration","checkpoint","repair"]'), steps.plan.outputs.mode)
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-focused-xcresult
@@ -253,7 +284,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Clean focus simulator
-        if: always() && contains(fromJSON('["focus","affected","iteration","checkpoint"]'), steps.plan.outputs.mode)
+        if: always() && contains(fromJSON('["focus","affected","iteration","checkpoint","repair"]'), steps.plan.outputs.mode)
         run: |
           if [[ -n "${MOMENTS_CI_UDID:-}" ]]; then
             xcrun simctl shutdown "$MOMENTS_CI_UDID" || true
@@ -287,10 +318,10 @@ jobs:
         id: device-cache
         run: |
           set -euo pipefail
-          FINGERPRINT="$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-path; xcrun --sdk iphoneos --show-sdk-version; uname -m; printf '%s\\n' "${ImageVersion:-unknown}" "$RUNNER_TEMP"; } | shasum -a 256 | cut -d' ' -f1)"
-          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci-cache-fingerprint.py iphoneos "-" "-"
       - name: Restore device SDK module cache only (pilot)
         id: device-modules
+        if: steps.device-cache.outputs.usable == 'true'
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
@@ -305,9 +336,15 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-device-build" \
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-device-build.log"
-          test -d "$RUNNER_TEMP/MomentsPersonal-device-build/Build/Products/Debug-iphoneos/MomentsPersonal.app"
+          APP="$RUNNER_TEMP/MomentsPersonal-device-build/Build/Products/Debug-iphoneos/MomentsPersonal.app"
+          test -d "$APP"
+          # REL02: check the candidate manifest is actually bundled. This is
+          # not a completed privacy audit or signed Release archive.
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          plutil -lint "$APP/PrivacyInfo.xcprivacy"
+          python3 -c 'import plistlib,sys; assert plistlib.load(open(sys.argv[1],"rb")) == plistlib.load(open(sys.argv[2],"rb"))' App/PrivacyInfo.xcprivacy "$APP/PrivacyInfo.xcprivacy"
       - name: Save device SDK module cache after successful compilation
-        if: steps.device-modules.outputs.cache-hit != 'true'
+        if: steps.device-cache.outputs.usable == 'true' && steps.device-modules.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
@@ -325,7 +362,7 @@ jobs:
   tests:
     name: Test (${{ matrix.suite }})
     needs: build
-    if: needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint'
+    if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair')
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
@@ -357,6 +394,7 @@ jobs:
       - name: Run assigned tests without recompiling
         env:
           MOMENTS_CI_SUITE: ${{ matrix.suite }}
+          MOMENTS_CI_MODE: ${{ needs.build.outputs.mode }}
         run: bash scripts/ci-run-tests.sh
       - name: Test summary
         if: always() && !cancelled()
@@ -373,6 +411,14 @@ jobs:
           path: ${{ runner.temp }}/MomentsPersonal-test.log
           retention-days: 7
           if-no-files-found: ignore
+      - name: Attach structured test evidence (pilot)
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-structured-${{ matrix.suite }}
+          path: ${{ runner.temp }}/ci-structured-result.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Attach simulator results
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
@@ -408,7 +454,7 @@ jobs:
   verified-simulator:
     name: Full regression gate and verified simulator app
     needs: [fast, build, device-build, tests]
-    if: needs.fast.result == 'success' && needs.device-build.result == 'success' && needs.build.outputs.mode == 'full' && needs.tests.result == 'success'
+    if: needs.fast.result == 'success' && needs.device-build.result == 'success' && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'repair') && needs.tests.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

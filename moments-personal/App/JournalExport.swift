@@ -55,13 +55,14 @@ private struct JournalExportPaper: View {
     let page: PersonalPage
     let theme: PaperTheme
     let images: [String: UIImage]
+    var trimmedImages: [UUID: UIImage] = [:]
     var pageTitle: String? = nil
     var body: some View {
         let extent = PaperBoardGeometry.extent(page.items)
         let board = PaperBoardGeometry(extent: extent, unit: 340 / max(1, extent.width))
         VStack(alignment: .leading, spacing: 12) {
             JournalPaperHeader(day: day, theme: theme, finish: page.finish, pageTitle: pageTitle)
-            JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height, images: images)
+            JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height, images: images,trimmedImages:trimmedImages)
         }
         .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
         .frame(width: 390, alignment: .leading)
@@ -78,8 +79,8 @@ enum JournalExport {
         return min(targetWidth/390,12000/height,sqrt(24_000_000/(390*height)))
     }
 
-    static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil) throws -> UIImage {
-        let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images, pageTitle: pageTitle))
+    static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil,trimmedImages:[UUID:UIImage]=[:]) throws -> UIImage {
+        let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images, trimmedImages:trimmedImages,pageTitle: pageTitle))
         let extent = PaperBoardGeometry.extent(page.items)
         let height = extent.height * 340 / max(1, extent.width)
         renderer.scale = renderScale(logicalHeight:height+150)

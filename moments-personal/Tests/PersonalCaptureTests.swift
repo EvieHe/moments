@@ -465,6 +465,21 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertFalse(capture.selectingPlacement)
     }
 
+    func testExplicitLogicalCenterIgnoresTransientVisibleGeometry() throws {
+        let capture=try setup()
+        capture.chooseSubject()
+        capture.selectDate(previous)
+        var commits=0
+        capture.onDrop={_,_,_,_,_ in XCTFail("Explicit logical center must not use hit-test mapping")}
+        capture.placeInCenter(preferVisibleGeometry:false) { _,day,_ in
+            XCTAssertEqual(day,self.previous)
+            commits+=1
+        }
+        capture.placeInCenter(preferVisibleGeometry:false) { _,_,_ in commits+=1 }
+        XCTAssertEqual(commits,1)
+        XCTAssertNil(capture.held)
+    }
+
     func testTapPlacementRejectsOutsideCanvasAndSavesOnChosenDate() throws {
         let capture = try setup()
         var destinations: [String] = []

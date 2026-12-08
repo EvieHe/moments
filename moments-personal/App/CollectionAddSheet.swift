@@ -8,6 +8,9 @@ struct CollectionAddSheet: View {
     let group: StickerCollection
     let onDone: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var sweep=StickerSweepController()
+    @State private var touches=InteractionTouchGate()
     @State private var selected: Set<String> = []
     @State private var confirmMove = false
     @State private var error: String?
@@ -16,7 +19,7 @@ struct CollectionAddSheet: View {
 
     private var candidates: [PersonalSticker] {
         store.notebook.stickers.values.filter { $0.collectionID != group.id }
-            .sorted { $0.created > $1.created }
+            .sorted { StickerLibraryScope.ordered($0,$1,oldestFirst:false) }
     }
 
     var body: some View {
@@ -30,6 +33,7 @@ struct CollectionAddSheet: View {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 18) {
                             ForEach(candidates) { item in
                                 Button {
+                                    guard !touches.blocked,!sweep.suppressTap else { return }
                                     if selected.contains(item.id) { selected.remove(item.id) }
                                     else { selected.insert(item.id) }
                                 } label: {
@@ -56,9 +60,21 @@ struct CollectionAddSheet: View {
                                 .accessibilityLabel(item.name ?? "Sticker")
                                 .accessibilityAddTraits(selected.contains(item.id) ? .isSelected : [])
                                 .accessibilityIdentifier("collection-add-item-" + item.id)
+                                .background { StickerSweepFrame(id:item.id) }
                             }
                         }.padding(18)
+                            .background { StickerSweepProbe(controller:sweep,selection:$selected,enabled:true) }
                     }.scrollIndicators(.hidden)
+                        .coordinateSpace(name:StickerSweepFrame.space)
+                        .onPreferenceChange(StickerSweepFrames.self) { frames in
+                            if let changed=sweep.updateFrames(frames) { selected=changed }
+                        }
+                        .background {
+                            InteractionTouchProbe(gate:touches,begin:{ _ in
+                                if let restored=sweep.cancel() { selected=restored }
+                            })
+                        }
+                        .onDisappear { sweep.abandon() }
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal) }
                 Button {
@@ -79,8 +95,20 @@ struct CollectionAddSheet: View {
             .background(ivory.ignoresSafeArea())
             .navigationTitle(group.name)
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of:scenePhase) { _,phase in
+                if phase != .active,let restored=sweep.cancel() { selected=restored }
+            }
+            .onChange(of:candidates.map(\.id)) { _,keys in
+                sweep.abandon();selected.formIntersection(Set(keys))
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement:.confirmationAction) {
+                    Button(selected == Set(candidates.map(\.id)) && !candidates.isEmpty ? "Deselect all" : "Select all") {
+                        let keys=Set(candidates.map(\.id))
+                        selected = selected==keys ? [] : keys
+                    }.accessibilityIdentifier("collection-select-all").disabled(candidates.isEmpty)
+                }
             }
             .confirmationDialog("Move stickers to \(group.name)?", isPresented: $confirmMove, titleVisibility: .visible) {
                 Button("Move and add") { apply() }

@@ -45,9 +45,20 @@ GROUPS = {
          "testBlankSecondaryTextDoesNotCreateAStoredObject", "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement",
          "testPaperChoiceCommitsUndoAndRestart", "testUnfinishedWritingAppearsInJournalsAfterRestart"}),
     "collection": (
-        {"CollectionAddSheet.swift"},
+        {"CollectionAddSheet.swift", "StickerSweepSelection.swift"},
         {"testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory", "testCollectionSearchRenameAndReuseToday",
-         "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter", "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection"}),
+         "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter", "testEditorCollectionTapPlacesAndSelectsWithoutDateSelection",
+         "testStickerLibrarySweepAcrossRowAndColumnAndSelectAll", "testStickerSweepEdgeAutoScrollDoesNotOpenDetail",
+         "testTrayAndCollectionManagementShareSelectAllWithoutJournalWritesUntilConfirmed",
+         "testSelectedStickerPinchPreservesSelectionAndNextTapWorks", "testPhysicalStickerPinchDoesNotOpenOrSelectTile",
+         "testGlobalCreateStickersShowsDefaultAndEmptyCategoryImport", "testLibraryImportPhotoPickerCancelKeepsNamedCategory"}),
+    "vector-kit": (
+        {"VectorKitBundle.swift","VectorKitPlanner.swift","VectorKitComponentArt.swift","VectorKitLibrary.swift",
+         "JournalTemplateComposition.swift","JournalStickerAlpha.swift","TemplateStickerTrim.swift","KitLabelTypography.swift","KitMultiFieldEditor.swift","KitPhotoLayoutReview.swift"},
+        {"testVectorKitTemplateNormalTrayPreviewAndApply","testVectorKitNativeLabelEditingAndUndo",
+         "testVectorKitTrackerNativeToggle","testVectorKitDecorFromExistingInspector","testKitPhotoLayoutSeparateFromStickerTemplates",
+         "testObjectAtlasNormalTrayPreviewApplyUndo","testObjectAtlasAlternativePreviewThenApply",
+         "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement","testAutoLayoutPreviewCancelApplyAndUndo"}),
     "export": (
         {"JournalExport.swift"},
         {"testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing", "testStickerShareFormatsPreserveDefaultAndSourceAccess",
@@ -100,7 +111,12 @@ def self_check():
     assert classify({".github/workflows/moments-personal.yml"})[0] == "full"
     assert classify({P+"project.yml"})[0] == "full"
     assert classify({P+"docs/foo.md"}) == classify(set())
-    say("Native scope policy: 11 contract checks passed.")
+    assert "testStickerSweepEdgeAutoScrollDoesNotOpenDetail" in classify({P+"App/StickerSweepSelection.swift"})[1]
+    assert "testKitPhotoLayoutSeparateFromStickerTemplates" in classify({P+"App/KitPhotoLayoutReview.swift"})[1]
+    inventory = set(shards.discover(ROOT/P/"UITests",shards.UI_TARGET))
+    for _, names in GROUPS.values():
+        assert len(resolve_extra(",".join(sorted(names)),inventory)) == len(names)
+    say("Native scope policy: base + collection/vector mapping and actual inventory checks passed.")
 
 def api(path):
     token = os.environ["GH_TOKEN"]

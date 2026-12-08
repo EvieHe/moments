@@ -294,7 +294,39 @@ struct EditorV3Inspector: View {
                     chip("B",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
                 }.buttonStyle(.plain)
             case .color:
-                if layer.isDecoration {
+                if let decor=layer.decoration, decor.kitComponentSpec?.family == .palette, let colors=decor.kitColors {
+                    HStack {
+                        ForEach(colors.indices,id:\.self) { index in
+                            Button { subtab=index } label: {
+                                Circle().fill(colors[index].color).frame(width:25,height:25)
+                                    .overlay { if min(subtab,2) == index { Circle().strokeBorder(.white,lineWidth:2).padding(2) } }
+                                    .frame(width:44,height:44)
+                            }.buttonStyle(.plain).accessibilityLabel("Palette color \(index+1)")
+                        }
+                    }
+                    swatches(selected:colors[min(subtab,2)]) { value,color in
+                        if let color, var palette=value.decoration?.kitColors, palette.count==3 {
+                            palette[min(subtab,2)]=color
+                            value.decoration?.kitColors=palette
+                        }
+                    }
+                } else if let decor=layer.decoration, decor.kitComponentSpec?.colorEditable == true {
+                    HStack {
+                        chip("Foreground",selected:subtab != 1) { subtab=0 }
+                        chip("Background",selected:subtab == 1) { subtab=1 }
+                    }
+                    if subtab == 1 {
+                        swatches(selected:decor.kitBackground,allowNone:true) { value,color in value.decoration?.kitBackground=color }
+                    } else {
+                        swatches(selected:decor.color) { value,color in if let color { value.decoration?.color=color } }
+                    }
+                } else if layer.decoration?.isKitComponentFixedColor == true {
+                    EmptyView()
+                } else if layer.decoration?.isKitVector == true {
+                    if layer.decoration?.canTintKit == true {
+                        swatches(selected:layer.decoration?.kitTint,allowNone:true) { value,color in value.decoration?.kitTint=color }
+                    }
+                } else if layer.isDecoration {
                     swatches(selected:layer.decoration?.color) { value,color in if let color { value.decoration?.color=color } }
                 } else {
                 swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor)) { value,color in value.customInk=color }
@@ -424,7 +456,27 @@ struct EditorV3Inspector: View {
                 }
             case .decorStyle:
                 if let decor=layer.decoration {
-                    if decor.kind == .rectangle {
+                    if let spec=decor.kitComponentSpec {
+                        if let data=decor.kitData, spec.multiFields != nil {
+                            KitMultiFieldEditor(spec:spec,data:data) { next in
+                                guard next.valid(for:spec) else { return }
+                                set { $0.decoration?.kitData=next }
+                            }
+                        } else if spec.textKind == "date" {
+                            DatePicker("Date",selection:Binding(get:{PersonalDay.date(decor.kitText ?? "") ?? .now},set:{ date in
+                                set { $0.decoration?.kitText=PersonalDay.key(date) }
+                            }),displayedComponents:.date)
+                            .accessibilityIdentifier("kit-component-date")
+                        } else if spec.textKind == "number" {
+                            Stepper(value:Binding(get:{Int(decor.kitText ?? "") ?? 0},set:{ n in
+                                set { $0.decoration?.kitText=String(format:"%02d",n) }
+                            }),in:0...9999) { Text(decor.kitText ?? "00") }
+                            .accessibilityIdentifier("kit-component-number")
+                        } else if spec.textKind == "text" {
+                            TextField("Text",text:Binding(get:{decor.kitText ?? ""},set:{ v in set { $0.decoration?.kitText=String(v.prefix(60)) } }))
+                                .textFieldStyle(.roundedBorder).accessibilityIdentifier("kit-component-text")
+                        }
+                    } else if decor.kind == .rectangle {
                         knob("Corners",value:decor.corner,range:0...40,step:1) { $0.decoration?.corner=$1 }
                     } else if decor.kind == .curve {
                         knob("Bend",value:decor.bend,range:-1...1) { $0.decoration?.bend=$1 }
@@ -434,7 +486,7 @@ struct EditorV3Inspector: View {
                         TextField("Date",text:Binding(get:{decor.date},set:{ v in set { $0.decoration?.date=String(v.prefix(40)) } }))
                             .textFieldStyle(.roundedBorder)
                     }
-                    if decor.kind != .curve && decor.kind != .stamp {
+                    if decor.kind != .curve && decor.kind != .stamp && !decor.isKitArtwork {
                         HStack {
                             chip("Outline",selected:!decor.filled) { set { $0.decoration?.filled=false } }
                             chip("Filled",selected:decor.filled) { set { $0.decoration?.filled=true } }
@@ -456,9 +508,13 @@ struct EditorV3Inspector: View {
                 }
             case .decorSize:
                 if let decor=layer.decoration {
-                    knob("Width",value:decor.width,range:12...680,step:1) { $0.decoration?.width=$1 }
-                    knob("Height",value:decor.height,range:12...680,step:1) { $0.decoration?.height=$1 }
-                    chip("Equal sides",selected:abs(decor.width-decor.height)<1) { set { $0.decoration?.height=decor.width } }
+                    if decor.isKitArtwork {
+                        knob("Scale",value:layer.displayScale,range:0.25...2.5,step:0.05) { $0.scale=$1 }
+                    } else {
+                        knob("Width",value:decor.width,range:12...680,step:1) { $0.decoration?.width=$1 }
+                        knob("Height",value:decor.height,range:12...680,step:1) { $0.decoration?.height=$1 }
+                        chip("Equal sides",selected:abs(decor.width-decor.height)<1) { set { $0.decoration?.height=decor.width } }
+                    }
                 }
             case .paper, .layers, .decorLibrary: EmptyView()
             }
