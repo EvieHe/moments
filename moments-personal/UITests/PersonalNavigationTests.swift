@@ -3,6 +3,11 @@ import UIKit
 import XCTest
 
 final class PersonalNavigationTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
     private func app(run: String, backup: Data? = nil, language: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["MOMENTS_UI_RUN"] = run
@@ -822,7 +827,14 @@ final class PersonalNavigationTests: XCTestCase {
         field.typeText(String(repeating:XCUIKeyboardKey.delete.rawValue,count:7)+"My day")
         XCTAssertEqual(field.value as? String,"My day")
         captureScreenshot(app,name:"VectorKit-native-label-editing")
-        app.buttons["Close Style"].tap()
+        // The Style tool for a decoration opens the Decoration style inspector.
+        // Preserve the user-facing text edit, real close action, and undo assertion.
+        let close=app.buttons["Close Decoration style"]
+        XCTAssertTrue(close.waitForExistence(timeout:5))
+        XCTAssertTrue(close.isHittable)
+        close.tap()
+        let closed=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in !close.exists },object:app)
+        XCTAssertEqual(XCTWaiter.wait(for:[closed],timeout:5),.completed)
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
     }
 
@@ -837,8 +849,19 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["kit-layout-pick-photos"].exists)
         let last=app.buttons["photo-layout-d-10"]
         let row=app.scrollViews["kit-photo-layout-row"]
-        for _ in 0..<8 where !last.exists || !last.isHittable { row.swipeLeft() }
-        XCTAssertTrue(last.exists && last.isHittable);last.tap()
+        XCTAssertTrue(row.waitForExistence(timeout:5))
+        // An eager HStack exposes offscreen AX nodes. Asking for isHittable
+        // before the target is inside the viewport can itself fail XCTest.
+        func visible() -> Bool {
+            guard last.exists else { return false }
+            let frame=last.frame
+            return !frame.isEmpty && !frame.isNull && !frame.isInfinite
+                && row.frame.insetBy(dx:-1,dy:-1).contains(frame)
+                && last.isHittable
+        }
+        for _ in 0..<8 where !visible() { row.swipeLeft() }
+        XCTAssertTrue(visible(),"Last photo layout must be fully visible and tappable")
+        last.tap()
         XCTAssertTrue(last.isSelected)
         captureScreenshot(app,name:"VectorKit-optional-photo-layouts")
         app.buttons["Cancel"].tap()

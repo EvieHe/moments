@@ -158,7 +158,38 @@ def main():
             assert len(set(ids("parallel"))) == 7
             assert set(ids("parallel")) == set(iteration_ids) | {t for t in full_ids if t.rsplit("/",1)[-1] in names}
             assert len(json.loads(Path(tmp+"/iteration.json").read_text())) == 1
-            print("CI iteration/checkpoint inventory, parallel scope and invalid scope checks passed.")
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("ci_shards", ROOT/planner)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            tiny = [f"MomentsPersonalUITests/Fake/testTiny{i}" for i in range(4)]
+            for i in range(4):
+                module.WEIGHTS[f"testTiny{i}"] = 1
+            for count in range(1,5):
+                for reserve in (0,120,10000):
+                    plan, loads = module.partition(tiny,count,unit_reserve=reserve)
+                    assert len(plan)==count and all(plan)
+                    assert sorted(t for shard in plan for t in shard)==sorted(tiny)
+                    assert sum(loads)==4+reserve
+            unit = "MomentsPersonalTests/Fake/testUnit"
+            ui_case = tiny[0]
+            log = ("Test Case '-[MomentsPersonalTests.Fake testUnit]' passed (0.1 seconds).\n"
+                   "Test Case '-[MomentsPersonalUITests.Fake testTiny0]' passed (0.1 seconds).\n")
+            module.verify([unit],log,module.UNIT_TARGET)
+            module.verify([ui_case],log,module.UI_TARGET)
+            split = log.replace("passed", "p2026-12-08 01:45:08.625007+0000 MomentsPersonal[3626:19080] [Client] XPC connection interrupted\nassed", 1)
+            assert module.normalize_interleaved_xctest(split)==log
+            module.verify([unit],split,module.UNIT_TARGET)
+            for invalid in (log.replace("passed", "failed",1), log+log, log.splitlines()[1],
+                            split.replace("assed (0.1 seconds).","",1), split.replace("XPC connection interrupted","other diagnostic",1),
+                            log+split, log.replace("passed", "skipped",1)):
+                try:
+                    module.verify([unit],invalid,module.UNIT_TARGET)
+                except SystemExit:
+                    pass
+                else:
+                    raise AssertionError("Missing, failed, skipped, truncated or duplicate unit outcome accepted")
+            print("CI iteration/checkpoint inventory, parallel scope, unit co-location and split-log checks passed.")
     elapsed = time.monotonic()-started
     lines = [
         "### Fast feedback — partial validation only",

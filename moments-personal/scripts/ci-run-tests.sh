@@ -11,13 +11,24 @@ shopt -s nullglob
 RUNS=("$INPUTS"/Products/*.xctestrun)
 [[ ${#RUNS[@]} -eq 1 ]]
 FLAGS=()
+RUN_UNITS=false
+case "$MOMENTS_CI_MODE" in
+  full|parallel-checkpoint) ;;
+  *) echo "Invalid parallel test mode"; exit 2 ;;
+esac
 case "$MOMENTS_CI_SUITE" in
-  unit) FLAGS+=("-only-testing:MomentsPersonalTests") ;;
   ui-0|ui-1|ui-2|ui-3)
     INDEX="${MOMENTS_CI_SUITE#ui-}"
     python3 scripts/ci-ui-shards.py list "$INPUTS/ui-shards.json" "$INDEX" > "$INPUTS/assigned.txt"
     while IFS= read -r test_id; do FLAGS+=("-only-testing:$test_id"); done < "$INPUTS/assigned.txt"
     [[ ${#FLAGS[@]} -gt 0 ]]
+    # Exactly one matrix job executes the full unit target, alongside
+    # its UI slice in the same XCTest invocation and isolated simulator.
+    if [[ "$INDEX" == 0 ]]; then
+      test -s "$INPUTS/unit-tests.json"
+      FLAGS+=("-only-testing:MomentsPersonalTests")
+      RUN_UNITS=true
+    fi
     ;;
   *) echo "Invalid test suite"; exit 2 ;;
 esac
@@ -29,8 +40,7 @@ xcodebuild test-without-building -xctestrun "${RUNS[0]}" \
   -parallel-testing-enabled NO \
   -resultBundlePath "$RESULT" "${FLAGS[@]}" 2>&1 | tee "$LOG"
 test -d "$RESULT"
-if [[ "$MOMENTS_CI_SUITE" == unit ]]; then
+python3 scripts/ci-ui-shards.py verify "$INPUTS/ui-shards.json" "$INDEX" "$LOG"
+if [[ "$RUN_UNITS" == true ]]; then
   python3 scripts/ci-ui-shards.py verify-unit "$INPUTS/unit-tests.json" "$LOG"
-else
-  python3 scripts/ci-ui-shards.py verify "$INPUTS/ui-shards.json" "$INDEX" "$LOG"
 fi
