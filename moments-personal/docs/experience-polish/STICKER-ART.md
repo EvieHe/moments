@@ -78,3 +78,7 @@ ac224b6 / 48014421375: dual SDK and Linux passed, UI-2 passed; UI-1 executed 16 
 
 ## Integrated picker repair
  ec1f9c3 / 48043654560: Linux and both SDK builds passed; priority exact inventory 183, 182 passed, one failed at testGlobalCapturePickerSelectionUsesExistingTodayJournal line 87 (matching AX node exists but is not hittable). No evidence of a failed media import because tap was never attempted. Candidate waits for a genuinely hittable matching photo tile rather than immediately asserting on the first arbitrary matching node; still taps real system picker and confirms Add, preview, counts and cold restart. Adds screenshot and AX hierarchy on timeout. Hypothesis is remote AX readiness/duplicate node, not established until native rerun. No production change or test removal; native gate pending.
+
+
+## Remote picker frame repair
+5a18882 / 48053546934 cancelled overall after priority assertion failure (182/183); Linux and both SDK builds passed. AX dump proves seeded photo exists as first Image in photosView_content_scroll_view, frame (0,343,129.9,130), with aggregate grid label and no hittable matching node. Scope to individual grid images, validate finite visible center, use real screen tap at that center when AX activation unavailable, require enabled confirmation before tapping. All import/preservation/restart assertions unchanged. No production change; native validation pending. Cancellation does not justify infrastructure rerun because actual assertion failed.

@@ -82,23 +82,31 @@ final class PersonalNavigationTests: XCTestCase {
         if gallery.waitForExistence(timeout:2) { gallery.tap() }
         let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout:10))
-        // The remote PhotosPicker can expose a non-interactive matching
-        // accessibility node before its actual photo tile becomes hittable.
-        let candidates=app.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label == %@","Photo,","Image,","Photo"))
-        var photo:XCUIElement?
-        let ready=NSPredicate { _,_ in
-            photo=candidates.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
-            return photo != nil
-        }
-        let outcome=XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:10)
-        guard outcome == .completed, let photo else {
-            captureScreenshot(app,name:"Global-picker-photo-not-hittable")
-            XCTFail("Seeded Photos tile not hittable: "+app.debugDescription)
+        // iOS 26 exposes remote photo tiles as Image nodes with valid frames
+        // but no AX activation point. Select the actual visible tile by its
+        // frame, never the aggregate grid label or an arbitrary screen point.
+        let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let tiles=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,"))
+        let photo=tiles.firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:10))
+        let frame=photo.frame
+        let visible=grid.frame.intersection(app.frame)
+        let center=CGPoint(x:frame.midX,y:frame.midY)
+        guard !frame.isEmpty, !frame.isInfinite, center.x.isFinite, center.y.isFinite,
+              visible.contains(center) else {
+            captureScreenshot(app,name:"Global-picker-photo-invalid-frame")
+            XCTFail("Seeded Photos tile has no visible center: "+app.debugDescription)
             return
         }
-        photo.tap()
-        let add=app.buttons.matching(NSPredicate(format:"label == %@ OR label BEGINSWITH %@ OR label == %@","Add","Add (","Done")).firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout:8),"Confirm actual picker selection: "+app.debugDescription)
+        if photo.isHittable {
+            photo.tap()
+        } else {
+            app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()
+        }
+        let add=app.navigationBars["Photos"].buttons.matching(NSPredicate(format:"label == %@ OR label BEGINSWITH %@ OR label == %@","Add","Add (","Done")).firstMatch
+        let selected=NSPredicate { _,_ in add.exists && add.isEnabled }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:selected,object:nil)],timeout:8),.completed,"Confirm actual picker selection: "+app.debugDescription)
         add.tap()
         XCTAssertTrue(app.buttons["photo-back"].waitForExistence(timeout:12),"Single selected photo must open the shared source preview")
         XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout:5))

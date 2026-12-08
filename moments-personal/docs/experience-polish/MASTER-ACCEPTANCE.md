@@ -672,3 +672,5 @@ User requested paper-first staged artwork in month swipe, notebook open/page tur
 - Active main also advanced to 95fd683 during integration. Preserved M17/M18 paper-first reveal, fixed density focal point and both added native tests; integrated candidate now includes all five later main commits. Native combined gate still pending.
 
 - ec1f9c3 / 48043654560 dual SDK/Linux pass; priority 182/183, actual picker photo exists but not hittable before tap. Repair candidate waits for actual hittable tile and captures diagnostics; all downstream assertions retained. Combined full gate remains open.
+
+- 5a18882 / 48053546934: dual SDK/Linux pass, 182/183 priority; remote Photos AX dump confirms seeded tile has valid frame but no hittable node. Candidate uses scoped individual image and visible center tap, enabled confirmation and unchanged downstream assertions. Full gate pending; no release.
