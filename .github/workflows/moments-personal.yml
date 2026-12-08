@@ -173,10 +173,10 @@ jobs:
         id: simulator-cache
         run: |
           set -euo pipefail
-          FINGERPRINT="$( { xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-path; xcrun --sdk iphonesimulator --show-sdk-version; uname -m; printf '%s\\n' "${ImageVersion:-unknown}" "$RUNNER_TEMP"; } | shasum -a 256 | cut -d' ' -f1)"
-          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci-cache-fingerprint.py iphonesimulator "$RUNNER_TEMP/ci-inputs/xcode-version.txt" "$RUNNER_TEMP/ci-inputs/architecture.txt"
       - name: Restore SDK module cache only (pilot)
         id: simulator-modules
+        if: steps.simulator-cache.outputs.usable == 'true'
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
@@ -201,7 +201,7 @@ jobs:
             ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
       - name: Save SDK module cache after successful compilation
-        if: steps.simulator-modules.outputs.cache-hit != 'true'
+        if: steps.simulator-cache.outputs.usable == 'true' && steps.simulator-modules.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
@@ -318,10 +318,10 @@ jobs:
         id: device-cache
         run: |
           set -euo pipefail
-          FINGERPRINT="$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-path; xcrun --sdk iphoneos --show-sdk-version; uname -m; printf '%s\\n' "${ImageVersion:-unknown}" "$RUNNER_TEMP"; } | shasum -a 256 | cut -d' ' -f1)"
-          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci-cache-fingerprint.py iphoneos "-" "-"
       - name: Restore device SDK module cache only (pilot)
         id: device-modules
+        if: steps.device-cache.outputs.usable == 'true'
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
@@ -344,7 +344,7 @@ jobs:
           plutil -lint "$APP/PrivacyInfo.xcprivacy"
           python3 -c 'import plistlib,sys; assert plistlib.load(open(sys.argv[1],"rb")) == plistlib.load(open(sys.argv[2],"rb"))' App/PrivacyInfo.xcprivacy "$APP/PrivacyInfo.xcprivacy"
       - name: Save device SDK module cache after successful compilation
-        if: steps.device-modules.outputs.cache-hit != 'true'
+        if: steps.device-cache.outputs.usable == 'true' && steps.device-modules.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
