@@ -49,7 +49,7 @@ enum JournalMotion {
     }
 }
 
- 
+
 /// Presentation-only reveal. All surfaces use the same bounded tokens;
 /// never animate the layout, persisted geometry, or gesture hit regions.
 enum JournalRevealPhase: Equatable { case concealed, reveal, immediate }
@@ -121,7 +121,7 @@ extension View {
     func journalScrollReveal(enabled:Bool)->some View {
         scrollTransition(.interactive,axis:.vertical) { content,phase in
             content.opacity(!enabled || phase.isIdentity ? 1:0.84)
-                .offset(y:!enabled || phase.isIdentity ? 0:phase.value*4)
+                .offset(y:!enabled || phase.isIdentity ? 0:CGFloat(phase.value)*4)
         }
     }
 }
