@@ -31,7 +31,7 @@ enum StickerArtError: LocalizedError {
 /// First native implementation: region palette + layered procedural marks.
 /// No model, network, bundled photographic texture or destructive edit.
 enum StickerArtRenderer {
-    static let version = 1
+    static let version = 2
     static let previewEdge = 480
     static let saveEdge = 1600
 
@@ -48,6 +48,32 @@ enum StickerArtRenderer {
             return x*x+y*y+z*z
         }
         func offset(_ v: Float) -> RGB { RGB(r:r+v,g:g+v,b:b+v) }
+    }
+    // D65 CIELAB for perceptual palette assignment, evaluated once per sample.
+    private struct Lab {
+        let l: Float
+        let a: Float
+        let b: Float
+        init(_ rgb: RGB) {
+            func linear(_ v: Float) -> Float {
+                let x = min(1, max(0, v))
+                return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+            }
+            func f(_ v: Float) -> Float {
+                v > 0.008856 ? pow(v, 1.0 / 3.0) : 7.787 * v + 16.0 / 116.0
+            }
+            let r = linear(rgb.r), g = linear(rgb.g), b = linear(rgb.b)
+            let x = f((0.4124564*r + 0.3575761*g + 0.1804375*b) / 0.95047)
+            let y = f(0.2126729*r + 0.7151522*g + 0.0721750*b)
+            let z = f((0.0193339*r + 0.1191920*g + 0.9503041*b) / 1.08883)
+            self.l = 116*y - 16
+            self.a = 500*(x-y)
+            self.b = 200*(y-z)
+        }
+        func distance(_ other: Lab) -> Float {
+            let dl = l-other.l, da = a-other.a, db = b-other.b
+            return dl*dl + da*da + db*db
+        }
     }
     private struct Random {
         var state: UInt64 = 0x8bf1947ac106d35d
@@ -96,7 +122,7 @@ enum StickerArtRenderer {
         var bytes=[UInt8](repeating:0,count:width*height*4)
         let success=bytes.withUnsafeMutableBytes { buffer -> Bool in
             guard let context=CGContext(data:buffer.baseAddress,width:width,height:height,
-                bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),
+                bitsPerComponent:8,bytesPerRow:width*4,space:(CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()),
                 bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
             context.interpolationQuality = .high
             context.draw(image,in:CGRect(x:0,y:0,width:width,height:height))
@@ -172,11 +198,13 @@ enum StickerArtRenderer {
         let ids=valid.indices.filter{valid[$0]}
         guard !ids.isEmpty else { throw StickerArtError.empty }
         // Deterministic per-image palette. Sorted lightness seeds followed by
-        // bounded RGB clustering, with no external learned data.
+        // bounded perceptual clustering, with no external learned data.
         let samples=stride(from:0,to:ids.count,by:max(1,ids.count/3500)).map{smooth[ids[$0]]}.sorted{$0.gray<$1.gray}
         let k=min(p.colors,samples.count)
         var palette=(0..<k).map { samples[min(samples.count-1,($0*samples.count+samples.count/2)/k)] }
-        func nearest(_ c:RGB,_ centers:[RGB])->Int {
+        let sampleLabs = samples.map { Lab($0) }
+        var paletteLabs = palette.map { Lab($0) }
+        func nearest(_ c:Lab,_ centers:[Lab])->Int {
             var best=0,d=Float.greatestFiniteMagnitude
             for i in centers.indices { let q=c.distance(centers[i]);if q<d {d=q;best=i} }
             return best
@@ -184,12 +212,13 @@ enum StickerArtRenderer {
         for _ in 0..<6 {
             try Task.checkCancellation()
             var sums=[RGB](repeating:.init(r:0,g:0,b:0),count:k),counts=[Int](repeating:0,count:k)
-            for c in samples { let j=nearest(c,palette);sums[j].r+=c.r;sums[j].g+=c.g;sums[j].b+=c.b;counts[j]+=1 }
+            for (index,c) in samples.enumerated() { let j=nearest(sampleLabs[index],paletteLabs);sums[j].r+=c.r;sums[j].g+=c.g;sums[j].b+=c.b;counts[j]+=1 }
             for j in 0..<k where counts[j]>0 { let n=Float(counts[j]);palette[j]=RGB(r:sums[j].r/n,g:sums[j].g/n,b:sums[j].b/n) }
+            paletteLabs = palette.map { Lab($0) }
         }
         var target=smooth
         for i in ids {
-            let c=smooth[i],q=palette[nearest(c,palette)]
+            let c=smooth[i],q=palette[nearest(Lab(c),paletteLabs)]
             target[i]=c.mixed(q,recipe.style == .gouache ? 0.94:0.79)
         }
         // Use normalized coordinates for the same mark scale at preview/save.
@@ -198,7 +227,7 @@ enum StickerArtRenderer {
             let j=sampleIndex(x,y)
             if valid[j] { return target[j] }
             let c=grade(color(original.bytes,(y*w+x)*4),recipe:recipe,preset:p)
-            return palette[nearest(c,palette)]
+            return palette[nearest(Lab(c),paletteLabs)]
         }
         var canvas=[RGB](repeating:paper,count:w*h)
         var random=Random()
