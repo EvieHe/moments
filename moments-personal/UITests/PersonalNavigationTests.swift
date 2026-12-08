@@ -516,14 +516,20 @@ final class PersonalNavigationTests: XCTestCase {
         let month = app.buttons["Go to month"]
         XCTAssertTrue(month.waitForExistence(timeout: 5))
         let initialMonth = month.value as? String
-        let firstDay = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "day-")).firstMatch
-        XCTAssertTrue(firstDay.waitForExistence(timeout: 5))
-        let y = (firstDay.frame.midY - app.frame.minY) / app.frame.height
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: y))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: y)))
-        let changed = NSPredicate { _, _ in (month.value as? String) != initialMonth }
-        expectation(for: changed, evaluatedWith: month)
-        waitForExpectations(timeout: 5)
+        // Use the same real date-origin gesture as the passing calendar
+        // interaction test; do not start from an unverified app coordinate.
+        let dates=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","day-"))
+        XCTAssertTrue(dates.firstMatch.waitForExistence(timeout:5))
+        guard let date=dates.allElementsBoundByIndex.first(where:{
+            $0.isEnabled && $0.isHittable && $0.frame.midX>app.frame.width*0.30 && $0.frame.midX<app.frame.width*0.55
+        }) else {XCTFail("No visible central date for physical month gesture");return}
+        let start=date.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        start.press(forDuration:0.04,thenDragTo:start.withOffset(CGVector(dx:100,dy:0)))
+        let changed=NSPredicate {_,_ in (month.value as? String) != initialMonth}
+        let outcome=XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:changed,object:month)],timeout:5)
+        if outcome != .completed {captureScreenshot(app,name:"Calendar-month-context-failure");print(app.debugDescription)}
+        XCTAssertEqual(outcome,.completed,"Physical horizontal date gesture must change month")
+        XCTAssertFalse(app.buttons["journal-done"].exists)
         XCTAssertFalse(app.buttons["Previous month"].exists)
         XCTAssertFalse(app.buttons["Next month"].exists)
         let before = month.frame

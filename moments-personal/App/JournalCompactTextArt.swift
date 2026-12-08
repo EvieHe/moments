@@ -40,7 +40,7 @@ struct JournalCompactTextArt:View {
             case .center: x=(size.width-width)/2
             case .trailing: x=size.width-width
             }
-            let y=CGFloat(index)*(rowHeight+gap)+(rowHeight-height)/2
+            let y = CGFloat(index) * (rowHeight + gap) + (rowHeight - height) / CGFloat(2)
             return InkLine(line:line,bounds:bounds,factor:factor,rect:CGRect(x:x,y:y,width:width,height:height))
         }
     }

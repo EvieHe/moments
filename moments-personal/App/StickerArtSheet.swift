@@ -8,6 +8,7 @@ struct StickerArtSheet: View {
     let source: Data?
     let ink: Color
     let paper: Color
+    let render: (StickerArtRecipe,Int) async throws -> Data
     let save: (Data, StickerArtRecipe) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var recipe=StickerArtRecipe()
@@ -75,8 +76,8 @@ struct StickerArtSheet: View {
         let current=recipe,revision=attempt
         busy=true;failure=nil;preview=nil;previewRecipe=nil
         do {
-            guard let source else { throw StickerArtError.invalid }
-            let bytes=try await StickerArtRenderer.render(source,recipe:current,maxEdge:StickerArtRenderer.previewEdge)
+            guard source != nil else { throw StickerArtError.invalid }
+            let bytes=try await render(current,StickerArtRenderer.previewEdge)
             try Task.checkCancellation()
             guard recipe==current,attempt==revision else {return}
             guard let image=UIImage(data:bytes) else {throw StickerArtError.encoding}
@@ -87,12 +88,12 @@ struct StickerArtSheet: View {
         }
     }
     private func saveCurrent() {
-        guard ready,let source else {return}
+        guard ready,source != nil else {return}
         let current=recipe
         saving=true;failure=nil
         saveTask=Task {
             do {
-                let bytes=try await StickerArtRenderer.render(source,recipe:current,maxEdge:StickerArtRenderer.saveEdge)
+                let bytes=try await render(current,StickerArtRenderer.saveEdge)
                 try Task.checkCancellation()
                 try await save(bytes,current)
                 saving=false;dismiss()

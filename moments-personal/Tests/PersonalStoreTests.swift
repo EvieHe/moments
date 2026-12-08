@@ -2047,6 +2047,48 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNotNil(restored.bytes(first.sticker))
     }
 
+    func testArtCorruptSourceAndDestinationNeverCommitOrOverwrite() async throws {
+        let root=directory(),temp=directory()
+        defer {for folder in [root,temp] {try? FileManager.default.removeItem(at:folder)}}
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let record=try XCTUnwrap(store.notebook.stickers[first.sticker])
+        let original=try XCTUnwrap(store.bytes(first.sticker)),recipe=StickerArtRecipe()
+        let rendered=try await store.renderStickerArt(origin:first.sticker,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+        let digest=PersonalStore.digest(rendered)
+        XCTAssertNotEqual(digest,first.sticker)
+        let url=temp.appendingPathComponent("art.png")
+        try rendered.write(to:url)
+        let corrupt=Data("corrupt".utf8)
+        let media=root.appendingPathComponent("Media",isDirectory:true)
+        let target=media.appendingPathComponent(digest)
+        try corrupt.write(to:target)
+        let before=store.notebook,source=store.displayPage(day)
+        XCTAssertThrowsError(try store.applyCanvasArt(source:source,day:day,selected:[first.id],recipe:recipe,rendered:[first.sticker:url]))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertEqual(try Data(contentsOf:target),corrupt)
+        XCTAssertThrowsError(try store.collectArtVariants([record],recipe:recipe,rendered:[first.sticker:url]))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertEqual(try Data(contentsOf:target),corrupt)
+        try FileManager.default.removeItem(at:target)
+        let keys=try store.collectArtVariants([record],recipe:recipe,rendered:[first.sticker:url])
+        XCTAssertEqual(keys,[digest])
+        let after=store.notebook
+        let originalURL=media.appendingPathComponent(first.sticker)
+        try corrupt.write(to:originalURL,options:.atomic)
+        // A valid collected variant must not hide corruption in the retained source.
+        do {
+            _=try await store.renderStickerArt(origin:first.sticker,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+            XCTFail("Corrupt retained origin must reject even a warm variant")
+        } catch {}
+        XCTAssertEqual(store.notebook,after)
+        XCTAssertEqual(try Data(contentsOf:originalURL),corrupt)
+        try original.write(to:originalURL,options:.atomic)
+        let recovered=try await store.renderStickerArt(origin:first.sticker,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+        XCTAssertEqual(recovered,rendered)
+    }
+
     func testArtDraftPreservesSelectionAndNewLayoutGeometry() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}

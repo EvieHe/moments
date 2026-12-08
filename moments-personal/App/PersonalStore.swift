@@ -1366,6 +1366,23 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// Shared art staging contract: never trust a pre-existing file solely
+    /// because its filename equals the generated digest.
+    private func stageArtMedia(_ url:URL,created:inout [URL]) throws -> String {
+        guard let length=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize,
+              (1...40_000_000).contains(length) else {throw PersonalStorageError.invalid}
+        let data=try Data(contentsOf:url,options:.mappedIfSafe)
+        guard data.count==length,StickerArtRenderer.isCompleteArtPNG(data) else {throw PersonalStorageError.invalid}
+        let digest=Self.digest(data),target=mediaDirectory.appendingPathComponent(digest)
+        let existed=FileManager.default.fileExists(atPath:target.path)
+        if existed {
+            guard let stored=bytes(digest),Self.digest(stored)==digest else {throw PersonalStorageError.invalid}
+        }
+        let key=try Self.stageImmutable(data,in:mediaDirectory)
+        if !existed {created.append(target)}
+        return key
+    }
+
     /// Art is a layer-local appearance change. Source IDs and geometry stay
     /// intact; original cutouts participate in backup and media retention.
     func applyCanvasArt(source:PersonalPage,day:String,selected:Set<UUID>,recipe:StickerArtRecipe?,
@@ -1389,14 +1406,7 @@ final class PersonalStore: ObservableObject {
                 guard let original=bytes(key),Self.digest(original)==key else {throw PersonalStorageError.invalid}
                 if recipe != nil {
                     guard let url=rendered[key] else {throw PersonalStorageError.invalid}
-                    let data=try Data(contentsOf:url,options:.mappedIfSafe)
-                    let digest=Self.digest(data)
-                    let target=mediaDirectory.appendingPathComponent(digest)
-                    let existed=FileManager.default.fileExists(atPath:target.path)
-                    // Stage only decodable, bounded media; never overwrite.
-                    let output=try Self.stageImmutable(data,in:mediaDirectory)
-                    if !existed {created.append(target)}
-                    replacements[key]=output
+                    replacements[key]=try stageArtMedia(url,created:&created)
                 } else { replacements[key]=key }
             }
             try write { next in
@@ -1585,12 +1595,7 @@ final class PersonalStore: ObservableObject {
                 guard let input=bytes(key),Self.digest(input)==key else {throw PersonalStorageError.invalid}
                 if recipe != nil {
                     guard let url=rendered[key] else {throw PersonalStorageError.invalid}
-                    let data=try Data(contentsOf:url,options:.mappedIfSafe)
-                    let digest=Self.digest(data),target=mediaDirectory.appendingPathComponent(digest)
-                    let existed=FileManager.default.fileExists(atPath:target.path)
-                    let output=try Self.stageImmutable(data,in:mediaDirectory)
-                    if !existed {created.append(target)}
-                    replacements[key]=output
+                    replacements[key]=try stageArtMedia(url,created:&created)
                 } else {replacements[key]=key}
             }
             var page=proposal.page
@@ -1713,13 +1718,7 @@ final class PersonalStore: ObservableObject {
             for origin in origins.sorted() {
                 guard let original=bytes(origin),Self.digest(original)==origin,
                       let url=rendered[origin] else {throw PersonalStorageError.invalid}
-                let data=try Data(contentsOf:url,options:.mappedIfSafe)
-                let digest=Self.digest(data),target=mediaDirectory.appendingPathComponent(digest)
-                let existed=FileManager.default.fileExists(atPath:target.path)
-                if existed {guard let stored=bytes(digest),Self.digest(stored)==digest else {throw PersonalStorageError.invalid}}
-                let key=try Self.stageImmutable(data,in:mediaDirectory)
-                if !existed {created.append(target)}
-                keys[origin]=key
+                keys[origin]=try stageArtMedia(url,created:&created)
             }
             try write(record:false) { next in
                 for record in records {
@@ -1746,16 +1745,14 @@ final class PersonalStore: ObservableObject {
 
     func renderStickerArt(origin:String,recipe:StickerArtRecipe,maxEdge:Int) async throws -> Data {
         try Task.checkCancellation()
-        // Durable full-size variants are reusable across app restarts.
-        if maxEdge==StickerArtRenderer.saveEdge,
-           let record=notebook.stickers.values.first(where: {
-               $0.artOrigin==StickerArtOrigin(original:origin,recipe:recipe,version:StickerArtRenderer.version)
-           }),let cached=bytes(record.id),Self.digest(cached)==record.id {
-            return cached
-        }
-        guard let data=bytes(origin),Self.digest(data)==origin else {throw PersonalStorageError.invalid}
-        return try await StickerArtRenderer.render(data,recipe:recipe,maxEdge:maxEdge,
-            cacheDirectory:root.appendingPathComponent("StickerArtCache",isDirectory:true))
+        guard origin.count==64,origin.allSatisfy({$0.isASCII && $0.isHexDigit}) else {throw PersonalStorageError.invalid}
+        let variant=maxEdge==StickerArtRenderer.saveEdge ? notebook.stickers.values.first(where:{
+            $0.artOrigin==StickerArtOrigin(original:origin,recipe:recipe,version:StickerArtRenderer.version)
+        })?.id:nil
+        let checkedVariant=variant.flatMap{key in key.count==64 && key.allSatisfy({$0.isASCII && $0.isHexDigit}) ? key:nil}
+        return try await StickerArtRenderer.renderVerifiedFile(mediaDirectory.appendingPathComponent(origin),
+            digest:origin,variant:checkedVariant.map{mediaDirectory.appendingPathComponent($0)},variantDigest:checkedVariant,
+            recipe:recipe,maxEdge:maxEdge,cacheDirectory:root.appendingPathComponent("StickerArtCache",isDirectory:true))
     }
 
     func removeSticker(_ key: String) throws { try removeStickers([key]) }

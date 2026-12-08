@@ -226,25 +226,29 @@ struct CanvasStickerArtReview:View {
         total=sources.count
         do {
             var variants:[String:String]=[:],bitmaps:[String:UIImage]=[:]
+            var page=request.source
             for key in sources {
                 try Task.checkCancellation()
-                guard store.bytes(key) != nil else {throw PersonalStorageError.invalid}
                 if let current {
                     let out=try await store.renderStickerArt(origin:key,recipe:current,maxEdge:StickerArtRenderer.previewEdge)
                     try Task.checkCancellation()
                     guard token==revision,let image=UIImage(data:out) else {throw PersonalStorageError.invalid}
                     let digest=PersonalStore.digest(out)
                     variants[key]=digest;bitmaps[digest]=image
-                } else {variants[key]=key}
-                done+=1
+                } else {
+                    guard let original=store.bytes(key),PersonalStore.digest(original)==key else {throw PersonalStorageError.invalid}
+                    variants[key]=key
+                }
+                try Task.checkCancellation()
+                guard token==revision,let replacement=variants[key] else {return}
+                for i in request.source.items.indices where ids.contains(request.source.items[i].id) &&
+                    (request.source.items[i].artOriginal ?? request.source.items[i].sticker)==key {
+                    page.items[i].sticker=replacement
+                }
+                images=bitmaps;preview=page;done+=1
             }
             try Task.checkCancellation()
             guard token==revision else {return}
-            var page=request.source
-            for i in page.items.indices where ids.contains(page.items[i].id) {
-                let origin=page.items[i].artOriginal ?? page.items[i].sticker
-                if let key=variants[origin] {page.items[i].sticker=key}
-            }
             images=bitmaps;preview=page;busy=false
         } catch {
             guard !Task.isCancelled,token==revision else {return}

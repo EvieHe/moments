@@ -52,8 +52,8 @@ final class StickerArtRendererTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         XCTAssertLessThanOrEqual(files.count, 48)
     }
-    /// Real, CC0 photographs, test bundle only. This uses the shipping Swift
-    /// renderer; it does not claim that these full photos are Vision cutouts.
+    /// Licensed real photographs, test bundle only. This uses the shipping
+    /// Swift renderer; full photographs/crops are not Vision cutouts.
     @MainActor
     func testNativeRealPhotoArtEvidenceAndCacheTimings() async throws {
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
@@ -70,9 +70,18 @@ final class StickerArtRendererTests: XCTestCase {
         }
         var inputs:[Data]=[]
         var expected:[Data]=[]
-        for name in ["coffee","chelsea"] {
-            let url=try XCTUnwrap(bundle.url(forResource:name,withExtension:"png"))
-            let input=try Data(contentsOf:url)
+        for (name,file,ext) in [("coffee","coffee","png"),("chelsea","chelsea","png"),
+                                ("flower","flower","jpg"),("spacesuit-fabric","astronaut","png")] {
+            let url=try XCTUnwrap(bundle.url(forResource:file,withExtension:ext))
+            let sourceBytes=try Data(contentsOf:url)
+            var input=sourceBytes
+            if name=="spacesuit-fabric" {
+                let full=try XCTUnwrap(UIImage(data:sourceBytes)?.cgImage)
+                let crop=try XCTUnwrap(full.cropping(to:CGRect(x:80,y:290,width:360,height:200)))
+                input=try XCTUnwrap(UIImage(cgImage:crop).pngData())
+            } else if ext=="jpg" {
+                input=try XCTUnwrap(UIImage(data:sourceBytes)?.pngData())
+            }
             let original=try XCTUnwrap(UIImage(data:input)?.cgImage)
             inputs.append(input)
             attach(input,"SA06-\(name)-original")
@@ -104,6 +113,18 @@ final class StickerArtRendererTests: XCTestCase {
                 }
             }
             attach(try XCTUnwrap(contact.pngData()),"SA06-\(name)-nine-recipes-contact-sheet")
+            // Public test fixtures only. Emit a bounded review image in logs
+            // as well as the full native attachment for remote visual review.
+            let preview=UIGraphicsImageRenderer(size:CGSize(width:720,height:576),format:format).image { _ in
+                contact.draw(in:CGRect(x:0,y:0,width:720,height:576))
+            }
+            let jpeg=try XCTUnwrap(preview.jpegData(compressionQuality:0.76))
+            let encoded=Array(jpeg.base64EncodedString().utf8),chunk=1000
+            let chunks=(encoded.count+chunk-1)/chunk
+            for index in 0..<chunks {
+                let part=(index*chunk)..<min(encoded.count,(index+1)*chunk)
+                print("MOMENTS_VISUAL|SA06-\(name)-contact|\(index)|\(chunks)|"+String(decoding:encoded[part],as:UTF8.self))
+            }
             let start=info.systemUptime
             let full=try await StickerArtRenderer.render(input,recipe:.init(),maxEdge:StickerArtRenderer.saveEdge,cacheDirectory:directory)
             let image=try XCTUnwrap(UIImage(data:full)?.cgImage)
@@ -111,7 +132,7 @@ final class StickerArtRendererTests: XCTestCase {
             attach(full,"SA06-\(name)-source-resolution")
             expected.append(full)
             report.append("\(name) full \(image.width)x\(image.height) \(String(format:"%.3f",info.systemUptime-start))s")
-            XCTAssertEqual(try Data(contentsOf:url),input)
+            XCTAssertEqual(try Data(contentsOf:url),sourceBytes)
         }
         // Repeated-use batch timings, not a claim of 30 distinct HD assets.
         for count in [1,6,30] {
@@ -121,11 +142,71 @@ final class StickerArtRendererTests: XCTestCase {
                 let rendered=try await StickerArtRenderer.render(inputs[index],recipe:.init(),maxEdge:StickerArtRenderer.saveEdge,cacheDirectory:directory)
                 XCTAssertEqual(rendered,expected[index])
             }
-            report.append("warm repeated batch \(count), 2 unique inputs: \(String(format:"%.3f",info.systemUptime-start))s")
+            report.append("warm repeated batch \(count), \(inputs.count) unique inputs: \(String(format:"%.3f",info.systemUptime-start))s")
         }
         let metrics=XCTAttachment(string:report.joined(separator:"\n"))
         metrics.name="SA06-native-photo-render-timings";metrics.lifetime = .keepAlways;add(metrics)
         print(report.joined(separator:"\n"))
+    }
+
+    @MainActor
+    func testPhotographicDistinctBatchHDAlphaAndCancellation() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        let secondRoot=root.appendingPathComponent("other",isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let bundle=Bundle(for:StickerArtRendererTests.self)
+        let url=try XCTUnwrap(bundle.url(forResource:"coffee",withExtension:"png"))
+        let source=try XCTUnwrap(UIImage(contentsOfFile:url.path))
+        let raster=try XCTUnwrap(source.cgImage)
+        var keys=Set<String>(),outputs=Set<String>()
+        let recipe=StickerArtRecipe(style:.crayon,tone:.forest)
+        let start=ProcessInfo.processInfo.systemUptime
+        // 30 different crops of actual photographic pixels, not repeated cache hits.
+        for i in 0..<30 {
+            let crop=try XCTUnwrap(raster.cropping(to:CGRect(x:(i%6)*79,y:(i/6)*65,width:96,height:96)))
+            let data=try XCTUnwrap(UIImage(cgImage:crop).pngData())
+            XCTAssertTrue(keys.insert(PersonalStore.digest(data)).inserted)
+            let result=try await StickerArtRenderer.render(data,recipe:recipe,maxEdge:StickerArtRenderer.previewEdge)
+            let output=try decoded(result)
+            XCTAssertEqual(output.0,96);XCTAssertEqual(output.1,96)
+            XCTAssertTrue(outputs.insert(PersonalStore.digest(result)).inserted)
+            if [0,5,29].contains(i) {
+                print("SA06 cold unique photo crops \(i+1): \(ProcessInfo.processInfo.systemUptime-start)s")
+            }
+        }
+        // Synthetic HD stress using a real photo resampled into an irregular
+        // alpha mask. Not a claim about source-camera resolution or Vision.
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:1600,height:960),format:format).image { ctx in
+            let c=ctx.cgContext
+            c.addEllipse(in:CGRect(x:10,y:10,width:1580,height:940))
+            c.addEllipse(in:CGRect(x:640,y:360,width:320,height:240))
+            c.clip(using:.evenOdd)
+            source.draw(in:CGRect(x:0,y:0,width:1600,height:960))
+        }
+        let input=try XCTUnwrap(image.pngData())
+        let began=ProcessInfo.processInfo.systemUptime
+        let hd=try await StickerArtRenderer.render(input,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge,cacheDirectory:root)
+        print("SA06 synthetic masked HD 1600x960: \(ProcessInfo.processInfo.systemUptime-began)s")
+        XCTAssertTrue(StickerArtRenderer.isCompleteArtPNG(hd))
+        let before=try decoded(input),after=try decoded(hd)
+        XCTAssertEqual(after.0,1600);XCTAssertEqual(after.1,960)
+        guard before.2.count==after.2.count else {XCTFail("Unexpected HD buffer size");return}
+        XCTAssertTrue(stride(from:3,to:before.2.count,by:4).allSatisfy{before.2[$0]==after.2[$0]})
+        XCTAssertNotEqual(before.2,after.2)
+        let attachment=XCTAttachment(data:hd,uniformTypeIdentifier:"public.png")
+        attachment.name="SA06-synthetic-HD-masked-photo";attachment.lifetime = .keepAlways;add(attachment)
+        // A memory hit must also populate a different requested persistent cache.
+        let reused=try await StickerArtRenderer.render(input,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge,cacheDirectory:secondRoot)
+        XCTAssertEqual(hd,reused)
+        let cacheKey="\(StickerArtRenderer.version)|\(StickerArtRenderer.saveEdge)|\(recipe.style.rawValue)|\(recipe.tone.rawValue)|\(PersonalStore.digest(input))"
+        let cold=await StickerArtDiskCache().read(directory:secondRoot,key:cacheKey)
+        XCTAssertEqual(cold,hd)
+        let task=Task {try await StickerArtRenderer.render(input,recipe:.init(),maxEdge:StickerArtRenderer.saveEdge)}
+        task.cancel()
+        do {_=try await task.value;XCTFail("Canceled render must not return an applicable result")}
+        catch is CancellationError {}
+        XCTAssertFalse(StickerArtRenderer.isCompleteArtPNG(Data("invalid".utf8)))
     }
 
     func testNineRecipesKeepDimensionsAlphaAndOriginal() throws {
