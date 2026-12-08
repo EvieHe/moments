@@ -24,6 +24,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Preflight App Store Connect record (before compilation)
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          python3 scripts/asc-app-preflight.py --self-check
+          python3 scripts/asc-app-preflight.py
       - name: Check toolchain and generate isolated distribution project
         run: |
           set -euo pipefail
