@@ -177,6 +177,20 @@ struct PersonalRoot: View {
     @State private var activeAlignment = PaperAlignment.Result()
     @State private var transformOwner: UUID?
     @State private var alignmentPeers: [CGRect] = []
+    @State private var objectMoveSession: ObjectMoveSession?
+
+    // Freeze the starting geometry and instance for the entire physical drag.
+    // SwiftUI may rebuild the canvas/selection while the finger is down.
+    private struct ObjectMoveSession {
+        let token = UUID()
+        let day: String
+        let original: PersonalLayer
+        let board: PaperBoardGeometry
+        let center: CGPoint
+        let bounds: CGSize
+        let paperSize: CGSize
+        let peers: [CGRect]
+    }
     @State private var paperPreview: PaperFinish?
     @State private var stickerStyle = false
     @State private var objectStyle = false
@@ -3154,28 +3168,56 @@ struct PersonalRoot: View {
                       widthProposal==nil,inlineText==nil,editorSession.cropOriginal==nil,
                       editorSession.inspectorProposal==nil else { return }
                 guard transformOwner==nil || transformOwner==layer.id else { return }
+                guard editing, capture.route == .paper(day), !objectHandleActive,
+                      board.unit.isFinite, board.unit > 0,
+                      value.translation.width.isFinite, value.translation.height.isFinite else { return }
                 if transformOwner==nil {
-                    resetTransform();transformOwner=layer.id;selection=layer.id
-                    alignmentPeers=store.displayPage(day).items.filter{$0.id != layer.id}.map { item -> CGRect in
+                    guard let original=store.displayPage(day).items.first(where: { $0.id == layer.id }),
+                          original == layer, original.locked != true else { return }
+                    let peers=store.displayPage(day).items.filter{$0.id != layer.id}.map { item -> CGRect in
                         let imageAspect = !item.hasMedia ? 1 : store.cachedPaperImage(item.sticker).map { Double($0.size.width/max(1,$0.size.height)) } ?? 1
                         let bounds=item.rotatedSize(item.logicalSize(aspect:imageAspect))
                         let location=board.local(item.at)
                         return CGRect(x:location.x-bounds.width*unit/2,y:location.y-bounds.height*unit/2,
                                       width:bounds.width*unit,height:bounds.height*unit)
-                    }
+                    }.filter { [$0.minX,$0.minY,$0.width,$0.height].allSatisfy(\.isFinite) }
+                    let bounds=layer.rotatedSize(logical)
+                    guard [center.x,center.y,bounds.width,bounds.height,size.width,size.height].allSatisfy(\.isFinite) else { return }
+                    resetTransform()
+                    objectMoveSession=ObjectMoveSession(day:day,original:original,board:board,center:center,
+                        bounds:bounds,paperSize:size,peers:peers)
+                    transformOwner=layer.id;selection=layer.id
                 }
+                guard let session=objectMoveSession,session.original.id == layer.id,session.day == day else { return }
                 let raw=value.translation
-                let bounds=layer.rotatedSize(logical)
-                let rect=CGRect(x:center.x+raw.width-bounds.width*unit/2,
-                    y:center.y+raw.height-bounds.height*unit/2,width:bounds.width*unit,height:bounds.height*unit)
-                let result=PaperAlignment.resolve(rect:rect,paper:CGRect(origin:.zero,size:size),peers:alignmentPeers,previous:activeAlignment)
+                let u=session.board.unit
+                let rect=CGRect(x:session.center.x+raw.width-session.bounds.width*u/2,
+                    y:session.center.y+raw.height-session.bounds.height*u/2,width:session.bounds.width*u,height:session.bounds.height*u)
+                let result=PaperAlignment.resolve(rect:rect,paper:CGRect(origin:.zero,size:session.paperSize),peers:session.peers,previous:activeAlignment)
                 if result.entersGuide(from:activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
-                activeAlignment=result
-                move=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
+                if activeAlignment != result { activeAlignment=result }
+                let next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
+                if move != next { move=next }
             }
             .onEnded { _ in
-                guard !paperTouches.blocked,!paperPinching,layer.locked != true,transformOwner==layer.id else { return }
-                commitTransform(layer,day:day,size:size,aspect:aspect,center:center,board:board)
+                guard transformOwner==layer.id,let session=objectMoveSession,
+                      session.original.id==layer.id,session.day==day else { return }
+                let translation=move
+                // Consume the session once, even if SwiftUI delivers a late
+                // end/cancel from a rebuilt view. Never overwrite a newer edit.
+                var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                withTransaction(transaction) {
+                    resetTransform()
+                    guard editing,capture.route == .paper(day),!paperTouches.blocked,!paperPinching,
+                          capture.held==nil,selection==layer.id,
+                          let current=store.displayPage(day).items.first(where: { $0.id==layer.id }),
+                          current==session.original,current.locked != true,
+                          translation.width.isFinite,translation.height.isFinite else { return }
+                    var revised=current
+                    revised.at=session.board.logical(CGPoint(x:session.center.x+translation.width,y:session.center.y+translation.height))
+                    guard revised.at.x.isFinite,revised.at.y.isFinite else { return }
+                    _=changeSticker(revised,previous:current,day:day)
+                }
             }
         let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
@@ -3218,9 +3260,10 @@ struct PersonalRoot: View {
         let observed = AnyView(tapped.onChange(of: objectGestureActive) { wasActive, active in
                 guard wasActive, !active, transformOwner == layer.id else { return }
                 // onEnded commits synchronously; interruption has no commit.
+                let token=objectMoveSession?.token
                 Task { @MainActor in
                     await Task.yield()
-                    if !objectGestureActive && transformOwner == layer.id { resetTransform() }
+                    if !objectGestureActive && transformOwner == layer.id && objectMoveSession?.token == token { resetTransform() }
                 }
             }
             .onChange(of:objectHandleActive) { was,active in
@@ -3248,7 +3291,7 @@ struct PersonalRoot: View {
 
     private func resetTransform() {
         move = .zero; liveScale = 1; liveRotation = .zero
-        activeAlignment = .init(); transformOwner = nil; alignmentPeers = []
+        activeAlignment = .init(); transformOwner = nil; alignmentPeers = []; objectMoveSession = nil
         widthProposal = nil; widthOriginal = nil
         objectAnchor = nil; objectDrag = .zero
     }
@@ -4662,6 +4705,13 @@ struct PersonalRoot: View {
         return StickerPreviewModal(
             image: store.image(sticker.id),
             original: sticker.sourcePhoto.flatMap { store.image($0) },
+            loadStickerBytes: { store.bytes(sticker.id) },
+            loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
+            receivedAppearance:current.receivedAppearance,
+            sendWork: { appearance in
+                detail=nil;closeLibraryMenu()
+                workSend=WorkSendRequest(stickerIDs:[sticker.id],appearances:[sticker.id:appearance])
+            },
             name: current.name,
             created: sticker.created,
             initialFraming: current.sourceFraming ?? .initial,

@@ -674,6 +674,64 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(reopened.buttons["journal-done"].isHittable)
     }
 
+    // Real paper gesture, not a precision-inspector command or a direct store edit.
+    @MainActor
+    func testSelectedPaperStickerDragUndoRedoAndColdRestart() throws {
+        let fixture=try mixedJournalBackup()
+        let run=UUID().uuidString
+        let app=app(run:run,backup:fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10))
+        let stickers=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker"))
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
+        XCTAssertEqual(stickers.count,2)
+        let ordered=stickers.allElementsBoundByIndex.sorted { $0.frame.midX < $1.frame.midX }
+        let id=ordered[0].identifier,peerID=ordered[1].identifier
+        XCTAssertNotEqual(id,peerID)
+        let object=app.descendants(matching:.any)[id].firstMatch
+        let peer=app.descendants(matching:.any)[peerID].firstMatch
+        func relativeX(_ a:XCUIElement,_ b:XCUIElement)->CGFloat { a.frame.midX-b.frame.midX }
+        func waitForX(_ expected:CGFloat,tolerance:CGFloat=10) {
+            let predicate=NSPredicate { _,_ in
+                object.exists && peer.exists && abs(relativeX(object,peer)-expected)<tolerance
+            }
+            XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:predicate,object:app)],timeout:7),.completed)
+        }
+        object.tap()
+        XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["Undo edit"].isEnabled,"Selection must not write")
+        let initial=relativeX(object,peer)
+        for step in 1...2 {
+            let start=object.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+            start.press(forDuration:0.05,thenDragTo:start.withOffset(CGVector(dx:32,dy:0)))
+            XCTAssertEqual(app.state,.runningForeground,"Dragging a selected sticker must not terminate the process")
+            XCTAssertTrue(app.buttons["journal-done"].exists)
+            waitForX(initial+CGFloat(step)*32)
+            XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        }
+        let moved=relativeX(object,peer)
+        app.buttons["Undo edit"].tap()
+        waitForX(initial+32)
+        app.buttons["Undo edit"].tap()
+        waitForX(initial)
+        XCTAssertFalse(app.buttons["Undo edit"].isEnabled,"Exactly one history command per completed drag")
+        app.buttons["Redo edit"].tap()
+        waitForX(initial+32)
+        app.buttons["Redo edit"].tap()
+        waitForX(moved)
+        // A completed drag must persist without requiring Done.
+        app.terminate()
+        let restored=self.app(run:run)
+        restored.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout:10))
+        let restoredObject=restored.descendants(matching:.any)[id].firstMatch
+        let restoredPeer=restored.descendants(matching:.any)[peerID].firstMatch
+        XCTAssertTrue(restoredObject.waitForExistence(timeout:5))
+        XCTAssertTrue(restoredPeer.waitForExistence(timeout:5))
+        XCTAssertEqual(relativeX(restoredObject,restoredPeer),moved,accuracy:10)
+        XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,2)
+    }
+
     @MainActor
     func testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
