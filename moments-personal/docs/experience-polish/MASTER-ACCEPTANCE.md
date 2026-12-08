@@ -551,3 +551,5 @@ Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS
 - SA07 原地贴纸多选：右上角/上下文 Select、画板点选和缩略条、全选、Art、取消恢复；源码候选，待 UI/真机。批量 Art 编译错误已修，仍需回归。详见专项。
 
 - e333474 / 47988291276：141/141 unit passed; UI-1 duplicate Cancel AX query, UI-3 center placement still failed. Dedicated center controls and synchronous existing-media transaction + specific Art Cancel AX ID, retain assertions, collect diagnostic tree/screenshot on failure. Focus rerun then full; no acceptance claim.
+
+- SA02/03/07 持久高清渲染缓存增量候选：独立可丢弃缓存目录，按源摘要/配方/版本/尺寸隔离，原子写入及校验回退、64 MiB/48 项上限，新增缓存单测；待全量 CI、真实批量性能与视觉验收，状态 P。

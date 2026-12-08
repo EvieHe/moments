@@ -29,6 +29,29 @@ final class StickerArtRendererTests: XCTestCase {
         XCTAssertTrue(ok)
         return (w,h,bytes)
     }
+    func testDurableArtCacheReopenCorruptionAndRecipeIsolation() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try fixture()
+        let first = StickerArtDiskCache()
+        let key = "v2|1600|pastel|quiet|source"
+        await first.write(directory: dir, key: key, png: png)
+        let reopened = StickerArtDiskCache()
+        let hit = await reopened.read(directory: dir, key: key)
+        XCTAssertEqual(hit, png)
+        let wrong = await reopened.read(directory: dir, key: "v3|1600|pastel|quiet|source")
+        XCTAssertNil(wrong)
+        let url = await reopened.location(directory: dir, key: key)
+        try Data("corrupt".utf8).write(to: url, options: .atomic)
+        let corrupt = await reopened.read(directory: dir, key: key)
+        XCTAssertNil(corrupt)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        for i in 0..<52 {
+            await reopened.write(directory: dir, key: "recipe-\(i)", png: png)
+        }
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        XCTAssertLessThanOrEqual(files.count, 48)
+    }
     func testNineRecipesKeepDimensionsAlphaAndOriginal() throws {
         let input=try fixture(),original=try decoded(input)
         var unique=Set<Data>()

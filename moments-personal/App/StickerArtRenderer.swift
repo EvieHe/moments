@@ -28,6 +28,78 @@ enum StickerArtError: LocalizedError {
     var errorDescription: String? { "Unable to render this sticker. Try again." }
 }
 
+// Disposable, versioned local render cache. It never owns notebook media.
+actor StickerArtDiskCache {
+    static let shared = StickerArtDiskCache()
+    private let byteLimit = 64 * 1024 * 1024
+    private let entryLimit = 48
+    private struct Entry: Codable {
+        let key: String
+        let digest: String
+        let png: Data
+    }
+    private func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+    func location(directory: URL, key: String) -> URL {
+        directory.appendingPathComponent(digest(Data(key.utf8)) + ".artcache")
+    }
+    func read(directory: URL, key: String) -> Data? {
+        let url = location(directory: directory, key: key)
+        let fm = FileManager.default
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, size <= byteLimit,
+              let data = try? Data(contentsOf: url),
+              let entry = try? PropertyListDecoder().decode(Entry.self, from: data),
+              entry.key == key, digest(entry.png) == entry.digest,
+              let source = CGImageSourceCreateWithData(entry.png as CFData, nil),
+              CGImageSourceGetCount(source) == 1 else {
+            try? fm.removeItem(at: url)
+            return nil
+        }
+        try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+        return entry.png
+    }
+    func write(directory: URL, key: String, png: Data) {
+        guard !Task.isCancelled, png.count < byteLimit else { return }
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            var excluded = directory
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? excluded.setResourceValues(values)
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            let data = try encoder.encode(Entry(key: key, digest: digest(png), png: png))
+            guard data.count <= byteLimit else { return }
+            try data.write(to: location(directory: directory, key: key), options: .atomic)
+            prune(directory)
+        } catch {
+            // Cache failures are misses, not failed artwork saves.
+        }
+    }
+    private func prune(_ directory: URL) {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+        guard let urls = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { return }
+        let entries = urls.compactMap { url -> (URL, Int, Date)? in
+            guard url.pathExtension == "artcache",
+                  let v = try? url.resourceValues(forKeys: keys), v.isRegularFile == true,
+                  let size = v.fileSize else { return nil }
+            return (url, size, v.contentModificationDate ?? .distantPast)
+        }.sorted { $0.2 > $1.2 }
+        var bytes = 0, count = 0
+        for (url, size, _) in entries {
+            if count >= entryLimit || size > byteLimit - bytes {
+                try? fm.removeItem(at: url)
+            } else {
+                count += 1; bytes += size
+            }
+        }
+    }
+}
+
 /// First native implementation: region palette + layered procedural marks.
 /// No model, network, bundled photographic texture or destructive edit.
 enum StickerArtRenderer {
@@ -138,14 +210,25 @@ enum StickerArtRenderer {
     private static let cache:NSCache<NSString,NSData> = {
         let c=NSCache<NSString,NSData>(); c.totalCostLimit=48*1024*1024;c.countLimit=64;return c
     }()
-    static func render(_ data:Data, recipe:StickerArtRecipe, maxEdge:Int) async throws -> Data {
+    static func render(_ data:Data, recipe:StickerArtRecipe, maxEdge:Int, cacheDirectory:URL? = nil) async throws -> Data {
+        guard (1...saveEdge).contains(maxEdge) else { throw StickerArtError.invalid }
         try Task.checkCancellation()
         let job=Task.detached(priority:.userInitiated) { () throws -> Data in
             try Task.checkCancellation()
             let digest=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
             let key="\(version)|\(maxEdge)|\(recipe.style.rawValue)|\(recipe.tone.rawValue)|\(digest)" as NSString
             if let cached=cache.object(forKey:key) {return cached as Data}
+            if maxEdge == saveEdge, let directory = cacheDirectory,
+               let disk = await StickerArtDiskCache.shared.read(directory: directory, key: key as String) {
+                try Task.checkCancellation()
+                cache.setObject(disk as NSData,forKey:key,cost:disk.count)
+                return disk
+            }
             let result=try renderSync(data,recipe:recipe,maxEdge:maxEdge)
+            try Task.checkCancellation()
+            if maxEdge == saveEdge, let directory = cacheDirectory {
+                await StickerArtDiskCache.shared.write(directory: directory, key: key as String, png: result)
+            }
             try Task.checkCancellation()
             cache.setObject(result as NSData,forKey:key,cost:result.count)
             return result

@@ -1555,7 +1555,8 @@ final class PersonalStore: ObservableObject {
             return cached
         }
         guard let data=bytes(origin),Self.digest(data)==origin else {throw PersonalStorageError.invalid}
-        return try await StickerArtRenderer.render(data,recipe:recipe,maxEdge:maxEdge)
+        return try await StickerArtRenderer.render(data,recipe:recipe,maxEdge:maxEdge,
+            cacheDirectory:root.appendingPathComponent("StickerArtCache",isDirectory:true))
     }
 
     func removeSticker(_ key: String) throws { try removeStickers([key]) }
