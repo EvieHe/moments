@@ -20,18 +20,23 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     private func tapWriteToday(_ app:XCUIApplication) {
         let create=app.buttons["write-today"]
-        XCTAssertTrue(create.waitForExistence(timeout:5))
+        XCTAssertTrue(create.exists || create.waitForExistence(timeout:5))
         create.tap()
-        let action=app.buttons["create-journal"]
-        let ready=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
-            action.exists && action.isHittable
-        },object:action)
-        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:10),.completed,"Create journal action must be visible before tapping")
+        // SwiftUI's system confirmation dialog exposes virtual AX actions:
+        // requiring isHittable can reject an action that XCTest can tap.
+        // Use the proven ID/label query (as in the green integrated full),
+        // then verify the actual destination, not the virtual hit-test flag.
+        let action=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","create-journal","Write today")).firstMatch
+        guard action.waitForExistence(timeout:5) else {
+            XCTFail("Write today action not exposed: "+app.debugDescription)
+            return
+        }
         action.tap()
-        // A real navigation postcondition: never continue with editor actions
-        // while the confirmation dialog/home is still on screen.
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10),
-                      "Write today must open the editable journal")
+        // Do not continue on home or mask navigation failure with retries.
+        guard app.buttons["journal-done"].waitForExistence(timeout:10) else {
+            XCTFail("Write today did not open the editable journal: "+app.debugDescription)
+            return
+        }
     }
 
     @MainActor
