@@ -534,3 +534,6 @@ User confirmed all earlier issues and expanded held navigation/no accidental gri
 
 ### fc5f069 repair feedback
 Full 47755684640: both SDK + Linux green; unit 135/135 including correct-key TLS loopback and unrelated-key rejection; date swipe and UI-1 shard green. UI-3 10/11: reuse sticker fails before placed layer appears after explicit Place in center. Candidate treats explicit center as logical command: fresh visible paper preferred, geometry unavailable falls back to logical .center via same durable save; physical taps/drag remain strict. Added missing-frame exactly-once regression. UI-2 pending when inspected; no full pass claim. Focus checkpoint before next full; no test waived.
+
+## Sticker Art 增量专项 SA01–06
+见 [STICKER-ART.md](STICKER-ART.md)，关联 F02/F04/F05/F06/F07/F11/A07/A14/Q；初始 N，原验收行不关闭。
