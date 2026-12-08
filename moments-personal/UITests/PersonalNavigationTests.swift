@@ -82,38 +82,49 @@ final class PersonalNavigationTests: XCTestCase {
         if gallery.waitForExistence(timeout:2) { gallery.tap() }
         let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout:10))
-        // PHPicker can expose both a virtual image label and a physical
-        // selection cell. The first descendant matching a label is not
-        // necessarily the tappable tile (observed on the hosted simulator).
-        // Resolve a visible photo tile, not a header, tab or hidden proxy.
-        let photoLabel=NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label == %@","Photo,","Image,","Photo")
-        func visiblePhotoTile()->XCUIElement? {
-            let surface=app.frame
-            for query in [app.cells,app.buttons,app.images,app.otherElements] {
-                for candidate in query.matching(photoLabel).allElementsBoundByIndex {
-                    let frame=candidate.frame
-                    guard !frame.isEmpty,frame.width>=24,frame.height>=24,
-                          frame.width<surface.width*0.8,frame.height<surface.height*0.55,
-                          frame.midY>surface.minY+80,surface.contains(CGPoint(x:frame.midX,y:frame.midY)),
-                          candidate.isHittable else { continue }
-                    return candidate
-                }
-            }
-            return nil
-        }
-        let tileReady=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
-            visiblePhotoTile() != nil
-        },object:app)
-        guard XCTWaiter.wait(for:[tileReady],timeout:10) == .completed,
-              let photo=visiblePhotoTile() else {
-            captureScreenshot(app,name:"GlobalCapture-PhotosPicker-no-visible-photo")
-            XCTFail("No hittable seeded photo tile in real PhotosPicker: "+app.debugDescription)
+        // PHPicker's remote PXGGridLayout-Info nodes are virtual image
+        // representations. They report the real tile rectangle but can
+        // reject XCTest's hit test. Do not query every remote descendant
+        // within an XCTWaiter predicate (the previous run was interrupted).
+        // Tap a coordinate derived from the visible image's actual frame;
+        // the system picker still owns selection and returns real media.
+        let tiles=app.images.matching(NSPredicate(format:
+            "identifier == %@ AND (label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label == %@)",
+            "PXGGridLayout-Info","Photo,","Image,","Photo"))
+        let first=tiles.firstMatch
+        guard first.waitForExistence(timeout:10) else {
+            captureScreenshot(app,name:"GlobalCapture-PhotosPicker-no-image")
+            XCTFail("Photo grid image missing: "+app.debugDescription)
             return
         }
-        XCTAssertTrue(photo.isHittable)
-        photo.tap()
+        let surface=app.frame
+        // Bound the number of remote queries; no nested wait/AX traversal.
+        let count=min(tiles.count,12)
+        var point:CGPoint?
+        for i in 0..<count {
+            let frame=tiles.element(boundBy:i).frame
+            let center=CGPoint(x:frame.midX,y:frame.midY)
+            if !frame.isEmpty,frame.width>=24,frame.height>=24,
+               frame.width<surface.width*0.8,frame.height<surface.height*0.55,
+               center.y>surface.minY+80,center.y<surface.maxY-64,surface.contains(center) {
+                point=center
+                break
+            }
+        }
+        guard let point else {
+            captureScreenshot(app,name:"GlobalCapture-PhotosPicker-no-visible-photo")
+            XCTFail("No visible photo rectangle in real system picker: "+app.debugDescription)
+            return
+        }
+        captureScreenshot(app,name:"GlobalCapture-PhotosPicker-before-select")
+        app.coordinate(withNormalizedOffset:.zero)
+            .withOffset(CGVector(dx:point.x-surface.minX,dy:point.y-surface.minY)).tap()
         let add=app.buttons.matching(NSPredicate(format:"label == %@ OR label BEGINSWITH %@ OR label == %@","Add","Add (","Done")).firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout:8),"Confirm actual picker selection: "+app.debugDescription)
+        guard add.waitForExistence(timeout:8),add.isEnabled else {
+            captureScreenshot(app,name:"GlobalCapture-PhotosPicker-selection-failed")
+            XCTFail("Actual photo tap must enable picker confirmation: "+app.debugDescription)
+            return
+        }
         add.tap()
         XCTAssertTrue(app.buttons["photo-back"].waitForExistence(timeout:12),"Single selected photo must open the shared source preview")
         XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout:5))
