@@ -49,6 +49,89 @@ enum JournalMotion {
     }
 }
 
+ 
+/// Presentation-only reveal. All surfaces use the same bounded tokens;
+/// never animate the layout, persisted geometry, or gesture hit regions.
+enum JournalRevealPhase: Equatable { case concealed, reveal, immediate }
+enum JournalRevealStyle {
+    case calendar, paper, tile
+    var duration:Double {
+        switch self { case .calendar:0.23;case .paper:0.27;case .tile:0.20 }
+    }
+    var lift:CGFloat {
+        switch self { case .calendar:3;case .paper:5;case .tile:4 }
+    }
+    var initialScale:CGFloat {
+        switch self { case .calendar:0.91;case .paper:0.97;case .tile:0.97 }
+    }
+    func delay(order:Int)->Double {
+        let step:Double
+        let base:Double
+        switch self {
+        case .calendar: step=0.012;base=0.025
+        case .paper: step=0.019;base=0.045
+        case .tile: step=0.022;base=0.015
+        }
+        return base+Double(min(7,max(0,order)))*step
+    }
+}
+
+/// A local, cancellable state on rendered artwork, not a root animation.
+/// Reduce Motion, held placement and active editing gestures show immediately.
+private struct JournalContentReveal:ViewModifier {
+    let phase:JournalRevealPhase
+    let style:JournalRevealStyle
+    let order:Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var shown=false
+    private var visible:Bool { reduced || phase == .immediate || (phase == .reveal && shown) }
+    func body(content:Content)->some View {
+        content
+            .opacity(visible ? 1:0)
+            .scaleEffect(visible ? 1:style.initialScale)
+            .offset(y:visible ? 0:style.lift)
+            .task(id:phase) {
+                switch phase {
+                case .concealed:
+                    var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                    withTransaction(tx) { shown=false }
+                case .immediate:
+                    var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                    withTransaction(tx) { shown=true }
+                case .reveal:
+                    guard !shown else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    if reduced { shown=true }
+                    else {
+                        withAnimation(.easeOut(duration:style.duration).delay(style.delay(order:order))) { shown=true }
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    func journalReveal(_ phase:JournalRevealPhase,style:JournalRevealStyle,order:Int=0)->some View {
+        modifier(JournalContentReveal(phase:phase,style:style,order:order))
+    }
+
+    /// Native scroll drives a tiny compositor-only edge transition. No
+    /// scroll-offset publication, timers, re-layout or rasterization.
+    func journalScrollReveal(enabled:Bool)->some View {
+        scrollTransition(.interactive,axis:.vertical) { content,phase in
+            content.opacity(!enabled || phase.isIdentity ? 1:0.84)
+                .offset(y:!enabled || phase.isIdentity ? 0:phase.value*4)
+        }
+    }
+}
+
+/// Geometry samples are read by gestures/settling only. Mutating a sample
+/// must not publish a new root view on every native scroll frame.
+@MainActor
+final class JournalGridFrames {
+    var values:[String:CGRect]=[:]
+}
 
 /// Only the ordinary calendar uses explicit tap recognition. A drag must
 /// never invoke a date's button on release, even when the month did not change.

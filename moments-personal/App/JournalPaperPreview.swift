@@ -35,6 +35,7 @@ struct JournalStaticCanvas: View {
     var trimmedImages: [UUID: UIImage] = [:]
     var store: PersonalStore? = nil
     var previewPixelScale: CGFloat? = nil
+    var revealPhase:JournalRevealPhase = .immediate
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -51,17 +52,17 @@ struct JournalStaticCanvas: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
-            ForEach(Self.visibleItems(page.items, board: board, height: visibleHeight)) { item in
+            ForEach(Array(Self.visibleItems(page.items,board:board,height:visibleHeight).enumerated()),id:\.element.id) { order,item in
                 if let cropped=trimmedImages[item.id] {
-                    positioned(item,image:cropped,alreadyTrimmed:true)
+                    positioned(item,image:cropped,alreadyTrimmed:true,order:order)
                 } else if let original=images[item.sticker],item.hasMedia {
-                    positioned(item,image:original)
+                    positioned(item,image:original,order:order)
                 } else if let store,item.hasMedia {
                     JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false) { image in
-                        positioned(item,image:image)
+                        positioned(item,image:image,order:order)
                     }
                 } else {
-                    positioned(item,image:nil)
+                    positioned(item,image:nil,order:order)
                 }
             }
         }
@@ -75,12 +76,13 @@ struct JournalStaticCanvas: View {
                                                displayScale: previewPixelScale) ? .small : .medium
     }
 
-    private func positioned(_ item: PersonalLayer, image: UIImage?,alreadyTrimmed:Bool=false) -> some View {
+    private func positioned(_ item:PersonalLayer,image:UIImage?,alreadyTrimmed:Bool=false,order:Int=0) -> some View {
         let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
         let size = item.logicalSize(aspect: aspect)
         var rendered=item
         if alreadyTrimmed { rendered.templateStickerTrim=nil }
-        return PaperObjectArt(layer: rendered, image: image, unit: board.unit)
+        return PaperObjectArt(layer: rendered,image:image,unit:board.unit)
+            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .rotationEffect(.degrees(item.angle))
             .position(board.local(item.at))
@@ -94,6 +96,7 @@ struct JournalCoverPreview: View {
     let theme: PaperTheme
     let store: PersonalStore
     var overview = false
+    var revealPhase:JournalRevealPhase = .immediate
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -104,7 +107,7 @@ struct JournalCoverPreview: View {
             let board = overview ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
-                                    store: store, previewPixelScale: overview ? scale * displayScale : nil)
+                                    store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 8)
                 if !overview {

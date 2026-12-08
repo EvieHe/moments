@@ -51,7 +51,7 @@ struct PersonalRoot: View {
     @State private var paperTouches=InteractionTouchGate()
     @State private var paperFeedback=PaperZoomFeedback()
     @State private var selectionBeforeTouch:UUID?
-    @State private var libraryFrames: [String: CGRect] = [:]
+    @State private var libraryFrameCache = JournalGridFrames()
     @State private var libraryFocus: NotebookFocusRequest?
     @State private var trayAnchor: String?
     @State private var landingID: UUID?
@@ -110,7 +110,7 @@ struct PersonalRoot: View {
     @State private var transferBookPage: String?
     @State private var copyPageKey: String?
     @State private var movingWholePage = false
-    @State private var notebookThumbnailFrames: [String: CGRect] = [:]
+    @State private var notebookFrameCache = JournalGridFrames()
     private struct LibraryImportTarget {
         let scope:UUID?
         var collection:UUID? { scope == StickerLibraryScope.defaultID ? nil : scope }
@@ -1211,20 +1211,20 @@ struct PersonalRoot: View {
         VStack(spacing:12) {
             AnyView(browseMonthHeader(month))
                 .contentTransition(.opacity)
-            calendarGrid(month,target:false)
+            calendarGrid(month,target:false,reveal:monthSettling ? .concealed:.reveal)
                 .offset(x:reduceMotion ? 0:monthDrag.offset)
                 .overlay {
                     GeometryReader { geo in
                         if !reduceMotion {
                             if let outgoingMonth,monthSettling {
-                                calendarGrid(outgoingMonth,target:false)
+                                calendarGrid(outgoingMonth,target:false,reveal:.immediate)
                                     .frame(width:geo.size.width,height:geo.size.height,alignment:.top)
                                     .offset(x:monthDrag.offset-CGFloat(outgoingDirection)*geo.size.width)
                                     .allowsHitTesting(false).accessibilityHidden(true)
                             } else if monthDrag.isDragging && abs(monthDrag.offset)>0.5 {
                                 let direction=monthDrag.offset<0 ? 1:-1
                                 if let adjacent=PersonalDay.calendar.date(byAdding:.month,value:direction,to:month) {
-                                    calendarGrid(adjacent,target:false)
+                                    calendarGrid(adjacent,target:false,reveal:.concealed)
                                         .frame(width:geo.size.width,height:geo.size.height,alignment:.top)
                                         .offset(x:monthDrag.offset+CGFloat(direction)*geo.size.width)
                                         .allowsHitTesting(false).accessibilityHidden(true)
@@ -1329,7 +1329,7 @@ struct PersonalRoot: View {
         .padding(.horizontal, 6)
     }
 
-    private func calendarGrid(_ date: Date, target: Bool) -> some View {
+    private func calendarGrid(_ date: Date, target: Bool,reveal:JournalRevealPhase = .immediate) -> some View {
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 3), count: 7)
         return VStack(spacing: 5) {
             LazyVGrid(columns: columns, spacing: 0) {
@@ -1347,7 +1347,7 @@ struct PersonalRoot: View {
                                 let index = week * 7 + column
                                 if cells.indices.contains(index), let value = cells[index] {
                                     let key = PersonalDay.key(value)
-                                    dayCell(key, target: target).id(key)
+                                    dayCell(key,target:target,reveal:target ? .immediate:reveal,order:week*2+column/3).id(key)
                                         .frame(maxWidth: .infinity)
                                 } else {
                                     Color.clear.frame(maxWidth: .infinity).frame(height: 63)
@@ -1517,9 +1517,9 @@ struct PersonalRoot: View {
         }.background(ivory.ignoresSafeArea())
     }
 
-    private func notebookOverviewArt(_ key:String,label:String)->some View {
+    private func notebookOverviewArt(_ key:String,label:String,reveal:JournalRevealPhase = .immediate)->some View {
         VStack(alignment:.leading,spacing:5) {
-            JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,overview:true)
+            JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,overview:true,revealPhase:reveal)
                 .aspectRatio(0.75,contentMode:.fit)
                 .clipShape(RoundedRectangle(cornerRadius:8))
                 .shadow(color:.black.opacity(0.05),radius:3,y:1)
@@ -1595,7 +1595,7 @@ struct PersonalRoot: View {
         return cells + Array(repeating: nil, count: max(0, 42 - cells.count))
     }
 
-    private func dayCell(_ day: String, target: Bool) -> some View {
+    private func dayCell(_ day: String,target:Bool,reveal:JournalRevealPhase = .immediate,order:Int=0) -> some View {
         let page = store.displayPage(day)
         let hasContent = store.hasVisibleContent(day)
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
@@ -1617,6 +1617,7 @@ struct PersonalRoot: View {
                                 .padding(.horizontal, 1)
                                 .padding(.top, 15)
                                 .padding(.bottom, 2)
+                                .journalReveal(reveal,style:.calendar,order:order)
                             Text(dayNumber)
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(day == PersonalDay.today ? browseInk : calendarDateInk)
@@ -1797,7 +1798,8 @@ struct PersonalRoot: View {
                                         guard !bookTouches.blocked else { return }
                                         changeBookDensity(1, focus: key)
                                     } label: {
-                                        notebookOverviewArt(key,label:labels[key] ?? MomentL10n.text("Page"))
+                                        notebookOverviewArt(key,label:labels[key] ?? MomentL10n.text("Page"),
+                                            reveal:bookMorphing || bookTouches.blocked ? .immediate:.reveal)
                                     }.buttonStyle(CalendarTapOnlyStyle()).contextMenu {
                                         if !bookMorphing && !bookTouches.blocked { pageActions(key) }
                                     }.id(key)
@@ -1827,7 +1829,7 @@ struct PersonalRoot: View {
                         for _ in 0..<8 {
                             try? await Task.sleep(for:.milliseconds(16))
                             guard !Task.isCancelled,bookFocusRequest==request else { return }
-                            if let frame=notebookThumbnailFrames[request.key],
+                            if let frame=notebookFrameCache.values[request.key],
                                abs(frame.width-(geometry.size.width-30-CGFloat(density-1)*10)/CGFloat(density))<4 {
                                 bookDensityScroll.align(frame:frame,fraction:fraction,at:y)
                                 break
@@ -1837,14 +1839,14 @@ struct PersonalRoot: View {
                     } else {
                         await Task.yield()
                         guard !Task.isCancelled,bookFocusRequest==request else { return }
-                        if let frame=notebookThumbnailFrames[request.key],
+                        if let frame=notebookFrameCache.values[request.key],
                            density != 1 || abs(frame.midX-geometry.size.width/2)<=2 { bookFocusRequest=nil }
                     }
                 }
                 .coordinateSpace(name:"notebookViewport")
                 .accessibilityIdentifier("book-pages-viewport")
                 .onPreferenceChange(NotebookThumbnailFrames.self) { frames in
-                    notebookThumbnailFrames = frames
+                    notebookFrameCache.values = frames
                     guard let request=bookFocusRequest,request.density==density,request.focalY==nil,
                           let frame=frames[request.key] else { return }
                     if density != 1 || abs(frame.midX - geometry.size.width / 2) <= 2 {
@@ -1870,22 +1872,21 @@ struct PersonalRoot: View {
                     InteractionTouchProbe(gate:bookTouches,enabled:capture.route == .home,
                         begin:{ point in
                             guard let session=DensityMorphSession(kind:.book,keys:keys,viewport:geometry.size,
-                                start:density,frames:notebookThumbnailFrames,point:point) else { return }
+                                start:density,frames:notebookFrameCache.values,point:point) else { return }
                             bookMorphID=UUID();bookFocusRequest=nil
                             bookMorph.begin(session);bookMorphing=true
                         },
                         changed:{ scale,translation in
                             guard bookMorphing else { return }
-                            bookMorph.update(scale,translation:translation)
+                            bookMorph.update(scale,translation:.zero)
                         },
                         ended:{ scale,translation,cancelled in
                             guard bookMorphing,let session=bookMorph.snapshot?.session else { return }
                             let next=cancelled ? session.start:session.snapped(scale)
-                            let delta=cancelled ? CGSize.zero:translation
                             let token=UUID();bookMorphID=token
-                            withAnimation(JournalMotion.route(reduced:reduceMotion)) { bookMorph.settle(next,translation:delta) }
+                            withAnimation(reduceMotion ? nil:.easeOut(duration:0.14)) { bookMorph.settle(next,translation:.zero) }
                             changeBookDensity(next,focus:session.key,
-                                focalY:next==1 ? nil:session.focal.y+delta.height,fraction:session.fraction.y)
+                                focalY:next==1 ? nil:session.focal.y,fraction:session.fraction.y)
                             Task { @MainActor in
                                 try? await Task.sleep(for:.milliseconds(reduceMotion ? 0:280))
                                 guard bookMorphID==token else { return }
@@ -1993,7 +1994,8 @@ struct PersonalRoot: View {
             guard !bookTouches.blocked else { return }
             openCover(day)
         } label: {
-            JournalCoverPreview(day: day, page: store.displayPage(day), theme: theme, store: store)
+            JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
+                revealPhase:bookMorphing || bookTouches.blocked ? .immediate:(currentCover == day ? .reveal:.concealed))
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
@@ -2887,10 +2889,10 @@ struct PersonalRoot: View {
                             inlineField(layer, day: day, size: size, board: board).zIndex(Double(index))
                         } else {
                             if !layer.hasMedia {
-                                paperLayer(layer, image: nil, day: day, size: size, board: board).zIndex(Double(index))
+                                paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index).zIndex(Double(index))
                             } else {
                                 JournalPaperMedia(store: store, key: layer.sticker) { image in
-                                    paperLayer(layer, image: image, day: day, size: size, board: board)
+                                    paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index)
                                 }.zIndex(Double(index))
                             }
                         }
@@ -3120,7 +3122,13 @@ struct PersonalRoot: View {
         }
     }
 
-    @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
+    private func paperReveal(_ layer:PersonalLayer,day:String)->JournalRevealPhase {
+        guard capture.route == .paper(day),capture.held == nil,!paperPinching,
+              !paperTouches.blocked,selection == nil,!typing,!layer.isDecoration else { return .immediate }
+        return .reveal
+    }
+
+    @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0) -> some View {
         if !editing {
             let unit = board.unit
             let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
@@ -3131,6 +3139,7 @@ struct PersonalRoot: View {
                     readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)
                 } label: {
                     PaperObjectArt(layer: layer, image: image, unit: unit)
+                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
                 }
                 .buttonStyle(.plain)
                 .frame(width: logical.width * unit, height: logical.height * unit)
@@ -3139,6 +3148,7 @@ struct PersonalRoot: View {
                 .accessibilityLabel("View original photo")
             } else {
                 PaperObjectArt(layer: layer, image: image, unit: unit)
+                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
                     .position(board.local(layer.at))
@@ -3147,12 +3157,12 @@ struct PersonalRoot: View {
         } else if layer.id == editorSession.cropOriginal?.id, let image {
             editorCropSurface(layer, image: image, board: board)
         } else {
-            editableLayer(layer, image: image, day: day, size: size, board: board)
+            editableLayer(layer,image:image,day:day,size:size,board:board,revealOrder:revealOrder)
                 .allowsHitTesting(editorSession.cropOriginal == nil)
         }
     }
 
-    private func editableLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
+    private func editableLayer(_ layer: PersonalLayer,image:UIImage?,day:String,size:CGSize,board:PaperBoardGeometry,revealOrder:Int=0) -> some View {
         let chosen = selection == layer.id && editing
         let unit = board.unit
         let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
@@ -3225,6 +3235,7 @@ struct PersonalRoot: View {
                 }
             }
         let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit)
+            .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
             // Artwork owns its body drag; corner handles are separate overlay
@@ -4535,7 +4546,7 @@ struct PersonalRoot: View {
                     .scrollPosition(id:$libraryAnchor)
                     .accessibilityIdentifier("sticker-library-grid")
                     .coordinateSpace(name:"stickerLibraryViewport")
-                    .onPreferenceChange(NotebookThumbnailFrames.self) { libraryFrames = $0 }
+                    .onPreferenceChange(NotebookThumbnailFrames.self) { libraryFrameCache.values = $0 }
                     .task(id: libraryFocus) {
                         guard let request = libraryFocus, request.density == columns,
                               (request.key == StickerLibraryScope.importKey || items.contains(where: { $0.id == request.key })) else { return }
@@ -4548,7 +4559,7 @@ struct PersonalRoot: View {
                             for _ in 0..<8 {
                                 try? await Task.sleep(for:.milliseconds(16))
                                 guard !Task.isCancelled,libraryFocus==request else { return }
-                                if let frame=libraryFrames[request.key],
+                                if let frame=libraryFrameCache.values[request.key],
                                    abs(frame.width-(geometry.size.width-36-CGFloat(columns-1)*9)/CGFloat(columns))<4 {
                                     libraryDensityScroll.align(frame:frame,fraction:fraction,at:y)
                                     break
@@ -4566,8 +4577,13 @@ struct PersonalRoot: View {
                                 if key == StickerLibraryScope.importKey {
                                     libraryImportTile(interactive:false)
                                 } else {
-                                    JournalThumbnail(store:store,key:key,tier:frame.width>120 ? .medium:.small,showProgress:false) { image in
-                                        PersonalCutout(image:image,edge:.white,width:1.4,hasShadow:false).padding(5)
+                                    // Fixed raster geometry/tier while pinching: avoid
+                                    // rebuilding the alpha contour at every fractional size.
+                                    JournalThumbnail(store:store,key:key,tier:.small,showProgress:false) { image in
+                                        PersonalCutout(image:image,edge:.white,width:1.4,hasShadow:false)
+                                            .padding(5).frame(width:100,height:100)
+                                            .scaleEffect(max(0.01,frame.width/100))
+                                            .frame(width:frame.width,height:frame.height)
                                     }.overlay(alignment:.topTrailing) {
                                         if librarySelection.contains(key) { MomentIcon("checkmark.circle.fill",size:19).padding(3) }
                                     }
@@ -4580,21 +4596,20 @@ struct PersonalRoot: View {
                             begin:{ point in
                                 if let restored=librarySweep.cancel() { librarySelection=restored }
                                 guard let session=DensityMorphSession(kind:.stickers,keys:[StickerLibraryScope.importKey]+items.map(\.id),
-                                    viewport:geometry.size,start:columns,frames:libraryFrames,point:point) else { return }
+                                    viewport:geometry.size,start:columns,frames:libraryFrameCache.values,point:point) else { return }
                                 libraryMorphID=UUID();libraryFocus=nil
                                 libraryMorph.begin(session);libraryMorphing=true
                             },
                             changed:{ scale,translation in
                                 guard libraryMorphing else { return }
-                                libraryMorph.update(scale,translation:translation)
+                                libraryMorph.update(scale,translation:.zero)
                             },
                             ended:{ scale,translation,cancelled in
                                 guard libraryMorphing,let session=libraryMorph.snapshot?.session else { return }
                                 let next=cancelled ? session.start:session.snapped(scale)
-                                let delta=cancelled ? CGSize.zero:translation
                                 let token=UUID();libraryMorphID=token
-                                withAnimation(JournalMotion.route(reduced:reduceMotion)) { libraryMorph.settle(next,translation:delta) }
-                                changeLibraryColumns(next,focus:session.key,focalY:session.focal.y+delta.height,fraction:session.fraction.y)
+                                withAnimation(reduceMotion ? nil:.easeOut(duration:0.14)) { libraryMorph.settle(next,translation:.zero) }
+                                changeLibraryColumns(next,focus:session.key,focalY:session.focal.y,fraction:session.fraction.y)
                                 Task { @MainActor in
                                     try? await Task.sleep(for:.milliseconds(reduceMotion ? 0:280))
                                     guard libraryMorphID==token else { return }
@@ -4628,12 +4643,14 @@ struct PersonalRoot: View {
                             }
                         }
                 }
-                ForEach(items) { item in
-                    stickerTile(item, columns: columns, inTray: inTray, pick: pick)
+                ForEach(Array(items.enumerated()),id:\.element.id) { index,item in
+                    stickerTile(item,columns:columns,inTray:inTray,pick:pick,
+                        reveal:target || inTray || selectingLibrary || libraryMorphing || libraryTouches.blocked ? .immediate:.reveal,
+                        revealOrder:index<columns*3 ? index/columns:0)
                         .allowsHitTesting(!target)
                         .id(item.id)
                         .background {
-                            if !target { StickerSweepFrame(id:item.id) }
+                            if !target && selectingLibrary { StickerSweepFrame(id:item.id) }
                         }
                         .background {
                             if !inTray && !target {
@@ -4667,8 +4684,8 @@ struct PersonalRoot: View {
         }
     }
 
-    private func stickerTile(_ item: PersonalSticker, columns: Int, inTray: Bool,
-                             pick: @escaping (PersonalSticker) -> Void) -> some View {
+    private func stickerTile(_ item:PersonalSticker,columns:Int,inTray:Bool,
+                             pick:@escaping(PersonalSticker)->Void,reveal:JournalRevealPhase = .immediate,revealOrder:Int=0) -> some View {
         let tier: JournalPreviewTier = columns <= 3 ? .medium : .small
         return Button {
             guard (inTray ? !trayTouches.blocked : (!libraryTouches.blocked && !libraryMorphing && detail==nil)),
@@ -4681,8 +4698,11 @@ struct PersonalRoot: View {
             VStack(spacing: 6) {
                 Color.clear.aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        JournalThumbnail(store: store, key: item.id, tier: tier) { image in
-                            PersonalCutout(image: image, edge: .white, width: 1.4, hasShadow: false).padding(5)
+                        JournalThumbnail(store:store,key:item.id,tier:tier) { image in
+                            PersonalCutout(image:image,edge:.white,width:1.4,hasShadow:false).padding(5)
+                                .journalReveal(reveal,style:.tile,order:revealOrder)
+                                .journalScrollReveal(enabled:!reduceMotion && reveal == .reveal)
+                                .id(collectionID)
                         }
                     }
                     .overlay(alignment: .topTrailing) {
@@ -5271,7 +5291,7 @@ struct PersonalRoot: View {
                 try store.rememberPage(day)
                 currentCover = day
                 // Restore the exact page when the cover hierarchy remounts.
-                notebookThumbnailFrames = [:]
+                notebookFrameCache.values = [:]
                 bookFocusRequest = NotebookFocusRequest(key: day, density: bookDensity)
             }
             let origin = coverOrigin

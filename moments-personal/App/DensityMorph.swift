@@ -50,7 +50,9 @@ struct DensityMorphSession {
 
     private func aligned(_ index:Int,columns:Int,translation:CGSize,settled:Bool)->CGRect {
         let anchor=raw(anchorIndex,columns:columns)
-        let desired=CGPoint(x:focal.x+translation.width,y:focal.y+translation.height)
+        // Density is a zoom, not a pan. Lock the first two-finger focal
+        // position for the entire gesture, including snapping.
+        let desired=focal
         let target=CGPoint(x:anchor.minX+fraction.x*anchor.width,y:anchor.minY+fraction.y*anchor.height)
         var dx=desired.x-target.x,dy=desired.y-target.y
         if kind == .book && columns==1 {
@@ -102,11 +104,13 @@ final class DensityMorphFeedback:ObservableObject {
     }
     func update(_ scale:CGFloat,translation:CGSize) {
         guard var s=snapshot,!s.settled else { return }
-        s.density=s.session.density(scale);s.translation=translation;snapshot=s
+        let next=s.session.density(scale)
+        guard abs(next-s.density)>0.0001 else { return }
+        s.density=next;s.translation = .zero;snapshot=s
     }
     func settle(_ density:Int,translation:CGSize) {
         guard var s=snapshot else { return }
-        s.density=CGFloat(density);s.translation=translation;s.settled=true;snapshot=s
+        s.density=CGFloat(density);s.translation = .zero;s.settled=true;snapshot=s
     }
     func clear() { snapshot=nil }
 }
