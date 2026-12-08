@@ -82,8 +82,34 @@ final class PersonalNavigationTests: XCTestCase {
         if gallery.waitForExistence(timeout:2) { gallery.tap() }
         let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout:10))
-        let photo=app.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label == %@","Photo,","Image,","Photo")).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout:10),"Seeded Photos item missing: "+app.debugDescription)
+        // PHPicker can expose both a virtual image label and a physical
+        // selection cell. The first descendant matching a label is not
+        // necessarily the tappable tile (observed on the hosted simulator).
+        // Resolve a visible photo tile, not a header, tab or hidden proxy.
+        let photoLabel=NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label == %@","Photo,","Image,","Photo")
+        func visiblePhotoTile()->XCUIElement? {
+            let surface=app.frame
+            for query in [app.cells,app.buttons,app.images,app.otherElements] {
+                for candidate in query.matching(photoLabel).allElementsBoundByIndex {
+                    let frame=candidate.frame
+                    guard !frame.isEmpty,frame.width>=24,frame.height>=24,
+                          frame.width<surface.width*0.8,frame.height<surface.height*0.55,
+                          frame.midY>surface.minY+80,surface.contains(CGPoint(x:frame.midX,y:frame.midY)),
+                          candidate.isHittable else { continue }
+                    return candidate
+                }
+            }
+            return nil
+        }
+        let tileReady=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            visiblePhotoTile() != nil
+        },object:app)
+        guard XCTWaiter.wait(for:[tileReady],timeout:10) == .completed,
+              let photo=visiblePhotoTile() else {
+            captureScreenshot(app,name:"GlobalCapture-PhotosPicker-no-visible-photo")
+            XCTFail("No hittable seeded photo tile in real PhotosPicker: "+app.debugDescription)
+            return
+        }
         XCTAssertTrue(photo.isHittable)
         photo.tap()
         let add=app.buttons.matching(NSPredicate(format:"label == %@ OR label BEGINSWITH %@ OR label == %@","Add","Add (","Done")).firstMatch
