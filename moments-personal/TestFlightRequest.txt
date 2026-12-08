@@ -1,1 +1,1 @@
-Internal beta request 1 — initial camera/motion candidate; full native regression remains independent.
+Internal beta request 2 — integrated Sticker Art + camera-first capture + motion, source bc4620e, device registration confirmed. Full regression independent; internal testing only.
