@@ -49,31 +49,60 @@ def token(key, issuer, private_key):
         signature = subprocess.check_output(["openssl","dgst","-sha256","-sign",str(file)],input=payload,stderr=subprocess.DEVNULL,timeout=10)
     return (payload+b"."+b64(der_to_raw(signature))).decode()
 
-def check():
-    values = [os.environ.get(x,"").strip() for x in ("ASC_KEY_ID","ASC_ISSUER_ID","ASC_PRIVATE_KEY")]
-    if not all(values):
-        sys.exit("ASC preflight: required secret missing.")
-    jwt = token(*values)
-    query = urllib.parse.urlencode({"filter[bundleId]":BUNDLE,"fields[apps]":"bundleId","limit":"2"})
-    request = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?"+query,headers={"Authorization":"Bearer "+jwt})
+def fetch(jwt, label, path, params):
+    query = urllib.parse.urlencode(params)
+    request = urllib.request.Request("https://api.appstoreconnect.apple.com"+path+("?"+query if query else ""),headers={"Authorization":"Bearer "+jwt,"Accept":"application/json"})
     try:
         with urllib.request.urlopen(request,timeout=20) as response:
-            data = json.load(response)
+            return 200,json.load(response)
     except urllib.error.HTTPError as error:
-        # Only allow simple API error codes, never log the raw body or URL headers.
         try:
             errors = json.load(error).get("errors",[])
             codes = [e.get("code","") for e in errors]
             codes = [c for c in codes if re.fullmatch(r"[A-Z0-9_.-]{1,100}",c)]
         except (ValueError, TypeError, AttributeError):
             codes = []
-        sys.exit("ASC preflight: HTTP "+str(error.code)+"; codes="+",".join(codes))
+        print("ASC preflight "+label+": HTTP "+str(error.code)+"; codes="+",".join(codes),flush=True)
+        return error.code,None
     except (OSError,ValueError):
-        sys.exit("ASC preflight: network or response parsing failed.")
-    matches = [a for a in data.get("data",[]) if a.get("attributes",{}).get("bundleId")==BUNDLE]
-    if len(matches)!=1:
-        sys.exit("ASC preflight: expected exactly one visible App Store Connect app record for "+BUNDLE+"; found "+str(len(matches))+". Verify app record, team and key access.")
-    print("ASC preflight: authenticated app record lookup passed for "+BUNDLE)
+        print("ASC preflight "+label+": network or response parsing failed.",flush=True)
+        return 503,None
+
+def check():
+    values = [os.environ.get(x,"").strip() for x in ("ASC_KEY_ID","ASC_ISSUER_ID","ASC_PRIVATE_KEY")]
+    if not all(values):
+        sys.exit("ASC preflight: required secret missing.")
+    jwt = token(*values)
+    # Use Apple's documented minimal filter first; avoid optional sparse
+    # field selection and small page size while diagnosing server errors.
+    for attempt in range(3):
+        status,data=fetch(jwt,"filtered apps attempt "+str(attempt+1),"/v1/apps",{"filter[bundleId]":BUNDLE})
+        if status==200:
+            matches=[a for a in data.get("data",[]) if a.get("attributes",{}).get("bundleId")==BUNDLE]
+            if len(matches)!=1:
+                sys.exit("ASC preflight: expected exactly one visible app record; found "+str(len(matches))+". Verify App Store Connect app, team and key access.")
+            print("ASC preflight: authenticated app record lookup passed for "+BUNDLE)
+            return
+        if status in (401,403):
+            sys.exit("ASC preflight: Apple denied the app lookup; verify key and team permissions.")
+        if status not in (429,500,502,503,504):
+            break
+        if attempt<2:
+            time.sleep(5*(attempt+1))
+    # Independent documented API paths isolate a broken apps-list request
+    # from certificate/identifier access and the linked App Store record.
+    status,data=fetch(jwt,"bundle identifiers","/v1/bundleIds",{"filter[identifier]":BUNDLE})
+    if status==200:
+        matches=[b for b in data.get("data",[]) if b.get("attributes",{}).get("identifier")==BUNDLE]
+        print("ASC preflight: matching developer identifiers="+str(len(matches)),flush=True)
+        if len(matches)==1:
+            identifier=matches[0].get("id","")
+            if re.fullmatch(r"[A-Za-z0-9-]+",identifier):
+                status,linked=fetch(jwt,"linked app","/v1/bundleIds/"+identifier+"/app",{})
+                if status==200 and (linked.get("data") or {}).get("attributes",{}).get("bundleId")==BUNDLE:
+                    print("ASC preflight: authenticated linked app lookup passed for "+BUNDLE)
+                    return
+    sys.exit("ASC preflight: app record not verified after bounded alternate checks. No Mac build or upload started.")
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-check"]:
