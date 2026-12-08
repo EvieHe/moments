@@ -1,7 +1,7 @@
 name: Moments Personal iOS
 on:
   push:
-    branches: ['feat/moments-personal', 'feat/notebooks-architecture', 'feat/vector-template-kit-v1', 'feat/vector-kit-native-components', 'feat/vector-kit-visual-polish']
+    branches: ['feat/moments-personal', 'feat/notebooks-architecture', 'feat/vector-template-kit-v1', 'feat/vector-kit-native-components', 'feat/vector-kit-visual-polish', 'feat/sticker-library-batch', 'feat/object-atlas-layout', 'integration/ios-v1']
     paths:
       - 'moments-personal/**'
       - '!moments-personal/docs/**'

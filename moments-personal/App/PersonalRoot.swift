@@ -38,6 +38,14 @@ struct PersonalRoot: View {
     @State private var libraryMorphID=UUID()
     @State private var libraryDensityScroll=DensityScrollPosition()
     @State private var libraryTouches=InteractionTouchGate()
+    @State private var trayTouches=InteractionTouchGate()
+    @State private var librarySweep=StickerSweepController()
+    @State private var libraryOldestFirst=false
+    @State private var trayOldestFirst=false
+    @State private var createMenu=false
+    @State private var libraryGallery=false
+    @State private var libraryPicker:[PhotosPickerItem]=[]
+    @State private var libraryImportTarget:LibraryImportTarget?
     @State private var bookTouches=InteractionTouchGate()
     @State private var paperTouches=InteractionTouchGate()
     @State private var paperFeedback=PaperZoomFeedback()
@@ -102,6 +110,15 @@ struct PersonalRoot: View {
     @State private var copyPageKey: String?
     @State private var movingWholePage = false
     @State private var notebookThumbnailFrames: [String: CGRect] = [:]
+    private struct LibraryImportTarget {
+        let scope:UUID?
+        var collection:UUID? { scope == StickerLibraryScope.defaultID ? nil : scope }
+        var assignDefault:Bool { scope == StickerLibraryScope.defaultID }
+    }
+    private func validCollectionScope(_ id:UUID?) -> UUID? {
+        if id == StickerLibraryScope.defaultID { return id }
+        return store.collections.contains { $0.id == id } ? id : nil
+    }
     @State private var collectionID: UUID?
     @State private var trayCollectionID: UUID?
     @State private var collectionName = ""
@@ -285,6 +302,7 @@ struct PersonalRoot: View {
         .onChange(of:capture.route) { _,_ in presentPendingWork() }
         .onChange(of:detail?.id) { _,_ in closeLibraryMenu();presentPendingWork() }
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active,let restored=librarySweep.cancel() { librarySelection=restored }
             if phase == .background && privacyEnabled {
                 if capture.held != nil { capture.cancel() }
                 unlocked = false
@@ -474,7 +492,7 @@ struct PersonalRoot: View {
                 case .source: break // handled inside the continuous capture controller
                 case .month(let by): shiftMonth(by,target:true)
                 case .collection(let id):
-                    guard id==nil || store.collections.contains(where:{$0.id==id}) else { return }
+                    guard id==nil || id==StickerLibraryScope.defaultID || store.collections.contains(where:{$0.id==id}) else { return }
                     targetCollectionID=id
                 }
             }
@@ -966,12 +984,16 @@ struct PersonalRoot: View {
             ]
         }
         items += [
-            .init(id:"library-filter-all",title:group==nil ? "All stickers" : "All in collection",
+            .init(id:"library-filter-all",title:collectionID==nil ? "All stickers" : "All in collection",
                 icon:recentOnly ? "square.grid.2x2" : "checkmark") {
                 closeLibraryMenu();recentOnly=false;libraryAnchor=nil
             },
             .init(id:"library-filter-recent",title:"Recently used",icon:recentOnly ? "checkmark" : "clock") {
                 closeLibraryMenu();recentOnly=true;libraryAnchor=nil
+            },
+            .init(id:"library-sort-time",title:libraryOldestFirst ? "Newest first" : "Oldest first",
+                icon:"arrow.up.arrow.down") {
+                closeLibraryMenu();libraryOldestFirst.toggle();libraryAnchor=nil
             },
             .init(id:"library-select-stickers",title:selectingLibrary ? "Cancel selection" : "Select stickers",
                 icon:selectingLibrary ? "xmark" : "checkmark.circle") {
@@ -1026,20 +1048,42 @@ struct PersonalRoot: View {
         AnyView(collection { sticker in
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) { detail = sticker }
         })
+        .photosPicker(isPresented:$libraryGallery,selection:$libraryPicker,maxSelectionCount:12,matching:.images)
+        .onChange(of:libraryPicker) { _, items in
+            guard !items.isEmpty,let target=libraryImportTarget else { return }
+            libraryPicker=[]
+            libraryImportTarget=nil
+            startBatch(day:PersonalDay.today,sourceID:nil,count:items.count,libraryTarget:target) { index in
+                guard let data=try await items[index].loadTransferable(type:Data.self) else { throw PersonalStorageError.invalid }
+                return data
+            }
+        }
     }
 
     private var navigation: some View {
         HStack(spacing: 8) {
             navigationItem(.time)
-            Button { open(PersonalDay.today, edit: true) } label: {
+            Button { createMenu=true } label: {
                 MomentIcon("plus", size: 24)
                     .foregroundStyle(browseInk)
                     .frame(width: 54, height: 54)
                     .background(browseTile, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Write today")
+            .accessibilityLabel("Create")
             .accessibilityIdentifier("write-today")
+            .confirmationDialog("Create",isPresented:$createMenu,titleVisibility:.hidden) {
+                Button("Write today") { open(PersonalDay.today,edit:true) }.accessibilityIdentifier("create-journal")
+                Button("Stickers") {
+                    closeLibraryMenu()
+                    if tab == .time { calendarScrollMemory.remember() }
+                    librarySweep.abandon();selectingLibrary=false;librarySelection.removeAll()
+                    librarySearchFocused=false;librarySearchVisible=false;libraryQuery=""
+                    recentOnly=false;libraryAnchor=nil
+                    withAnimation(JournalMotion.local(reduced:reduceMotion)) { tab = .library }
+                }.accessibilityIdentifier("create-stickers")
+                Button("Cancel",role:.cancel) {}
+            }
             navigationItem(.library)
         }
         .padding(.horizontal, 24)
@@ -1505,7 +1549,7 @@ struct PersonalRoot: View {
 
     private var heldLibrary:some View {
         let items=store.notebook.stickers.values.filter {
-            targetCollectionID==nil || $0.collectionID==targetCollectionID
+            StickerLibraryScope.matches($0.collectionID, scope:targetCollectionID)
         }.sorted{$0.created>$1.created}
         return VStack(spacing:8) {
             AnyView(collectionTabs(inTray:false,target:true))
@@ -1897,6 +1941,7 @@ struct PersonalRoot: View {
                                 bookCreation = false
                             }
                         }.disabled(newBookName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .accessibilityIdentifier("notebook-create-confirm")
                     }
                 }
         }.presentationDetents([.medium])
@@ -1950,7 +1995,7 @@ struct PersonalRoot: View {
         let recent = inTray ? trayRecentOnly : recentOnly
         let query = inTray ? trayQuery : libraryQuery
         let requestedID = inTray ? trayCollectionID : collectionID
-        let groupID = store.collections.contains { $0.id == requestedID } ? requestedID : nil
+        let groupID = validCollectionScope(requestedID)
         return Menu {
             if !inTray {
                 Button("Receive work") { workReceive = true }.accessibilityIdentifier("library-receive-work")
@@ -1991,11 +2036,20 @@ struct PersonalRoot: View {
             }
             .accessibilityIdentifier(inTray ? "tray-filter-recent" : "library-filter-recent")
             Button {
-                selectingLibrary.toggle()
-                librarySelection.removeAll()
+                if inTray { trayOldestFirst.toggle();trayAnchor=nil }
+                else { libraryOldestFirst.toggle();libraryAnchor=nil }
             } label: {
-                Label(MomentL10n.text(selectingLibrary ? "Cancel selection" : "Select stickers"),
-                      systemImage: selectingLibrary ? "xmark" : "checkmark.circle")
+                Label(MomentL10n.text((inTray ? trayOldestFirst : libraryOldestFirst) ? "Newest first" : "Oldest first"),systemImage:"arrow.up.arrow.down")
+            }.accessibilityIdentifier(inTray ? "tray-sort-time" : "library-sort-time")
+            if !inTray {
+                Button {
+                    librarySweep.abandon()
+                    selectingLibrary.toggle()
+                    librarySelection.removeAll()
+                } label: {
+                    Label(MomentL10n.text(selectingLibrary ? "Cancel selection" : "Select stickers"),
+                          systemImage: selectingLibrary ? "xmark" : "checkmark.circle")
+                }
             }
             if !inTray {
                 Menu("Grid size") {
@@ -2060,6 +2114,7 @@ struct PersonalRoot: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 collectionTab(nil, name: MomentL10n.text("All"), samples: [], inTray: inTray,target:target)
+                collectionTab(StickerLibraryScope.defaultID,name:MomentL10n.text("Default"),samples:[],inTray:inTray,target:target)
                 ForEach(store.collections) { group in
                     let samples = Array(store.notebook.stickers.values.filter { $0.collectionID == group.id }
                         .sorted { $0.created > $1.created }.prefix(3))
@@ -2099,14 +2154,14 @@ struct PersonalRoot: View {
         }
         .confirmationDialog("Delete collection?", isPresented: $collectionDeleteOpen) {
             Button("Delete", role: .destructive) {
-                if let id = collectionID { perform { try store.deleteCollection(id); collectionID = nil } }
+                if let id = collectionID,id != StickerLibraryScope.defaultID { perform { try store.deleteCollection(id); collectionID = StickerLibraryScope.defaultID; libraryAnchor=nil; selectingLibrary=false; librarySelection.removeAll() } }
             }
         } message: { Text("Your stickers and journals will stay.") }
     }
 
     private func collectionTab(_ id: UUID?, name: String, samples: [PersonalSticker], inTray: Bool,target:Bool=false) -> some View {
         let requested = target ? targetCollectionID : inTray ? trayCollectionID : collectionID
-        let active = store.collections.contains { $0.id == requested } ? requested : nil
+        let active = validCollectionScope(requested)
         return Button {
             if target { capture.activateTarget(.collection(id));return }
             if inTray { trayCollectionID = id; trayAnchor = nil }
@@ -2138,7 +2193,7 @@ struct PersonalRoot: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active == id ? .isSelected : [])
-        .accessibilityIdentifier((target ? "capture-category-" : inTray ? "tray-category-" : "library-category-") + (id?.uuidString ?? "all"))
+        .accessibilityIdentifier((target ? "capture-category-" : inTray ? "tray-category-" : "library-category-") + (id == StickerLibraryScope.defaultID ? "default" : id?.uuidString ?? "all"))
         .modifier(ConditionalRegion(region:target ? .targetAction(.collection(id)):nil))
     }
 
@@ -2146,31 +2201,57 @@ struct PersonalRoot: View {
         let query = (inTray ? trayQuery : libraryQuery).trimmingCharacters(in: .whitespacesAndNewlines)
         let recent = inTray ? trayRecentOnly : recentOnly
         let requested = inTray ? trayCollectionID : collectionID
-        let activeCollection = store.collections.contains { $0.id == requested } ? requested : nil
+        let activeCollection = validCollectionScope(requested)
+        let oldestFirst = inTray ? trayOldestFirst : libraryOldestFirst
         let items = store.notebook.stickers.values.filter { item in
-            (activeCollection == nil || item.collectionID == activeCollection) &&
+            StickerLibraryScope.matches(item.collectionID,scope:activeCollection) &&
             (!recent || item.lastUsed != nil) &&
             (query.isEmpty || (item.name ?? "").localizedCaseInsensitiveContains(query) ||
              item.day.localizedCaseInsensitiveContains(query) ||
              store.pageLabel(item.day).localizedCaseInsensitiveContains(query))
-        }.sorted { recent ? ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) : $0.created > $1.created }
+        }.sorted {
+            if recent {
+                let a=$0.lastUsed ?? .distantPast,b=$1.lastUsed ?? .distantPast
+                if a != b { return a>b }
+            }
+            return StickerLibraryScope.ordered($0,$1,oldestFirst:oldestFirst)
+        }
         return VStack(spacing: 8) {
-            if !inTray || !store.collections.isEmpty { AnyView(collectionTabs(inTray: inTray)) }
+            if inTray {
+                HStack(spacing: 0) {
+                    collectionTabs(inTray: true)
+                        .frame(maxWidth: .infinity)
+                    Button {
+                        librarySweep.abandon()
+                        selectingLibrary.toggle()
+                        librarySelection.removeAll()
+                    } label: {
+                        MomentIcon(selectingLibrary ? "checkmark.circle.fill" : "checkmark.circle", size: 21)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(browseInk)
+                    .accessibilityLabel(MomentL10n.text(selectingLibrary ? "Cancel selection" : "Select stickers"))
+                    .accessibilityAddTraits(selectingLibrary ? .isSelected : [])
+                    .accessibilityIdentifier("tray-select-stickers")
+                    libraryOptions(includeSettings: false, inTray: true)
+                }.padding(.trailing, 10)
+            } else {
+                AnyView(collectionTabs(inTray: false))
+            }
             if inTray ? traySearchVisible : librarySearchVisible { AnyView(librarySearchRow(inTray: inTray)) }
             if items.isEmpty {
-                if !inTray, let id = activeCollection, !recent, query.isEmpty {
-                    VStack(spacing: 14) {
-                        Text("No stickers yet").font(.callout).foregroundStyle(.secondary)
-                        if !store.notebook.stickers.isEmpty {
-                            Button("Add stickers") { collectionAddID = id }
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(browseInk)
-                                .padding(.horizontal, 22).frame(minHeight: 44)
-                                .background(browseTile, in: Capsule())
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("collection-add")
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if !inTray && !recent && query.isEmpty {
+                    libraryGrid(items,pick:pick)
+                    Text("No stickers yet").font(.callout).foregroundStyle(.secondary)
+                    if let id=activeCollection,id != StickerLibraryScope.defaultID,!store.notebook.stickers.isEmpty {
+                        Button("Add stickers") { collectionAddID=id }
+                            .font(.system(size:15,weight:.semibold))
+                            .foregroundStyle(browseInk).padding(.horizontal,22).frame(minHeight:44)
+                            .background(browseTile,in:Capsule()).buttonStyle(.plain)
+                            .accessibilityIdentifier("collection-add")
+                    }
                 } else if store.notebook.stickers.isEmpty {
                     if capture.route == .home { empty("No stickers yet", icon: "square.grid.2x2") }
                     else {
@@ -2202,6 +2283,14 @@ struct PersonalRoot: View {
                 }
             }
             if selectingLibrary {
+                HStack {
+                    Button(librarySelection == Set(items.map(\.id)) && !items.isEmpty ? "Deselect all" : "Select all") {
+                        let visible=Set(items.map(\.id))
+                        librarySelection = librarySelection == visible ? [] : visible
+                    }.buttonStyle(.plain).font(.system(size:13,weight:.semibold))
+                        .accessibilityIdentifier("sticker-select-all").disabled(items.isEmpty)
+                    Spacer()
+                }.padding(.horizontal,22).frame(minHeight:32)
                 if capture.route == .home {
                     HStack(spacing: 10) {
                         Button {
@@ -2215,7 +2304,7 @@ struct PersonalRoot: View {
                             .font(.system(size: 13, weight: .medium)).foregroundStyle(browseInk)
                         Spacer(minLength: 0)
                         Menu {
-                            if activeCollection != nil {
+                            if let activeCollection,activeCollection != StickerLibraryScope.defaultID {
                                 Button("Move out of collection") {
                                     perform {
                                         try store.assignCollection(librarySelection, to: nil)
@@ -2223,8 +2312,8 @@ struct PersonalRoot: View {
                                         show(MomentL10n.text("Moved out of collection."))
                                     }
                                 }
-                            } else {
-                                Button("Unfiled") {
+                            } else if activeCollection == nil {
+                                Button("Default") {
                                     perform {
                                         try store.assignCollection(librarySelection, to: nil)
                                         librarySelection.removeAll(); selectingLibrary = false
@@ -2300,9 +2389,10 @@ struct PersonalRoot: View {
             }
         }
         .onChange(of: items.map(\.id)) { _, visible in
+            librarySweep.abandon()
             librarySelection.formIntersection(Set(visible))
         }
-        .onDisappear { selectingLibrary = false; librarySelection.removeAll() }
+        .onDisappear { librarySweep.abandon();selectingLibrary = false; librarySelection.removeAll() }
     }
 
     private func beginTrayCapture(camera: Bool) {
@@ -3989,10 +4079,12 @@ struct PersonalRoot: View {
             } else if capture.selectingPlacement {
                 Button("Cancel placement") { capture.cancel() }.font(.callout)
                 Button("Place in center") {
-                    capture.placeInCenter { held,destination,original in
+                    // Explicit center is a paper-coordinate command, not
+                    // a hit test against the transient placement prompt.
+                    capture.placeInCenter(preferVisibleGeometry:false) { held,destination,original in
                         saveDrop(held.image,original,held.stickerKey,destination,.center,selectAfter:true)
                     }
-                }.font(.callout.weight(.semibold))
+                }.font(.callout.weight(.semibold)).accessibilityIdentifier("place-sticker-center")
             } else {
                 tool("text.cursor", "Write text") {
                     addTextOnPaper(day)
@@ -4181,13 +4273,18 @@ struct PersonalRoot: View {
     }
 
     private func startBatch(day: String, sourceID: UUID?, count: Int,
+                            libraryTarget:LibraryImportTarget?=nil,
                             load: @escaping (Int) async throws -> Data) {
         guard batchTask == nil, count > 0, capture.held == nil, !capture.isTracking,
-              pendingDrop == nil, !savingDrop, store.canOpen(day) else { return }
-        if let sourceID {
+              pendingDrop == nil, !savingDrop else { return }
+        if libraryTarget != nil {
+            guard capture.route == .home,tab == .library else { return }
+            store.endHistory()
+        } else if let sourceID {
+            guard store.canOpen(day) else { return }
             guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
         } else {
-            guard capture.route == .paper(day), commitEditorProposal(day), finishInline(day) else { return }
+            guard store.canOpen(day),capture.route == .paper(day), commitEditorProposal(day), finishInline(day) else { return }
         }
         batchImportMessage = nil
         batchCompleted = 0
@@ -4213,11 +4310,22 @@ struct PersonalRoot: View {
                     batchCompleted = index + 1
                 }
                 try Task.checkCancellation()
-                if let sourceID {
+                if libraryTarget != nil {
+                    guard capture.route == .home,tab == .library else { return }
+                } else if let sourceID {
                     guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
                 } else { guard capture.route == .paper(day) else { return } }
                 guard !sources.isEmpty else { reportBatchMessage("No separate subjects found."); return }
                 batchProgress = MomentL10n.text("Adding stickers…")
+                if let libraryTarget {
+                    let result=try await store.collectExtractedBatch(sources,day:day,workspace:workspace,
+                        collection:libraryTarget.collection,assignDefault:libraryTarget.assignDefault)
+                    let skipped=count-sources.count
+                    show(MomentL10n.format("Saved %lld stickers · %lld new",Int64(result.processed),Int64(result.collected)) +
+                         (skipped>0 ? " · " + MomentL10n.format("%lld without subjects",Int64(skipped)) : ""))
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    return
+                }
                 store.beginHistory()
                 let result = try await store.placeExtractedBatch(sources, day: day, workspace: workspace)
                 if sourceID != nil { capture.closePhoto() }
@@ -4346,6 +4454,29 @@ struct PersonalRoot: View {
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
+    private var libraryImportEnabled:Bool {
+        !selectingLibrary && !libraryMorphing && !recentOnly && libraryQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
+        batchTask == nil && !savingDrop && pendingDrop == nil && capture.route == .home && detail == nil && !capture.isTracking
+    }
+
+    private func libraryImportTile(interactive:Bool=true)->some View {
+        Button {
+            guard libraryImportEnabled,!libraryTouches.blocked else { return }
+            librarySearchFocused=false
+            libraryPicker=[]
+            libraryImportTarget=LibraryImportTarget(scope:validCollectionScope(collectionID))
+            libraryGallery=true
+        } label: {
+            Color.clear.aspectRatio(1,contentMode:.fit).overlay {
+                MomentIcon("plus",size:24).foregroundStyle(browseInk.opacity(0.72))
+                    .frame(width:46,height:46).background(browseTile.opacity(0.55),in:Circle())
+            }
+        }.buttonStyle(.plain)
+            .disabled(!interactive || !libraryImportEnabled)
+            .accessibilityLabel("Import stickers from photos")
+            .accessibilityIdentifier("library-import-photos")
+    }
+
     private func libraryGrid(_ items: [PersonalSticker], pick: @escaping (PersonalSticker) -> Void) -> some View {
         let columns = StickerCollectionDensity.clamp(libraryColumns)
         return GeometryReader { geometry in
@@ -4357,7 +4488,7 @@ struct PersonalRoot: View {
                     .onPreferenceChange(NotebookThumbnailFrames.self) { libraryFrames = $0 }
                     .task(id: libraryFocus) {
                         guard let request = libraryFocus, request.density == columns,
-                              items.contains(where: { $0.id == request.key }) else { return }
+                              (request.key == StickerLibraryScope.importKey || items.contains(where: { $0.id == request.key })) else { return }
                         await Task.yield()
                         guard !Task.isCancelled, libraryFocus == request else { return }
                         var transaction = Transaction(animation: nil)
@@ -4382,8 +4513,14 @@ struct PersonalRoot: View {
                     .overlay {
                         if libraryMorphing {
                             DensityMorphOverlay(feedback:libraryMorph) { key,frame,_ in
-                                JournalThumbnail(store:store,key:key,tier:frame.width>120 ? .medium:.small,showProgress:false) { image in
-                                    PersonalCutout(image:image,edge:.white,width:1.4,hasShadow:false).padding(5)
+                                if key == StickerLibraryScope.importKey {
+                                    libraryImportTile(interactive:false)
+                                } else {
+                                    JournalThumbnail(store:store,key:key,tier:frame.width>120 ? .medium:.small,showProgress:false) { image in
+                                        PersonalCutout(image:image,edge:.white,width:1.4,hasShadow:false).padding(5)
+                                    }.overlay(alignment:.topTrailing) {
+                                        if librarySelection.contains(key) { MomentIcon("checkmark.circle.fill",size:19).padding(3) }
+                                    }
                                 }
                             }
                         }
@@ -4391,7 +4528,8 @@ struct PersonalRoot: View {
                     .background {
                         InteractionTouchProbe(gate:libraryTouches,enabled:detail==nil && capture.route == .home,
                             begin:{ point in
-                                guard let session=DensityMorphSession(kind:.stickers,keys:items.map(\.id),
+                                if let restored=librarySweep.cancel() { librarySelection=restored }
+                                guard let session=DensityMorphSession(kind:.stickers,keys:[StickerLibraryScope.importKey]+items.map(\.id),
                                     viewport:geometry.size,start:columns,frames:libraryFrames,point:point) else { return }
                                 libraryMorphID=UUID();libraryFocus=nil
                                 libraryMorph.begin(session);libraryMorphing=true
@@ -4431,10 +4569,22 @@ struct PersonalRoot: View {
                              pick: @escaping (PersonalSticker) -> Void) -> some View {
         ScrollView {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: columns), spacing: 16) {
+                if !inTray && !target {
+                    libraryImportTile().id(StickerLibraryScope.importKey)
+                        .background {
+                            GeometryReader { proxy in
+                                Color.clear.preference(key:NotebookThumbnailFrames.self,
+                                    value:[StickerLibraryScope.importKey:proxy.frame(in:.named("stickerLibraryViewport"))])
+                            }
+                        }
+                }
                 ForEach(items) { item in
                     stickerTile(item, columns: columns, inTray: inTray, pick: pick)
                         .allowsHitTesting(!target)
                         .id(item.id)
+                        .background {
+                            if !target { StickerSweepFrame(id:item.id) }
+                        }
                         .background {
                             if !inTray && !target {
                                 GeometryReader { proxy in
@@ -4447,8 +4597,23 @@ struct PersonalRoot: View {
             }.scrollTargetLayout().padding(.horizontal,18).padding(.vertical,13)
                 .background {
                     if target { CaptureScrollProbe(tracksLayout:true) { targetListScroll.connect($0) } }
-                    else if !inTray { CaptureScrollProbe(tracksLayout:true) { libraryDensityScroll.connect($0) } }
+                    else {
+                        if !inTray { CaptureScrollProbe(tracksLayout:true) { libraryDensityScroll.connect($0) } }
+                        StickerSweepProbe(controller:librarySweep,selection:$librarySelection,
+                            enabled:selectingLibrary && !libraryMorphing && capture.held == nil)
+                    }
                 }
+        }
+        .coordinateSpace(name:StickerSweepFrame.space)
+        .onPreferenceChange(StickerSweepFrames.self) { frames in
+            if !target,let changed=librarySweep.updateFrames(frames) { librarySelection=changed }
+        }
+        .background {
+            if inTray && !target {
+                InteractionTouchProbe(gate:trayTouches,enabled:capture.held==nil,begin:{ _ in
+                    if let restored=librarySweep.cancel() { librarySelection=restored }
+                })
+            }
         }
     }
 
@@ -4456,7 +4621,8 @@ struct PersonalRoot: View {
                              pick: @escaping (PersonalSticker) -> Void) -> some View {
         let tier: JournalPreviewTier = columns <= 3 ? .medium : .small
         return Button {
-            guard inTray || (!libraryTouches.blocked && !libraryMorphing && detail==nil) else { return }
+            guard (inTray ? !trayTouches.blocked : (!libraryTouches.blocked && !libraryMorphing && detail==nil)),
+                  !selectingLibrary || !librarySweep.suppressTap else { return }
             if selectingLibrary {
                 if librarySelection.contains(item.id) { librarySelection.remove(item.id) }
                 else { librarySelection.insert(item.id) }
@@ -4488,7 +4654,7 @@ struct PersonalRoot: View {
                 selectingLibrary = true
                 librarySelection.insert(item.id)
             }
-        }, including: inTray ? .none : .all)
+        }, including: inTray || selectingLibrary ? .none : .all)
     }
 
     private func stickerDetail(_ sticker: PersonalSticker) -> some View {
@@ -4604,7 +4770,6 @@ struct PersonalRoot: View {
             .navigationTitle("Choose a sticker")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { closePalette() } }
-                ToolbarItem(placement: .secondaryAction) { libraryOptions(includeSettings: false, inTray: true) }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Take photo") { beginTrayCapture(camera: true) }
@@ -5211,7 +5376,8 @@ struct PersonalRoot: View {
             defer { savingDrop=false }
             do {
                 _=try await store.collectSticker(bitmap:image.cgImage,original:original,key:key,
-                    day:origin ?? PersonalDay.today,collection:collection)
+                    day:origin ?? PersonalDay.today,collection:collection == StickerLibraryScope.defaultID ? nil : collection,
+                    assignDefault:collection == StickerLibraryScope.defaultID)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 show(MomentL10n.text("Saved to stickers."))
             } catch {

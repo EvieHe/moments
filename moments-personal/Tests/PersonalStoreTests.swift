@@ -16,6 +16,144 @@ final class PersonalStoreTests: XCTestCase {
         return try XCTUnwrap(image.pngData())
     }
 
+    func testLibraryOnlyBatchDoesNotWriteJournalAndPreservesExistingMetadata() async throws {
+        let root=directory(),workspace=directory()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:workspace) }
+        try FileManager.default.createDirectory(at:workspace,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root)
+        let day=PersonalDay.today
+        let a=try store.createCollection(name:"A"),b=try store.createCollection(name:"B")
+        let redBytes=try png(.red),originalBytes=try png(.brown)
+        let placed=try store.place(redBytes,original:originalBytes,day:day,at:.center)
+        let key=placed.layer.sticker
+        try store.renameSticker(key,name:"Original name")
+        try store.assignCollection([key],to:a)
+        store.endHistory()
+        let before=store.notebook
+        let original=workspace.appendingPathComponent("original"),red=workspace.appendingPathComponent("red.png"),blue=workspace.appendingPathComponent("blue.png")
+        try png(.white).write(to:original);try redBytes.write(to:red);try png(.blue).write(to:blue)
+        let source=JournalBatchSource(original:original,cutouts:[red,blue,red])
+        let receipt=try await store.collectExtractedBatch([source,source],day:day,workspace:workspace,collection:b)
+        XCTAssertEqual(receipt.processed,2)
+        XCTAssertEqual(receipt.collected,1)
+        XCTAssertTrue(receipt.layers.isEmpty)
+        XCTAssertEqual(store.notebook.pages,before.pages)
+        XCTAssertEqual(store.notebook.drafts,before.drafts)
+        XCTAssertFalse(store.canUndoEdit)
+        let originalSticker=try XCTUnwrap(store.notebook.stickers[key])
+        XCTAssertEqual(originalSticker.collectionID,b)
+        XCTAssertEqual(originalSticker.name,"Original name")
+        XCTAssertEqual(originalSticker.sourcePhoto,before.stickers[key]?.sourcePhoto)
+        XCTAssertEqual(originalSticker.lastUsed,before.stickers[key]?.lastUsed)
+        let added=try XCTUnwrap(store.notebook.stickers.values.first { $0.id != key })
+        XCTAssertEqual(added.collectionID,b)
+        XCTAssertNil(added.lastUsed)
+        XCTAssertEqual(store.bytes(try XCTUnwrap(added.sourcePhoto)),try Data(contentsOf:original))
+        XCTAssertEqual(PersonalStore(root:root).notebook,store.notebook)
+        let all=try await store.collectExtractedBatch([source],day:day,workspace:workspace,collection:nil)
+        XCTAssertEqual(all.collected,0)
+        XCTAssertEqual(store.notebook.stickers[key]?.collectionID,b)
+        _=try await store.collectExtractedBatch([source],day:day,workspace:workspace,collection:nil,assignDefault:true)
+        XCTAssertTrue(store.notebook.stickers.values.allSatisfy { $0.collectionID==nil })
+        try store.assignCollection([key],to:a)
+        _=try await store.collectSticker(bitmap:nil,original:nil,key:key,day:day,collection:nil,assignDefault:true)
+        XCTAssertNil(store.notebook.stickers[key]?.collectionID)
+        XCTAssertEqual(store.notebook.pages,before.pages)
+    }
+
+    func testLibraryOnlyBatchInvalidDestinationAndCancelAreAtomic() async throws {
+        let root=directory(),workspace=directory()
+        defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:workspace) }
+        try FileManager.default.createDirectory(at:workspace,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root)
+        let original=workspace.appendingPathComponent("original"),red=workspace.appendingPathComponent("red.png")
+        try png(.white).write(to:original);try png(.red).write(to:red)
+        let source=JournalBatchSource(original:original,cutouts:[red])
+        let before=store.notebook
+        do {
+            _=try await store.collectExtractedBatch([source],day:PersonalDay.today,workspace:workspace,collection:UUID())
+            XCTFail("Unknown collection cannot commit")
+        } catch {}
+        let invalid=JournalBatchSource(original:original,cutouts:[red,workspace.appendingPathComponent("missing")])
+        do {
+            _=try await store.collectExtractedBatch([invalid],day:PersonalDay.today,workspace:workspace,collection:nil)
+            XCTFail("Partial media cannot commit")
+        } catch {}
+        let task=Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await store.collectExtractedBatch([source],day:PersonalDay.today,workspace:workspace,collection:nil)
+        }
+        do { _=try await task.value;XCTFail("Cancelled collection cannot commit") }
+        catch is CancellationError {}
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertEqual(PersonalStore(root:root).notebook,before)
+        let collected=try await store.collectExtractedBatch([source],day:PersonalDay.today,workspace:workspace,collection:nil)
+        XCTAssertEqual(collected.processed,1)
+        XCTAssertEqual(collected.collected,1)
+        XCTAssertTrue(collected.layers.isEmpty)
+        XCTAssertTrue(store.notebook.pages.isEmpty)
+        XCTAssertTrue(store.notebook.drafts.isEmpty)
+        XCTAssertEqual(store.notebook.stickers.count,1)
+        XCTAssertEqual(PersonalStore(root:root).notebook,store.notebook)
+    }
+
+    func testSweepSegmentAcrossRowsAndReverseDoesNotToggleTwice() {
+        let frames=["a":CGRect(x:0,y:0,width:40,height:40),"b":CGRect(x:50,y:0,width:40,height:40),
+                    "c":CGRect(x:100,y:0,width:40,height:40),"d":CGRect(x:100,y:50,width:40,height:40),
+                    "e":CGRect(x:100,y:100,width:40,height:40),"off":CGRect(x:100,y:180,width:40,height:40)]
+        let visible=CGRect(x:0,y:0,width:150,height:150)
+        var sweep=StickerSweepSession(initial:["existing"],start:"a")
+        sweep.traverse(from:CGPoint(x:20,y:20),to:CGPoint(x:120,y:20),frames:frames,viewport:visible)
+        sweep.traverse(from:CGPoint(x:120,y:20),to:CGPoint(x:120,y:200),frames:frames,viewport:visible)
+        sweep.traverse(from:CGPoint(x:120,y:120),to:CGPoint(x:120,y:20),frames:frames,viewport:visible)
+        XCTAssertEqual(sweep.selected,["existing","a","b","c","d","e"])
+        var remove=StickerSweepSession(initial:sweep.selected,start:"e")
+        remove.traverse(from:CGPoint(x:120,y:120),to:CGPoint(x:120,y:20),frames:frames,viewport:visible)
+        remove.traverse(from:CGPoint(x:120,y:20),to:CGPoint(x:20,y:20),frames:frames,viewport:visible)
+        XCTAssertEqual(remove.selected,["existing"])
+    }
+
+    func testSweepRefreshNewVisibleFrameAndCancelRestoresInitialSelection() {
+        let sweep=StickerSweepController()
+        sweep.viewport=CGRect(x:0,y:0,width:120,height:100)
+        _=sweep.updateFrames(["one":CGRect(x:0,y:40,width:60,height:60)])
+        XCTAssertEqual(sweep.begin(CGPoint(x:30,y:80),selected:["previous"]),["previous","one"])
+        XCTAssertEqual(sweep.updateFrames(["two":CGRect(x:0,y:45,width:60,height:55)]),["previous","one","two"])
+        XCTAssertEqual(sweep.cancel(),["previous"])
+        XCTAssertTrue(sweep.suppressTap)
+        sweep.freshTouch()
+        XCTAssertFalse(sweep.suppressTap)
+        XCTAssertFalse(sweep.active)
+    }
+
+    func testSweepReverseUsesTouchDownIdentityDuringFrameRefresh() {
+        let sweep=StickerSweepController()
+        sweep.viewport=CGRect(x:0,y:0,width:120,height:100)
+        let a=CGRect(x:0,y:0,width:45,height:45),b=CGRect(x:55,y:0,width:45,height:45)
+        _=sweep.updateFrames(["a":a,"b":b])
+        let start=CGPoint(x:75,y:20)
+        let key=sweep.key(at:start)
+        XCTAssertEqual(key,"b")
+        // The first tile's position changes before threshold crossing.
+        _=sweep.updateFrames(["a":b,"b":a])
+        XCTAssertEqual(sweep.begin(start,selected:["a","b"],startKey:key),["a"])
+        XCTAssertEqual(sweep.move(CGPoint(x:20,y:20)),[])
+        sweep.finish()
+        XCTAssertFalse(sweep.active)
+    }
+
+    func testVirtualDefaultDoesNotMatchNamedCollectionsAndTimeSortIsStable() {
+        let named=UUID(),scope=StickerLibraryScope.defaultID
+        XCTAssertTrue(StickerLibraryScope.matches(nil,scope:scope))
+        XCTAssertFalse(StickerLibraryScope.matches(named,scope:scope))
+        XCTAssertTrue(StickerLibraryScope.matches(named,scope:nil))
+        let older=PersonalSticker(id:"b",sourcePhoto:nil,day:PersonalDay.today,created:Date(timeIntervalSince1970:1))
+        let newer=PersonalSticker(id:"a",sourcePhoto:nil,day:PersonalDay.today,created:Date(timeIntervalSince1970:2))
+        let tied=PersonalSticker(id:"c",sourcePhoto:nil,day:PersonalDay.today,created:newer.created)
+        XCTAssertEqual([tied,older,newer].sorted { StickerLibraryScope.ordered($0,$1,oldestFirst:false) }.map(\.id),["a","c","b"])
+        XCTAssertEqual([tied,older,newer].sorted { StickerLibraryScope.ordered($0,$1,oldestFirst:true) }.map(\.id),["b","a","c"])
+    }
+
     func testExtractedBatchAtomicDedupAndUndoKeepsLibrary() async throws {
         let root = directory(), workspace = directory()
         defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: workspace) }
