@@ -20,12 +20,15 @@ Six undecorated layouts: Collection, Editorial, Scatter, Collage, Flow, Focus. P
 ## Implementation/acceptance ledger
 | ID | Requirement | State |
 |---|---|---|
-| TV301 | Portable geometry, balanced sections, valid input, deterministic, fixed-object avoidance | P — 91 Linux Swift geometry cases pass; conservative bounding rectangles only; alpha overlap and standard object/mood anchors not finished |
-| TV302 | Six pure layouts, actual source thumbnails in existing review, current media IDs, strict legacy transaction | I — source implemented; native and visual regression pending |
-| TV303 | Seven decorated presets and eight variants, full V3 visual fidelity, dynamic real alpha strokes, original assets, curved editable text | N |
-| TV304 | Page background/frame/ratio persistence, both fixed Paper Journey images, consistent read/edit/export | N |
-| TV305 | Generated decoration provenance, atomic whole-page replace, cancel/stale/undo/restart/archive/exchange | N |
-| TV306 | Time metadata adapter and rounded curve, real location/no fabricated values | N |
+| TV301 | Portable geometry, balanced sections, valid input, deterministic, fixed-object avoidance | I — new sampled-alpha packing, approved-count anchors, balanced sections and avoidance; 91/91 portable cases pass |
+| TV302 | Six pure layouts, actual source thumbnails in existing review, current media IDs, strict legacy transaction | I — six pure layouts, live source previews, transaction; native/visual pending |
+| TV303 | Seven decorated presets and eight variants, full V3 visual fidelity, dynamic real alpha strokes, original assets, curved editable text | P — seven presets and eight variants implemented; native rendering and comparison pending |
+| TV304 | Page background/frame/ratio persistence, both fixed Paper Journey images, consistent read/edit/export | I — paper persistence, ocean/forest assets, shared surface; native round-trip pending |
+| TV305 | Generated decoration provenance, atomic whole-page replace, cancel/stale/undo/restart/archive/exchange | I — provenance, atomic apply, versioned archive/exchange; native regression pending |
+| TV306 | Time metadata adapter and rounded curve, real location/no fabricated values | P — EXIF/collection timestamps and explicit instance-event adapter; integration with experience-refactor location/time fields pending |
 | TV307 | native simulator+device compile, all units, relevant UI, full CI, true visual comparison and real device | N |
 
 The initial planner deliberately uses conservative rectangular bounds, preserves existing angles and skips obstacles rather than implementing approved partial alpha overlap prematurely. It is not the approved decorated-template renderer. UI pure layout thumbnail changes are isolated in JournalAutoLayout; no new storage schema or new decorated templates are exposed. The old collection template insertion path is unchanged until its replacement transaction is validated. Native checks and integrated behavior are not verified by portable geometry. No release or merge from this checkpoint.
+
+## Combined implementation checkpoint
+New source: CompositionV3Packing, JournalCompositionAppearance, JournalCompositionV3, JournalCompositionReview. The sampled alpha budget checks cumulative covered cells, not full-resolution pixel overlap. Two background images are original approved demo assets (JPEG conversion); no reference-cutout images or font files are bundled. Native font substitutions must be compared with V3. Existing collection insertion remains available separately. Geometry harness: 91/91 (49 preset, 42 pure layout); 96 overlapping bounding-box pairs. Native SDK build, visual comparison, UI and persistence regression, exact multi-section export and experience-refactor metadata integration remain unverified. No release/merge before acceptance.

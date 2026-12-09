@@ -762,6 +762,9 @@ struct PersonalRoot: View {
             },applyArt:{ proposed,selected,recipe,files in
                 try store.applyCanvasArt(source:request.source,day:request.day,selected:selected,recipe:recipe,rendered:files,layout:proposed)
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
+            },applyComposition:{ proposed,selected,recipe,files in
+                try store.applyComposition(proposed,source:request.source,day:request.day,selected:selected,recipe:recipe,rendered:files)
+                selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
             })
         }
         .sheet(item:$canvasArtRequest) { request in
@@ -2591,7 +2594,7 @@ struct PersonalRoot: View {
                     let extentItems = page.items.map { item in
                         editorSession.cropOriginal?.id == item.id ? (editorSession.cropOriginal ?? item) : item
                     }
-                    let extent = PaperBoardGeometry.extent(extentItems, reserve: editing && paperViewDay == day ? boardReserve : nil)
+                    let extent = page.compositionExtent(items:extentItems,reserve: editing && paperViewDay == day ? boardReserve : nil)
                     let basisWidth = editing ? PaperBoardGeometry.basis : max(1, extent.width)
                     let board = PaperBoardGeometry(extent: extent, unit: width / basisWidth * paperZoom)
                     paperContent(day, page: page, board: board, baseWidth: width)
@@ -2690,7 +2693,7 @@ struct PersonalRoot: View {
                 }.transaction { if !activePaper { $0.animation = nil } }
             }
         }
-        .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
+        .background { if let style=page.compositionPaper {style.color.color} else {PersonalPaper(theme: theme, finish: paperPreview ?? page.finish)} }
         .onChange(of: selection) { previous, next in
             if let proposal = editorSession.inspectorProposal, proposal.id != next {
                 if !commitEditorProposal(day) {
@@ -2746,13 +2749,13 @@ struct PersonalRoot: View {
         templateSelectionID=id;selectingLibrary=true;palette=true
     }
 
-    private func requestAutoLayout(_ day: String) {
+    private func requestAutoLayout(_ day: String,tab:JournalCompositionTab = .layouts) {
         guard capture.held == nil, transformOwner == nil, editorSession.cropOriginal == nil,
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
-        guard page.hasContent else { return }
-        typing = false; selection = nil
-        layoutReview = JournalLayoutRequest(day: day, source: page)
+        guard page.hasContent || (tab == .paper && PageRef.isCustom(day)) else { return }
+        typing = false; selection = nil; editorSession.editorInspector=nil
+        layoutReview = JournalLayoutRequest(day: day, source: page,initialTab:tab)
     }
 
     private func exportJournal(_ day: String, pdf: Bool) {
@@ -2804,7 +2807,7 @@ struct PersonalRoot: View {
         boardFitting = true
         boardScroll.cancelRebase()
         paperPinchAnchor = nil
-        let extent = editing ? PaperBoardGeometry.fitted(store.displayPage(day).items) : PaperBoardGeometry.extent(store.displayPage(day).items)
+        let extent = store.displayPage(day).compositionExtent(fitted:editing)
         paperViewDay = day; boardReserve = editing ? extent : nil
         let fitted = PaperBoardGeometry.fitZoom(extent: extent, viewport: boardViewport,
                                                 baseWidth: max(100, boardViewport.width - 50))
@@ -2815,7 +2818,7 @@ struct PersonalRoot: View {
     private func growBoard(_ day: String, dx: CGFloat, dy: CGFloat, holding: Bool = false) {
         guard editing, capture.route == .paper(day), (holding ? capture.isTracking && capture.held != nil : capture.held == nil), transformOwner == nil,
               inlineText == nil, !typing else { return }
-        let current = PaperBoardGeometry.extent(store.displayPage(day).items, reserve: boardReserve)
+        let current = store.displayPage(day).compositionExtent(reserve:boardReserve)
         let chunk = max(340, min(3400, 340 / max(0.1, paperZoom)))
         let limit: CGFloat = 340_000
         let minX = max(-limit, current.minX + min(0, dx) * chunk)
@@ -2909,6 +2912,7 @@ struct PersonalRoot: View {
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
+                if let style=page.compositionPaper { CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1) }
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
@@ -3597,6 +3601,7 @@ struct PersonalRoot: View {
                         }
                     } else if section == .paper {
                         EditorV3Panel(title: "Paper", surface: surface, close: { editorSession.editorInspector = nil }) {
+                            Button { requestAutoLayout(day,tab:.paper) } label: { Label(MomentL10n.text("Page appearance"),systemImage:"paintpalette").frame(minHeight:44) }.buttonStyle(.plain).accessibilityIdentifier("compose-page-appearance")
                             HStack(spacing: 6) {
                                 ForEach(PaperFinish.allCases, id: \.self) { finish in
                                     Button {
@@ -3702,6 +3707,7 @@ struct PersonalRoot: View {
                                 editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                                 editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
                                 Menu {
+                                    Button(MomentL10n.text("Compose current page")) {requestAutoLayout(day,tab:.templates)}.accessibilityIdentifier("compose-current-page")
                                     ForEach(JournalTemplateComposition.choices.indices,id:\.self) { i in
                                         let choice=JournalTemplateComposition.choices[i]
                                         Button(choice.1) { startVectorTemplate(choice.0,day:day) }
