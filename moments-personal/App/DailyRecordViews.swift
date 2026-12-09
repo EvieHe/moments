@@ -219,6 +219,7 @@ struct DailyCollectionBrowser: View {
     let close: () -> Void
     let add: () -> Void
     let generate: () -> Void
+    let generateInBook: () -> Void
     let remove: () -> Void
     let representative:(UUID)->Void
     let share:([String])->Void
@@ -305,6 +306,10 @@ struct DailyCollectionBrowser: View {
                     Toggle(MomentL10n.text("Time stamp"),isOn:$showTime)
                     Toggle(MomentL10n.text("Place stamp"),isOn:$showPlace)
                     Toggle(MomentL10n.text("Smart layout"),isOn:$smart)
+                    if !store.books.isEmpty {
+                        Button(MomentL10n.text("New page in a notebook"),action:generateInBook)
+                            .disabled(store.dailyRecords(day).isEmpty || (selecting && selected.isEmpty))
+                    }
                     Button(MomentL10n.text(selecting ? "Cancel" : "Select")) {sweep.abandon();selecting.toggle();selected.removeAll()}
                     if selecting {
                         Button(MomentL10n.text("Select all")) { selected = Set(store.dailyRecords(day).map(\.id)) }

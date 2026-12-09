@@ -2437,14 +2437,20 @@ final class PersonalStore: ObservableObject {
 
     /// Generate only on explicit request. Existing diary artwork is never
     /// overwritten. The journal gets independent layer IDs, not daily references.
-    func createDailyJournal(_ day: String, ids: Set<UUID>, appendExisting: Bool = false, freePage:Bool=false) throws {
-        guard !historyActive, !stagingPlacement, pendingPlacement == nil,
-              PersonalDay.date(day) != nil, Self.canEdit(day, in: notebook),
-              appendExisting || !hasVisibleContent(day) else { throw PersonalStorageError.invalid }
-        let records = dailyRecords(day).filter { ids.isEmpty || ids.contains($0.id) }
-        guard !records.isEmpty, ids.isEmpty || Set(records.map(\.id)) == ids else { throw PersonalStorageError.invalid }
-        try write(record: false) { value in
-            var page = Self.openPage(day, in: value)
+    @discardableResult
+    func createDailyJournal(_ day:String,ids:Set<UUID>,appendExisting:Bool=false,freePage:Bool=false,
+                            bookID:UUID?=nil) throws -> String {
+        guard !historyActive,!stagingPlacement,pendingPlacement==nil,
+              PersonalDay.date(day) != nil,Self.canEdit(day,in:notebook),
+              bookID != nil || appendExisting || !hasVisibleContent(day) else {throw PersonalStorageError.invalid}
+        let records=dailyRecords(day).filter{ids.isEmpty || ids.contains($0.id)}
+        guard !records.isEmpty,ids.isEmpty || Set(records.map(\.id))==ids else {throw PersonalStorageError.invalid}
+        let book=bookID.flatMap {id in books.first(where:{$0.id==id})}
+        guard bookID==nil || (book != nil && !appendExisting) else {throw PersonalStorageError.invalid}
+        let newPageID=UUID()
+        let destination=book.map{PageRef.notebook(bookID:$0.id,pageID:newPageID).key} ?? day
+        try write(record:false) {value in
+            var page=book.map{PersonalPage(finish:$0.finish)} ?? Self.openPage(day,in:value)
             let objects = try records.map { record -> PersonalLayer in
                 guard bytes(record.asset) != nil, bytes(record.source) != nil else { throw PersonalStorageError.invalid }
                 let sticker = value.stickers[record.asset] ?? value.retainedDailyStickers?[record.asset]
@@ -2466,8 +2472,18 @@ final class PersonalStore: ObservableObject {
                 }
                 page=generated
             }
-            try Self.save(page, day: day, in: &value)
+            if let book {
+                guard let index=value.books?.firstIndex(where:{$0.id==book.id && !$0.archived}) else {throw PersonalStorageError.invalid}
+                // Allocate the page only after all geometry/media checks succeed,
+                // in the same durable transaction as its content.
+                value.books?[index].pageOrder.append(newPageID)
+                value.books?[index].lastPage=newPageID
+                value.pages[destination]=page
+            }
+            try Self.save(page,day:destination,in:&value)
+            try Self.validateNotebook(value)
         }
+        return destination
     }
 
     func reuseBatch(_ keys: [String], day: String) throws -> [PersonalLayer] {

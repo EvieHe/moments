@@ -58,6 +58,8 @@ struct PersonalRoot: View {
     @State private var dailyOverflowConfirm=false
     @State private var dailyRestoreID:String?
     @State private var dailyOverflowAppend=false
+    @State private var dailyOverflowBook:UUID?
+    @State private var dailyBookPicker=false
     @State private var dailyRemoveConfirm = false
     @AppStorage("moments.daily.smart") private var dailySmart = false
     @AppStorage("moments.daily.banner.time") private var dailyBannerTime = true
@@ -1519,8 +1521,9 @@ struct PersonalRoot: View {
             add: { beginDailyCapture(dailyDay) },
             generate: {
                 if store.hasVisibleContent(dailyDay) { dailyAppendConfirm = true }
-                else { generateDailyJournal(append: false) }
+                else { generateDailyJournal(append:false) }
             },
+            generateInBook:{dailyBookPicker=true},
             remove: { dailyRemoveConfirm = true },
             representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
             share:{ keys in if !keys.isEmpty {batchStickerShare=BatchStickerShareRequest(keys:keys)} },
@@ -1530,8 +1533,34 @@ struct PersonalRoot: View {
             })
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:dailyExpanded)
             .confirmationDialog(MomentL10n.text("This journal already has content"), isPresented: $dailyAppendConfirm) {
-                Button(MomentL10n.text("Append stickers")) { generateDailyJournal(append: true) }
-                Button(MomentL10n.text("Cancel"), role: .cancel) {}
+                Button(MomentL10n.text("Append stickers")) { generateDailyJournal(append:true) }
+                if !store.books.isEmpty {
+                    Button(MomentL10n.text("New page in a notebook")) {dailyBookPicker=true}
+                }
+                Button(MomentL10n.text("Cancel"),role:.cancel){}
+            }
+            .sheet(isPresented:$dailyBookPicker) {
+                NavigationStack {
+                    List(store.books) {book in
+                        Button {
+                            dailyBookPicker=false
+                            generateDailyJournal(append:false,bookID:book.id)
+                        } label:{
+                            HStack {
+                                Text(book.name)
+                                Spacer()
+                                Image(systemName:"chevron.right").font(.caption)
+                            }.foregroundStyle(browseInk)
+                        }.accessibilityIdentifier("daily-destination-"+book.id.uuidString)
+                    }
+                    .navigationTitle(MomentL10n.text("Choose notebook"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement:.cancellationAction) {
+                            Button(MomentL10n.text("Cancel")) {dailyBookPicker=false}
+                        }
+                    }
+                }.presentationDetents([.medium,.large])
             }
             .confirmationDialog(MomentL10n.text("This sticker is no longer in your collection"),
                 isPresented:Binding(get:{dailyRestoreID != nil},set:{if !$0 {dailyRestoreID=nil}})) {
@@ -1542,7 +1571,9 @@ struct PersonalRoot: View {
                 Button(MomentL10n.text("Cancel"),role:.cancel){dailyRestoreID=nil}
             } message:{Text(MomentL10n.text("The daily record and original sticker are still saved."))}
             .confirmationDialog(MomentL10n.text("The stickers need more space"),isPresented:$dailyOverflowConfirm) {
-                Button(MomentL10n.text("Use a free page")) {generateDailyJournal(append:dailyOverflowAppend,freePage:true)}
+                Button(MomentL10n.text("Use a free page")) {
+                    generateDailyJournal(append:dailyOverflowAppend,freePage:true,bookID:dailyOverflowBook)
+                }
                 Button(MomentL10n.text("Cancel"),role:.cancel) {}
             } message:{Text(MomentL10n.text("Keep every sticker without cropping or reducing it too far."))}
             .confirmationDialog(MomentL10n.text("Remove selected daily records?"), isPresented: $dailyRemoveConfirm) {
@@ -1553,14 +1584,17 @@ struct PersonalRoot: View {
             }
     }
 
-    private func generateDailyJournal(append:Bool,freePage:Bool=false) {
+    private func generateDailyJournal(append:Bool,freePage:Bool=false,bookID:UUID?=nil) {
         do {
             store.endHistory()
-            try store.createDailyJournal(dailyDay,ids:dailySelection,appendExisting:append,freePage:freePage)
+            let destination=try store.createDailyJournal(dailyDay,ids:dailySelection,
+                appendExisting:append,freePage:freePage,bookID:bookID)
             dailySelection.removeAll()
-            open(dailyDay,edit:true)
+            dailyOverflowBook=nil
+            if bookID != nil {dailyExpanded=false}
+            open(destination,edit:true)
         } catch DailyJournalGenerationError.overflow {
-            dailyOverflowAppend=append;dailyOverflowConfirm=true
+            dailyOverflowAppend=append;dailyOverflowBook=bookID;dailyOverflowConfirm=true
         } catch {show(error.localizedDescription)}
     }
 
