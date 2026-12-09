@@ -4,6 +4,22 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testDailyPreviewWindowPrioritizesSelectedAndBoundsMemory() {
+        XCTAssertEqual(DailyPreviewWindow.indices(count:0,selected:0),[])
+        XCTAssertEqual(DailyPreviewWindow.indices(count:1,selected:0),[0])
+        XCTAssertEqual(DailyPreviewWindow.indices(count:12,selected:0),[0,1])
+        XCTAssertEqual(DailyPreviewWindow.indices(count:12,selected:5),[5,4,6])
+        XCTAssertEqual(DailyPreviewWindow.indices(count:12,selected:11),[11,10])
+        XCTAssertEqual(DailyPreviewWindow.indices(count:12,selected:12),[])
+        for selected in 0..<100 {
+            let window=DailyPreviewWindow.indices(count:100,selected:selected)
+            XCTAssertEqual(window.first,selected)
+            XCTAssertLessThanOrEqual(window.count,3)
+            XCTAssertEqual(Set(window).count,window.count)
+            XCTAssertTrue(window.allSatisfy{(0..<100).contains($0)})
+        }
+    }
+
     private func directory() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     }
