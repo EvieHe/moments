@@ -6076,6 +6076,7 @@ struct PersonalRoot: View {
     }
 
     private func recordDailyDraft(_ draft: DailyCaptureDraft,prepared:DailyPreparedPhoto?=nil) {
+        guard scenePhase == .active,dailyDraft?.id==draft.id else {return}
         startBatch(day: draft.day, sourceID: nil, count: draft.count, dailyDraftID: draft.id,prepared:prepared,
                    metadata: { draft.metadata(at: $0) }) { index in
             try await draft.data(at: index)

@@ -182,6 +182,7 @@ struct DailyCapturePreview: View {
     let progress:String
     let cancel: () -> Void
     let add: (DailyPreparedPhoto?) -> Void
+    @Environment(\.scenePhase) private var scenePhase
     @State private var prepared:DailyPreparedPhoto?
     @State private var recognitionFinished=false
     @State private var recognitionEmpty=false
@@ -200,7 +201,7 @@ struct DailyCapturePreview: View {
             HStack {
                 Button(MomentL10n.text("Cancel")) {
                     if manual {
-                        manualTask?.cancel();contourSession=UUID();manualPreparing=false;manual=false;contour=[];manualError=false
+                        interruptManual();manual=false;contour=[];manualError=false
                     } else {cancel()}
                 }.frame(minHeight:44).accessibilityIdentifier("daily-capture-cancel")
                 Spacer()
@@ -276,17 +277,17 @@ struct DailyCapturePreview: View {
                 Text(MomentL10n.text(manual ? "Add selected sticker":"Add all stickers"))
                     .font(.callout.weight(.medium)).frame(maxWidth:.infinity,minHeight:48)
                     .foregroundStyle(paper).background(ink,in:RoundedRectangle(cornerRadius:16))
-            }.buttonStyle(.plain).disabled(busy || previewDraftID != draft.id || !attempted.contains(selectedIndex) || (draft.count==1 && !recognitionFinished) || manualPreparing || (manual && JournalManualContour.bounds(contour)==nil))
+            }.buttonStyle(.plain).disabled(scenePhase != .active || busy || previewDraftID != draft.id || !attempted.contains(selectedIndex) || (draft.count==1 && !recognitionFinished) || manualPreparing || (manual && JournalManualContour.bounds(contour)==nil))
                 .accessibilityIdentifier("daily-capture-add")
         }.padding(20).background(paper).foregroundStyle(ink)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
-            .task(id:draft.id.uuidString+":"+String(selectedIndex)) {
-                guard !Task.isCancelled else {return}
+            .task(id:draft.id.uuidString+":"+String(selectedIndex)+":"+String(scenePhase == .active)) {
+                guard !Task.isCancelled,scenePhase == .active else {return}
                 let index=selectedIndex
                 let session=draft.id
                 let window=DailyPreviewWindow.indices(count:draft.count,selected:index)
                 if previewDraftID != session {
-                    manualTask?.cancel();contourSession=UUID();manualPreparing=false;manual=false;contour=[];manualError=false
+                    interruptManual();manual=false;contour=[];manualError=false
                     previews=[:];attempted=[];prepared=nil;recognitionFinished=false;recognitionEmpty=false;previewDraftID=session
                 }
                 let retained=Set(window)
@@ -315,11 +316,19 @@ struct DailyCapturePreview: View {
                     }
                 }
             }
-            .onDisappear {manualTask?.cancel();contourSession=UUID();manualPreparing=false;tracing=false}
+            .onChange(of:scenePhase) {_,phase in
+                if phase != .active {interruptManual()}
+            }
+            .onDisappear {interruptManual()}
+    }
+
+    private func interruptManual() {
+        manualTask?.cancel();manualTask=nil;contourSession=UUID()
+        manualPreparing=false;tracing=false
     }
 
     private func commitContour() {
-        guard manual,!manualPreparing,JournalManualContour.bounds(contour) != nil else {return}
+        guard scenePhase == .active,manual,!manualPreparing,JournalManualContour.bounds(contour) != nil else {return}
         let points=contour,session=UUID()
         contourSession=session;manualPreparing=true;manualError=false
         manualTask=Task { @MainActor in
@@ -327,7 +336,7 @@ struct DailyCapturePreview: View {
             do {
                 let data=try await draft.data(at:0)
                 let result=try await DailyPreparedPhoto.prepareManual(data,points:points)
-                guard !Task.isCancelled,contourSession==session else {return}
+                guard !Task.isCancelled,contourSession==session,scenePhase == .active else {return}
                 prepared=result;manual=false;recognitionEmpty=false;contour=[]
                 add(result)
             } catch {
