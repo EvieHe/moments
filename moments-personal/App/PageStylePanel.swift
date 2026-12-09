@@ -34,7 +34,7 @@ struct PageStyleDraft {
     mutating func reset() {page=source}
     mutating func look(_ preset:Int) {
         guard preset != 0 else {reset();return}
-        let ink= preset==1 ? JournalRGB(r:0.18,g:0.18,b:0.18) : preset==2 ? JournalRGB(r:0.35,g:0.25,b:0.20) : JournalRGB(r:0.24,g:0.32,b:0.27)
+        let ink = preset==1 ? JournalRGB(r:0.18,g:0.18,b:0.18) : preset==2 ? JournalRGB(r:0.35,g:0.25,b:0.20) : JournalRGB(r:0.24,g:0.32,b:0.27)
         background(preset==1 ? JournalRGB(r:1,g:1,b:1) : preset==2 ? JournalRGB(r:0.97,g:0.94,b:0.89) : JournalRGB(r:0.92,g:0.94,b:0.90))
         edit(.stickers) {$0.outlinePattern = .solid;$0.customEdge=JournalRGB(r:1,g:1,b:1);$0.edgeWidth=2;$0.shadow=preset != 1;$0.raisedShadow=false}
         edit(.text) {$0.customInk=ink}

@@ -549,3 +549,14 @@
 "Select" = "Select";
 "Previous week" = "Previous week";
 "Next week" = "Next week";
+"Smart layout" = "Smart layout";
+
+"%lld photos could not be read" = "%lld photos could not be read";
+
+"Rearrange" = "Rearrange";
+
+"Look" = "Look";
+
+"Studio" = "Studio";
+
+"Page style" = "Page style";

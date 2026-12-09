@@ -193,14 +193,17 @@ struct DailyCollectionBrowser: View {
     @Binding var selected: Set<UUID>
     @Binding var showTime: Bool
     @Binding var showPlace: Bool
+    @Binding var smart: Bool
     let ink: Color
     let paper: Color
     let close: () -> Void
     let add: () -> Void
     let generate: () -> Void
     let remove: () -> Void
+    let representative:(UUID)->Void
     let open: (DailyStickerRecord) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var days: [String] = []
     @State private var position: String?
     @State private var selecting = false
@@ -224,6 +227,24 @@ struct DailyCollectionBrowser: View {
         day = next; selected.removeAll(); updateRange()
         withAnimation(reduced ? nil : .easeOut(duration:0.26)) { position = next }
     }
+    private func recordButton(_ record:DailyStickerRecord,height:CGFloat)->some View {
+        Button {
+            if selecting {
+                if selected.contains(record.id) {selected.remove(record.id)} else {selected.insert(record.id)}
+            } else {open(record)}
+        } label:{
+            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:height)
+                .frame(maxWidth:.infinity)
+                .overlay(alignment:.topTrailing) {
+                    if selecting {
+                        Image(systemName:selected.contains(record.id) ? "checkmark.circle.fill":"circle").padding(8)
+                    }
+                }
+        }.buttonStyle(.plain)
+            .accessibilityIdentifier("daily-record-"+record.id.uuidString)
+            .accessibilityAddTraits(selected.contains(record.id) ? .isSelected : [])
+            .onLongPressGesture {selecting=true;selected.insert(record.id)}
+    }
     private func shift(_ delta: Int) {
         guard let date = PersonalDay.date(day),
               let next = PersonalDay.calendar.date(byAdding: .day, value: delta, to: date) else { return }
@@ -241,9 +262,13 @@ struct DailyCollectionBrowser: View {
                 Menu {
                     Toggle(MomentL10n.text("Time stamp"),isOn:$showTime)
                     Toggle(MomentL10n.text("Place stamp"),isOn:$showPlace)
+                    Toggle(MomentL10n.text("Smart layout"),isOn:$smart)
                     Button(MomentL10n.text(selecting ? "Cancel" : "Select")) { selecting.toggle(); selected.removeAll() }
                     if selecting {
                         Button(MomentL10n.text("Select all")) { selected = Set(store.dailyRecords(day).map(\.id)) }
+                        if selected.count==1,let id=selected.first {
+                            Button(MomentL10n.text("Use in calendar")) {representative(id)}
+                        }
                         Button(MomentL10n.text("Remove"),role:.destructive,action:remove).disabled(selected.isEmpty)
                     }
                 } label: { Image(systemName:"ellipsis").frame(width:44,height:44) }
@@ -267,6 +292,10 @@ struct DailyCollectionBrowser: View {
                 Button { shift(7) } label: { Image(systemName:"chevron.right").font(.caption).frame(width:30,height:44) }
                     .accessibilityLabel(MomentL10n.text("Next week")).disabled(day == PersonalDay.today)
             }.buttonStyle(.plain).padding(.horizontal,8)
+            .simultaneousGesture(DragGesture(minimumDistance:28).onEnded {v in
+                guard !selecting,abs(v.translation.width)>abs(v.translation.height)*1.5 else {return}
+                shift(v.translation.width<0 ? 7:-7)
+            })
             ScrollView(.horizontal) {
                 LazyHStack(spacing:0) {
                     ForEach(days,id:\.self) { key in
@@ -278,34 +307,29 @@ struct DailyCollectionBrowser: View {
                                         .foregroundStyle(ink.opacity(0.45)).frame(maxWidth:.infinity,minHeight:220)
                                 }.buttonStyle(.plain).accessibilityIdentifier("daily-collection-empty")
                             } else {
+                                let useSmart=smart && !dynamicType.isAccessibilitySize
                                 LazyVStack(spacing:18) {
-                                    ForEach(records) { record in
-                                        Button {
-                                            if selecting {
-                                                if selected.contains(record.id) { selected.remove(record.id) }
-                                                else { selected.insert(record.id) }
-                                            } else { open(record) }
-                                        } label: {
-                                            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:190)
-                                                .frame(maxWidth:.infinity)
-                                                .overlay(alignment:.topTrailing) {
-                                                    if selecting {
-                                                        Image(systemName:selected.contains(record.id) ? "checkmark.circle.fill":"circle")
-                                                            .padding(12)
-                                                    }
+                                    if useSmart {
+                                        ForEach(Array(DailySafeRows.groups(records).enumerated()),id:\.offset) {_,row in
+                                            HStack(alignment:.top,spacing:12) {
+                                                ForEach(row) {record in
+                                                    recordButton(record,height:row.count==1 ? 176:132)
+                                                        .frame(maxWidth:.infinity)
                                                 }
-                                        }.buttonStyle(.plain)
-                                            .accessibilityIdentifier("daily-record-"+record.id.uuidString)
-                                            .accessibilityAddTraits(selected.contains(record.id) ? .isSelected : [])
-                                            .onLongPressGesture { selecting=true;selected.insert(record.id) }
+                                            }
+                                        }
+                                    } else {
+                                        ForEach(records){record in recordButton(record,height:190)}
                                     }
-                                }.padding(16)
+                                }.padding(16).animation(reduced ? nil:.easeInOut(duration:0.24),value:useSmart)
                             }
                         }.containerRelativeFrame(.horizontal).id(key)
                     }
                 }.scrollTargetLayout()
             }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
-            .scrollDisabled(selecting)
+            // Preserve vertical access to long collections during selection.
+            // Swiping days commits a new scope; it cannot silently retain
+            // IDs selected on the previous day.
             .onAppear { updateRange();position=day }
             .onChange(of:position) { _, value in
                 if let value, value != day { day=value; selected.removeAll(); selecting=false }
@@ -327,5 +351,21 @@ struct DailyCollectionBrowser: View {
                     .accessibilityIdentifier("daily-generate")
             }.buttonStyle(.plain).padding(.horizontal,12)
         }.foregroundStyle(ink).background(paper)
+    }
+}
+
+// Conservative optional composition. SwiftUI measures the caption in the
+// same vertical stack as its cutout; rows are laid out from their measured
+// max height, so no text or neighboring sticker can overlap. A11y uses list.
+enum DailySafeRows {
+    static func groups<T>(_ items:[T])->[[T]] {
+        var output:[[T]]=[],index=0
+        while index<items.count {
+            let remaining=items.count-index
+            let count=(remaining==1 || (index==0 && remaining>=3)) ? 1:2
+            output.append(Array(items[index..<index+count]))
+            index+=count
+        }
+        return output
     }
 }

@@ -50,6 +50,7 @@ struct PersonalRoot: View {
     @State private var dailySelection = Set<UUID>()
     @State private var dailyAppendConfirm = false
     @State private var dailyRemoveConfirm = false
+    @AppStorage("moments.daily.smart") private var dailySmart = false
     @AppStorage("moments.daily.banner.time") private var dailyBannerTime = true
     @AppStorage("moments.daily.banner.place") private var dailyBannerPlace = true
     @AppStorage("moments.daily.collection.time") private var dailyCollectionTime = true
@@ -1451,7 +1452,7 @@ struct PersonalRoot: View {
 
     private var dailyCollectionView: some View {
         DailyCollectionBrowser(store: store, day: $dailyDay, selected: $dailySelection,
-            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, ink: browseInk, paper: ivory,
+            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, ink: browseInk, paper: ivory,
             close: {
                 dailySelection.removeAll()
                 month = PersonalDay.date(dailyDay) ?? .now
@@ -1463,6 +1464,7 @@ struct PersonalRoot: View {
                 else { generateDailyJournal(append: false) }
             },
             remove: { dailyRemoveConfirm = true },
+            representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
             open: { record in
                 if let sticker = store.notebook.stickers[record.asset] { detail = sticker }
             })
@@ -1511,8 +1513,18 @@ struct PersonalRoot: View {
                 .accessibilityIdentifier("notebook-create")
                 }
             }.padding(.horizontal, 6)
-            ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) { ref in
-                notebookBanner(ref,target:target)
+            if target {
+                ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) { ref in
+                    notebookBanner(ref,target:true)
+                }
+            } else {
+                // Keep drop-target regions and hover routing in the existing
+                // banner; the browse surface uses the approved two-column cover.
+                LazyVGrid(columns:[GridItem(.flexible(),spacing:14),GridItem(.flexible(),spacing:14)],spacing:14) {
+                    ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) {ref in
+                        notebookCoverTile(ref)
+                    }
+                }.padding(.horizontal,6)
             }
             if !target {
             Button(action: requestNewNotebook) {
@@ -1525,6 +1537,42 @@ struct PersonalRoot: View {
                 .padding(.bottom,32)
             }
         }
+    }
+
+    private func notebookCoverTile(_ ref:NotebookRef)->some View {
+        let keys=store.pageKeys(ref)
+        let art=notebookArt(ref == .diary ? keys:Array(keys.reversed()))
+        let note=art.isEmpty ? keys.lazy.map{store.displayPage($0).allText}.first{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}:nil
+        return Button {enterBook(ref)} label:{
+            VStack(alignment:.leading,spacing:5) {
+                GeometryReader {g in
+                    ZStack(alignment:.topLeading) {
+                        RoundedRectangle(cornerRadius:11).fill(.white)
+                            .padding(.leading,5).padding(.top,3).offset(x:3,y:4)
+                        RoundedRectangle(cornerRadius:10)
+                            .fill(theme.tint.opacity(0.42))
+                        Rectangle().fill(theme.ink.opacity(0.11)).frame(width:5)
+                            .clipShape(UnevenRoundedRectangle(topLeadingRadius:10,bottomLeadingRadius:10))
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(store.bookName(ref)).font(.system(size:15,weight:.semibold)).lineLimit(2)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                            Spacer(minLength:6)
+                            if !art.isEmpty {
+                                JournalStickerStrip(items:art,store:store,contactShadow:true)
+                                    .frame(maxWidth:.infinity).frame(height:g.size.height*0.47)
+                            } else if let note {
+                                Text(note).font(.caption).lineLimit(3).foregroundStyle(browseInk.opacity(0.7))
+                            }
+                            Spacer(minLength:6)
+                        }.padding(14).padding(.leading,4)
+                    }.padding(.trailing,4).padding(.bottom,6)
+                }.aspectRatio(0.78,contentMode:.fit)
+                Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
+                    .font(.caption2).foregroundStyle(browseInk.opacity(0.55)).padding(.leading,5)
+            }.foregroundStyle(browseInk).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityIdentifier("notebook-"+ref.id)
+            .accessibilityLabel(MomentL10n.format("%@, %lld pages",store.bookName(ref),Int64(keys.count)))
     }
 
     private func notebookBanner(_ ref: NotebookRef,target:Bool=false) -> some View {
@@ -1722,7 +1770,7 @@ struct PersonalRoot: View {
     private func dayCell(_ day: String,target:Bool,reveal:JournalRevealPhase = .immediate,order:Int=0) -> some View {
         let page = store.displayPage(day)
         let hasContent = store.hasVisibleContent(day)
-        let dailyMark = store.dailyRecords(day).first
+        let dailyMark = store.dailyRepresentative(day)
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
         let hovering = target && day == capture.target
         return Button {
@@ -4731,14 +4779,23 @@ struct PersonalRoot: View {
             do {
                 try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
                 var sources: [JournalBatchSource] = []
+                var failedPhotos=0
                 for index in 0..<count {
                     try Task.checkCancellation()
                     batchProgress = MomentL10n.format("Photo %lld of %lld", Int64(index + 1), Int64(count))
-                    let data = try await load(index)
-                    try Task.checkCancellation()
-                    if var source = try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)")) {
-                        source.metadata = metadata?(index)
-                        sources.append(source)
+                    do {
+                        let data = try await load(index)
+                        try Task.checkCancellation()
+                        if var source = try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)")) {
+                            source.metadata = metadata?(index)
+                            sources.append(source)
+                        }
+                    } catch is CancellationError {throw CancellationError()}
+                    catch {
+                        // Existing explicit paper/library imports retain their
+                        // previous all-or-nothing failure behavior.
+                        guard dailyDraftID != nil else {throw error}
+                        failedPhotos += 1
                     }
                     batchCompleted = index + 1
                 }
@@ -4750,7 +4807,10 @@ struct PersonalRoot: View {
                 } else if let sourceID {
                     guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
                 } else { guard capture.route == .paper(day) else { return } }
-                guard !sources.isEmpty else { reportBatchMessage("No separate subjects found."); return }
+                guard !sources.isEmpty else {
+                    reportBatchMessage(failedPhotos>0 ? "Could not add stickers. Try again.":"No separate subjects found.")
+                    return
+                }
                 batchProgress = MomentL10n.text("Adding stickers…")
                 if let dailyDraftID {
                     let result = try await store.collectExtractedBatch(sources, day: day, workspace: workspace,
@@ -4762,9 +4822,10 @@ struct PersonalRoot: View {
                         month = PersonalDay.date(day) ?? .now
                     }
                     batchImportMessage = nil
-                    let skipped = count - sources.count
+                    let skipped = count - sources.count - failedPhotos
                     show(MomentL10n.format("Saved %lld stickers · %lld new", Int64(result.processed), Int64(result.dailyAdded)) +
-                        (skipped > 0 ? " · " + MomentL10n.format("%lld without subjects", Int64(skipped)) : ""))
+                        (skipped > 0 ? " · " + MomentL10n.format("%lld without subjects", Int64(skipped)) : "") +
+                        (failedPhotos>0 ? " · "+MomentL10n.format("%lld photos could not be read",Int64(failedPhotos)):""))
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     return
                 }

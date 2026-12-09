@@ -555,6 +555,7 @@ struct DailyStickerRecord: Identifiable, Codable, Equatable, Sendable {
 
 struct PersonalNotebook: Codable, Equatable {
     var dailyStickers: [DailyStickerRecord]? = nil
+    var dailyRepresentatives:[String:UUID]? = nil
     var requiresCaptureReader: Bool {
         !(dailyStickers ?? []).isEmpty ||
         stickers.values.contains { $0.collectionArt != nil || $0.sharePreferences != nil } ||
@@ -2260,9 +2261,22 @@ final class PersonalStore: ObservableObject {
         (notebook.dailyStickers ?? []).filter { $0.day == day }
     }
 
+    func dailyRepresentative(_ day:String)->DailyStickerRecord? {
+        let records=dailyRecords(day)
+        return records.first{$0.id==notebook.dailyRepresentatives?[day]} ?? records.first
+    }
+
+    func setDailyRepresentative(_ id:UUID,day:String) throws {
+        guard dailyRecords(day).contains(where:{$0.id==id}) else {throw PersonalStorageError.invalid}
+        try write(record:false) {value in
+            var representatives=value.dailyRepresentatives ?? [:];representatives[day]=id;value.dailyRepresentatives=representatives
+        }
+    }
+
     func removeDailyRecords(_ ids: Set<UUID>) throws {
         try write(record: false) { value in
             value.dailyStickers = (value.dailyStickers ?? []).filter { !ids.contains($0.id) }
+            value.dailyRepresentatives=value.dailyRepresentatives?.filter{!ids.contains($0.value)}
         }
     }
 
@@ -2371,7 +2385,8 @@ final class PersonalStore: ObservableObject {
         let pages = Array(value.pages.values) + Array((value.deletedPages ?? [:]).values)
         let books = value.books ?? []
         let records = value.dailyStickers ?? []
-        guard Set(records.map(\.id)).count == records.count,
+        guard (value.dailyRepresentatives ?? [:]).allSatisfy({key,id in records.contains{$0.day==key && $0.id==id}}),
+              Set(records.map(\.id)).count == records.count,
               Set(records.map { $0.day + ":" + $0.asset + ":" + $0.source }).count == records.count,
               records.allSatisfy({ PersonalDay.date($0.day) != nil && $0.recorded.timeIntervalSinceReferenceDate.isFinite && $0.metadata.valid }),
               Set(books.map(\.id)).count == books.count,

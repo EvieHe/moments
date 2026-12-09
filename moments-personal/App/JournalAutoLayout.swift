@@ -174,6 +174,11 @@ struct JournalLayoutReview: View {
                         .accessibilityIdentifier("layout-template-" + choice.rawValue)
                 }
             }.padding(.horizontal, 20).disabled(saving)
+            Button(MomentL10n.text("Rearrange")) {
+                let choices=JournalLayoutTemplate.allCases
+                let index=choices.firstIndex(of:template) ?? 0
+                template=choices[(index+1)%choices.count]
+            }.buttonStyle(.plain).font(.caption).disabled(saving)
             if let proposed {
                 if proposed.items.contains(where:{$0.isSticker && $0.locked != true}) {
                     Button {

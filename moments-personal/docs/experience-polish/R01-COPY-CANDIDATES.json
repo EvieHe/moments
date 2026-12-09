@@ -546,5 +546,11 @@
   "Generate journal": "生成手帐",
   "Select": "选择",
   "Previous week": "上一周",
-  "Next week": "下一周"
+  "Next week": "下一周",
+  "Smart layout": "智能排版",
+  "%lld photos could not be read": "%lld 张照片无法读取",
+  "Rearrange": "重新排版",
+  "Look": "整体风格",
+  "Studio": "工作室",
+  "Page style": "整页风格"
 }
