@@ -146,6 +146,16 @@ final class DailyPreparedPhoto {
         self.directory=directory;self.source=source
     }
     deinit {try? FileManager.default.removeItem(at:directory)}
+    static func prepareManual(_ data:Data,points:[CGPoint]) async throws -> DailyPreparedPhoto {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsDailyPreview-"+UUID().uuidString,isDirectory:true)
+        do {
+            let source=try await JournalSubjectLiftService.extractManual(data,points:points,into:directory)
+            try Task.checkCancellation()
+            return DailyPreparedPhoto(directory:directory,source:source)
+        } catch {
+            try? FileManager.default.removeItem(at:directory);throw error
+        }
+    }
     static func prepare(_ data:Data) async throws -> DailyPreparedPhoto? {
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsDailyPreview-"+UUID().uuidString,isDirectory:true)
         do {
@@ -175,14 +185,23 @@ struct DailyCapturePreview: View {
     @State private var prepared:DailyPreparedPhoto?
     @State private var recognitionFinished=false
     @State private var recognitionEmpty=false
+    @State private var manual=false
+    @State private var contour:[CGPoint]=[]
+    @State private var contourSession=UUID()
+    @State private var manualPreparing=false
+    @State private var manualError=false
+    @State private var manualTask:Task<Void,Never>?
     @State private var previews: [Int: UIImage] = [:]
     @State private var attempted = Set<Int>()
     @State private var previewDraftID:UUID?
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Button(MomentL10n.text("Cancel"), action: cancel)
-                    .frame(minHeight:44).accessibilityIdentifier("daily-capture-cancel")
+                Button(MomentL10n.text("Cancel")) {
+                    if manual {
+                        manualTask?.cancel();contourSession=UUID();manualPreparing=false;manual=false;contour=[];manualError=false
+                    } else {cancel()}
+                }.frame(minHeight:44).accessibilityIdentifier("daily-capture-cancel")
                 Spacer()
                 Text("\(draft.count)").font(.caption.monospacedDigit())
             }
@@ -194,6 +213,30 @@ struct DailyCapturePreview: View {
                             Image(uiImage: image).resizable().scaledToFit()
                                 .frame(width:g.size.width,height:g.size.height)
                                 .preference(key:DailyPhotoFrames.self,value:[i:rect])
+                                .overlay {
+                                    if manual && i==0 {
+                                        let local=DailyFlightGeometry.fit(image.size,in:CGRect(origin:.zero,size:g.size))
+                                        ZStack {
+                                            Path {path in
+                                                for (index,p) in contour.enumerated() {
+                                                    let pt=CGPoint(x:local.minX+p.x*local.width,y:local.minY+p.y*local.height)
+                                                    if index==0 {path.move(to:pt)} else {path.addLine(to:pt)}
+                                                }
+                                                if contour.count>2 {path.closeSubpath()}
+                                            }.stroke(.white,lineWidth:3).shadow(color:.black.opacity(0.8),radius:1)
+                                            Color.clear.contentShape(Rectangle())
+                                                .gesture(DragGesture(minimumDistance:0).onChanged {value in
+                                                    guard !manualPreparing,local.width>0,local.height>0 else {return}
+                                                    if contour.isEmpty || value.translation == .zero {contour=[]}
+                                                    let p=CGPoint(x:min(1,max(0,(value.location.x-local.minX)/local.width)),
+                                                                  y:min(1,max(0,(value.location.y-local.minY)/local.height)))
+                                                    if contour.count<1024,contour.last.map({hypot($0.x-p.x,$0.y-p.y)>0.002}) ?? true {
+                                                        contour.append(p);manualError=false
+                                                    }
+                                                })
+                                        }.accessibilityLabel(MomentL10n.text("Trace around the subject."))
+                                    }
+                                }
                         } else if previewDraftID == draft.id && attempted.contains(i) {
                             VStack(spacing:10) {
                                 Image(systemName:"photo").font(.system(size:24,weight:.light))
@@ -209,6 +252,8 @@ struct DailyCapturePreview: View {
             .allowsHitTesting(!busy)
             HStack {
                 if busy {ProgressView().tint(ink);Text(progress).font(.caption)}
+                else if manualPreparing {ProgressView().tint(ink);Text(MomentL10n.text("Adding stickers…")).font(.caption)}
+                else if manual {Text(MomentL10n.text(manualError ? "Trace a smaller closed contour and try again.":"Trace around the subject.")).font(.caption).multilineTextAlignment(.center)}
                 else if let message {Text(message).font(.caption).multilineTextAlignment(.center)}
                 else if draft.count==1 && !recognitionFinished && previews[0] != nil {
                     ProgressView().tint(ink);Text(MomentL10n.text("Finding subjects…")).font(.caption)
@@ -216,11 +261,21 @@ struct DailyCapturePreview: View {
                     Text(MomentL10n.text("No separate subjects found.")).font(.caption)
                 }
             }.frame(height:36)
-            Button {add(prepared)} label:{
-                Text(MomentL10n.text("Add all stickers"))
+            if manual {
+                Button(MomentL10n.text("Redraw")) {contour=[];manualError=false}
+                    .font(.caption).frame(minHeight:44).disabled(manualPreparing)
+            } else if draft.count==1 && recognitionFinished && prepared==nil && previews[0] != nil {
+                Button(MomentL10n.text("Manual cutout")) {manual=true;contour=[];manualError=false}
+                    .font(.caption).frame(minHeight:44).disabled(busy)
+                    .accessibilityIdentifier("daily-capture-manual")
+            }
+            Button {
+                if manual {commitContour()} else {add(prepared)}
+            } label:{
+                Text(MomentL10n.text(manual ? "Add selected sticker":"Add all stickers"))
                     .font(.callout.weight(.medium)).frame(maxWidth:.infinity,minHeight:48)
                     .foregroundStyle(paper).background(ink,in:RoundedRectangle(cornerRadius:16))
-            }.buttonStyle(.plain).disabled(busy || previewDraftID != draft.id || !attempted.contains(selectedIndex) || (draft.count==1 && !recognitionFinished))
+            }.buttonStyle(.plain).disabled(busy || previewDraftID != draft.id || !attempted.contains(selectedIndex) || (draft.count==1 && !recognitionFinished) || manualPreparing || (manual && JournalManualContour.bounds(contour)==nil))
                 .accessibilityIdentifier("daily-capture-add")
         }.padding(20).background(paper).foregroundStyle(ink)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -230,6 +285,7 @@ struct DailyCapturePreview: View {
                 let session=draft.id
                 let window=DailyPreviewWindow.indices(count:draft.count,selected:index)
                 if previewDraftID != session {
+                    manualTask?.cancel();contourSession=UUID();manualPreparing=false;manual=false;contour=[];manualError=false
                     previews=[:];attempted=[];prepared=nil;recognitionFinished=false;recognitionEmpty=false;previewDraftID=session
                 }
                 let retained=Set(window)
@@ -237,7 +293,7 @@ struct DailyCapturePreview: View {
                 attempted.formIntersection(retained)
                 // Load the current photo first and retain at most its two
                 // neighbours. The actual import reads original bytes separately.
-                for i in window where !attempted.contains(i) {
+                for i in window where !attempted.contains(i) || (draft.count==1 && !recognitionFinished) {
                     guard !Task.isCancelled,previewDraftID==session,selectedIndex==index else {return}
                     let data=try? await draft.data(at:i)
                     guard !Task.isCancelled,previewDraftID==session,selectedIndex==index else {return}
@@ -258,6 +314,26 @@ struct DailyCapturePreview: View {
                     }
                 }
             }
+            .onDisappear {manualTask?.cancel();contourSession=UUID()}
+    }
+
+    private func commitContour() {
+        guard manual,!manualPreparing,JournalManualContour.bounds(contour) != nil else {return}
+        let points=contour,session=UUID()
+        contourSession=session;manualPreparing=true;manualError=false
+        manualTask=Task { @MainActor in
+            defer {if contourSession==session {manualPreparing=false;manualTask=nil}}
+            do {
+                let data=try await draft.data(at:0)
+                let result=try await DailyPreparedPhoto.prepareManual(data,points:points)
+                guard !Task.isCancelled,contourSession==session else {return}
+                prepared=result;manual=false;recognitionEmpty=false;contour=[]
+                add(result)
+            } catch {
+                guard !Task.isCancelled,contourSession==session else {return}
+                manualError=true
+            }
+        }
     }
 }
 

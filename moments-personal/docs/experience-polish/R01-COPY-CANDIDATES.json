@@ -573,5 +573,10 @@
   "Choose notebook": "选择手帐本",
   "Could not open photo.": "无法打开照片。",
   "Return to the daily collection to retry.": "返回每日集合后重试。",
-  "Mixed": "混合"
+  "Mixed": "混合",
+  "Manual cutout": "手动取贴",
+  "Trace around the subject.": "沿着主体描画轮廓。",
+  "Trace a smaller closed contour and try again.": "请描画更小的闭合轮廓后重试。",
+  "Redraw": "重新描画",
+  "Add selected sticker": "添加选中贴纸"
 }

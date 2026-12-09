@@ -582,3 +582,8 @@
 "Could not open photo." = "Could not open photo.";
 "Return to the daily collection to retry." = "Return to the daily collection to retry.";
 "Mixed" = "Mixed";
+"Manual cutout" = "Manual cutout";
+"Trace around the subject." = "Trace around the subject.";
+"Trace a smaller closed contour and try again." = "Trace a smaller closed contour and try again.";
+"Redraw" = "Redraw";
+"Add selected sticker" = "Add selected sticker";
