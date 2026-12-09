@@ -160,3 +160,17 @@ jobs:
             echo "Apple processing, export compliance, tester group, and device acceptance are separate."
             echo "External eligibility requires Beta App Review before external distribution; no automatic review or public link."
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Email owner after successful App Store Connect upload
+        if: success()
+        continue-on-error: true
+        env:
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_USERNAME: hypapril@gmail.com
+          MOMENTS_NOTIFY_EMAIL: hypapril@gmail.com
+          APP_VERSION: 1.0.0
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DISTRIBUTION: internal
+        run: python3 scripts/send-testflight-notification.py
