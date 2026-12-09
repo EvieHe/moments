@@ -2232,6 +2232,20 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testDensePhotoJournalOpensEditorWithBoundedPreviewResolution() throws {
+        let fixture = try densePhotoJournalBackup()
+        let app = app(run: UUID().uuidString, backup: fixture)
+        openLibrary(app, section: "Journals")
+        let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 8))
+        cover.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 15),
+                      "A journal with many distinct photos must enter edit mode without terminating: " + app.debugDescription)
+        XCTAssertTrue(app.buttons["Add photo"].exists)
+        captureScreenshot(app, name: "Dense-journal-editor-open")
+    }
+
+    @MainActor
     func testV3PhotoShapeInspectorAndOnPaperCrop() throws {
         let app = app(run: UUID().uuidString, backup: try photoBackup())
         openLibrary(app, section:"Journals")
@@ -2523,6 +2537,57 @@ final class PersonalNavigationTests: XCTestCase {
         ]
         let backup = try JSONSerialization.data(withJSONObject: ["version": 2, "notebook": notebook, "media": media])
         return (day, backup)
+    }
+
+    @MainActor
+    private func densePhotoJournalBackup() throws -> Data {
+        let date = DateFormatter()
+        date.locale = Locale(identifier: "en_US_POSIX")
+        date.calendar = Calendar(identifier: .gregorian)
+        date.dateFormat = "yyyy-MM-dd"
+        let day = date.string(from: .now)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        var objects: [[String: Any]] = []
+        var media: [String: String] = [:]
+        for index in 0..<12 {
+            let bytes = try autoreleasepool { () -> Data in
+                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 1200), format: format)
+                let image = renderer.image { context in
+                    let hue = CGFloat(index) / 12
+                    UIColor(hue: hue, saturation: 0.42, brightness: 0.88, alpha: 1).setFill()
+                    context.cgContext.fill(CGRect(x: 0, y: 0, width: 1600, height: 1200))
+                    UIColor.white.withAlphaComponent(0.7).setFill()
+                    context.cgContext.fillEllipse(in: CGRect(x: 180 + CGFloat(index) * 35, y: 160, width: 520, height: 520))
+                    UIColor.black.withAlphaComponent(0.18).setStroke()
+                    context.cgContext.setLineWidth(18)
+                    context.cgContext.move(to: CGPoint(x: 80, y: 900))
+                    context.cgContext.addLine(to: CGPoint(x: 1500, y: 300 + CGFloat(index) * 20))
+                    context.cgContext.strokePath()
+                }
+                return try XCTUnwrap(image.jpegData(compressionQuality: 0.72))
+            }
+            let key = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            media[key] = bytes.base64EncodedString()
+            objects.append([
+                "id": UUID().uuidString, "sticker": key,
+                "at": ["x": 0.12 + Double(index % 4) * 0.25, "y": 0.22 + Double(index / 4) * 0.72],
+                "kind": "photo", "photoAspect": 1600.0 / 1200.0, "angle": Double(index % 5 - 2)
+            ])
+        }
+        let note: [String: Any] = [
+            "id": UUID().uuidString, "sticker": "", "at": ["x": 0.5, "y": 0.08],
+            "kind": "text", "content": "A full day in pictures", "primaryNote": true
+        ]
+        objects.insert(note, at: 0)
+        let notebook: [String: Any] = [
+            "pages": [day: ["items": objects, "finish": "Fine paper"]],
+            "drafts": [:], "theme": "Coffee", "stickers": [:]
+        ]
+        return try JSONSerialization.data(withJSONObject: [
+            "version": 2, "notebook": notebook, "media": media
+        ])
     }
 
     @MainActor

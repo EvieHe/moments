@@ -3254,7 +3254,7 @@ struct PersonalRoot: View {
                             } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
                                 paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index).zIndex(Double(index))
                             } else {
-                                JournalPaperMedia(store:store,key:layer.sticker) {image in
+                                JournalPaperMedia(store:store,key:layer.sticker,tier:editing && selection != layer.id ? .medium:.detail) {image in
                                     paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index)
                                 }.zIndex(Double(index))
                             }

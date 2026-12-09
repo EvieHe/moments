@@ -127,17 +127,23 @@ struct JournalThumbnail<Content: View>: View {
 struct JournalPaperMedia<Content: View>: View {
     let store: PersonalStore
     let key: String
+    var tier: JournalPreviewTier = .detail
     @ViewBuilder let content: (UIImage?) -> Content
     @State private var loaded: UIImage?
     @State private var loadedKey: String?
 
+    private var requestID: String { key + ":" + String(tier.rawValue) }
+    private var cachedImage: UIImage? {
+        tier == .detail ? store.cachedPaperImage(key) : store.cachedThumbnail(key, tier: tier)
+    }
+
     var body: some View {
-        content(store.cachedPaperImage(key) ?? (loadedKey == key ? loaded : nil) ?? store.cachedThumbnail(key, tier: .medium))
-            .task(id: key) {
+        content(cachedImage ?? (loadedKey == requestID ? loaded : nil))
+            .task(id: requestID) {
                 let requested = key
-                let image = await store.paperImage(requested)
+                let image = await store.paperImage(requested, tier: tier)
                 guard !Task.isCancelled else { return }
-                loadedKey = requested
+                loadedKey = requestID
                 loaded = image
             }
     }

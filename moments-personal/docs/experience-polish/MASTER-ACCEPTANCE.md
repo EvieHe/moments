@@ -822,3 +822,6 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 
 ### Final V1 candidate preflight — full regression requested
 - Consolidated requirements and delivery plan committed in FINAL-V1-EXPERIENCE-REVIEW.md. Before full gate: native build/device SDK/Linux passed on d4f8932; UI shards 1/2/3 passed 17/17, 17/17, 18/18; UI shard 0 produced 206 assertions with zero failures including picker selection test but job ended cancelled. This is not a complete full-run green. Full CI required on current candidate.
+
+### Editor-entry crash hardening — dense media memory budget
+- Main `feat/moments-personal` received a bounded-resolution editor path: while editing, non-selected media uses the existing 512px thumbnail tier; only the selected object upgrades to the 1600px detail tier. Reader mode and selected-object detail remain unchanged; exports continue to read immutable original media. `JournalPaperMedia` task identity includes media key and tier so selection changes cancel/restart the correct decode. Added a 12-distinct-1600×1200-photo editor-entry UI fixture/test. This is a defensive fix for a concrete memory-amplification risk (per-view strong references bypass NSCache's totalCostLimit), not a confirmed attribution of the user's device crash until crash log/device reproduction. Native CI and physical device validation required.
