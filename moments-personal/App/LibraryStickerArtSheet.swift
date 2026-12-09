@@ -95,8 +95,11 @@ struct LibraryStickerArtSheet:View {
             guard !Task.isCancelled,!originalSelected,recipe==current,attempt==revision else {return}
             images=next;readyRecipe=current;busy=false
         } catch {
-            guard !Task.isCancelled,!originalSelected,recipe==current,attempt==revision else {return}
-            busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
+            guard !originalSelected,recipe==current,attempt==revision else {return}
+            busy=false
+            failure=MomentL10n.text(Task.isCancelled
+                ? "Rendering was interrupted. Try again."
+                : "Unable to render this sticker. Try again.")
         }
     }
     private func save() {

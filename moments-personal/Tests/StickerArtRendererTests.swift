@@ -230,6 +230,23 @@ final class StickerArtRendererTests: XCTestCase {
         XCTAssertThrowsError(try StickerArtRenderer.renderSync(Data(),recipe:.init(),maxEdge:480))
     }
 
+    @MainActor
+    func testV6RealPhotoPreviewRenderStaysWithinInteractiveBudget() async throws {
+        let bundle=Bundle(for:StickerArtRendererTests.self)
+        let url=try XCTUnwrap(bundle.url(forResource:"coffee",withExtension:"png"))
+        let input=try Data(contentsOf:url)
+        for style in [StickerArtStyle.minimalLine,.handDrawInk,.coloredPencil,.watercolor,.waxCrayon] {
+            let start=ProcessInfo.processInfo.systemUptime
+            let output=try await StickerArtRenderer.render(input,
+                recipe:StickerArtRecipe(style:style,tone:.natural),
+                maxEdge:StickerArtRenderer.previewEdge)
+            let elapsed=ProcessInfo.processInfo.systemUptime-start
+            XCTAssertTrue(StickerArtRenderer.isCompleteArtPNG(output),"V6 preview must return a complete PNG for \\(style.rawValue)")
+            XCTAssertLessThan(elapsed,15,"\\(style.rawValue) preview exceeded the 15s interactive safety budget: \\(elapsed)s")
+            print("MOMENTS_ART_PREVIEW|\\(style.rawValue)|\\(String(format:"%.3f",elapsed))s")
+        }
+    }
+
     func testV6NewMediaPreserveBoundsAndColorIdentity() throws {
         let input=try fixture(),original=try decoded(input)
         var results=Set<Data>()

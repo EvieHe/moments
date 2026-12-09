@@ -104,8 +104,14 @@ struct StickerArtSheet: View {
             guard let image=UIImage(data:bytes) else {throw StickerArtError.encoding}
             preview=image;previewRecipe=current;busy=false
         } catch {
-            guard !Task.isCancelled,recipe==current,attempt==revision,!originalSelected else {return}
-            busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
+            // If the current task is canceled while the sheet remains visible,
+            // do not leave the preview in a permanent busy state. A recipe
+            // change owns a newer task and is intentionally ignored here.
+            guard recipe==current,attempt==revision,!originalSelected else {return}
+            busy=false
+            failure=MomentL10n.text(Task.isCancelled
+                ? "Rendering was interrupted. Try again."
+                : "Unable to render this sticker. Try again.")
         }
     }
     private func saveCurrent() {

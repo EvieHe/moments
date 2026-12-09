@@ -6088,8 +6088,18 @@ struct PersonalRoot: View {
         guard let choice else { globalCaptureDay=nil;return }
         switch choice {
         case .gallery:
-            guard capture.route == .home, globalCaptureDay == pickerDay else { globalCaptureDay=nil;return }
-            gallery=true
+            guard capture.route == .home, globalCaptureDay == pickerDay,
+                  let day=pickerDay else { globalCaptureDay=nil;return }
+            // Wait for UIImagePickerController's full-screen dismissal before
+            // presenting the remote PhotosPicker. Presenting both in the same
+            // update can consume the gallery binding and leave the action inert.
+            Task { @MainActor in
+                await Task.yield()
+                guard capture.route == .home,globalCaptureDay == day,pickerDay == day,!camera else {
+                    globalCaptureDay=nil;return
+                }
+                gallery=true
+            }
         case .photo(let data,let metadata):
             guard let day=pickerDay else { globalCaptureDay=nil;return }
             if capture.route == .home,globalCaptureDay == day {
