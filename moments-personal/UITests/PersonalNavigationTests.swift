@@ -2253,11 +2253,11 @@ final class PersonalNavigationTests: XCTestCase {
                     UIColor(hue: hue, saturation: 0.42, brightness: 0.88, alpha: 1).setFill()
                     context.cgContext.fill(CGRect(x: 0, y: 0, width: 1600, height: 1200))
                     UIColor.white.withAlphaComponent(0.7).setFill()
-                    context.cgContext.fillEllipse(in: CGRect(x: 180 + index * 35, y: 160, width: 520, height: 520))
+                    context.cgContext.fillEllipse(in: CGRect(x: 180 + CGFloat(index) * 35, y: 160, width: 520, height: 520))
                     UIColor.black.withAlphaComponent(0.18).setStroke()
                     context.cgContext.setLineWidth(18)
                     context.cgContext.move(to: CGPoint(x: 80, y: 900))
-                    context.cgContext.addLine(to: CGPoint(x: 1500, y: 300 + index * 20))
+                    context.cgContext.addLine(to: CGPoint(x: 1500, y: 300 + CGFloat(index) * 20))
                     context.cgContext.strokePath()
                 }
                 return try XCTUnwrap(image.jpegData(compressionQuality: 0.72))
