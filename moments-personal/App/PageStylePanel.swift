@@ -156,12 +156,16 @@ struct PageStylePanel: View {
                     .onChange(of:category) {_,_ in proxy.scrollTo("style-controls-start",anchor:.top)}
             }.frame(maxHeight:.infinity)
             HStack {
-                Text(draft.selected.isEmpty ? MomentL10n.text("All") : MomentL10n.format("%lld selected",Int64(draft.selected.count)))
-                    .font(.caption2).lineLimit(1)
+                VStack(alignment:.leading,spacing:1) {
+                    Text(MomentL10n.text("Style")).font(.caption.weight(.medium))
+                        .accessibilityIdentifier("editor-inspector-Style")
+                    Text(draft.selected.isEmpty ? MomentL10n.text("All") : MomentL10n.format("%lld selected",Int64(draft.selected.count)))
+                        .font(.caption2).lineLimit(1)
+                }
                 Spacer()
                 Button(action:cancel) {
                     Text(MomentL10n.text("Cancel")).font(.caption).frame(minWidth:44,minHeight:44)
-                }
+                }.accessibilityIdentifier("page-style-cancel")
                 Button(action:apply) {
                     Group {
                         if saving {Text(progress ?? "…").monospacedDigit().font(.caption)}

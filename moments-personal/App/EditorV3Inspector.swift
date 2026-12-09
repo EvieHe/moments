@@ -106,8 +106,9 @@ struct EditorV3Panel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if compactContent {
+                // Do not attach an identifier to the container: SwiftUI
+                // propagates it to descendant controls, shadowing Apply/Cancel.
                 content().frame(height:165)
-                    .accessibilityIdentifier("editor-inspector-"+title)
             } else {
             HStack {
                 Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))
