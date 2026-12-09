@@ -134,7 +134,10 @@ struct JournalPaperMedia<Content: View>: View {
 
     private var requestID: String { key + ":" + String(tier.rawValue) }
     private var cachedImage: UIImage? {
-        tier == .detail ? (store.cachedPaperImage(key) ?? store.cachedThumbnail(key, tier: .medium)) : store.cachedThumbnail(key, tier: tier)
+        if tier == .detail {
+            return store.cachedPaperImage(key) ?? store.cachedThumbnail(key, tier: .medium)
+        }
+        return store.cachedThumbnail(key, tier: tier) ?? store.cachedPaperImage(key)
     }
 
     var body: some View {
@@ -145,6 +148,12 @@ struct JournalPaperMedia<Content: View>: View {
                 guard !Task.isCancelled else { return }
                 loadedKey = requestID
                 loaded = image
+            }
+            .onChange(of: requestID) { _, _ in
+                // Release the previous resolution held by this view as soon
+                // as the requested tier changes; NSCache remains the bounded fallback.
+                loaded = nil
+                loadedKey = nil
             }
     }
 }
