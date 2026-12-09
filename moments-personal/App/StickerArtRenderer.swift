@@ -8,6 +8,35 @@ struct StickerArtOrigin: Codable, Equatable, Sendable {
     let original: String
     let recipe: StickerArtRecipe
     let version: Int
+    var input: String? = nil
+    var renderInput: String {input ?? original}
+}
+
+extension PersonalSticker {
+    func artInput(for recipe:StickerArtRecipe)->String {
+        guard recipe.style == .colorOnly else {return artOrigin?.original ?? id}
+        if let artOrigin,artOrigin.recipe.style == .colorOnly {return artOrigin.renderInput}
+        return id
+    }
+}
+
+extension PersonalLayer {
+    func artInput(for recipe:StickerArtRecipe?)->String {
+        if recipe?.style == .colorOnly {return artColorBase ?? sticker}
+        return artOriginal ?? sticker
+    }
+    mutating func inheritArt(_ origin:StickerArtOrigin?) {
+        artOriginal=origin?.original
+        if let origin,origin.recipe.style == .colorOnly,origin.renderInput != sticker {
+            artColorBase=origin.renderInput
+        } else {artColorBase=nil}
+    }
+    mutating func applyArtAppearance(_ output:String,recipe:StickerArtRecipe?) {
+        let root=artOriginal ?? sticker,input=artInput(for:recipe)
+        sticker=output
+        artOriginal=output==root ? nil:root
+        artColorBase=recipe?.style == .colorOnly && output != input && output != root ? input:nil
+    }
 }
 
 // Disposable, versioned local render cache. It never owns notebook media.
@@ -91,6 +120,7 @@ actor StickerArtDiskCache {
 /// No model, network, bundled photographic texture or destructive edit.
 enum StickerArtRenderer {
     static let version = 2
+    static func version(for recipe:StickerArtRecipe)->Int {recipe.isLegacy ? version:6}
     static let previewEdge = 480
     static let saveEdge = 1600
 
@@ -116,7 +146,7 @@ enum StickerArtRenderer {
         let job=Task.detached(priority:.userInitiated) { () throws -> Data in
             try Task.checkCancellation()
             let digest=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
-            let key="\(version)|\(maxEdge)|\(recipe.style.rawValue)|\(recipe.tone.rawValue)|\(digest)" as NSString
+            let key="\(version(for:recipe))|\(maxEdge)|\(recipe.cacheKey)|\(digest)" as NSString
             if let cached=cache.object(forKey:key) {
                 let data=cached as Data
                 if maxEdge==saveEdge,let directory=cacheDirectory {
@@ -159,6 +189,7 @@ enum StickerArtRenderer {
                 return data
             }
             let input=try verified(url,digest)
+            if recipe.isIdentityColor,maxEdge==saveEdge,isCompleteArtPNG(input) {return input}
             if maxEdge==saveEdge,let variant,let variantDigest,
                let result=try? verified(variant,variantDigest),isCompleteArtPNG(result) {
                 try Task.checkCancellation()
