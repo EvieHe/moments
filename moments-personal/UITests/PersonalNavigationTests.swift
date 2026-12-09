@@ -1389,9 +1389,17 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(count.waitForExistence(timeout:5))
         XCTAssertEqual(count.label,"1 stickers")
         let formats=app.segmentedControls["batch-share-format"]
+        // CF-07: default preserves the current appearance. Explicit PNG
+        // removes the outline; Outlined forces an outline if none was saved.
+        let current=formats.buttons["Current appearance"]
+        XCTAssertTrue(current.waitForExistence(timeout:5))
+        XCTAssertTrue(current.isSelected)
+        formats.buttons["PNG"].tap()
         XCTAssertTrue(formats.buttons["PNG"].isSelected)
         formats.buttons["Outlined"].tap()
         XCTAssertTrue(formats.buttons["Outlined"].isSelected)
+        current.tap()
+        XCTAssertTrue(current.isSelected)
         XCTAssertTrue(app.buttons["batch-share-images"].exists)
         XCTAssertTrue(app.buttons["batch-save-images"].exists)
         XCTAssertFalse(app.switches["work-include-sources"].exists)
