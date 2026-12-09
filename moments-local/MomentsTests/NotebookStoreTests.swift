@@ -8,152 +8,298 @@ final class NotebookStoreTests: XCTestCase {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
-    func testLocalRecordAndCheckInSurviveRestart() throws {
+    private func jpeg() throws -> Data {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 12, height: 12))
+        return try XCTUnwrap(renderer.image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 12, height: 12))
+        }.jpegData(compressionQuality: 0.8))
+    }
+
+    private func writeV1(_ snapshot: NotebookSnapshot, to root: URL, owner: String) throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try owner.write(to: root.appendingPathComponent("device-id.txt"), atomically: true, encoding: .utf8)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(snapshot).write(to: root.appendingPathComponent("notebook.json"), options: .atomic)
+    }
+
+    func testLocalRecordAndCheckInUseSQLiteAfterRestart() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let first = NotebookStore(rootURL: root)
         try first.save(text: "记住今天", date: .now, mood: .loved)
+        XCTAssertEqual(first.pointBalance, 3)
         try first.toggleCheckIn(for: .now)
+        XCTAssertEqual(first.pointBalance, 8)
+        let db = root.appendingPathComponent("moments.sqlite")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: db.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("notebook.json").path))
 
         let reopened = NotebookStore(rootURL: root)
         XCTAssertEqual(reopened.entries.count, 1)
         XCTAssertEqual(reopened.entries.first?.text, "记住今天")
         XCTAssertTrue(reopened.isChecked(.now))
+        XCTAssertEqual(reopened.pointBalance, 8)
+        try reopened.save(text: "第二段记录", date: .now, mood: nil)
+        XCTAssertEqual(reopened.pointBalance, 8, "A second same-day record cannot earn points again")
     }
 
-    func testPhotoBackupAndRestore() throws {
+    func testMigrationPreservesLegacyEntriesPhotosAndCheckIns() throws {
         let root = directory()
-        let other = directory()
-        defer {
-            try? FileManager.default.removeItem(at: root)
-            try? FileManager.default.removeItem(at: other)
-        }
+        let owner = UUID().uuidString
+        let peer = UUID().uuidString
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let image = try jpeg()
+        let name = UUID().uuidString + ".jpg"
+        let images = root.appendingPathComponent("Photos", isDirectory: true)
+        try FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
+        try image.write(to: images.appendingPathComponent(name))
+        let legacy = MemoryEntry(id: UUID(), text: "旧时光", date: .now,
+                                 mood: .calm, photos: [name], createdAt: .now, updatedAt: .now)
+        var snapshot = NotebookSnapshot()
+        snapshot.entries = [legacy]
+        snapshot.checkedDays = ["2026-11-27", "2026-11-28"]
+        snapshot.linkedPeerID = peer
+        try writeV1(snapshot, to: root, owner: owner)
+        let source = try Data(contentsOf: root.appendingPathComponent("notebook.json"))
+
         let store = NotebookStore(rootURL: root)
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8))
-        let jpg = try XCTUnwrap(renderer.image { context in
-            UIColor.red.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
-        }.jpegData(compressionQuality: 0.8))
-        try store.save(text: "", date: .now, mood: nil, newPhotos: [jpg])
-        let backup = try store.makeBackup()
-        let restored = NotebookStore(rootURL: other)
-        try restored.restoreBackup(from: backup)
-        XCTAssertEqual(restored.entries.count, 1)
-        let photo = try XCTUnwrap(restored.entries.first?.photos.first)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: restored.photoURL(photo).path))
+        XCTAssertNil(store.message)
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(store.entries.first?.id, legacy.id)
+        XCTAssertEqual(store.entries.first?.photos, [name])
+        XCTAssertEqual(store.entries.first?.authorDeviceID, owner)
+        XCTAssertEqual(store.checkedDays, Set(["2026-11-27", "2026-11-28"]))
+        XCTAssertNil(store.linkedPeerID, "Legacy device name is not an authenticated partner")
+        XCTAssertEqual(store.pointBalance, 0, "No retroactive award for old memories or check-ins")
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("notebook.json")), source)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("notebook-legacy-v1.json")), source)
+        XCTAssertEqual(try Data(contentsOf: store.photoURL(name)), image)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("moments.sqlite").path))
+
+        try store.save(text: "新的时光", date: .now, mood: .happy)
+        let reopened = NotebookStore(rootURL: root)
+        XCTAssertEqual(reopened.entries.count, 2)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("notebook.json")), source)
     }
 
-    func testEditingAndDeletingRecord() throws {
+    func testLegacyRemoteMemoryRemainsReadOnly() throws {
+        let root = directory()
+        let owner = UUID().uuidString
+        let peer = UUID().uuidString
+        defer { try? FileManager.default.removeItem(at: root) }
+        let shared = MemoryEntry(id: UUID(), text: "对方此前已经分享的旧回忆",
+                                 date: .now, mood: nil, photos: [],
+                                 createdAt: .now, updatedAt: .now,
+                                 authorDeviceID: peer, revision: 7)
+        var v1 = NotebookSnapshot()
+        v1.entries = [shared]
+        v1.checkIns = [DeviceCheckIn(deviceID: peer, day: "2026-11-26", revision: 8, checked: true)]
+        try writeV1(v1, to: root, owner: owner)
+        let imported = NotebookStore(rootURL: root)
+        let entry = try XCTUnwrap(imported.entries.first)
+        XCTAssertEqual(entry.authorDeviceID, peer)
+        XCTAssertFalse(imported.canEdit(entry))
+        XCTAssertThrowsError(try imported.save(text: "夺取对方记录", date: .now, mood: nil, editing: entry))
+        XCTAssertFalse(imported.isChecked(.now))
+    }
+
+    func testMalformedLegacyFailsClosedWithoutWritingEmptyReplacement() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let legacyURL = root.appendingPathComponent("notebook.json")
+        let original = Data("{damaged, not json}".utf8)
+        try original.write(to: legacyURL)
+        let store = NotebookStore(rootURL: root)
+        XCTAssertNotNil(store.message)
+        XCTAssertThrowsError(try store.save(text: "不能覆盖旧资料", date: .now, mood: nil))
+        XCTAssertEqual(try Data(contentsOf: legacyURL), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("moments.sqlite").path))
+    }
+
+    func testMigrationInterruptedStagingIsReplacedFromUntouchedLegacy() throws {
+        let root = directory()
+        let owner = UUID().uuidString
+        defer { try? FileManager.default.removeItem(at: root) }
+        var v1 = NotebookSnapshot()
+        v1.entries = [MemoryEntry(id: UUID(), text: "可恢复", date: .now, mood: nil,
+                                  photos: [], createdAt: .now, updatedAt: .now)]
+        try writeV1(v1, to: root, owner: owner)
+        try Data("bad staging content".utf8).write(to: root.appendingPathComponent("moments.sqlite.staging"))
+        let store = NotebookStore(rootURL: root)
+        XCTAssertNil(store.message)
+        XCTAssertEqual(store.entries.first?.text, "可恢复")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("moments.sqlite.staging").path))
+    }
+
+    func testCalendarHoldIsIdempotentAndNeverUndoesCheckIn() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NotebookStore(rootURL: root)
+        let today = Date()
+        XCTAssertTrue(try store.checkInIfNeeded(for: today))
+        XCTAssertTrue(store.isChecked(today))
+        XCTAssertEqual(store.pointBalance, 5)
+        XCTAssertFalse(try store.checkInIfNeeded(for: today))
+        XCTAssertTrue(store.isChecked(today))
+        XCTAssertEqual(store.pointBalance, 5)
+        let reopened = NotebookStore(rootURL: root)
+        XCTAssertFalse(try reopened.checkInIfNeeded(for: today))
+        XCTAssertTrue(reopened.isChecked(today))
+        XCTAssertEqual(reopened.pointBalance, 5)
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        XCTAssertThrowsError(try reopened.checkInIfNeeded(for: yesterday))
+    }
+
+    func testCheckInOnlyTodayAwardsOnceAndUndoCompensates() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NotebookStore(rootURL: root)
+        try store.toggleCheckIn(for: .now)
+        XCTAssertEqual(store.pointBalance, 5)
+        try store.toggleCheckIn(for: .now)
+        XCTAssertEqual(store.pointBalance, 0)
+        try store.toggleCheckIn(for: .now)
+        XCTAssertEqual(store.pointBalance, 0, "Undo and recheck should not farm points")
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+        XCTAssertThrowsError(try store.toggleCheckIn(for: yesterday))
+    }
+
+    func testEditingAndDeletingRecordDoesNotDoubleEarn() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = NotebookStore(rootURL: root)
         try store.save(text: "从前", date: .now, mood: nil)
         let entry = try XCTUnwrap(store.entries.first)
         try store.save(text: "后来", date: entry.date, mood: .happy, editing: entry)
-        XCTAssertEqual(store.entries.count, 1)
-        XCTAssertEqual(store.entries.first?.text, "后来")
+        XCTAssertEqual(store.pointBalance, 3)
         try store.delete(try XCTUnwrap(store.entries.first))
-        XCTAssertTrue(store.entries.isEmpty)
+        try store.save(text: "再写一段", date: .now, mood: nil)
+        XCTAssertEqual(store.pointBalance, 3)
     }
 
-    func testTwoDevicesExchangeRecordsAndAvoidDuplicates() throws {
-        let firstRoot = directory()
-        let secondRoot = directory()
-        defer {
-            try? FileManager.default.removeItem(at: firstRoot)
-            try? FileManager.default.removeItem(at: secondRoot)
-        }
+    func testBackupPhotoAndRestoreWithOriginalDataPreserved() throws {
+        let firstRoot = directory(), otherRoot = directory()
+        defer { for root in [firstRoot,otherRoot] { try? FileManager.default.removeItem(at: root) } }
         let first = NotebookStore(rootURL: firstRoot)
-        let second = NotebookStore(rootURL: secondRoot)
-        try first.save(text: "我们的今天", date: .now, mood: .loved)
-        try second.save(text: "另一边的回忆", date: .now, mood: .happy)
-        try first.toggleCheckIn(for: .now)
-
-        let firstInventory = first.inventory()
-        let secondInventory = second.inventory()
-        let fromFirst = try first.makeSyncPayload(for: secondInventory)
-        let fromSecond = try second.makeSyncPayload(for: firstInventory)
-
-        try second.applySyncPayload(fromFirst, expectedDeviceID: first.deviceID)
-        try first.applySyncPayload(fromSecond, expectedDeviceID: second.deviceID)
-
-        XCTAssertEqual(first.entries.count, 2)
-        XCTAssertEqual(second.entries.count, 2)
-        XCTAssertTrue(second.partnerChecked(.now))
-        XCTAssertTrue(first.isChecked(.now))
-        XCTAssertFalse(second.isChecked(.now))
-
-        let repeated = try second.applySyncPayload(fromFirst, expectedDeviceID: first.deviceID)
-        XCTAssertEqual(repeated, 0)
-        XCTAssertEqual(second.entries.count, 2)
-
-        let foreign = try XCTUnwrap(second.entries.first(where: { $0.authorDeviceID == first.deviceID }))
-        XCTAssertThrowsError(try second.save(text: "不允许覆盖", date: .now, mood: nil, editing: foreign))
+        let image = try jpeg()
+        try first.save(text: "带照片", date: .now, mood: nil, newPhotos: [image])
+        let backup = try first.makeBackup()
+        let restored = NotebookStore(rootURL: otherRoot)
+        try restored.restoreBackup(from: backup)
+        XCTAssertEqual(restored.entries.count, 1)
+        let name = try XCTUnwrap(restored.entries.first?.photos.first)
+        XCTAssertEqual(try Data(contentsOf: restored.photoURL(name)), image)
+        XCTAssertEqual(restored.pointBalance, 3, "V2 data backup should preserve earned points without awarding twice")
     }
 
-    func testDeleteTombstonePropagatesAndNoResurrection() throws {
-        let firstRoot = directory()
-        let secondRoot = directory()
-        defer {
-            try? FileManager.default.removeItem(at: firstRoot)
-            try? FileManager.default.removeItem(at: secondRoot)
-        }
-        let first = NotebookStore(rootURL: firstRoot)
-        let second = NotebookStore(rootURL: secondRoot)
-        try first.save(text: "需要删除", date: .now, mood: nil)
-        let original = try first.makeSyncPayload(for: second.inventory())
-        try second.applySyncPayload(original, expectedDeviceID: first.deviceID)
-        let oldRecord = try XCTUnwrap(first.entries.first)
-        try first.delete(oldRecord)
-
-        let updates = try first.makeSyncPayload(for: second.inventory())
-        try second.applySyncPayload(updates, expectedDeviceID: first.deviceID)
-        XCTAssertTrue(second.entries.isEmpty)
-        try second.applySyncPayload(original, expectedDeviceID: first.deviceID)
-        XCTAssertTrue(second.entries.isEmpty)
-    }
-
-    func testPhotoIncludedOnlyWhenOtherDeviceNeedsIt() throws {
-        let firstRoot = directory()
-        let secondRoot = directory()
-        defer {
-            try? FileManager.default.removeItem(at: firstRoot)
-            try? FileManager.default.removeItem(at: secondRoot)
-        }
-        let first = NotebookStore(rootURL: firstRoot)
-        let second = NotebookStore(rootURL: secondRoot)
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10))
-            .image { context in
-                UIColor.blue.setFill()
-                context.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
-            }
-        let jpeg = try XCTUnwrap(image.jpegData(compressionQuality: 0.8))
-        try first.save(text: "照片", date: .now, mood: nil, newPhotos: [jpeg])
-        let initial = try first.makeSyncPayload(for: second.inventory())
-        try second.applySyncPayload(initial, expectedDeviceID: first.deviceID)
-        let photo = try XCTUnwrap(second.entries.first?.photos.first)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: second.photoURL(photo).path))
-
-        let next = try first.makeSyncPayload(for: second.inventory())
-        let object = try JSONDecoder().decode(SyncPayload.self, from: next)
-        XCTAssertTrue(object.photos.isEmpty)
-        XCTAssertTrue(object.entries.isEmpty)
-    }
-
-
-    func testPairingWillNotSilentlyReplaceExistingPartner() throws {
-        let aRoot = directory(), bRoot = directory(), cRoot = directory()
-        defer {
-            for root in [aRoot, bRoot, cRoot] { try? FileManager.default.removeItem(at: root) }
-        }
+    func testLegacyWholeNotebookSyncIsDisabled() throws {
+        let aRoot = directory(), bRoot = directory()
+        defer { for root in [aRoot,bRoot] { try? FileManager.default.removeItem(at: root) } }
         let a = NotebookStore(rootURL: aRoot)
         let b = NotebookStore(rootURL: bRoot)
-        let c = NotebookStore(rootURL: cRoot)
-        try a.save(text: "只分享给 B", date: .now, mood: nil)
-        try b.applySyncPayload(a.makeSyncPayload(for: b.inventory()), expectedDeviceID: a.deviceID)
-        try a.applySyncPayload(b.makeSyncPayload(for: a.inventory()), expectedDeviceID: b.deviceID)
-        XCTAssertEqual(a.linkedPeerID, b.deviceID)
-        XCTAssertThrowsError(try a.makeSyncPayload(for: c.inventory()))
+        try a.save(text: "不可自动外发", date: .now, mood: nil)
+        XCTAssertThrowsError(try a.makeSyncPayload(for: b.inventory()))
+        XCTAssertThrowsError(try b.applySyncPayload(Data(), expectedDeviceID: a.deviceID))
+        XCTAssertTrue(b.entries.isEmpty)
+    }
+    func testLegacyV1ImportWithoutRetroactivePoints() throws {
+        let source = directory(), destination = directory()
+        defer { for root in [source,destination] { try? FileManager.default.removeItem(at:root) } }
+        let author = UUID().uuidString
+        let entry = MemoryEntry(id: UUID(), text: "很早以前的记录",
+                                date: .now, mood: .calm, photos: [],
+                                createdAt: .now, updatedAt: .now,
+                                authorDeviceID: author, revision: 1)
+        let old = NotebookBackup(version: 1, entries: [entry],
+                                 checkedDays: ["2026-11-28"], images: [:],
+                                 deletions: [], checkIns: [])
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let legacyURL = source.appendingPathComponent("backup-v1.moments")
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(old).write(to: legacyURL)
+
+        let restored = NotebookStore(rootURL: destination)
+        try restored.restoreBackup(from: legacyURL)
+        XCTAssertEqual(restored.entries.count, 1)
+        XCTAssertEqual(restored.entries.first?.text, entry.text)
+        XCTAssertEqual(restored.pointBalance, 0)
+    }
+
+    func testV2BackupRestoresPersonalDataButKeepsPartnerRightsQuarantined() throws {
+        let source = directory(), destination = directory()
+        defer { for root in [source,destination] { try? FileManager.default.removeItem(at:root) } }
+        let original = NotebookStore(rootURL:source)
+        try original.save(text:"和 TA 一起看过日落",date:.now,mood:.loved)
+        try original.toggleCheckIn(for:.now)
+        XCTAssertEqual(original.pointBalance,8)
+        let wish = MomentWish(ownerID:original.deviceID,title:"一起登山",city:"深圳")
+        try original.saveWish(wish)
+        let coupon = MomentVoucher(issuerID:original.deviceID,title:"一顿午餐",note:"由我来准备")
+        try original.saveVoucherDraft(coupon)
+        let sender = UUID().uuidString
+        let opID = UUID()
+        let grant = GiftGrant(id:UUID(),senderID:sender,receiverID:original.deviceID,
+                              quantity:2,operationID:opID,signature:Data([1,2,3]))
+        let received = MomentVoucher(issuerID:sender,receiverID:original.deviceID,
+                                     title:"TA送我的惊喜",note:"纪念日",
+                                     route:.pool,state:.pool)
+        _ = try original.applyVerifiedDelivery(opID:opID,sender:sender,
+                payloadHash:"valid-test",voucher:received,grant:grant)
+        XCTAssertEqual(original.availableDrawChances(from:sender),2)
+        let backupURL = try original.makeBackup()
+        let sourceBackup = try Data(contentsOf:backupURL)
+        let v2Decoder = JSONDecoder();v2Decoder.dateDecodingStrategy = .iso8601
+        let decoded = try v2Decoder.decode(NotebookBackupV2.self,from:sourceBackup)
+        XCTAssertEqual(decoded.version,2)
+        XCTAssertEqual(decoded.draftVouchers.count,1)
+        XCTAssertEqual(decoded.archivedGrants.count,1)
+
+        let restored = NotebookStore(rootURL:destination)
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding:.day,value:-1,to:.now))
+        try restored.save(text:"原本已经在本机的回忆",date:yesterday,mood:nil)
+        try restored.restoreBackup(from:backupURL)
+        XCTAssertEqual(restored.entries.count,2,"Restore must be additive")
+        XCTAssertTrue(restored.entries.contains { $0.text == "原本已经在本机的回忆" })
+        XCTAssertTrue(restored.entries.contains { $0.text == "和 TA 一起看过日落" })
+        XCTAssertEqual(restored.wishes.map(\.title),["一起登山"])
+        XCTAssertEqual(restored.vouchers.count,1)
+        XCTAssertEqual(restored.vouchers.first?.title,"一顿午餐")
+        XCTAssertEqual(restored.vouchers.first?.state,.draft)
+        XCTAssertEqual(restored.pointBalance,8)
+        XCTAssertEqual(restored.availableDrawChances(from:sender),0,
+                       "Restored partner grants must never be immediately spendable")
+        XCTAssertEqual(restored.archivedEntitlementCount,2,
+                       "Archived voucher and grant are evidence, not live rights")
+        XCTAssertThrowsError(try restored.drawVoucher(drawID:UUID(),from:sender))
+        try restored.restoreBackup(from:backupURL)
+        XCTAssertEqual(restored.entries.count,2)
+        XCTAssertEqual(restored.wishes.count,1)
+        XCTAssertEqual(restored.vouchers.count,1)
+        XCTAssertEqual(restored.pointBalance,8)
+        XCTAssertEqual(restored.archivedEntitlementCount,2)
+    }
+
+    func testV2MissingPhotoDoesNotPartiallyReplaceExistingDiary() throws {
+        let source = directory(), dest = directory()
+        defer { for root in [source,dest] { try? FileManager.default.removeItem(at:root) } }
+        let first = NotebookStore(rootURL:source)
+        try first.save(text:"照片原稿",date:.now,mood:nil,newPhotos:[try jpeg()])
+        let original = try first.makeBackup()
+        let decoder = JSONDecoder();decoder.dateDecodingStrategy = .iso8601
+        var backup = try decoder.decode(NotebookBackupV2.self,from:Data(contentsOf:original))
+        backup.images.removeAll()
+        let encoder = JSONEncoder();encoder.dateEncodingStrategy = .iso8601
+        let corrupted = source.appendingPathComponent("missing-photo.moments")
+        try encoder.encode(backup).write(to:corrupted)
+        let second = NotebookStore(rootURL:dest)
+        try second.save(text:"已有记录",date:.now,mood:nil)
+        XCTAssertThrowsError(try second.restoreBackup(from:corrupted))
+        XCTAssertEqual(second.entries.map(\.text),["已有记录"])
+        XCTAssertEqual(second.pointBalance,3)
     }
 
 }

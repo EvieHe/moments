@@ -1,0 +1,122 @@
+import UIKit
+import Vision
+import CoreImage
+import ImageIO
+
+// J0: analysis is performed on a serial background queue. ImageIO normalizes
+// orientation and bounds decoded dimensions before Vision. No cloud service.
+enum JournalLiftError: LocalizedError {
+    case invalidPhoto, noSubjects, invalidMask
+    var errorDescription: String? {
+        switch self {
+        case .invalidPhoto: return "无法读取照片，或照片超过实验大小限制。"
+        case .noSubjects: return "未找到可分离的主体。"
+        case .invalidMask: return "当前设备返回了无法读取的主体蒙版。"
+        }
+    }
+}
+
+struct JournalLiftResult {
+    let source: CGImage
+    let maskWidth: Int
+    let maskHeight: Int
+    let labels: [UInt8]
+    let cutouts: [Int: CGImage]
+    let bounds: [Int: CGRect]
+    let elapsed: TimeInterval
+
+    func positionInCutout(_ subject: Int, at point: CGPoint) -> CGPoint {
+        guard let rect = bounds[subject], !rect.isEmpty else { return CGPoint(x: 0.5, y: 0.5) }
+        return CGPoint(x: min(1, max(0, (point.x - rect.minX) / rect.width)),
+                       y: min(1, max(0, (point.y - rect.minY) / rect.height)))
+    }
+
+    // Top-left normalized coordinates; 0 is background.
+    func subject(x: CGFloat, y: CGFloat) -> Int? {
+        guard x >= 0, x < 1, y >= 0, y < 1 else { return nil }
+        let column = min(maskWidth - 1, Int(x * CGFloat(maskWidth)))
+        let row = min(maskHeight - 1, Int(y * CGFloat(maskHeight)))
+        let index = Int(labels[row * maskWidth + column])
+        return index > 0 && cutouts[index] != nil ? index : nil
+    }
+}
+
+final class JournalSubjectLiftService {
+    private let queue = DispatchQueue(label: "moments.journal.subject-lift", qos: .userInitiated)
+
+    func analyze(_ data: Data, completion: @escaping (Result<JournalLiftResult, Error>) -> Void) {
+        queue.async {
+            let result = Result { try autoreleasepool { try Self.perform(data) } }
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    private static func perform(_ data: Data) throws -> JournalLiftResult {
+        let start = ProcessInfo.processInfo.systemUptime
+        guard data.count <= 40_000_000, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1600
+              ] as CFDictionary) else { throw JournalLiftError.invalidPhoto }
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
+        try handler.perform([request])
+        guard let observation = request.results?.first, !observation.allInstances.isEmpty else {
+            throw JournalLiftError.noSubjects
+        }
+        let mask = observation.instanceMask
+        let width = CVPixelBufferGetWidth(mask), height = CVPixelBufferGetHeight(mask)
+        guard width > 0, height > 0, width <= 4096, height <= 4096,
+              CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent8,
+              CVPixelBufferLockBaseAddress(mask, .readOnly) == kCVReturnSuccess else {
+            throw JournalLiftError.invalidMask
+        }
+        let labels: [UInt8]
+        do {
+            defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+            guard let address = CVPixelBufferGetBaseAddress(mask) else { throw JournalLiftError.invalidMask }
+            let stride = CVPixelBufferGetBytesPerRow(mask)
+            guard stride >= width else { throw JournalLiftError.invalidMask }
+            var copy = [UInt8]()
+            copy.reserveCapacity(width * height)
+            for row in 0..<height {
+                let bytes = address.advanced(by: row * stride).assumingMemoryBound(to: UInt8.self)
+                copy.append(contentsOf: UnsafeBufferPointer(start: bytes, count: width))
+            }
+            labels = copy
+        }
+        var bounds: [Int: CGRect] = [:]
+        for (offset, label) in labels.enumerated() where label != 0 {
+            let pixel = CGRect(x: offset % width, y: offset / width, width: 1, height: 1)
+            let index = Int(label)
+            bounds[index] = bounds[index]?.union(pixel) ?? pixel
+        }
+        for (index, rect) in bounds {
+            bounds[index] = CGRect(x: rect.minX / CGFloat(width), y: rect.minY / CGFloat(height),
+                                   width: rect.width / CGFloat(width), height: rect.height / CGFloat(height))
+        }
+        let context = CIContext(options: [.cacheIntermediates: false])
+        var cutouts: [Int: CGImage] = [:]
+        // Bounded experiment: pre-render up to eight subjects so lifting
+        // does not require another Vision call during the active touch.
+        for index in observation.allInstances.prefix(8) {
+            try autoreleasepool {
+                let buffer = try observation.generateMaskedImage(ofInstances: IndexSet(integer: index),
+                    from: handler, croppedToInstancesExtent: true)
+                var cutout = CIImage(cvPixelBuffer: buffer)
+                let extent = cutout.extent
+                guard !extent.isEmpty, !extent.isInfinite else { return }
+                let scale = min(1, 1024 / max(extent.width, extent.height))
+                cutout = cutout.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                if let rendered = context.createCGImage(cutout, from: cutout.extent.integral,
+                    format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()) {
+                    cutouts[index] = rendered
+                }
+            }
+        }
+        guard !cutouts.isEmpty else { throw JournalLiftError.noSubjects }
+        return JournalLiftResult(source: image, maskWidth: width, maskHeight: height,
+            labels: labels, cutouts: cutouts, bounds: bounds, elapsed: ProcessInfo.processInfo.systemUptime - start)
+    }
+}

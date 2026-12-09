@@ -2,20 +2,22 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>拍下照片并添加到你的记录。</string>
     <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
-    <key>CFBundleDisplayName</key><string>Moments</string>
+    <key>CFBundleDisplayName</key><string>memo</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key><true/>
     <key>UILaunchScreen</key><dict/>
-    <key>NSLocalNetworkUsageDescription</key><string>用于与附近的 iPhone 直接交换 Moments 记录与照片，不经过服务器。</string>
+    <key>NSLocalNetworkUsageDescription</key><string>用于与附近的 iPhone 直接交换 memo 记录与照片，不经过服务器。</string>
     <key>UTExportedTypeDeclarations</key>
     <array>
       <dict>
         <key>UTTypeIdentifier</key><string>com.eviehe.moments.backup</string>
-        <key>UTTypeDescription</key><string>Moments Backup</string>
+        <key>UTTypeDescription</key><string>memo Backup</string>
         <key>UTTypeConformsTo</key><array><string>public.data</string></array>
         <key>UTTypeTagSpecification</key>
         <dict>

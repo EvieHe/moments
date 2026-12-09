@@ -4,6 +4,7 @@ on:
     branches:
       - feat/moments-nearby-sync
       - feat/moments-editorial-v1
+      - feat/m5-implementation
     paths:
       - 'moments-local/**'
       - '.github/workflows/moments-local-build.yml'
@@ -24,6 +25,12 @@ jobs:
       - name: Generate project
         working-directory: moments-local
         run: xcodegen generate
+      - name: Journal interaction core
+        working-directory: moments-local
+        run: bash Spikes/JournalCore/verify.sh
+      - name: Journal persistence fixture
+        working-directory: moments-local
+        run: bash Spikes/JournalPersistence/verify.sh
       - name: Build iOS Simulator
         working-directory: moments-local
         run: |
@@ -35,7 +42,7 @@ jobs:
         run: |
           APP_PLIST="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Debug-iphonesimulator/Moments.app/Info.plist' -print -quit)"
           test -n "$APP_PLIST"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_PLIST")" = "Moments"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_PLIST")" = "memo"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSBonjourServices:0' "$APP_PLIST")" = "_moments-note._tcp"
           /usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$APP_PLIST"
       - name: Unit tests
@@ -51,4 +58,6 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcodebuild -project MomentsLocal.xcodeproj -scheme Moments \
-            -destination "platform=iOS Simulator,id=$UDID" CODE_SIGNING_ALLOWED=NO test
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
+            CODE_SIGNING_ALLOWED=NO test

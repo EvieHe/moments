@@ -1,14 +1,41 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import AVFoundation
 
 struct EntryEditor: View {
-    @EnvironmentObject private var store: NotebookStore
+    @Environment(\.journalCapture) private var capture
     @Environment(\.dismiss) private var dismiss
+    let entry: MemoryEntry?
+    let initialDate: Date
+    var fulfillingWishID: UUID? = nil
+    var onClose: (() -> Void)? = nil
+
+    var body: some View {
+        if let capture {
+            form(capture)
+        } else {
+            JournalCaptureWorkspace(hasHome: false) { capture in
+                form(capture)
+            }
+        }
+    }
+
+    private func form(_ capture: JournalCapture) -> some View {
+        EntryEditorForm(entry: entry, initialDate: initialDate, fulfillingWishID: fulfillingWishID,
+                        capture: capture, close: onClose ?? { dismiss() })
+    }
+}
+
+private struct EntryEditorForm: View {
+    @EnvironmentObject private var store: NotebookStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var textFocused: Bool
 
     let entry: MemoryEntry?
+    let fulfillingWishID: UUID?
+    @ObservedObject var capture: JournalCapture
+    let close: () -> Void
     @State private var text: String
     @State private var date: Date
     @State private var mood: NotebookMood?
@@ -17,8 +44,28 @@ struct EntryEditor: View {
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var isImporting = false
 
-    init(entry: MemoryEntry?, initialDate: Date) {
+    @State private var camera = false
+    @State private var confirmClose = false
+
+    private var hasRecordContent: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !keptPhotos.isEmpty || !newPhotos.isEmpty
+    }
+
+    private var hasUnsavedRecord: Bool {
+        if let entry {
+            return text != entry.text || mood != entry.mood || keptPhotos != entry.photos
+                || !newPhotos.isEmpty || !Calendar.current.isDate(date, inSameDayAs: entry.date)
+        }
+        return hasRecordContent
+    }
+
+    init(entry: MemoryEntry?, initialDate: Date, fulfillingWishID: UUID?,
+         capture: JournalCapture, close: @escaping () -> Void) {
         self.entry = entry
+        self.fulfillingWishID = fulfillingWishID
+        self.capture = capture
+        self.close = close
         _text = State(initialValue: entry?.text ?? "")
         _date = State(initialValue: entry?.date ?? initialDate)
         _mood = State(initialValue: entry?.mood)
@@ -30,7 +77,7 @@ struct EntryEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     Text(entry == nil ? "写下此刻" : "编辑回忆")
-                        .font(Paper.display(46))
+                        .font(Paper.display(32))
                         .foregroundStyle(Paper.ink)
                         .padding(.top, 14)
 
@@ -41,23 +88,8 @@ struct EntryEditor: View {
 
                     photoPicker
 
-                    ZStack(alignment: .topLeading) {
-                        if text.isEmpty {
-                            Text("这一刻……")
-                                .font(Paper.display(18))
-                                .foregroundStyle(Paper.quiet.opacity(0.75))
-                                .padding(.top, 11)
-                                .padding(.leading, 5)
-                                .allowsHitTesting(false)
-                        }
-                        TextEditor(text: $text)
-                            .focused($textFocused)
-                            .font(Paper.display(20))
-                            .foregroundStyle(Paper.ink)
-                            .scrollContentBackground(.hidden)
-                            .frame(minHeight: 220)
-                            .accessibilityIdentifier("editor.text")
-                    }
+                    JournalDropPaper(capture: capture, day: JournalDay.key(date),
+                                     text: $text, textFocus: $textFocused)
 
                     Hairline()
 
@@ -75,10 +107,11 @@ struct EntryEditor: View {
                                         Text(item.symbol)
                                             .font(Paper.display(25))
                                         Text(item.label)
-                                            .font(.system(size: 11))
+                                            .font(Paper.body(11))
                                     }
                                     .foregroundStyle(mood == item ? Paper.accent : Paper.quiet)
-                                    .frame(width: 46)
+                                    .frame(width: 46, height: 54)
+                                    .watercolorSelection(mood == item, radius: 12)
                                     .scaleEffect(mood == item && !reduceMotion ? 1.12 : 1)
                                 }
                                 .buttonStyle(PaperPressStyle(scale: 0.93))
@@ -88,31 +121,30 @@ struct EntryEditor: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 35)
+                .background(CaptureScrollProbe { capture.registerScroller($0, for: .editorViewport) })
             }
+            .journalCaptureRegion(.editorViewport)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(Paper.background)
+            .watercolorPage()
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
-                        .foregroundStyle(Paper.quiet)
+                    Button(hasUnsavedRecord ? "取消" : "关闭") {
+                        if hasUnsavedRecord { confirmClose = true }
+                        else { close() }
+                    }
+                    .disabled(capture.saving || capture.canRetry)
+                    .foregroundStyle(Paper.quiet)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("保存") {
-                        do {
-                            try store.save(text: text, date: date, mood: mood,
-                                           keepingPhotos: keptPhotos, newPhotos: newPhotos,
-                                           editing: entry)
-                            NotebookFeedback.success()
-                            dismiss()
-                        } catch { store.message = error.localizedDescription }
+                        if saveRecord() { close() }
                     }
                     .foregroundStyle(Paper.accent)
                     .fontWeight(.semibold)
-                    .disabled(isImporting || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                              && keptPhotos.isEmpty && newPhotos.isEmpty))
+                    .disabled(capture.saving || capture.canRetry || isImporting || !hasRecordContent)
                     .accessibilityIdentifier("editor.save")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -121,6 +153,22 @@ struct EntryEditor: View {
                         .foregroundStyle(Paper.accent)
                 }
             }
+        }
+        .interactiveDismissDisabled(hasUnsavedRecord || capture.saving || capture.canRetry)
+        .confirmationDialog("关闭这次记录？", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("放弃未保存的记录", role: .destructive) { close() }
+        } message: {
+            Text("已经贴进手帐的贴纸会保留。")
+        }
+        .fullScreenCover(isPresented: $camera) {
+            RecordCamera { image in
+                camera = false
+                if let image, let data = Self.downsampleJPEG(image),
+                   keptPhotos.count + newPhotos.count < 5 {
+                    newPhotos.append(data)
+                }
+            }
+            .ignoresSafeArea()
         }
         .onChange(of: pickerItems) { _, items in
             guard !items.isEmpty else { return }
@@ -131,30 +179,81 @@ struct EntryEditor: View {
         }
     }
 
+    private func saveRecord() -> Bool {
+        do {
+            try store.save(text: text, date: date, mood: mood, keepingPhotos: keptPhotos,
+                           newPhotos: newPhotos, editing: entry, fulfilling: fulfillingWishID)
+            NotebookFeedback.success()
+            return true
+        } catch {
+            store.message = error.localizedDescription
+            return false
+        }
+    }
+
+    private func showPhoto(_ data: Data?, thumbnail: String) {
+        guard let data, let image = UIImage(data: data) else {
+            store.message = "无法读取这张照片。"
+            return
+        }
+        textFocused = false
+        capture.showPhoto(CapturePhoto(data: data, image: image), day: JournalDay.key(date), fromEditor: true, thumbnail: thumbnail) {
+            guard saveRecord() else { return }
+            capture.closePhoto()
+            close()
+        }
+    }
+
+    private func takePhoto() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            store.message = "当前设备无法拍照，可从相册选择。"
+            return
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            camera = true
+        case .notDetermined:
+            Task { @MainActor in
+                if await AVCaptureDevice.requestAccess(for: .video) { camera = true }
+                else { store.message = "可以在系统设置允许相机访问，或从相册选择。" }
+            }
+        default:
+            store.message = "可以在系统设置允许相机访问，或从相册选择。"
+        }
+    }
+
     private var photoPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !keptPhotos.isEmpty || !newPhotos.isEmpty {
                 selectedPhotoStrip
             }
-            PhotosPicker(selection: $pickerItems,
-                         maxSelectionCount: max(1, 5 - keptPhotos.count - newPhotos.count),
-                         matching: .images) {
-                HStack(spacing: 10) {
-                    Image(systemName: "photo.badge.plus")
-                        .font(.system(size: 18, weight: .ultraLight))
-                    Text("添加照片")
-                        .font(Paper.display(16))
-                    if isImporting { ProgressView().padding(.leading, 6) }
-                    Spacer()
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .light))
+            HStack(spacing: 12) {
+                PhotosPicker(selection: $pickerItems,
+                             maxSelectionCount: max(1, 5 - keptPhotos.count - newPhotos.count),
+                             matching: .images) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "photo.badge.plus")
+                            .font(.system(size: 18, weight: .ultraLight))
+                        Text("添加照片")
+                            .font(Paper.display(16))
+                        if isImporting { ProgressView().padding(.leading, 6) }
+                        Spacer()
+                        Image(systemName: "plus")
+                            .font(.system(size: 13, weight: .light))
+                    }
+                    .foregroundStyle(Paper.ink)
+                    .padding(18)
+                    .watercolorSurface(radius: 12)
                 }
-                .foregroundStyle(Paper.ink)
-                .padding(18)
-                .background(Paper.canvas, in: RoundedRectangle(cornerRadius: 2))
-                .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Paper.line, lineWidth: 0.7))
+                .buttonStyle(.plain)
+                Button(action: takePhoto) {
+                    Image(systemName: "camera")
+                        .frame(width: 52, height: 52)
+                        .watercolorSurface(radius: 12)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("拍照")
             }
-            .buttonStyle(.plain)
             .disabled(isImporting || keptPhotos.count + newPhotos.count >= 5)
         }
     }
@@ -167,9 +266,12 @@ struct EntryEditor: View {
                         LocalPhoto(filename: name, corner: 4)
                             .frame(width: 135, height: 156)
                             .clipped()
+                    } onOpen: {
+                        showPhoto(try? Data(contentsOf: store.photoURL(name)), thumbnail: "editor-" + name)
                     } onRemove: {
                         removeKeptPhoto(name)
                     }
+                    .journalCaptureRegion(.thumbnail("editor-" + name))
                 }
                 ForEach(newPhotos.indices, id: \.self) { index in
                     photoThumb {
@@ -184,9 +286,12 @@ struct EntryEditor: View {
                         }
                         .frame(width: 135, height: 156)
                         .clipped()
+                    } onOpen: {
+                        if newPhotos.indices.contains(index) { showPhoto(newPhotos[index], thumbnail: "import-\(index)") }
                     } onRemove: {
                         removeNewPhoto(index)
                     }
+                    .journalCaptureRegion(.thumbnail("import-\(index)"))
                 }
             }
         }
@@ -208,8 +313,11 @@ struct EntryEditor: View {
     }
 
     private func photoThumb<Content: View>(@ViewBuilder content: () -> Content,
+                                           onOpen: @escaping () -> Void,
                                            onRemove: @escaping () -> Void) -> some View {
-        content()
+        Button(action: onOpen, label: content)
+            .buttonStyle(.plain)
+            .accessibilityLabel("查看照片")
             .overlay(alignment: .topTrailing) {
                 Button(action: onRemove) {
                     Image(systemName: "xmark")
@@ -251,5 +359,32 @@ struct EntryEditor: View {
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
         return resized.jpegData(compressionQuality: 0.83)
+    }
+}
+
+private struct RecordCamera: UIViewControllerRepresentable {
+    let finish: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let finish: (UIImage?) -> Void
+
+        init(finish: @escaping (UIImage?) -> Void) { self.finish = finish }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { finish(nil) }
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            finish(info[.originalImage] as? UIImage)
+        }
     }
 }
