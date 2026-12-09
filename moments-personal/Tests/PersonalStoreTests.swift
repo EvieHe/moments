@@ -61,6 +61,27 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook.pages,before.pages)
     }
 
+    func testDailyBatchRecoveryRetriesOnlyFailedAndEmptySourcesInOriginalOrder() {
+        var recovery=DailyBatchRecovery()
+        recovery.foundNoSubject(3)
+        recovery.didFail(1)
+        recovery.foundNoSubject(1)
+        recovery.foundNoSubject(3)
+        recovery.didFail(4)
+        XCTAssertEqual(recovery.retryIndices,[1,3,4])
+        XCTAssertEqual(recovery.failed,[1,4])
+        XCTAssertEqual(recovery.empty,[3])
+        let captured=Date(timeIntervalSince1970:1_700_000_000)
+        let draft=DailyCaptureDraft(day:PersonalDay.today,cameraData:Data([1,2,3]),capturedAt:captured)
+        XCTAssertNil(draft.retryDraft(indices:[2]))
+        let retry=draft.retryDraft(indices:[0,0])
+        XCTAssertEqual(retry?.count,1)
+        XCTAssertEqual(retry?.day,draft.day)
+        XCTAssertEqual(retry?.capturedAt,captured)
+        XCTAssertEqual(retry?.cameraData,draft.cameraData)
+        XCTAssertNotEqual(retry?.id,draft.id)
+    }
+
     func testDailyReferencesDeduplicateBySourceAndDayPreserveMediaAndGenerateExplicitly() async throws {
         let root = directory(), workspace = directory(), restoredRoot = directory()
         defer { for url in [root, workspace, restoredRoot] { try? FileManager.default.removeItem(at: url) } }

@@ -570,5 +570,7 @@
   "Not enough space. Choose Free in Layout to keep all content.": "空间不足。在排版中选择自由页面，保留全部内容。",
   "No other layout fits this content.": "暂时没有适合这些内容的其他排版。",
   "New page in a notebook": "在手帐本中新建作品",
-  "Choose notebook": "选择手帐本"
+  "Choose notebook": "选择手帐本",
+  "Could not open photo.": "无法打开照片。",
+  "Return to the daily collection to retry.": "返回每日集合后重试。"
 }

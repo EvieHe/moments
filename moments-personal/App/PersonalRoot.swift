@@ -4907,8 +4907,8 @@ struct PersonalRoot: View {
             }
             do {
                 try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-                var sources: [JournalBatchSource] = []
-                var failedPhotos=0
+                var sources:[JournalBatchSource]=[]
+                var recovery=DailyBatchRecovery()
                 for index in 0..<count {
                     try Task.checkCancellation()
                     batchProgress = MomentL10n.format("Photo %lld of %lld", Int64(index + 1), Int64(count))
@@ -4919,13 +4919,13 @@ struct PersonalRoot: View {
                             source.metadata = metadata?(index)
                             source.photoIndex=index
                             sources.append(source)
-                        }
+                        } else {recovery.foundNoSubject(index)}
                     } catch is CancellationError {throw CancellationError()}
                     catch {
                         // Existing explicit paper/library imports retain their
                         // previous all-or-nothing failure behavior.
                         guard dailyDraftID != nil else {throw error}
-                        failedPhotos += 1
+                        recovery.didFail(index)
                     }
                     batchCompleted = index + 1
                 }
@@ -4938,7 +4938,7 @@ struct PersonalRoot: View {
                     guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
                 } else { guard capture.route == .paper(day) else { return } }
                 guard !sources.isEmpty else {
-                    reportBatchMessage(failedPhotos>0 ? "Could not add stickers. Try again.":"No separate subjects found.")
+                    reportBatchMessage(!recovery.failed.isEmpty ? "Could not add stickers. Try again.":"No separate subjects found.")
                     return
                 }
                 batchProgress = MomentL10n.text("Adding stickers…")
@@ -4948,7 +4948,8 @@ struct PersonalRoot: View {
                     let index=dailyPhotoIndex
                     let result = try await store.collectExtractedBatch(sources, day: day, workspace: workspace,
                         collection: nil, recordDaily: true)
-                    guard dailyDraft?.id == dailyDraftID else { return }
+                    guard let completedDraft=dailyDraft,completedDraft.id==dailyDraftID else {return}
+                    let unfinished=completedDraft.retryDraft(indices:recovery.retryIndices)
                     if !reduceMotion,let photoFrame,photoFrame.width>0,photoFrame.height>0 {
                         dailyFlights=makeDailyFlights(sources:sources,photoIndex:index,sourceFrame:photoFrame,
                             records:store.dailyRecords(day).filter{!existing.contains($0.id)})
@@ -4973,10 +4974,22 @@ struct PersonalRoot: View {
                         dailyFlights=[];dailyLandingIDs=[];dailyLandingProgress=false
                     }
                     batchImportMessage = nil
-                    let skipped = count - sources.count - failedPhotos
-                    show(MomentL10n.format("Saved %lld stickers · %lld new", Int64(result.processed), Int64(result.dailyAdded)) +
-                        (skipped > 0 ? " · " + MomentL10n.format("%lld without subjects", Int64(skipped)) : "") +
-                        (failedPhotos>0 ? " · "+MomentL10n.format("%lld photos could not be read",Int64(failedPhotos)):""))
+                    let skipped=recovery.empty.count
+                    let failedPhotos=recovery.failed.count
+                    let summary=MomentL10n.format("Saved %lld stickers · %lld new",Int64(result.processed),Int64(result.dailyAdded)) +
+                        (skipped>0 ? " · "+MomentL10n.format("%lld without subjects",Int64(skipped)):"") +
+                        (failedPhotos>0 ? " · "+MomentL10n.format("%lld photos could not be read",Int64(failedPhotos)):"")
+                    if let unfinished {
+                        show(summary,retry:{
+                            guard capture.route == .home,activeBook==nil,batchTask==nil,dailyDraft==nil else {
+                                show(MomentL10n.text("Return to the daily collection to retry."),retry:{
+                                    reopenDailyRetry(unfinished)
+                                })
+                                return
+                            }
+                            reopenDailyRetry(unfinished)
+                        })
+                    } else {show(summary)}
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     return
                 }
@@ -5984,6 +5997,17 @@ struct PersonalRoot: View {
         replacementID=nil; picker=[]; pickerDay=day; globalCaptureDay=day
         batchImportMessage=nil
         takePhoto()
+    }
+
+    private func reopenDailyRetry(_ draft:DailyCaptureDraft) {
+        guard capture.route == .home,activeBook==nil,batchTask==nil,dailyDraft==nil,!camera,!gallery else {
+            show(MomentL10n.text("Return to the daily collection to retry."),retry:{reopenDailyRetry(draft)})
+            return
+        }
+        dailyPhotoIndex=0;dailySourceFrames=[:]
+        dailyDay=draft.day;globalCaptureDay=draft.day
+        dailyDraft=draft;batchImportMessage=nil
+        notice=nil;retry=nil
     }
 
     private func recordDailyDraft(_ draft: DailyCaptureDraft) {

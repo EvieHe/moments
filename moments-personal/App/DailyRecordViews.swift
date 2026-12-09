@@ -83,6 +83,16 @@ struct DailyPhotoMetadata: Codable, Equatable, Sendable {
     }
 }
 
+/// Track source indices, not rendered sticker counts: one source can yield
+/// multiple stickers or no separate foreground. Retry only unfinished sources.
+struct DailyBatchRecovery {
+    private(set) var failed=Set<Int>()
+    private(set) var empty=Set<Int>()
+    mutating func didFail(_ index:Int) {failed.insert(index);empty.remove(index)}
+    mutating func foundNoSubject(_ index:Int) {if !failed.contains(index) {empty.insert(index)}}
+    var retryIndices:[Int] {failed.union(empty).sorted()}
+}
+
 @MainActor
 struct DailyCaptureDraft: Identifiable {
     let id = UUID()
@@ -91,6 +101,14 @@ struct DailyCaptureDraft: Identifiable {
     var cameraData: Data? = nil
     var capturedAt: Date? = nil
     var count: Int { cameraData == nil ? items.count : 1 }
+    func retryDraft(indices:[Int])->DailyCaptureDraft? {
+        let requested=Array(Set(indices)).sorted().filter{(0..<count).contains($0)}
+        guard !requested.isEmpty else {return nil}
+        if let cameraData {
+            return DailyCaptureDraft(day:day,cameraData:cameraData,capturedAt:capturedAt)
+        }
+        return DailyCaptureDraft(day:day,items:requested.map{items[$0]})
+    }
     func data(at index: Int) async throws -> Data {
         if let cameraData, index == 0 { return cameraData }
         guard items.indices.contains(index), let data = try await items[index].loadTransferable(type: Data.self) else {
@@ -136,8 +154,14 @@ struct DailyCapturePreview: View {
                             Image(uiImage: image).resizable().scaledToFit()
                                 .frame(width:g.size.width,height:g.size.height)
                                 .preference(key:DailyPhotoFrames.self,value:[i:rect])
+                        } else if attempted {
+                            VStack(spacing:10) {
+                                Image(systemName:"photo").font(.system(size:24,weight:.light))
+                                Text(MomentL10n.text("Could not open photo.")).font(.caption)
+                            }.foregroundStyle(ink.opacity(0.6))
+                                .frame(maxWidth:.infinity,maxHeight:.infinity)
                         } else {
-                            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                            ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity)
                         }
                     }.tag(i)
                 }
@@ -151,7 +175,7 @@ struct DailyCapturePreview: View {
                 Text(MomentL10n.text("Add all stickers"))
                     .font(.callout.weight(.medium)).frame(maxWidth:.infinity,minHeight:48)
                     .foregroundStyle(paper).background(ink,in:RoundedRectangle(cornerRadius:16))
-            }.buttonStyle(.plain).disabled(busy || !attempted || previews.isEmpty)
+            }.buttonStyle(.plain).disabled(busy || !attempted)
                 .accessibilityIdentifier("daily-capture-add")
         }.padding(20).background(paper).foregroundStyle(ink)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
