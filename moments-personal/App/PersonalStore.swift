@@ -1422,6 +1422,17 @@ final class PersonalStore: ObservableObject {
 
     /// A preview is read-only. Apply once through the existing atomic
     /// manifest/history path; reject a stale proposal rather than overwrite edits.
+    func applyPageStyle(_ draft:PageStyleDraft,day:String) throws {
+        try write { value in
+            let source=Self.openPage(day,in:value)
+            guard source==draft.source else {throw PersonalStorageError.invalid}
+            let proposed=draft.page
+            guard proposed.fitsPaper else {throw PersonalStorageError.invalid}
+            try Self.save(proposed,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     func applyPageRatio(_ ratio:JournalPaperRatio?,day:String) throws {
         let source=displayPage(day)
         var proposed=source

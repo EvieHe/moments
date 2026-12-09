@@ -32,7 +32,7 @@ enum JournalFixedLayout {
         for columns in 1...min(5,page.items.count) {
             var candidate=page
             candidate.items=[]
-            let arranged=try candidate.arrangedBatch(page.items,columns:columns)
+            guard let arranged=try? candidate.arrangedBatch(page.items,columns:columns) else {continue}
             candidate.items=arranged
             if let fitted=try? fit(candidate,ratio:ratio) {
                 let occupied=PaperBoardGeometry.occupied(fitted.items)

@@ -2110,6 +2110,30 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNotNil(restored.bytes(first.sticker))
     }
 
+    func testPageStyleScopeLockedObjectsAndSingleUndo() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        var locked=try store.place(png(.blue),original:nil,day:day,at:LayerPoint(x:0.8,y:0.8)).layer
+        locked.locked=true;try store.update(locked,day:day)
+        let note=try store.addText("Keep these words",day:day)
+        store.beginHistory()
+        let before=store.displayPage(day)
+        var draft=PageStyleDraft(source:before,selected:[first.id,note.id])
+        draft.edit(.stickers){$0.shadow=true;$0.raisedShadow=true}
+        draft.edit(.text){$0.customInk=JournalRGB(r:0.2,g:0.3,b:0.4)}
+        XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id}),locked)
+        XCTAssertEqual(draft.page.items.first(where:{$0.id==note.id})?.content,note.content)
+        XCTAssertEqual(draft.page.items.map(\.id),before.items.map(\.id))
+        XCTAssertEqual(draft.page.items.map(\.at),before.items.map(\.at))
+        try store.applyPageStyle(draft,day:day)
+        XCTAssertTrue(store.canUndoEdit)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),before)
+        XCTAssertFalse(store.canUndoEdit)
+    }
+
     func testFixedJournalGeometryAndLegacyFreePages() throws {
         var page=PersonalPage()
         page.items=(0..<8).map { _ in PersonalLayer(sticker:String(repeating:"a",count:64),at:.center) }

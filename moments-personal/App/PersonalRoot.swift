@@ -76,6 +76,7 @@ struct PersonalRoot: View {
     @State private var revealPaperEnd = UUID()
     @State private var stylePreview: PersonalLayer?
     @State private var editorSession = EditorV3Session()
+    @State private var pageStyleDraft:PageStyleDraft?
     @State private var copiedStickerStyle: PersonalLayer?
     @State private var canvasArtRequest: CanvasStickerArtRequest?
     @State private var libraryArtRequest: LibraryStickerArtRequest?
@@ -592,6 +593,7 @@ struct PersonalRoot: View {
             boardFitting = false
             stylePreview = nil
             editorSession.reset()
+            pageStyleDraft=nil
             inlineText = nil
             inlineFocused = false
             if case .paper(let day) = next {
@@ -2617,7 +2619,7 @@ struct PersonalRoot: View {
     }
 
     private func paper(_ day: String) -> some View {
-        var page = store.displayPage(day)
+        var page = pageStyleDraft?.page ?? store.displayPage(day)
         if let original = inlineText {
             let draft = original.reflowingText(inlineDraft)
             if let index = page.items.firstIndex(where: { $0.id == original.id }) { page.items[index] = draft }
@@ -2657,7 +2659,7 @@ struct PersonalRoot: View {
                     } else if editing {
                         HStack(spacing: 0) {
                             if !typing && inlineText==nil && editorSession.cropOriginal==nil &&
-                                page.items.contains(where:{$0.isSticker && $0.locked != true}) {
+                                page.items.contains(where:{$0.locked != true}) {
                                 tool("checkmark.circle", "Select stickers") {enterPaperMulti(day)}
                                     .accessibilityIdentifier("paper-multi-open")
                             }
@@ -2812,11 +2814,13 @@ struct PersonalRoot: View {
                     return
                 }
             }
+            if previous != next {pageStyleDraft=nil}
             if editorSession.editorInspector != .layers || next == nil { editorSession.editorInspector = nil }
         }
         .onChange(of: editing) { _, active in
             if !active {
                 paperMultiSelection=nil;paperMultiPrevious=nil
+                pageStyleDraft=nil
                 editorSession.reset()
                 boardFitting = true
                 boardScroll.cancelRebase()
@@ -3310,7 +3314,7 @@ struct PersonalRoot: View {
             let unit=board.unit
             let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
             let logical=layer.logicalSize(aspect:aspect)
-            let eligible=layer.isSticker && layer.locked != true
+            let eligible=layer.locked != true
             PaperObjectArt(layer:layer,image:image,unit:unit)
                 .frame(width:logical.width*unit,height:logical.height*unit,alignment:.top)
                 .overlay {
@@ -3701,7 +3705,12 @@ struct PersonalRoot: View {
             let isTyping = typing || inlineText != nil
             VStack(spacing: 8) {
                 if let section = editorSession.editorInspector {
-                    if section == .decorLibrary {
+                    if section == .pageStyle,let draft=pageStyleDraft {
+                        EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()}) {
+                            PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
+                                art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()})
+                        }
+                    } else if section == .decorLibrary {
                         EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
                             VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value in
                                 perform {
@@ -3804,6 +3813,8 @@ struct PersonalRoot: View {
                                 }
                                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
                             } else {
+                                editorDockButton("paintbrush", "Style", "Style") {beginPageStyle(day,selected:[])}
+                                    .accessibilityIdentifier("editor-page-style")
                                 editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
                                 editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
                                 editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
@@ -3898,7 +3909,7 @@ struct PersonalRoot: View {
                 .padding(.horizontal, 3)
                 .background { surface.chrome(corner: 24) }
                 .foregroundStyle(theme.ink)
-                .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
+                .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil || pageStyleDraft != nil)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 7)
@@ -4164,7 +4175,7 @@ struct PersonalRoot: View {
     private func enterPaperMulti(_ day:String) {
         guard editing,capture.route == .paper(day),capture.held==nil,
               editorSession.cropOriginal==nil,commitEditorProposal(day),finishInline(day) else {return}
-        let eligible=Set(store.displayPage(day).items.filter{$0.isSticker && $0.locked != true}.map(\.id))
+        let eligible=Set(store.displayPage(day).items.filter{$0.locked != true}.map(\.id))
         guard !eligible.isEmpty else {return}
         paperMultiPrevious=selection
         paperMultiSelection=selection.map{Set([$0]).intersection(eligible)} ?? []
@@ -4172,6 +4183,7 @@ struct PersonalRoot: View {
     }
 
     private func exitPaperMulti(_ day:String) {
+        cancelPageStyle()
         let previous=paperMultiPrevious
         paperMultiSelection=nil;paperMultiPrevious=nil
         selection=store.displayPage(day).items.contains(where:{$0.id==previous}) ? previous:nil
@@ -4179,25 +4191,37 @@ struct PersonalRoot: View {
 
     private func togglePaperMulti(_ id:UUID,day:String) {
         guard var selected=paperMultiSelection,
-              store.displayPage(day).items.contains(where:{$0.id==id && $0.isSticker && $0.locked != true}) else {return}
+              pageStyleDraft==nil,store.displayPage(day).items.contains(where:{$0.id==id && $0.locked != true}) else {return}
         if selected.contains(id) {selected.remove(id)} else {selected.insert(id)}
         paperMultiSelection=selected
     }
 
     private func paperMultiToolbar(_ day:String,page:PersonalPage,selected:Set<UUID>)->some View {
-        let eligible=page.items.filter{$0.isSticker && $0.locked != true}
+        let eligible=page.items.filter{$0.locked != true}
         let ids=Set(eligible.map(\.id))
         let current=selected.intersection(ids)
+        let stickers=Set(eligible.filter(\.isSticker).map(\.id)).intersection(current)
         let surface=EditorV3Surface(theme:theme,finish:page.finish)
         return VStack(spacing:5) {
+            if let draft=pageStyleDraft {
+                EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()}) {
+                    PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()})
+                }
+            }
             // A second route to overlapping or offscreen objects. The same
             // placement IDs drive both the live canvas and this layer strip.
             ScrollView(.horizontal) {
                 HStack(spacing:8) {
                     ForEach(eligible) {layer in
                         Button {togglePaperMulti(layer.id,day:day)} label:{
-                            JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) {image in
-                                Image(uiImage:image).resizable().scaledToFit()
+                            Group {
+                                if layer.hasMedia {
+                                    JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) {image in
+                                        Image(uiImage:image).resizable().scaledToFit()
+                                    }
+                                } else if layer.isText {
+                                    Text(layer.content ?? "").font(.caption2).lineLimit(2)
+                                } else {Image(systemName:"square.on.circle")}
                             }.frame(width:42,height:42).padding(3)
                                 .overlay(alignment:.topTrailing) {
                                     Image(systemName:current.contains(layer.id) ? "checkmark.circle.fill":"circle").font(.caption)
@@ -4212,19 +4236,55 @@ struct PersonalRoot: View {
             }.scrollIndicators(.hidden)
             HStack {
                 Button(MomentL10n.text(current==ids ? "Deselect all":"Select all")) {
+                    guard pageStyleDraft==nil else {return}
                     paperMultiSelection=current==ids ? []:ids
                 }.frame(minHeight:44).accessibilityIdentifier("paper-multi-all").disabled(ids.isEmpty)
                 Spacer()
+                editorDockButton("paintbrush","Style","Style") {
+                    beginPageStyle(day,selected:current)
+                }.disabled(current.isEmpty).accessibilityIdentifier("paper-multi-style")
                 editorDockButton("paintbrush.pointed","Art","Art") {
-                    guard !current.isEmpty else {return}
-                    canvasArtRequest=CanvasStickerArtRequest(day:day,source:store.displayPage(day),initial:current)
-                }.disabled(current.isEmpty).accessibilityIdentifier("paper-multi-art")
+                    guard !stickers.isEmpty,pageStyleDraft==nil else {return}
+                    canvasArtRequest=CanvasStickerArtRequest(day:day,source:store.displayPage(day),initial:stickers)
+                }.disabled(stickers.isEmpty || pageStyleDraft != nil).accessibilityIdentifier("paper-multi-art")
                 Spacer()
                 Button(MomentL10n.text("Cancel")) {exitPaperMulti(day)}
                     .frame(minHeight:44)
             }.padding(.horizontal,12)
         }.padding(6).background{surface.chrome(corner:24)}
             .foregroundStyle(theme.ink)
+    }
+
+    private func beginPageStyle(_ day:String,selected:Set<UUID>) {
+        guard commitEditorProposal(day),finishInline(day),capture.held==nil else {return}
+        typing=false
+        pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:selected)
+        withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector = .pageStyle}
+    }
+
+    private func cancelPageStyle() {
+        pageStyleDraft=nil
+        if editorSession.editorInspector == .pageStyle {
+            withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector=nil}
+        }
+    }
+
+    private func applyPageStyle(_ day:String) {
+        guard let draft=pageStyleDraft else {return}
+        do {
+            try store.applyPageStyle(draft,day:day)
+            cancelPageStyle()
+        } catch {show(error.localizedDescription)}
+    }
+
+    private func openPageStyleArt(_ day:String) {
+        guard let draft=pageStyleDraft,draft.page==draft.source else {
+            show(MomentL10n.text("Apply"));return
+        }
+        let ids=Set(draft.targets(.stickers).map(\.id))
+        guard !ids.isEmpty else {return}
+        cancelPageStyle()
+        canvasArtRequest=CanvasStickerArtRequest(day:day,source:store.displayPage(day),initial:ids)
     }
 
     private func openCanvasArt(_ day:String,selected:UUID?) {
@@ -4329,6 +4389,10 @@ struct PersonalRoot: View {
     }
     @discardableResult
     private func commitEditorProposal(_ day: String) -> Bool {
+        if let draft=pageStyleDraft {
+            guard draft.page==draft.source else {show(MomentL10n.text("Apply"));return false}
+            cancelPageStyle()
+        }
         guard let next = editorSession.inspectorProposal else { return true }
         return commitEditorStyle(next, day: day)
     }
