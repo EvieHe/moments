@@ -4,6 +4,14 @@ import UIKit
 
 @MainActor
 final class JournalMediaTests: XCTestCase {
+    func testDailyForegroundNoiseFloorUsesMaskPixels() {
+        XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:3,totalPixels:10000))
+        XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:4,totalPixels:10000))
+        XCTAssertTrue(JournalSubjectLiftService.isReliableDailySubject(pixelCount:5,totalPixels:10000))
+        XCTAssertTrue(JournalSubjectLiftService.isReliableDailySubject(pixelCount:400,totalPixels:100000))
+        XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:1,totalPixels:0))
+    }
+
     func testManualContourPreservesOriginalAndProducesTransparentCutout() async throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:folder)}

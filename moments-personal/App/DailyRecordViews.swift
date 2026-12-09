@@ -159,7 +159,7 @@ final class DailyPreparedPhoto {
     static func prepare(_ data:Data) async throws -> DailyPreparedPhoto? {
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsDailyPreview-"+UUID().uuidString,isDirectory:true)
         do {
-            guard let source=try await JournalSubjectLiftService.extractAll(data,into:directory) else {
+            guard let source=try await JournalSubjectLiftService.extractAll(data,into:directory,filterFragments:true) else {
                 try? FileManager.default.removeItem(at:directory);return nil
             }
             try Task.checkCancellation()
@@ -187,6 +187,7 @@ struct DailyCapturePreview: View {
     @State private var recognitionEmpty=false
     @State private var manual=false
     @State private var contour:[CGPoint]=[]
+    @State private var tracing=false
     @State private var contourSession=UUID()
     @State private var manualPreparing=false
     @State private var manualError=false
@@ -227,13 +228,13 @@ struct DailyCapturePreview: View {
                                             Color.clear.contentShape(Rectangle())
                                                 .gesture(DragGesture(minimumDistance:0).onChanged {value in
                                                     guard !manualPreparing,local.width>0,local.height>0 else {return}
-                                                    if contour.isEmpty || value.translation == .zero {contour=[]}
+                                                    if !tracing {contour=[];tracing=true}
                                                     let p=CGPoint(x:min(1,max(0,(value.location.x-local.minX)/local.width)),
                                                                   y:min(1,max(0,(value.location.y-local.minY)/local.height)))
                                                     if contour.count<1024,contour.last.map({hypot($0.x-p.x,$0.y-p.y)>0.002}) ?? true {
                                                         contour.append(p);manualError=false
                                                     }
-                                                })
+                                                }.onEnded {_ in tracing=false})
                                         }.accessibilityLabel(MomentL10n.text("Trace around the subject."))
                                     }
                                 }
@@ -314,7 +315,7 @@ struct DailyCapturePreview: View {
                     }
                 }
             }
-            .onDisappear {manualTask?.cancel();contourSession=UUID()}
+            .onDisappear {manualTask?.cancel();contourSession=UUID();manualPreparing=false;tracing=false}
     }
 
     private func commitContour() {

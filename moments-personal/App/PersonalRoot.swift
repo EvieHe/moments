@@ -4959,7 +4959,7 @@ struct PersonalRoot: View {
                         } else {
                             let data = try await load(index)
                             try Task.checkCancellation()
-                            extracted=try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)"))
+                            extracted=try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)"),filterFragments:dailyDraftID != nil)
                         }
                         try Task.checkCancellation()
                         if var source = extracted {

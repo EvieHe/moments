@@ -137,9 +137,9 @@ struct JournalBatchSource: Sendable {
 }
 
 extension JournalSubjectLiftService {
-    static func extractAll(_ data: Data, into directory: URL) async throws -> JournalBatchSource? {
+    static func extractAll(_ data: Data, into directory: URL, filterFragments:Bool=false) async throws -> JournalBatchSource? {
         let worker = Task.detached(priority: .userInitiated) {
-            try Self.renderAll(data, into: directory)
+            try Self.renderAll(data, into: directory,filterFragments:filterFragments)
         }
         return try await withTaskCancellationHandler(operation: {
             try await worker.value
@@ -148,7 +148,19 @@ extension JournalSubjectLiftService {
 
     /// Top-left normalized mask coordinates, the same convention as the
     /// interactive lift. Failure only disables the decorative flight.
-    private static func normalizedInstanceBounds(_ mask:CVPixelBuffer)->[Int:CGRect] {
+    static func isReliableDailySubject(pixelCount:Int,totalPixels:Int)->Bool {
+        guard totalPixels>0,pixelCount<=totalPixels else {return false}
+        // Conservative initial noise floor. Do not filter a subject merely
+        // because it has a thin bounding box; count actual foreground pixels.
+        return pixelCount>=max(4,Int(ceil(Double(totalPixels)*0.0005)))
+    }
+
+    private struct InstanceGeometry {
+        let bounds:CGRect
+        let pixels:Int
+        let total:Int
+    }
+    private static func normalizedInstanceBounds(_ mask:CVPixelBuffer)->[Int:InstanceGeometry] {
         let width=CVPixelBufferGetWidth(mask),height=CVPixelBufferGetHeight(mask)
         guard width>0,height>0,width<=4096,height<=4096,
               CVPixelBufferGetPixelFormatType(mask)==kCVPixelFormatType_OneComponent8,
@@ -157,7 +169,7 @@ extension JournalSubjectLiftService {
         guard let base=CVPixelBufferGetBaseAddress(mask) else {return [:]}
         let stride=CVPixelBufferGetBytesPerRow(mask)
         guard stride>=width else {return [:]}
-        struct Bounds {var left:Int;var top:Int;var right:Int;var bottom:Int}
+        struct Bounds {var left:Int;var top:Int;var right:Int;var bottom:Int;var count:Int}
         var bounds:[Int:Bounds]=[:]
         for row in 0..<height {
             let bytes=base.advanced(by:row*stride).assumingMemoryBound(to:UInt8.self)
@@ -165,15 +177,16 @@ extension JournalSubjectLiftService {
                 let id=Int(bytes[col]);guard id>0 else {continue}
                 if var b=bounds[id] {
                     b.left=min(b.left,col);b.top=min(b.top,row);b.right=max(b.right,col);b.bottom=max(b.bottom,row)
-                    bounds[id]=b
-                } else {bounds[id]=Bounds(left:col,top:row,right:col,bottom:row)}
+                    b.count+=1;bounds[id]=b
+                } else {bounds[id]=Bounds(left:col,top:row,right:col,bottom:row,count:1)}
             }
         }
-        return bounds.mapValues {b in CGRect(x:CGFloat(b.left)/CGFloat(width),y:CGFloat(b.top)/CGFloat(height),
-            width:CGFloat(b.right-b.left+1)/CGFloat(width),height:CGFloat(b.bottom-b.top+1)/CGFloat(height))}
+        return bounds.mapValues {b in InstanceGeometry(bounds:CGRect(x:CGFloat(b.left)/CGFloat(width),y:CGFloat(b.top)/CGFloat(height),
+            width:CGFloat(b.right-b.left+1)/CGFloat(width),height:CGFloat(b.bottom-b.top+1)/CGFloat(height)),
+            pixels:b.count,total:width*height)}
     }
 
-    private static func renderAll(_ data: Data, into directory: URL) throws -> JournalBatchSource? {
+    private static func renderAll(_ data: Data, into directory: URL,filterFragments:Bool) throws -> JournalBatchSource? {
         try Task.checkCancellation()
         guard data.count <= 40_000_000,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -196,6 +209,9 @@ extension JournalSubjectLiftService {
         var sourceBounds:[CGRect]=[]
         for index in observation.allInstances {
             try Task.checkCancellation()
+            if filterFragments {
+                guard let geometry=instanceBounds[index],Self.isReliableDailySubject(pixelCount:geometry.pixels,totalPixels:geometry.total) else {continue}
+            }
             let url = directory.appendingPathComponent("subject-\(index).png")
             try autoreleasepool {
                 let buffer = try observation.generateMaskedImage(ofInstances: IndexSet(integer: index),
@@ -215,10 +231,10 @@ extension JournalSubjectLiftService {
                 guard CGImageDestinationFinalize(encoder) else { throw JournalLiftError.invalidMask }
             }
             urls.append(url)
-            sourceBounds.append(instanceBounds[index] ?? .null)
+            sourceBounds.append(instanceBounds[index]?.bounds ?? .null)
         }
         try Task.checkCancellation()
-        return JournalBatchSource(original:original,cutouts:urls,sourceBounds:sourceBounds)
+        return urls.isEmpty ? nil:JournalBatchSource(original:original,cutouts:urls,sourceBounds:sourceBounds)
     }
 }
 
@@ -257,8 +273,11 @@ extension JournalSubjectLiftService {
                     kCGImageSourceThumbnailMaxPixelSize:1600
                   ] as CFDictionary) else {throw JournalLiftError.invalidMask}
             let width=CGFloat(image.width),height=CGFloat(image.height)
-            let crop=CGRect(x:bounds.minX*width,y:bounds.minY*height,
-                width:bounds.width*width,height:bounds.height*height).integral
+            // Avoid expanding an exact pixel edge because of normalized
+            // floating-point round-off (e.g. 0.8 * 100).
+            let left=floor(bounds.minX*width+0.000001),top=floor(bounds.minY*height+0.000001)
+            let right=min(width,ceil(bounds.maxX*width-0.000001)),bottom=min(height,ceil(bounds.maxY*height-0.000001))
+            let crop=CGRect(x:left,y:top,width:max(1,right-left),height:max(1,bottom-top))
             let scale=min(1,1024/max(crop.width,crop.height))
             let size=CGSize(width:max(1,ceil(crop.width*scale)),height:max(1,ceil(crop.height*scale)))
             let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
