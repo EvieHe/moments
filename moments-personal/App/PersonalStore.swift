@@ -1217,6 +1217,7 @@ final class PersonalStore: ObservableObject {
 
     func page(_ day: String) -> PersonalPage {
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
+        if notebook.pages[day] == nil { page.paperRatio = .portrait }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
     }
@@ -1296,6 +1297,7 @@ final class PersonalStore: ObservableObject {
 
     private static func openPage(_ day: String, in notebook: PersonalNotebook) -> PersonalPage {
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
+        if notebook.pages[day] == nil { page.paperRatio = .portrait }
         if let draft = notebook.drafts[day] { page.text = draft }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page

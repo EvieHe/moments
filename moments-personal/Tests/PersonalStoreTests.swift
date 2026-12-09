@@ -96,6 +96,7 @@ final class PersonalStoreTests: XCTestCase {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root)
+        XCTAssertEqual(store.displayPage(PersonalDay.today).paperRatio,.portrait)
         let first=try store.createBook(name:"New",finish:.fine)
         let second=try store.appendBookPage(store.bookRef(first))
         XCTAssertEqual(store.page(first).paperRatio,.portrait)
