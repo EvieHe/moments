@@ -52,7 +52,11 @@
 | CF-01-P01 | CF-01/10 | 本内原生翻页相邻作品不隐藏、完整长页缩略图、预取邻页媒体，不按当前页ID触发再入场 | I | 待 | 待 | 复用 JournalCoverPreview 和现有 bounded thumbnail loader；完整翻页/密度/逐帧待验 |
 | CF-09-P01 | CF-09 | 批量 Style 的滑杆/颜色混合值明确标记、独立文字强调可取消、锁定和范围保护 | I | 待 | 待 | 新增混合值范围测试，中英 Mixed 文案；UI 逐属性待验 |
 
-增量统计（9 项）：代码实现 9/9；运行自测通过 0/9；完整产品符合 0/9。仅源码走查，不代表全产品实现率。全范围分母待逐项审计 CF-01–12 及全部保留旧项后冻结，不从 P 状态推算百分比。
+| CF-02-P01 | CF-02 | 多选时锁定外层原生水平分页、保留内层纵向扫选/自动滚动；日期作用域切换清除旧选择 | I | 待 | 待 | UIKit 外层 pan 独立锁定、日作用域校验及 44pt 周切换；真机手势待验证 |
+| CF-04-P01 | CF-04 | 单图原图预览后异步真实 Vision 预识别，复用磁盘结果进行原子导入；取消清理临时文件 | I | 待 | 待 | 预览复用 extractAll；无主体重试保留，手动抠取恢复入口仍需完成 |
+| CF-01-P02 | CF-01/10 | 本内完整页预览与封面展开使用一致几何 | I | 待 | 待 | JournalCoverFlight 同 fullPage；视觉和逐帧待验证 |
+
+增量统计（12 项）：代码实现 12/12；运行自测通过 0/12；完整产品符合 0/12。仅源码走查，不代表全产品实现率。全范围分母待逐项审计 CF-01–12 及全部保留旧项后冻结，不从 P 状态推算百分比。
 
 最新真实基线 [CI 48217733233](https://github.com/EvieHe/moments/actions/runs/48217733233)，SHA `c6b2c7af078aa11ca6f5f8e1ce2b5b3beb678b3c`：Linux 和 unsigned arm64 成功；模拟器编译及原生 unit 182/182；优先 UI 8/9；余量未执行、最终门禁失败。唯一失败 `testThemePersistsAndCancelPhotoSourceKeepsEditorOpen`（PersonalNavigationTests.swift:882，Take photo 可命中断言）。已定位普通 Content dock 与空收藏 fallback 重复暴露同名操作的源代码问题并移除重复路径；是否为该失败的完整根因仍须原生复验。原有 PNG、日历导航和指定本生成用例在该基线通过。不把旧 SHA 成功计为新增代码验证。未合并、未签名、未发布。
 

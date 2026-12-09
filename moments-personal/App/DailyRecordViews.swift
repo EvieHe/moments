@@ -137,6 +137,30 @@ enum DailyPreviewWindow {
     }
 }
 
+/// The preview owns a disk-backed, immutable Vision result. The import task
+/// retains it until its transaction completes, even after the preview closes.
+final class DailyPreparedPhoto {
+    let directory:URL
+    let source:JournalBatchSource
+    private init(directory:URL,source:JournalBatchSource) {
+        self.directory=directory;self.source=source
+    }
+    deinit {try? FileManager.default.removeItem(at:directory)}
+    static func prepare(_ data:Data) async throws -> DailyPreparedPhoto? {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsDailyPreview-"+UUID().uuidString,isDirectory:true)
+        do {
+            guard let source=try await JournalSubjectLiftService.extractAll(data,into:directory) else {
+                try? FileManager.default.removeItem(at:directory);return nil
+            }
+            try Task.checkCancellation()
+            return DailyPreparedPhoto(directory:directory,source:source)
+        } catch {
+            try? FileManager.default.removeItem(at:directory)
+            throw error
+        }
+    }
+}
+
 @MainActor
 struct DailyCapturePreview: View {
     let draft: DailyCaptureDraft
@@ -147,7 +171,10 @@ struct DailyCapturePreview: View {
     let busy:Bool
     let progress:String
     let cancel: () -> Void
-    let add: () -> Void
+    let add: (DailyPreparedPhoto?) -> Void
+    @State private var prepared:DailyPreparedPhoto?
+    @State private var recognitionFinished=false
+    @State private var recognitionEmpty=false
     @State private var previews: [Int: UIImage] = [:]
     @State private var attempted = Set<Int>()
     @State private var previewDraftID:UUID?
@@ -183,12 +210,17 @@ struct DailyCapturePreview: View {
             HStack {
                 if busy {ProgressView().tint(ink);Text(progress).font(.caption)}
                 else if let message {Text(message).font(.caption).multilineTextAlignment(.center)}
+                else if draft.count==1 && !recognitionFinished && previews[0] != nil {
+                    ProgressView().tint(ink);Text(MomentL10n.text("Finding subjects…")).font(.caption)
+                } else if draft.count==1 && recognitionEmpty {
+                    Text(MomentL10n.text("No separate subjects found.")).font(.caption)
+                }
             }.frame(height:36)
-            Button(action: add) {
+            Button {add(prepared)} label:{
                 Text(MomentL10n.text("Add all stickers"))
                     .font(.callout.weight(.medium)).frame(maxWidth:.infinity,minHeight:48)
                     .foregroundStyle(paper).background(ink,in:RoundedRectangle(cornerRadius:16))
-            }.buttonStyle(.plain).disabled(busy || previewDraftID != draft.id || !attempted.contains(selectedIndex))
+            }.buttonStyle(.plain).disabled(busy || previewDraftID != draft.id || !attempted.contains(selectedIndex) || (draft.count==1 && !recognitionFinished))
                 .accessibilityIdentifier("daily-capture-add")
         }.padding(20).background(paper).foregroundStyle(ink)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -198,7 +230,7 @@ struct DailyCapturePreview: View {
                 let session=draft.id
                 let window=DailyPreviewWindow.indices(count:draft.count,selected:index)
                 if previewDraftID != session {
-                    previews=[:];attempted=[];previewDraftID=session
+                    previews=[:];attempted=[];prepared=nil;recognitionFinished=false;recognitionEmpty=false;previewDraftID=session
                 }
                 let retained=Set(window)
                 previews=previews.filter{retained.contains($0.key)}
@@ -211,6 +243,19 @@ struct DailyCapturePreview: View {
                     guard !Task.isCancelled,previewDraftID==session,selectedIndex==index else {return}
                     if let data,let image=PersonalStore.previewImage(data) {previews[i]=image}
                     attempted.insert(i)
+                    if draft.count==1 {
+                        if let data,previews[i] != nil {
+                            do {
+                                let result=try await DailyPreparedPhoto.prepare(data)
+                                guard !Task.isCancelled,previewDraftID==session else {return}
+                                prepared=result;recognitionEmpty=result==nil
+                            } catch {
+                                guard !Task.isCancelled,previewDraftID==session else {return}
+                                prepared=nil
+                            }
+                        }
+                        recognitionFinished=true
+                    }
                 }
             }
     }
@@ -265,6 +310,44 @@ struct DailyStickerTile: View {
             }
         }.padding(.horizontal,6)
     }
+}
+
+/// Disable only the horizontal pager's native pan. SwiftUI scrollDisabled
+/// propagates down to the vertical collection and blocks sweep auto-scroll.
+private struct DailyPagingLock:UIViewRepresentable {
+    let locked:Bool
+    final class Probe:UIView {
+        weak var coordinator:Coordinator?
+        override func didMoveToWindow() {super.didMoveToWindow();coordinator?.update(self)}
+        override func layoutSubviews() {super.layoutSubviews();coordinator?.update(self)}
+    }
+    @MainActor final class Coordinator {
+        var locked=false
+        weak var pager:UIScrollView?
+        var original=true
+        func restore() {
+            pager?.panGestureRecognizer.isEnabled=original;pager=nil
+        }
+        func update(_ view:UIView) {
+            guard locked,view.window != nil else {restore();return}
+            var ancestor=view.superview
+            while let current=ancestor,!(current is UIScrollView) {ancestor=current.superview}
+            guard let target=ancestor as? UIScrollView else {restore();return}
+            if pager !== target {
+                restore();pager=target;original=target.panGestureRecognizer.isEnabled
+            }
+            if target.panGestureRecognizer.isEnabled {target.panGestureRecognizer.isEnabled=false}
+        }
+    }
+    func makeCoordinator()->Coordinator {Coordinator()}
+    func makeUIView(context:Context)->Probe {
+        let probe=Probe();probe.isUserInteractionEnabled=false;probe.coordinator=context.coordinator
+        return probe
+    }
+    func updateUIView(_ view:Probe,context:Context) {
+        context.coordinator.locked=locked;context.coordinator.update(view)
+    }
+    static func dismantleUIView(_ view:Probe,coordinator:Coordinator) {coordinator.restore()}
 }
 
 @MainActor
@@ -331,6 +414,7 @@ struct DailyCollectionBrowser: View {
     }
     private func recordButton(_ record:DailyStickerRecord,height:CGFloat,smartAspect:CGFloat?=nil,trim:TemplateStickerTrim?=nil)->some View {
         Button {
+            guard record.day==day else {return}
             if selecting {
                 guard !sweep.suppressTap else {return}
                 if selected.contains(record.id) {selected.remove(record.id)} else {selected.insert(record.id)}
@@ -348,7 +432,7 @@ struct DailyCollectionBrowser: View {
             .background {if selecting && record.day==day {StickerSweepFrame(id:record.id.uuidString)}}
             .accessibilityIdentifier("daily-record-"+record.id.uuidString)
             .accessibilityAddTraits(selected.contains(record.id) ? .isSelected : [])
-            .onLongPressGesture {selecting=true;selected.insert(record.id)}
+            .onLongPressGesture {guard record.day==day else {return};selecting=true;selected.insert(record.id)}
     }
     private func shift(_ delta: Int) {
         guard let date = PersonalDay.date(day),
@@ -400,7 +484,7 @@ struct DailyCollectionBrowser: View {
                 } label: { Image(systemName:"ellipsis").frame(width:44,height:44) }
             }.buttonStyle(.plain).padding(.horizontal,8)
             HStack(spacing:0) {
-                Button { shift(-7) } label: { Image(systemName:"chevron.left").font(.caption).frame(width:30,height:44) }
+                Button { shift(-7) } label: { Image(systemName:"chevron.left").font(.caption).frame(width:44,height:44) }
                     .accessibilityLabel(MomentL10n.text("Previous week"))
                 ForEach(week,id:\.self) { key in
                     Button { change(key) } label: {
@@ -415,9 +499,9 @@ struct DailyCollectionBrowser: View {
                         .accessibilityAddTraits(key == day ? .isSelected : [])
                         .accessibilityIdentifier("daily-date-"+key)
                 }
-                Button { shift(7) } label: { Image(systemName:"chevron.right").font(.caption).frame(width:30,height:44) }
+                Button { shift(7) } label: { Image(systemName:"chevron.right").font(.caption).frame(width:44,height:44) }
                     .accessibilityLabel(MomentL10n.text("Next week")).disabled(day == PersonalDay.today)
-            }.buttonStyle(.plain).padding(.horizontal,8)
+            }.buttonStyle(.plain).padding(.horizontal,8).disabled(selecting)
             .simultaneousGesture(DragGesture(minimumDistance:28).onEnded {v in
                 guard !selecting,abs(v.translation.width)>abs(v.translation.height)*1.5 else {return}
                 shift(v.translation.width<0 ? 7:-7)
@@ -468,7 +552,7 @@ struct DailyCollectionBrowser: View {
                         }
                         }.containerRelativeFrame(.horizontal).id(key)
                     }
-                }.scrollTargetLayout()
+                }.scrollTargetLayout().background {DailyPagingLock(locked:selecting)}
             }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
             // Preserve vertical access to long collections during selection.
             // Swiping days commits a new scope; it cannot silently retain
@@ -485,6 +569,7 @@ struct DailyCollectionBrowser: View {
                 }
             }
             .onChange(of:day) { _, value in
+                sweep.abandon();selected.removeAll();selecting=false
                 updateRange()
                 if position != value { position=value }
             }

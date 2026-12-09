@@ -732,7 +732,7 @@ struct PersonalRoot: View {
                 DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
                     selectedIndex:$dailyPhotoIndex,busy:batchTask != nil,progress:batchProgress,
                     cancel:{ if batchTask != nil {batchTask?.cancel()} else {dailyDraft=nil;globalCaptureDay=nil;batchImportMessage=nil}},
-                    add:{recordDailyDraft(draft)})
+                    add:{prepared in recordDailyDraft(draft,prepared:prepared)})
                     .transition(.opacity)
             } else if batchTask != nil && dailyFlights.isEmpty && dailyLandingIDs.isEmpty {
                 batchImportProgress
@@ -4918,6 +4918,7 @@ struct PersonalRoot: View {
 
     private func startBatch(day: String, sourceID: UUID?, count: Int,
                             libraryTarget:LibraryImportTarget?=nil, dailyDraftID:UUID?=nil,
+                            prepared:DailyPreparedPhoto?=nil,
                             metadata: ((Int) -> DailyPhotoMetadata?)? = nil,
                             load: @escaping (Int) async throws -> Data) {
         guard batchTask == nil, count > 0, capture.held == nil, !capture.isTracking,
@@ -4952,9 +4953,16 @@ struct PersonalRoot: View {
                     try Task.checkCancellation()
                     batchProgress = MomentL10n.format("Photo %lld of %lld", Int64(index + 1), Int64(count))
                     do {
-                        let data = try await load(index)
+                        let extracted:JournalBatchSource?
+                        if index==0,count==1,let prepared {
+                            extracted=prepared.source
+                        } else {
+                            let data = try await load(index)
+                            try Task.checkCancellation()
+                            extracted=try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)"))
+                        }
                         try Task.checkCancellation()
-                        if var source = try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)")) {
+                        if var source = extracted {
                             source.metadata = metadata?(index)
                             source.photoIndex=index
                             sources.append(source)
@@ -6041,8 +6049,8 @@ struct PersonalRoot: View {
         notice=nil;retry=nil
     }
 
-    private func recordDailyDraft(_ draft: DailyCaptureDraft) {
-        startBatch(day: draft.day, sourceID: nil, count: draft.count, dailyDraftID: draft.id,
+    private func recordDailyDraft(_ draft: DailyCaptureDraft,prepared:DailyPreparedPhoto?=nil) {
+        startBatch(day: draft.day, sourceID: nil, count: draft.count, dailyDraftID: draft.id,prepared:prepared,
                    metadata: { draft.metadata(at: $0) }) { index in
             try await draft.data(at: index)
         }

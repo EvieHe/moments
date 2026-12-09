@@ -156,7 +156,7 @@ struct JournalCoverFlight: View, Animatable {
         let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: progress)
         let radius: CGFloat = 22 * (1 - min(1, max(0, progress)))
         let opacity = min(1.0, max(0.0, (1.0 - Double(progress)) * 4.0))
-        JournalCoverPreview(day: day, page: page, theme: theme, store: store)
+        JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true)
             .frame(width: rect.width, height: rect.height)
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .position(x: rect.midX, y: rect.midY)
