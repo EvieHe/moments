@@ -1929,13 +1929,13 @@ final class PersonalNavigationTests: XCTestCase {
     func testDensePhotoJournalOpensEditorWithBoundedPreviewResolution() throws {
         let fixture = try densePhotoJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture)
-        openLibrary(app, section: "Journals")
-        let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
-        XCTAssertTrue(cover.waitForExistence(timeout: 8))
-        cover.tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 15),
-                      "A journal with many distinct photos must enter edit mode without terminating: " + app.debugDescription)
-        XCTAssertTrue(app.buttons["Add photo"].exists)
+        tapWriteToday(app)
+        let photos = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed photo"))
+        let first = photos.firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 8), "The seeded dense page must retain its photo objects: " + app.debugDescription)
+        XCTAssertEqual(photos.count, 12, "All distinct photo layers must remain visible in the editor")
+        first.tap()
+        XCTAssertTrue(app.buttons["Shape"].waitForExistence(timeout: 5), "Selecting a photo must open its editor inspector")
         captureScreenshot(app, name: "Dense-journal-editor-open")
     }
 
