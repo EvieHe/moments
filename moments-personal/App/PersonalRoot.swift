@@ -88,6 +88,9 @@ struct PersonalRoot: View {
     @State private var stylePreview: PersonalLayer?
     @State private var editorSession = EditorV3Session()
     @State private var pageStyleDraft:PageStyleDraft?
+    @State private var pageStyleArtRequest:CanvasStickerArtRequest?
+    @State private var pageStyleSaveTask:Task<Void,Never>?
+    @State private var pageStyleProgress:String?
     @State private var copiedStickerStyle: PersonalLayer?
     @State private var canvasArtRequest: CanvasStickerArtRequest?
     @State private var libraryArtRequest: LibraryStickerArtRequest?
@@ -617,8 +620,8 @@ struct PersonalRoot: View {
             paperFeedback.reset()
             boardFitting = false
             stylePreview = nil
+            cancelPageStyle()
             editorSession.reset()
-            pageStyleDraft=nil
             inlineText = nil
             inlineFocused = false
             if case .paper(let day) = next {
@@ -829,6 +832,14 @@ struct PersonalRoot: View {
                 try store.applyCanvasArt(source:request.source,day:request.day,selected:selected,recipe:recipe,rendered:files,layout:proposed)
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
             })
+        }
+        .sheet(item:$pageStyleArtRequest) {request in
+            CanvasStickerArtReview(request:request,store:store,theme:theme,
+                configure:{art in
+                    guard var draft=pageStyleDraft,capture.route == .paper(request.day),
+                          draft.page==request.source else {return}
+                    draft.setArt(art);pageStyleDraft=draft
+                }) {_,_,_ in throw PersonalStorageError.invalid}
         }
         .sheet(item:$canvasArtRequest) { request in
             CanvasStickerArtReview(request:request,store:store,theme:theme) { selected,recipe,files in
@@ -2731,7 +2742,7 @@ struct PersonalRoot: View {
     }
 
     private func paper(_ day: String) -> some View {
-        var page = pageStyleDraft?.page ?? store.displayPage(day)
+        var page=pageStyleDraft?.previewPage ?? store.displayPage(day)
         if let original = inlineText {
             let draft = original.reflowingText(inlineDraft)
             if let index = page.items.firstIndex(where: { $0.id == original.id }) { page.items[index] = draft }
@@ -2926,13 +2937,16 @@ struct PersonalRoot: View {
                     return
                 }
             }
-            if previous != next {pageStyleDraft=nil}
-            if editorSession.editorInspector != .layers || next == nil { editorSession.editorInspector = nil }
+            if previous != next,let draft=pageStyleDraft {
+                if draft.hasChanges || pageStyleSaveTask != nil {selection=previous;return}
+                cancelPageStyle()
+            }
+            if editorSession.editorInspector != .layers || next == nil {editorSession.editorInspector=nil}
         }
         .onChange(of: editing) { _, active in
             if !active {
                 paperMultiSelection=nil;paperMultiPrevious=nil
-                pageStyleDraft=nil
+                cancelPageStyle()
                 editorSession.reset()
                 boardFitting = true
                 boardScroll.cancelRebase()
@@ -3158,8 +3172,10 @@ struct PersonalRoot: View {
                         } else {
                             if !layer.hasMedia {
                                 paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index).zIndex(Double(index))
+                            } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
+                                paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index).zIndex(Double(index))
                             } else {
-                                JournalPaperMedia(store: store, key: layer.sticker) { image in
+                                JournalPaperMedia(store:store,key:layer.sticker) {image in
                                     paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index)
                                 }.zIndex(Double(index))
                             }
@@ -3397,7 +3413,14 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0) -> some View {
-        if !editing {
+        if pageStyleDraft != nil {
+            let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
+            let logical=layer.logicalSize(aspect:aspect)
+            PaperObjectArt(layer:layer,image:image,unit:board.unit)
+                .frame(width:logical.width*board.unit,height:logical.height*board.unit,alignment:.top)
+                .rotationEffect(.degrees(layer.angle)).position(board.local(layer.at))
+                .allowsHitTesting(false)
+        } else if !editing {
             let unit = board.unit
             let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
             let logical = layer.logicalSize(aspect: aspect)
@@ -3831,7 +3854,8 @@ struct PersonalRoot: View {
                     } else if section == .pageStyle,let draft=pageStyleDraft {
                         EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()}) {
                             PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
-                                art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()})
+                                art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
+                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
                         }
                     } else if section == .decorLibrary {
                         EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
@@ -4305,7 +4329,8 @@ struct PersonalRoot: View {
         return VStack(spacing:5) {
             if let draft=pageStyleDraft {
                 EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()}) {
-                    PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()})
+                    PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
+                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
                 }
             }
             // A second route to overlapping or offscreen objects. The same
@@ -4363,28 +4388,46 @@ struct PersonalRoot: View {
     }
 
     private func cancelPageStyle() {
-        pageStyleDraft=nil
+        pageStyleSaveTask?.cancel();pageStyleSaveTask=nil;pageStyleProgress=nil
+        pageStyleArtRequest=nil;pageStyleDraft=nil
         if editorSession.editorInspector == .pageStyle {
             withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector=nil}
         }
     }
 
     private func applyPageStyle(_ day:String) {
-        guard let draft=pageStyleDraft else {return}
-        do {
-            try store.applyPageStyle(draft,day:day)
-            cancelPageStyle()
-        } catch {show(error.localizedDescription)}
+        guard let draft=pageStyleDraft,pageStyleSaveTask==nil,draft.hasChanges else {return}
+        if let art=draft.art {
+            let count=Set(draft.page.items.filter{art.selected.contains($0.id)}.map{$0.artOriginal ?? $0.sticker}).count
+            pageStyleProgress="0 / \(art.recipe == nil ? 0:count)"
+            pageStyleSaveTask=Task { @MainActor in
+                do {
+                    try await commitCanvasStickerArt(store:store,source:draft.page,selected:art.selected,recipe:art.recipe,
+                        apply:{files in
+                            try Task.checkCancellation()
+                            guard capture.route == .paper(day),pageStyleDraft?.source==draft.source else {throw PersonalStorageError.invalid}
+                            try store.applyPageStyle(draft,day:day,rendered:files)
+                        },progress:{pageStyleProgress="\($0) / \(count)"})
+                    cancelPageStyle()
+                } catch {
+                    guard !Task.isCancelled else {return}
+                    pageStyleSaveTask=nil;pageStyleProgress=nil
+                    show(error.localizedDescription)
+                }
+            }
+        } else {
+            do {try store.applyPageStyle(draft,day:day);cancelPageStyle()}
+            catch {show(error.localizedDescription)}
+        }
     }
 
     private func openPageStyleArt(_ day:String) {
-        guard let draft=pageStyleDraft,draft.page==draft.source else {
-            show(MomentL10n.text("Apply"));return
-        }
+        guard let draft=pageStyleDraft,pageStyleSaveTask==nil else {return}
         let ids=Set(draft.targets(.stickers).map(\.id))
         guard !ids.isEmpty else {return}
-        cancelPageStyle()
-        canvasArtRequest=CanvasStickerArtRequest(day:day,source:store.displayPage(day),initial:ids)
+        pageStyleArtRequest=CanvasStickerArtRequest(day:day,source:draft.page,
+            initial:draft.art?.selected ?? ids,allowed:ids,
+            initialRecipe:draft.art == nil ? .init():draft.art?.recipe)
     }
 
     private func openCanvasArt(_ day:String,selected:UUID?) {
@@ -4490,7 +4533,7 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitEditorProposal(_ day: String) -> Bool {
         if let draft=pageStyleDraft {
-            guard draft.page==draft.source else {show(MomentL10n.text("Apply"));return false}
+            guard !draft.hasChanges,pageStyleSaveTask==nil else {show(MomentL10n.text("Apply"));return false}
             cancelPageStyle()
         }
         guard let next = editorSession.inspectorProposal else { return true }

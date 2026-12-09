@@ -21,6 +21,9 @@ struct PageStyleDraft {
     let source:PersonalPage
     let selected:Set<UUID>
     private(set) var page:PersonalPage
+    private(set) var art:CanvasStickerArtDraft?
+    var hasChanges:Bool {page != source || art != nil}
+    var previewPage:PersonalPage {art?.preview(on:page) ?? page}
     init(source:PersonalPage,selected:Set<UUID>) {self.source=source;self.selected=selected;page=source}
     func targets(_ category:PageStyleCategory)->[PersonalLayer] {
         page.items.filter { $0.locked != true && (selected.isEmpty || selected.contains($0.id)) && category.accepts($0) }
@@ -31,7 +34,11 @@ struct PageStyleDraft {
     }
     mutating func background(_ value:JournalRGB?) {if selected.isEmpty {page.paperColor=value}}
     mutating func finish(_ value:PaperFinish) {if selected.isEmpty {page.finish=value}}
-    mutating func reset() {page=source}
+    mutating func reset() {page=source;art=nil}
+    mutating func setArt(_ value:CanvasStickerArtDraft) {
+        guard !value.selected.isEmpty,value.selected.isSubset(of:Set(targets(.stickers).map(\.id))) else {return}
+        art=value
+    }
     mutating func look(_ preset:Int) {
         guard preset != 0 else {reset();return}
         let ink = preset==1 ? JournalRGB(r:0.18,g:0.18,b:0.18) : preset==2 ? JournalRGB(r:0.35,g:0.25,b:0.20) : JournalRGB(r:0.24,g:0.32,b:0.27)
@@ -50,6 +57,8 @@ struct PageStylePanel: View {
     let art:()->Void
     let apply:()->Void
     let cancel:()->Void
+    var saving:Bool=false
+    var progress:String?=nil
     @State private var category:PageStyleCategory = .look
 
     private var categories:[PageStyleCategory] {
@@ -96,15 +105,17 @@ struct PageStylePanel: View {
                         }.buttonStyle(.plain).accessibilityIdentifier("page-style-"+c.rawValue)
                     }
                 }
-            }.scrollIndicators(.hidden)
+            }.scrollIndicators(.hidden).disabled(saving)
             HStack {
                 Text(draft.selected.isEmpty ? MomentL10n.text("All") : MomentL10n.format("%lld selected",Int64(draft.selected.count))).font(.caption2)
                 Spacer()
                 Button(MomentL10n.text("Cancel"),action:cancel).font(.caption)
-                Button(MomentL10n.text("Apply"),action:apply).font(.caption.weight(.semibold))
-                    .disabled(!draft.page.fitsPaper).accessibilityIdentifier("page-style-apply")
+                Button(action:apply) {
+                    if saving {Text(progress ?? "…").monospacedDigit().font(.caption)}
+                    else {Text(MomentL10n.text("Apply")).font(.caption.weight(.semibold))}
+                }.disabled(!draft.page.fitsPaper || saving || !draft.hasChanges).accessibilityIdentifier("page-style-apply")
             }.frame(minHeight:30)
-            controls
+            controls.disabled(saving)
         }
     }
     @ViewBuilder private var controls:some View {
@@ -121,6 +132,13 @@ struct PageStylePanel: View {
                 choice("Art",action:art).accessibilityIdentifier("page-style-art")
                 ForEach(JournalStrokePattern.allCases,id:\.self) {p in choice(p.rawValue){edit(.stickers){$0.outlinePattern=p}}}
             }
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(StickerEdge.allCases,id:\.self) {edge in
+                        choice(edge.rawValue){edit(.stickers){$0.edge=edge;$0.outlinePattern=nil;$0.customEdge=nil}}
+                    }
+                }
+            }.scrollIndicators(.hidden)
             HStack {
                 ForEach(Array(["None","Soft","Raised"].enumerated()),id:\.offset) {i,name in
                     choice(name){edit(.stickers){$0.shadow=i>0;$0.raisedShadow=i==2}}
@@ -162,6 +180,11 @@ struct PageStylePanel: View {
             knob("Border",value:layer?.photoBorderWidth ?? 0,range:0...12){v in edit(.photos){$0.photoBorderWidth=v}}
             colors("Border color",current:layer?.photoBorderColor){v in edit(.photos){$0.photoBorderColor=v}}
             knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1){v in edit(.photos){$0.objectOpacity=v}}
+            HStack {
+                ForEach([("Original",0.0,1.0),("Soft",0.08,0.75),("Vivid",0.02,1.35),("Mono",0.0,0.0)],id:\.0) {preset in
+                    choice(preset.0){edit(.photos){$0.photoBrightness=preset.1;$0.photoSaturation=preset.2}}
+                }
+            }
             HStack {choice("Shadow"){edit(.photos){$0.shadow=true}};choice("None"){edit(.photos){$0.shadow=false}}}
         case .paper:
             HStack {

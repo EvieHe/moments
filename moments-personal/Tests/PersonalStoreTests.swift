@@ -2154,6 +2154,35 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(store.canUndoEdit)
     }
 
+    func testPageStyleArtAndOtherPropertiesCommitTogetherAndUndoOnce() async throws {
+        let root=directory(),temp=directory()
+        defer {for url in [root,temp] {try? FileManager.default.removeItem(at:url)}}
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let layer=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        store.endHistory();store.beginHistory()
+        let source=store.displayPage(day)
+        var draft=PageStyleDraft(source:source,selected:[])
+        draft.background(JournalRGB(r:0.8,g:0.9,b:0.8))
+        draft.edit(.stickers){$0.outlinePattern = .dash}
+        let recipe=StickerArtRecipe(),bytes=try await store.renderStickerArt(origin:layer.sticker,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+        let url=temp.appendingPathComponent("art.png")
+        try bytes.write(to:url)
+        let digest=PersonalStore.digest(bytes)
+        draft.setArt(CanvasStickerArtDraft(selected:[layer.id],recipe:recipe,variants:[layer.id:digest],images:[:]))
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(draft.previewPage.items.first?.sticker,digest)
+        try store.applyPageStyle(draft,day:day,rendered:[layer.sticker:url])
+        let saved=store.displayPage(day)
+        XCTAssertEqual(saved.paperColor,draft.page.paperColor)
+        XCTAssertEqual(saved.items.first?.outlinePattern,.dash)
+        XCTAssertEqual(saved.items.first?.sticker,digest)
+        XCTAssertEqual(saved.items.first?.id,layer.id)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertFalse(store.canUndoEdit)
+    }
+
     func testFixedPageClampsExplicitDropAndBatchNeverMovesExistingItems() throws {
         var page=PersonalPage()
         page.paperRatio = .portrait

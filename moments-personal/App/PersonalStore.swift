@@ -1491,12 +1491,29 @@ final class PersonalStore: ObservableObject {
 
     /// A preview is read-only. Apply once through the existing atomic
     /// manifest/history path; reject a stale proposal rather than overwrite edits.
-    func applyPageStyle(_ draft:PageStyleDraft,day:String) throws {
-        try write { value in
-            let source=Self.openPage(day,in:value)
-            guard source==draft.source else {throw PersonalStorageError.invalid}
-            let proposed=draft.page
-            guard proposed.fitsPaper else {throw PersonalStorageError.invalid}
+    func applyPageStyle(_ draft:PageStyleDraft,day:String,rendered:[String:URL]=[:]) throws {
+        let source=draft.source,proposed=draft.page
+        guard displayPage(day)==source,source.items.map(\.id)==proposed.items.map(\.id),
+              source.representative==proposed.representative,source.paperRatio==proposed.paperRatio,
+              proposed.fitsPaper else {throw PersonalStorageError.invalid}
+        for (before,after) in zip(source.items,proposed.items) {
+            guard before.sticker==after.sticker,before.artOriginal==after.artOriginal,
+                  before.content==after.content,before.sourcePhoto==after.sourcePhoto,
+                  before.locked==after.locked,before.at==after.at,before.angle==after.angle,
+                  before.scale==after.scale,
+                  (before.locked != true && (draft.selected.isEmpty || draft.selected.contains(before.id))) || before==after else {
+                throw PersonalStorageError.invalid
+            }
+        }
+        if let art=draft.art {
+            guard art.selected.isSubset(of:Set(draft.targets(.stickers).map(\.id))) else {throw PersonalStorageError.invalid}
+            try commitArtPresentation(source:source,proposed:proposed,day:day,selected:art.selected,
+                recipe:art.recipe,rendered:rendered)
+            return
+        }
+        guard rendered.isEmpty else {throw PersonalStorageError.invalid}
+        try write {value in
+            guard Self.openPage(day,in:value)==source else {throw PersonalStorageError.invalid}
             try Self.save(proposed,day:day,in:&value)
             try Self.validateNotebook(value)
         }
@@ -1562,6 +1579,13 @@ final class PersonalStore: ObservableObject {
             var expected=before;expected.at=after.at;expected.scale=after.scale
             guard expected==after,before.locked != true || before==after else {throw PersonalStorageError.invalid}
         }
+        try commitArtPresentation(source:source,proposed:proposed,day:day,selected:selected,recipe:recipe,rendered:rendered)
+    }
+
+    private func commitArtPresentation(source:PersonalPage,proposed:PersonalPage,day:String,selected:Set<UUID>,
+                                       recipe:StickerArtRecipe?,rendered:[String:URL]) throws {
+        guard openingError==nil,pendingPlacement==nil,!stagingPlacement,displayPage(day)==source,
+              !selected.isEmpty,canOpen(day) else {throw PersonalStorageError.invalid}
         let targets=source.items.filter { selected.contains($0.id) }
         guard targets.count==selected.count,targets.allSatisfy({$0.isSticker && $0.locked != true}) else {throw PersonalStorageError.invalid}
         let origins=Set(targets.map{$0.artOriginal ?? $0.sticker})
@@ -1591,6 +1615,7 @@ final class PersonalStore: ObservableObject {
                     result.items[i].artOriginal=output==origin ? nil:origin
                 }
                 try Self.save(result,day:day,in:&next)
+                try Self.validateNotebook(next)
             }
         } catch {
             let retained=Self.referencedKeys(notebook)

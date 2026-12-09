@@ -231,6 +231,14 @@ struct DailyCollectionBrowser: View {
     @State private var placeEditingID:UUID?
     @State private var placeName=""
     @State private var placeError:String?
+    @State private var sweep=StickerSweepController()
+    @Environment(\.scenePhase) private var scenePhase
+    private var sweepSelection:Binding<Set<String>> {
+        Binding(get:{Set(selected.map(\.uuidString))},set:{values in
+            let valid=Set(store.dailyRecords(day).map(\.id))
+            selected=Set(values.compactMap{UUID(uuidString:$0)}).intersection(valid)
+        })
+    }
 
     private var selectedAssets:[String] {
         Set(store.dailyRecords(day).filter{selected.contains($0.id)}.map(\.asset)).sorted()
@@ -261,6 +269,7 @@ struct DailyCollectionBrowser: View {
     private func recordButton(_ record:DailyStickerRecord,height:CGFloat,smartAspect:CGFloat?=nil)->some View {
         Button {
             if selecting {
+                guard !sweep.suppressTap else {return}
                 if selected.contains(record.id) {selected.remove(record.id)} else {selected.insert(record.id)}
             } else {open(record)}
         } label:{
@@ -273,6 +282,7 @@ struct DailyCollectionBrowser: View {
                     }
                 }
         }.buttonStyle(.plain).id(record.id)
+            .background {if selecting && record.day==day {StickerSweepFrame(id:record.id.uuidString)}}
             .accessibilityIdentifier("daily-record-"+record.id.uuidString)
             .accessibilityAddTraits(selected.contains(record.id) ? .isSelected : [])
             .onLongPressGesture {selecting=true;selected.insert(record.id)}
@@ -295,7 +305,7 @@ struct DailyCollectionBrowser: View {
                     Toggle(MomentL10n.text("Time stamp"),isOn:$showTime)
                     Toggle(MomentL10n.text("Place stamp"),isOn:$showPlace)
                     Toggle(MomentL10n.text("Smart layout"),isOn:$smart)
-                    Button(MomentL10n.text(selecting ? "Cancel" : "Select")) { selecting.toggle(); selected.removeAll() }
+                    Button(MomentL10n.text(selecting ? "Cancel" : "Select")) {sweep.abandon();selecting.toggle();selected.removeAll()}
                     if selecting {
                         Button(MomentL10n.text("Select all")) { selected = Set(store.dailyRecords(day).map(\.id)) }
                         if selected.count==1,let id=selected.first {
@@ -372,8 +382,17 @@ struct DailyCollectionBrowser: View {
                                         ForEach(records){record in recordButton(record,height:190)}
                                     }
                                 }.padding(16).animation(reduced ? nil:.easeInOut(duration:0.24),value:useSmart)
+                                    .background {
+                                        if selecting && key==day {
+                                            StickerSweepProbe(controller:sweep,selection:sweepSelection,enabled:true)
+                                        }
+                                    }
                             }
-                        }.onAppear {
+                        }.coordinateSpace(name:StickerSweepFrame.space)
+                        .onPreferenceChange(StickerSweepFrames.self) {frames in
+                            if key==day,selecting,let changed=sweep.updateFrames(frames) {sweepSelection.wrappedValue=changed}
+                        }
+                        .onAppear {
                             if key==day,let first=store.dailyRecords(key).first(where:{landingIDs.contains($0.id)}) {
                                 proxy.scrollTo(first.id,anchor:.top)
                             }
@@ -389,7 +408,11 @@ struct DailyCollectionBrowser: View {
             // Preserve vertical access to long collections during selection.
             // Swiping days commits a new scope; it cannot silently retain
             // IDs selected on the previous day.
-            .onAppear { updateRange();position=day }
+            .onAppear {updateRange();position=day}
+            .onChange(of:scenePhase) {_,phase in
+                if phase != .active,let baseline=sweep.cancel() {sweepSelection.wrappedValue=baseline}
+            }
+            .onDisappear {sweep.abandon()}
             .onChange(of:position) { _, value in
                 if let value,value != day {
                     if selecting {position=day;return}

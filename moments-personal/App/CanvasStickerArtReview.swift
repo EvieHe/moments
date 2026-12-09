@@ -77,6 +77,8 @@ struct CanvasStickerArtReview:View {
     @State private var tone:StickerArtTone = .quiet
     @State private var images:[String:UIImage]=[:]
     @State private var preview:PersonalPage?
+    @State private var readyRevision:String?
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var busy=false
     @State private var saving=false
     @State private var done=0
@@ -100,7 +102,7 @@ struct CanvasStickerArtReview:View {
     private var revision:String {
         selected.map(\.uuidString).sorted().joined(separator:",")+"|"+(style?.rawValue ?? "Original")+"|"+tone.rawValue+"|\(attempt)"
     }
-    private var canApply:Bool {!selected.isEmpty && preview != nil && !busy && !saving && failure==nil}
+    private var canApply:Bool {!selected.isEmpty && readyRevision==revision && preview != nil && !busy && !saving && failure==nil}
     var body:some View {
         VStack(spacing:10) {
             HStack {
@@ -152,7 +154,7 @@ struct CanvasStickerArtReview:View {
                         .accessibilityIdentifier("canvas-art-layer-"+layer.id.uuidString)
                     }
                 }.frame(width:board.size.width,height:board.size.height)
-                    .padding(12).background{PersonalPaper(theme:theme,finish:page.finish)}
+                    .padding(12).background{if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
             }.scrollIndicators(.hidden)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 .disabled(saving)
@@ -185,21 +187,19 @@ struct CanvasStickerArtReview:View {
                     choice(value.rawValue,active:style==value) {invalidate();style=value}
                 }
             }.padding(.horizontal,20).disabled(saving)
-            if style != nil {
-                HStack(spacing:5) {
-                    ForEach(StickerArtTone.allCases,id:\.self) {value in
-                        choice(value.rawValue,active:tone==value) {invalidate();tone=value}
-                    }
-                }.padding(.horizontal,20).disabled(saving)
-            }
-            if busy || saving {
-                HStack {ProgressView();Text("\(done) / \(total)").monospacedDigit()}
-                    .font(.caption)
-            }
-            if let failure {
-                Text(failure).font(.caption).padding(.horizontal)
-                Button(MomentL10n.text("Try again")) {invalidate();attempt+=1}
-            }
+            HStack(spacing:5) {
+                ForEach(StickerArtTone.allCases,id:\.self) {value in
+                    choice(value.rawValue,active:tone==value) {invalidate();tone=value}
+                }
+            }.padding(.horizontal,20).opacity(style==nil ? 0:1)
+                .disabled(saving || style==nil).accessibilityHidden(style==nil)
+            HStack {
+                if busy || saving {ProgressView();Text("\(done) / \(total)").monospacedDigit()}
+                else if let failure {
+                    Text(failure).lineLimit(2)
+                    Button(MomentL10n.text("Try again")) {invalidate();attempt+=1}
+                } else {Color.clear}
+            }.font(.caption).frame(height:44).padding(.horizontal,20)
             let locked=request.source.items.filter{$0.isSticker && $0.locked == true}.count
             if locked>0 {Text(MomentL10n.text("Locked objects stay in place.")).font(.caption)}
         }
@@ -218,10 +218,10 @@ struct CanvasStickerArtReview:View {
             .accessibilityIdentifier("canvas-art-"+title)
             .accessibilityAddTraits(active ? .isSelected:[])
     }
-    private func invalidate() {preview=nil;images=[:];failure=nil}
+    private func invalidate() {readyRevision=nil;failure=nil}
     private func refresh() async {
         let token=revision,ids=selected,current=recipe
-        preview=nil;images=[:];failure=nil;busy=true;done=0
+        readyRevision=nil;failure=nil;busy=true;done=0
         let sources=Set(eligible.filter{ids.contains($0.id)}.map{$0.artOriginal ?? $0.sticker}).sorted()
         total=sources.count
         do {
@@ -245,11 +245,12 @@ struct CanvasStickerArtReview:View {
                     (request.source.items[i].artOriginal ?? request.source.items[i].sticker)==key {
                     page.items[i].sticker=replacement
                 }
-                images=bitmaps;preview=page;done+=1
+                done+=1
             }
             try Task.checkCancellation()
             guard token==revision else {return}
-            images=bitmaps;preview=page;busy=false
+            withAnimation(reduced ? nil:.easeInOut(duration:0.20)) {images=bitmaps;preview=page}
+            readyRevision=token;busy=false
         } catch {
             guard !Task.isCancelled,token==revision else {return}
             busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
