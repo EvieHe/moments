@@ -952,6 +952,37 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testCompositionCurrentPagePreviewCancelApplyUndo() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        tapEditorTool(app,"Templates")
+        app.buttons["compose-current-page"].tap()
+        let choice=app.buttons["compose-little-things"],apply=app.buttons["apply-auto-layout"]
+        XCTAssertTrue(choice.waitForExistence(timeout:8))
+        choice.tap()
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:15),.completed)
+        captureScreenshot(app,name:"Composition-V3-LittleThings-preview")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        tapEditorTool(app,"Templates")
+        app.buttons["compose-current-page"].tap()
+        XCTAssertTrue(choice.waitForExistence(timeout:8))
+        choice.tap()
+        let readyAgain=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+        XCTAssertEqual(XCTWaiter.wait(for:[readyAgain],timeout:15),.completed)
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        captureScreenshot(app,name:"Composition-V3-LittleThings-editable")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    @MainActor
     func testVectorKitTemplateNormalTrayPreviewAndApply() throws {
         let app=app(run:UUID().uuidString,backup:try stickerBackup())
         tapWriteToday(app)

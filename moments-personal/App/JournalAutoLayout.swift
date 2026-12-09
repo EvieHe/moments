@@ -163,4 +163,3 @@ struct JournalLayoutRequest: Identifiable {
     let source: PersonalPage
     var initialTab: JournalCompositionTab = .layouts
 }
-

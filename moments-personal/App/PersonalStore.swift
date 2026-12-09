@@ -718,7 +718,7 @@ final class PersonalStore: ObservableObject {
     private let cache = NSCache<NSString, UIImage>()
     private let thumbnailLoader = JournalThumbnailLoader()
 
-    private func thumbnailURL(_ key: String) -> URL? {
+    func thumbnailURL(_ key: String) -> URL? {
         guard key.count == 64, key.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
         return mediaDirectory.appendingPathComponent(key)
     }

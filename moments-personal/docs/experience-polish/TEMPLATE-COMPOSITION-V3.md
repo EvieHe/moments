@@ -32,3 +32,5 @@ The initial planner deliberately uses conservative rectangular bounds, preserves
 
 ## Combined implementation checkpoint
 New source: CompositionV3Packing, JournalCompositionAppearance, JournalCompositionV3, JournalCompositionReview. The sampled alpha budget checks cumulative covered cells, not full-resolution pixel overlap. Two background images are original approved demo assets (JPEG conversion); no reference-cutout images or font files are bundled. Native font substitutions must be compared with V3. Existing collection insertion remains available separately. Geometry harness: 91/91 (49 preset, 42 pure layout); 96 overlapping bounding-box pairs. Native SDK build, visual comparison, UI and persistence regression, exact multi-section export and experience-refactor metadata integration remain unverified. No release/merge before acceptance.
+
+First combined CI run 48226388233: native build and Linux diff check failed (complex anchor expression, invalid frame overload, private media URL accessor, blank EOF). Repair all four together; added native store transaction and current-page UI cancel/apply/undo regression. Await new run; not yet accepted.

@@ -103,7 +103,15 @@ enum CompositionV3Packing {
         var result:[Anchor]
         switch preset {
         case .littleThings where n==9:
-            result=(0..<9).map{Anchor(0.23+CGFloat($0%3)*0.27,0.29+CGFloat($0/3)*0.22,0.24,0.20,$0%2==0 ? 2:-2)}
+            result=[]
+            for i in 0..<9 {
+                let col=CGFloat(i % 3)
+                let row=CGFloat(i / 3)
+                let x:CGFloat=0.23 + col * 0.27
+                let y:CGFloat=0.29 + row * 0.22
+                let angle:Double=i.isMultiple(of:2) ? 2 : -2
+                result.append(Anchor(x,y,0.24,0.20,angle))
+            }
         case .foodDiary where n==5:
             result=[.init(0.26,0.29,0.38,0.25,5),.init(0.72,0.30,0.42,0.25,-4),.init(0.44,0.52,0.32,0.22,-6),.init(0.29,0.76,0.39,0.24,4),.init(0.75,0.76,0.29,0.25,-3)]
         case .slowDays where n==3:

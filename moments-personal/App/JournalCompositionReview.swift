@@ -186,7 +186,7 @@ struct JournalLayoutReview:View {
                                 .background{PersonalPaper(theme:theme,finish:p.finish)}.allowsHitTesting(false)
                         } else {ProgressView().frame(width:66,height:88)}
                         Text(MomentL10n.text(choice.title)).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
-                    }.frame(width:88,minHeight:111).padding(.vertical,3)
+                    }.frame(width:88).frame(minHeight:111).padding(.vertical,3)
                         .background(theme.tint.opacity(selected(choice) ? 0.85:0.13),in:RoundedRectangle(cornerRadius:10))
                 }.buttonStyle(.plain).accessibilityIdentifier(choice.id).accessibilityAddTraits(selected(choice) ? .isSelected:[])
                     .disabled(choice.preset != nil && !hasMedia)
