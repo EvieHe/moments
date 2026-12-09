@@ -241,9 +241,9 @@ final class StickerArtRendererTests: XCTestCase {
                 recipe:StickerArtRecipe(style:style,tone:.natural),
                 maxEdge:StickerArtRenderer.previewEdge)
             let elapsed=ProcessInfo.processInfo.systemUptime-start
-            XCTAssertTrue(StickerArtRenderer.isCompleteArtPNG(output),"V6 preview must return a complete PNG for \\(style.rawValue)")
-            XCTAssertLessThan(elapsed,15,"\\(style.rawValue) preview exceeded the 15s interactive safety budget: \\(elapsed)s")
-            print("MOMENTS_ART_PREVIEW|\\(style.rawValue)|\\(String(format:"%.3f",elapsed))s")
+            XCTAssertTrue(StickerArtRenderer.isCompleteArtPNG(output),"V6 preview must return a complete PNG for \(style.rawValue)")
+            XCTAssertLessThan(elapsed,15,"\(style.rawValue) preview exceeded the 15s interactive safety budget: \(elapsed)s")
+            print("MOMENTS_ART_PREVIEW|\(style.rawValue)|\(String(format:"%.3f",elapsed))s")
         }
     }
 
