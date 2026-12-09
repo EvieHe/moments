@@ -8,4 +8,3 @@ swiftc -O -swift-version 5 "$ROOT/App/StickerArtStrokeBounds.swift" "$TMP/main.s
 "$TMP/check"
 swiftc -O -swift-version 5 "$ROOT/App/ArtStudioNative.swift" "$ROOT/App/StickerArtKernel.swift" "$ROOT/App/StickerArtStrokeBounds.swift" "$ROOT/scripts/art-kernel-check.swift" -o "$TMP/kernel-check"
 "$TMP/kernel-check"
-

@@ -142,7 +142,7 @@ struct JournalLayoutReview:View {
             if request.source.items.contains(where:{$0.locked==true}) {Text(MomentL10n.text("Locked objects stay in place.")).font(.caption2).foregroundStyle(.secondary)}
         }
         .foregroundStyle(theme.ink).padding(.vertical,10)
-        .background {Color(red:0.997,green:0.991,blue:0.979).ignoresSafeArea()}
+        .background(Color(red:0.997,green:0.991,blue:0.979).ignoresSafeArea())
         .sheet(item:$artRequest){art in CanvasStickerArtReview(request:art,store:store,theme:theme,configure:{artDraft=$0}){_,_,_ in throw PersonalStorageError.invalid}}
         .interactiveDismissDisabled(saving).onDisappear{saveTask?.cancel()}
         .task(id:scanAttempt) {

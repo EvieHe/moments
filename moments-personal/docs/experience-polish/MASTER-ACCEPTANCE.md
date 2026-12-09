@@ -801,3 +801,8 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 
 ### CI repair-first combined checkpoint — AV05 / TV307 / CF-12
 - Actual Art da5b087 run 48233432340: device build succeeded; Linux passed copy 556, geometry and legacy 9 recipe checks, then timed out in verify-art-stroke-bounds.sh at shared 55s (orphan art-studio-check); simulator cancelled and native tests skipped. Split unchanged optimized V6 commands into own portable suite, 90s bounded timeout; keep legacy 55s and parallel workers, preserve all assertions and dependency coverage. Added selector contract cases. No assertion failure established for V6. Source and test checks pending actual hosted result. Submit one repair-first cumulative gate with 8 exact affected UI methods, all units, both SDKs and complement; do not treat started CI as green. Source branches and main unchanged; no TestFlight.
+
+### CI repair 2026-12-09 — run 48243701909
+- Native arm64 build and focused test build both failed at JournalCompositionReview.swift:145 because the trailing-closure background overload did not resolve for the supported SwiftUI deployment target. Replaced with the explicit View.background(ShapeStyle) overload, preserving exact paper color and safe-area fill.
+- Linux fast feedback stopped at git diff --check due solely to one extra blank line at EOF in verify-art-stroke-bounds.sh; normalized EOF. Earlier artifact kernel timeout was not reproduced in this run because diff check stopped before tests. Copy 630/630 and 14 selector contract checks passed before diff gate.
+- Both native failures shared the same source compile error; no XCTest executed. Retry all native gates after this fix; no test removal or weakened timeout.
