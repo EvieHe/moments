@@ -64,7 +64,7 @@ enum JournalBrowseContent {
     /// compositions still fit as a whole. This projection never rewrites items.
     static func coverPreviewBoard(_ page: PersonalPage, available: CGSize) -> PaperBoardGeometry {
         let full = coverBoard(page, available: available)
-        guard !page.items.isEmpty, available.width > 0, available.height > 0 else { return full }
+        guard page.paperRatio == nil,!page.items.isEmpty, available.width > 0, available.height > 0 else { return full }
         let widthUnit = min(1, available.width / max(1, full.extent.width))
         guard full.unit < 0.65, widthUnit >= 0.65, full.unit < widthUnit * 0.72 else { return full }
         let occupied = PaperBoardGeometry.fitted(page.items)
@@ -75,7 +75,7 @@ enum JournalBrowseContent {
     }
 
     static func coverBoard(_ page: PersonalPage, available: CGSize) -> PaperBoardGeometry {
-        let extent = PaperBoardGeometry.extent(page.items)
+        let extent = page.boardExtent()
         let unit = min(1, max(0.000001, min(available.width / max(1, extent.width),
                                           available.height / max(1, extent.height))))
         return PaperBoardGeometry(extent: extent, unit: unit)

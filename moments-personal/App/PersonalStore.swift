@@ -267,20 +267,42 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
 }
 
+enum JournalPaperRatio: String, CaseIterable, Codable, Identifiable {
+    case portrait = "3:4", story = "9:16", square = "1:1"
+    var id:String {rawValue}
+    var height:CGFloat {
+        switch self {case .portrait: 340*4/3;case .story:340*16/9;case .square:340}
+    }
+    var extent:CGRect {CGRect(x:0,y:0,width:340,height:height)}
+}
+
 struct PersonalPage: Codable, Equatable {
     // Single ordered collection for every object; v1 properties below are
     // compatibility projections, not a second source of truth.
     var items: [PersonalLayer] = []
     var finish: PaperFinish = .fine
     var representative: UUID?
+    var paperRatio: JournalPaperRatio?
+    var paperColor: JournalRGB?
+    var fixedBounds: CGRect? {paperRatio?.extent}
+    func boardExtent(reserve:CGRect?=nil)->CGRect {
+        fixedBounds ?? PaperBoardGeometry.extent(items,reserve:reserve)
+    }
+    var fitsPaper: Bool {
+        guard let bounds=fixedBounds else {return true}
+        let occupied=PaperBoardGeometry.occupied(items)
+        return occupied.isNull || bounds.insetBy(dx:-0.01,dy:-0.01).contains(occupied)
+    }
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
         representative = try c.decodeIfPresent(UUID.self, forKey: .representative)
+        paperRatio=try c.decodeIfPresent(JournalPaperRatio.self,forKey:.paperRatio)
+        paperColor=try c.decodeIfPresent(JournalRGB.self,forKey:.paperColor)
         if let objects = try c.decodeIfPresent([PersonalLayer].self, forKey: .items) {
             items = objects
         } else {
@@ -315,6 +337,8 @@ struct PersonalPage: Codable, Equatable {
         try c.encode(items, forKey: .items)
         try c.encode(finish, forKey: .finish)
         try c.encodeIfPresent(representative, forKey: .representative)
+        try c.encodeIfPresent(paperRatio,forKey:.paperRatio)
+        try c.encodeIfPresent(paperColor,forKey:.paperColor)
     }
 
     var text: String {
@@ -534,7 +558,7 @@ struct PersonalNotebook: Codable, Equatable {
     var requiresCaptureReader: Bool {
         !(dailyStickers ?? []).isEmpty ||
         stickers.values.contains { $0.collectionArt != nil || $0.sharePreferences != nil } ||
-        (Array(pages.values) + Array((deletedPages ?? [:]).values)).contains { $0.items.contains { $0.collectionStickerID != nil } }
+        (Array(pages.values) + Array((deletedPages ?? [:]).values)).contains { $0.paperRatio != nil || $0.paperColor != nil || $0.items.contains { $0.collectionStickerID != nil } }
     }
     var pages: [String: PersonalPage] = [:]
     var drafts: [String: String] = [:]
@@ -1106,7 +1130,7 @@ final class PersonalStore: ObservableObject {
     }
 
     private static func save(_ page: PersonalPage, day: String, in notebook: inout PersonalNotebook) throws {
-        guard Self.canEdit(day, in: notebook) else { throw PersonalStorageError.invalid }
+        guard Self.canEdit(day, in: notebook),page.fitsPaper,page.paperColor?.valid ?? true else { throw PersonalStorageError.invalid }
         notebook.pages[day] = page.hasContent || PageRef.isCustom(day) ? page : nil
         if case .notebook(let bookID, _)? = PageRef(key: day),
            let index = notebook.books?.firstIndex(where: { $0.id == bookID }) {
@@ -1398,12 +1422,21 @@ final class PersonalStore: ObservableObject {
 
     /// A preview is read-only. Apply once through the existing atomic
     /// manifest/history path; reject a stale proposal rather than overwrite edits.
+    func applyPageRatio(_ ratio:JournalPaperRatio?,day:String) throws {
+        let source=displayPage(day)
+        var proposed=source
+        proposed.paperRatio=ratio
+        if let ratio,!proposed.fitsPaper {proposed=try JournalFixedLayout.fit(proposed,ratio:ratio)}
+        try applyAutoLayout(proposed,source:source,day:day)
+    }
+
     func applyAutoLayout(_ proposed: PersonalPage, source: PersonalPage, day: String) throws {
         try write {
             let current = Self.openPage(day, in: $0)
             guard current == source,
                   proposed.items.map(\.id) == source.items.map(\.id),
-                  proposed.finish == source.finish, proposed.representative == source.representative else {
+                  proposed.finish == source.finish, proposed.representative == source.representative,
+                  proposed.paperColor == source.paperColor,proposed.fitsPaper else {
                 throw PersonalStorageError.invalid
             }
             for (before, after) in zip(source.items, proposed.items) {
@@ -1441,7 +1474,7 @@ final class PersonalStore: ObservableObject {
               displayPage(day)==source,!selected.isEmpty,canOpen(day) else {throw PersonalStorageError.invalid}
         let proposed=layout ?? source
         guard proposed.items.map(\.id)==source.items.map(\.id),
-              proposed.finish==source.finish,proposed.representative==source.representative else {throw PersonalStorageError.invalid}
+              proposed.finish==source.finish,proposed.representative==source.representative,proposed.paperColor==source.paperColor,proposed.fitsPaper else {throw PersonalStorageError.invalid}
         for (before,after) in zip(source.items,proposed.items) {
             var expected=before;expected.at=after.at;expected.scale=after.scale
             guard expected==after,before.locked != true || before==after else {throw PersonalStorageError.invalid}
@@ -2241,7 +2274,12 @@ final class PersonalStore: ObservableObject {
                 value.stickers[record.asset]?.lastUsed = .now
                 return layer
             }
-            page.items.append(contentsOf: try page.arrangedBatch(objects, columns: 3))
+            if page.hasContent {
+                page.items.append(contentsOf: try page.arrangedBatch(objects, columns: 3))
+            } else {
+                page.items=objects
+                page=try JournalFixedLayout.generate(page,ratio:.portrait)
+            }
             try Self.save(page, day: day, in: &value)
         }
     }
@@ -2354,7 +2392,7 @@ final class PersonalStore: ObservableObject {
               referencedKeys(value).allSatisfy({ $0.count == 64 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } })
         else { throw PersonalStorageError.invalid }
         for page in pages {
-            guard Set(page.items.map(\.id)).count == page.items.count,
+            guard page.fitsPaper,page.paperColor?.valid ?? true,Set(page.items.map(\.id)).count == page.items.count,
                   page.items.filter(\.isPrimary).count <= 1 else { throw PersonalStorageError.invalid }
             for item in page.items {
                 guard item.at.x.isFinite, item.at.y.isFinite, item.angle.isFinite,

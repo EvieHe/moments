@@ -124,7 +124,7 @@ struct CanvasStickerArtReview:View {
             }.font(.caption.weight(.medium)).padding(.horizontal,20).disabled(saving)
             ScrollView([.vertical,.horizontal]) {
                 let page=preview ?? request.source
-                let extent=PaperBoardGeometry.extent(request.source.items)
+                let extent=request.source.boardExtent()
                 let board=PaperBoardGeometry(extent:extent,unit:290*zoom/max(1,extent.width))
                 ZStack(alignment:.topLeading) {
                     JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,store:store)

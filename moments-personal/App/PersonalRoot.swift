@@ -2701,11 +2701,11 @@ struct PersonalRoot: View {
             .personalRegion(.top)
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
-                    let width = max(100, geometry.size.width - 50)
+                    let width = max(100, geometry.size.width - (page.paperRatio == nil ? 50 : 20))
                     let extentItems = page.items.map { item in
                         editorSession.cropOriginal?.id == item.id ? (editorSession.cropOriginal ?? item) : item
                     }
-                    let extent = PaperBoardGeometry.extent(extentItems, reserve: editing && paperViewDay == day ? boardReserve : nil)
+                    let extent = page.fixedBounds ?? PaperBoardGeometry.extent(extentItems, reserve: editing && paperViewDay == day ? boardReserve : nil)
                     let basisWidth = editing ? PaperBoardGeometry.basis : max(1, extent.width)
                     let board = PaperBoardGeometry(extent: extent, unit: width / basisWidth * paperZoom)
                     paperContent(day, page: page, board: board, baseWidth: width)
@@ -2804,7 +2804,7 @@ struct PersonalRoot: View {
                 }.transaction { if !activePaper { $0.animation = nil } }
             }
         }
-        .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
+        .background { if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)} }
         .onChange(of: selection) { previous, next in
             if let proposal = editorSession.inspectorProposal, proposal.id != next {
                 if !commitEditorProposal(day) {
@@ -2918,7 +2918,8 @@ struct PersonalRoot: View {
         boardFitting = true
         boardScroll.cancelRebase()
         paperPinchAnchor = nil
-        let extent = editing ? PaperBoardGeometry.fitted(store.displayPage(day).items) : PaperBoardGeometry.extent(store.displayPage(day).items)
+        let page=store.displayPage(day)
+        let extent=page.fixedBounds ?? (editing ? PaperBoardGeometry.fitted(page.items) : page.boardExtent())
         paperViewDay = day; boardReserve = editing ? extent : nil
         let fitted = PaperBoardGeometry.fitZoom(extent: extent, viewport: boardViewport,
                                                 baseWidth: max(100, boardViewport.width - 50))
@@ -2927,7 +2928,7 @@ struct PersonalRoot: View {
     }
 
     private func growBoard(_ day: String, dx: CGFloat, dy: CGFloat, holding: Bool = false) {
-        guard editing, capture.route == .paper(day), (holding ? capture.isTracking && capture.held != nil : capture.held == nil), transformOwner == nil,
+        guard store.displayPage(day).paperRatio == nil,editing, capture.route == .paper(day), (holding ? capture.isTracking && capture.held != nil : capture.held == nil), transformOwner == nil,
               inlineText == nil, !typing else { return }
         let current = PaperBoardGeometry.extent(store.displayPage(day).items, reserve: boardReserve)
         let chunk = max(340, min(3400, 340 / max(0.1, paperZoom)))
@@ -2955,7 +2956,7 @@ struct PersonalRoot: View {
                 }
             }
             .frame(width: max(baseWidth, board.size.width), alignment: .center)
-            .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
+            .padding(.horizontal, page.paperRatio == nil ? 25:10).padding(.top, 16).padding(.bottom, 40)
             .id("board-top")
             .background {
                 CaptureScrollProbe { view in
@@ -3824,6 +3825,14 @@ struct PersonalRoot: View {
                                 } label: {
                                     EditorV3DockGlyph(icon:"doc.plaintext",title:"Templates",active:false,ink:theme.ink)
                                 }.buttonStyle(.plain).accessibilityLabel("Templates").accessibilityIdentifier("journal-templates")
+                                Menu {
+                                    Button("3:4") {perform {try store.applyPageRatio(.portrait,day:day)}}
+                                    Button("9:16") {perform {try store.applyPageRatio(.story,day:day)}}
+                                    Button("1:1") {perform {try store.applyPageRatio(.square,day:day)}}
+                                    Button("Free") {perform {try store.applyPageRatio(nil,day:day)}}
+                                    Button("Auto layout") {requestAutoLayout(day)}
+                                } label: {EditorV3DockGlyph(icon:"rectangle.portrait",title:"Layout",active:false,ink:theme.ink)}
+                                    .buttonStyle(.plain).accessibilityIdentifier("editor-layout-menu")
                                 editorDockButton("sparkles", "Auto layout", "Auto layout") { requestAutoLayout(day) }
                                 editorDockButton("rectangle.split.2x2", "Photo layouts", "Photo layouts") {
                                     guard capture.held==nil,commitEditorProposal(day),finishInline(day) else { return }

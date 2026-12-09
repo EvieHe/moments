@@ -120,7 +120,8 @@ struct JournalCoverPreview: View {
             .padding(.horizontal, 25).padding(.top, 20).padding(.bottom, 20)
             .frame(width: 390, height: visibleHeight, alignment: .topLeading)
             .background {
-                if page.finish == .fine { Color.white }
+                if let color=page.paperColor {color.color}
+                else if page.finish == .fine { Color.white }
                 else { PersonalPaper(theme: theme, finish: page.finish) }
             }
             .scaleEffect(scale, anchor: .topLeading)

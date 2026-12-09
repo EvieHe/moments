@@ -102,6 +102,7 @@ enum JournalAutoLayout {
         guard placements.count == movable.count else { throw PersonalStorageError.invalid }
         var result = page
         result.items = page.items.map { placements[$0.id] ?? $0 }
+        if let ratio=page.paperRatio {return try JournalFixedLayout.fit(result,ratio:ratio)}
         return result
     }
 }
@@ -185,12 +186,12 @@ struct JournalLayoutReview: View {
                     }.buttonStyle(.plain).disabled(saving).accessibilityIdentifier("layout-art-open")
                 }
                 ScrollView {
-                    let extent = PaperBoardGeometry.extent(proposed.items)
+                    let extent = proposed.boardExtent()
                     let board = PaperBoardGeometry(extent: extent, unit: 290 / max(1, extent.width))
                     JournalStaticCanvas(page: artDraft?.preview(on:proposed) ?? proposed, board: board,
                         visibleHeight: board.size.height, images:artDraft?.images ?? [:],store: store)
                         .padding(16)
-                        .background { PersonalPaper(theme: theme, finish: proposed.finish) }
+                        .background {if let color=proposed.paperColor {color.color} else {PersonalPaper(theme:theme,finish:proposed.finish)}}
                         .frame(maxWidth: .infinity)
                 }.scrollIndicators(.hidden)
                     .accessibilityIdentifier("auto-layout-preview")

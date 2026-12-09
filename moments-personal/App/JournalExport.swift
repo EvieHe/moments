@@ -58,15 +58,20 @@ private struct JournalExportPaper: View {
     var trimmedImages: [UUID: UIImage] = [:]
     var pageTitle: String? = nil
     var body: some View {
-        let extent = PaperBoardGeometry.extent(page.items)
-        let board = PaperBoardGeometry(extent: extent, unit: 340 / max(1, extent.width))
+        let extent = page.boardExtent()
+        let board = PaperBoardGeometry(extent: extent, unit: (page.paperRatio == nil ? 340:390) / max(1, extent.width))
+        if page.paperRatio != nil {
+            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages)
+                .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+        } else {
         VStack(alignment: .leading, spacing: 12) {
             JournalPaperHeader(day: day, theme: theme, finish: page.finish, pageTitle: pageTitle)
             JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height, images: images,trimmedImages:trimmedImages)
         }
         .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
         .frame(width: 390, alignment: .leading)
-        .background { PersonalPaper(theme: theme, finish: page.finish) }
+        .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+        }
     }
 }
 
@@ -81,9 +86,9 @@ enum JournalExport {
 
     static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil,trimmedImages:[UUID:UIImage]=[:]) throws -> UIImage {
         let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images, trimmedImages:trimmedImages,pageTitle: pageTitle))
-        let extent = PaperBoardGeometry.extent(page.items)
-        let height = extent.height * 340 / max(1, extent.width)
-        renderer.scale = renderScale(logicalHeight:height+150)
+        let extent = page.boardExtent()
+        let height = extent.height * (page.paperRatio == nil ? 340:390) / max(1,extent.width)
+        renderer.scale=renderScale(logicalHeight:height+(page.paperRatio == nil ? 150:0))
         guard let image = renderer.uiImage else { throw PersonalStorageError.invalid }
         return image
     }

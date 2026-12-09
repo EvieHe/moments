@@ -2110,6 +2110,21 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNotNil(restored.bytes(first.sticker))
     }
 
+    func testFixedJournalGeometryAndLegacyFreePages() throws {
+        var page=PersonalPage()
+        page.items=(0..<8).map { _ in PersonalLayer(sticker:String(repeating:"a",count:64),at:.center) }
+        let generated=try JournalFixedLayout.generate(page,ratio:.portrait)
+        XCTAssertEqual(generated.paperRatio,.portrait)
+        XCTAssertEqual(generated.items.map(\.id),page.items.map(\.id))
+        XCTAssertTrue(generated.fitsPaper)
+        XCTAssertEqual(generated.boardExtent().width/generated.boardExtent().height,0.75,accuracy:0.0001)
+        let data=try JSONEncoder().encode(generated)
+        XCTAssertEqual(try JSONDecoder().decode(PersonalPage.self,from:data),generated)
+        XCTAssertNil(try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(page)).paperRatio)
+        let free=PersonalPage()
+        XCTAssertEqual(free.boardExtent(),PaperBoardGeometry.extent(free.items))
+    }
+
     func testCollectionArtPreservesIdentityAndHistoricalLayers() async throws {
         let root=directory(),temp=directory(),destination=directory()
         defer {for url in [root,temp,destination] {try? FileManager.default.removeItem(at:url)}}
