@@ -17,8 +17,11 @@ enum JournalFixedLayout {
             let scale=original.displayScale*Double(factor)
             guard scale>=0.25,scale<=2.5 else {throw PersonalStorageError.invalid}
             result.items[i].scale=scale
-            result.items[i].at=LayerPoint(x:(target.midX+(original.at.x*340-occupied.midX)*factor)/340,
-                y:(target.midY+(original.at.y*340-occupied.midY)*factor)/340)
+            let originalX = CGFloat(original.at.x) * 340.0
+            let originalY = CGFloat(original.at.y) * 340.0
+            let fittedX = target.midX + (originalX - occupied.midX) * factor
+            let fittedY = target.midY + (originalY - occupied.midY) * factor
+            result.items[i].at = LayerPoint(x:Double(fittedX / 340.0), y:Double(fittedY / 340.0))
         }
         guard result.fitsPaper else {throw PersonalStorageError.invalid}
         return result

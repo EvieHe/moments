@@ -220,8 +220,14 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
                                                   typeface: typeface ?? .system, bold: bold == true,
                                                   italic: italic == true, spacing: letterSpacing ?? 0,
                                                   lineSpacing: lineSpacing ?? 0, postScriptName: fontPostScriptName, compact:templateCompactText == true)
-            let curved = compositionTextCurve.map { max(height, noteWidth * abs($0) * 0.25 + noteSize * 1.6) } ?? height
-            return CGSize(width: noteWidth * displayScale, height: curved * displayScale)
+            let measuredHeight = Double(height)
+            let curvedHeight: Double
+            if let curve = compositionTextCurve {
+                curvedHeight = max(measuredHeight, noteWidth * abs(curve) * 0.25 + noteSize * 1.6)
+            } else {
+                curvedHeight = measuredHeight
+            }
+            return CGSize(width:CGFloat(noteWidth * displayScale), height:CGFloat(curvedHeight * displayScale))
         }
     }
 

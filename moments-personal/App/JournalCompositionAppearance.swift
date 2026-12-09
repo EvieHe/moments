@@ -196,7 +196,7 @@ struct CompositionArcTextArt:View {
                     let t=(x-size.width/2)/max(1,lineWidth/2)
                     let y=size.height/2-amplitude*(1-t*t)
                     let slope=4*amplitude*t/max(1,lineWidth)
-                    var local=context;local.translateBy(x:x,y:y);local.rotate(by:.radians(atan(slope)))
+                    var local=context;local.translateBy(x:x,y:y);local.rotate(by:.radians(atan(Double(slope))))
                     local.draw(Text(ch).font(Font(font.withSize(font.pointSize*factor))).foregroundColor(layer.noteColor),at:.zero,anchor:.center)
                 }
             }.accessibilityLabel(content)
