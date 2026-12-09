@@ -32,11 +32,19 @@ permissions:
 concurrency:
   # Separate groups from legacy required runs, and protect explicit release
   # validation from later iteration/diagnostic pushes.
-  group: moments-personal-${{ github.ref }}-v2-${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration' }}
+  group: moments-personal-${{ github.ref }}-v2-${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration' }}
   cancel-in-progress: true
 
 jobs:
+  draft-diagnostic-notice:
+    name: Draft integration — push diagnostics only (not merge acceptance)
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.head.ref == 'integration/ios-v1' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Use the integration push diagnostics; ready_for_review triggers the full required gate.' >> "$GITHUB_STEP_SUMMARY"
+
   fast:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository
     name: Fast feedback (Linux; not iOS acceptance)
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -52,7 +60,7 @@ jobs:
           python3 moments-personal/scripts/ci-fast.py
 
   build:
-    if: github.event_name == 'push' || inputs.mode != 'fast'
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast')
     name: Native build (once)
     runs-on: macos-latest
     timeout-minutes: 30
@@ -70,6 +78,7 @@ jobs:
         id: plan
         env:
           EVENT_KIND: ${{ github.event_name }}
+          SOURCE_REF: ${{ github.ref }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           REQUEST_MODE: ${{ inputs.mode }}
           REQUEST_TESTS: ${{ inputs.focus_tests }}
@@ -86,6 +95,13 @@ jobs:
             FOCUS="$REQUEST_TESTS"
           elif [[ "$EVENT_KIND" == pull_request ]]; then
             MODE=full
+          elif [[ "$COMMIT_MESSAGE" == *"[ci:repair-only]"* ]]; then
+            if [[ "$SOURCE_REF" != refs/heads/integration/ios-v1 || "$COMMIT_MESSAGE" == *"[ci:repair]"* || "$COMMIT_MESSAGE" == *"[ci:focus]"* || "$COMMIT_MESSAGE" == *"[ci:full]"* || "$COMMIT_MESSAGE" == *"[ci:build]"* ]]; then
+              echo 'repair-only is restricted to integration and cannot be combined with other CI modes'; exit 2
+            fi
+            FOCUS="$(sed -n 's/^CI-Tests: //p' <<< "$COMMIT_MESSAGE")"
+            python3 -c 'import sys; names=sys.argv[1].split(","); assert 1<=len(names)<=8 and all(n.strip() for n in names), "Provide 1–8 comma-separated exact UI methods"' "$FOCUS"
+            MODE=focus
           elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* && ( "$COMMIT_MESSAGE" == *"[ci:build]"* || "$COMMIT_MESSAGE" == *"[ci:full]"* ) ]] || [[ "$COMMIT_MESSAGE" == *"[ci:build]"* && "$COMMIT_MESSAGE" == *"[ci:full]"* ]]; then
             echo "Conflicting CI modes"; exit 2
           elif [[ "$COMMIT_MESSAGE" == *"[ci:repair]"* ]]; then
@@ -311,7 +327,7 @@ jobs:
 
   device-build:
     name: Device SDK build (unsigned arm64)
-    if: github.event_name == 'push' || inputs.mode != 'fast'
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast')
     runs-on: macos-latest
     timeout-minutes: 20
     defaults:

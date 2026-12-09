@@ -156,6 +156,14 @@ def main():
             def ids(name):
                 return [t for group in json.loads(Path(tmp+"/"+name+".json").read_text()) for t in group]
             full_ids, iteration_ids, checkpoint_ids = ids("ui"), ids("iteration"), ids("checkpoint")
+            # Repair-only must select exactly the failed UI methods, no smoke or unit plan.
+            repair_only_names = ["testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal", "testGlobalCapturePickerSelectionUsesExistingTodayJournal"]
+            run(["python3",planner,"plan-focus",ui,tmp+"/repair-only.json",",".join(repair_only_names)])
+            assert set(ids("repair-only")) == {t for t in full_ids if t.rsplit("/",1)[-1] in repair_only_names}
+            assert len(ids("repair-only")) == len(repair_only_names)
+            for bad in ("", "not-a-test", repair_only_names[0]+","+repair_only_names[0]):
+                rejected = subprocess.run(["python3",planner,"plan-focus",ui,tmp+"/bad-focus.json",bad],cwd=ROOT)
+                assert rejected.returncode != 0
             assert len(full_ids) == len(set(full_ids))
             assert len(iteration_ids) == 1 and len(checkpoint_ids) == 2
             assert set(iteration_ids) < set(checkpoint_ids) < set(full_ids)
