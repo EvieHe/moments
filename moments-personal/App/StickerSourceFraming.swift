@@ -50,6 +50,18 @@ enum StickerShareLayout {
     static let cornerRatio: CGFloat = 0.115
     static let widthFraction: CGFloat = 0.84
     static let canvasWidth: CGFloat = 320
+    // Presentation geometry, not export dimensions. Reserve the same control
+    // budget for every ordinary inspector and every feedback state.
+    static func studioHeight(viewportHeight: CGFloat) -> CGFloat {
+        min(156, max(88, viewportHeight * 0.22))
+    }
+    static let statusHeight: CGFloat = 36
+    static func previewWidth(viewport: CGSize, expanded: Bool) -> CGFloat {
+        let chrome: CGFloat = 260 + statusHeight
+        let inspector = expanded ? studioHeight(viewportHeight: viewport.height) : 0
+        return max(1, min(400, viewport.width * widthFraction,
+                          (viewport.height - chrome - inspector) / compositeHeightRatio))
+    }
     static var compositeHeightRatio: CGFloat { topRatio + photoRatio }
     static func canvasHeight(composite: Bool) -> CGFloat {
         canvasWidth * (composite ? compositeHeightRatio : 1)

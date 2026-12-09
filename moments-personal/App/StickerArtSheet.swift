@@ -26,22 +26,30 @@ struct StickerArtSheet: View {
                 VStack(alignment:.leading,spacing:18) {
                     ZStack {
                         RoundedRectangle(cornerRadius:16).fill(paper)
-                        if let preview,previewRecipe==recipe {
+                        if let preview {
+                            // A previous valid result remains visible while a
+                            // newer recipe renders; readiness is checked separately.
                             Image(uiImage:preview).resizable().scaledToFit().padding(20)
                         } else if let source,let original=UIImage(data:source) {
-                            Image(uiImage:original).resizable().scaledToFit().padding(20).opacity(0.22)
+                            Image(uiImage:original).resizable().scaledToFit().padding(20)
                         }
-                        if busy || saving { ProgressView().tint(ink) }
+                        if busy || saving {
+                            VStack { HStack { Spacer(); ProgressView().tint(ink) }; Spacer() }
+                                .padding(10).allowsHitTesting(false)
+                        }
                     }.frame(height:250).accessibilityIdentifier("sticker-art-preview")
                     Text(MomentL10n.text("Art style")).font(.caption.weight(.medium))
                     choices(StickerArtStyle.allCases,selected:recipe.style) { recipe.style=$0 }
                     Text(MomentL10n.text("Color tone")).font(.caption.weight(.medium))
                     choices(StickerArtTone.allCases,selected:recipe.tone) { recipe.tone=$0 }
                     Text(MomentL10n.text("The original sticker stays in your collection.")).font(.footnote).foregroundStyle(ink.opacity(0.65))
-                    if let failure {
-                        Text(failure).font(.footnote)
-                        Button(MomentL10n.text("Try again")) { attempt+=1 }
-                    }
+                    HStack(spacing: 8) {
+                        if let failure {
+                            Text(failure).font(.caption).lineLimit(2)
+                            Button(MomentL10n.text("Try again")) { attempt+=1 }
+                                .font(.caption)
+                        }
+                    }.frame(height: 36)
                     Button {
                         saveCurrent()
                     } label: {
@@ -74,7 +82,7 @@ struct StickerArtSheet: View {
     }
     private func refresh() async {
         let current=recipe,revision=attempt
-        busy=true;failure=nil;preview=nil;previewRecipe=nil
+        busy=true;failure=nil;previewRecipe=nil
         do {
             guard source != nil else { throw StickerArtError.invalid }
             let bytes=try await render(current,StickerArtRenderer.previewEdge)

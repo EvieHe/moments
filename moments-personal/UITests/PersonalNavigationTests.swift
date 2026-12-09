@@ -1404,13 +1404,37 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(outline.waitForExistence(timeout:5)); outline.tap()
         let dot=app.buttons["sticker-outline-Dot"]
         XCTAssertTrue(dot.waitForExistence(timeout:5)); dot.tap(); XCTAssertTrue(dot.isSelected)
+        let viewport=app.descendants(matching:.any)["sticker-format-swipe-area"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:5))
+        let stable=viewport.frame
+        XCTAssertGreaterThan(stable.width,100)
+        func checkViewport(_ message:String) {
+            let current=viewport.frame
+            XCTAssertEqual(current.minX,stable.minX,accuracy:1,message)
+            XCTAssertEqual(current.minY,stable.minY,accuracy:1,message)
+            XCTAssertEqual(current.width,stable.width,accuracy:1,message)
+            XCTAssertEqual(current.height,stable.height,accuracy:1,message)
+        }
+        // Keep the existing behavioral assertions; additionally check the real
+        // on-screen geometry after repeated parameter/inspector changes.
+        for _ in 0..<7 {
+            app.buttons["sticker-studio-Size"].tap()
+            checkViewport("Size")
+            app.buttons["sticker-studio-Background"].tap()
+            checkViewport("Background")
+            outline.tap()
+            checkViewport("Outline")
+        }
         app.buttons["sticker-studio-Size"].tap()
         let slider=app.sliders["sticker-size-slider"]
         XCTAssertTrue(slider.waitForExistence(timeout:5)); slider.adjust(toNormalizedSliderPosition:0.15)
+        checkViewport("Size slider")
         XCTAssertTrue(composite.isSelected)
         app.buttons["sticker-format-PNG"].tap()
         XCTAssertTrue(app.buttons["sticker-format-PNG"].isSelected)
+        checkViewport("PNG")
         app.buttons["sticker-format-Original + Sticker"].tap()
+        checkViewport("Composite")
         app.buttons["sticker-studio-Outline"].tap()
         XCTAssertTrue(dot.waitForExistence(timeout:5)); XCTAssertTrue(dot.isSelected)
     }

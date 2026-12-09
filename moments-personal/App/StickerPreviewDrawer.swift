@@ -88,9 +88,8 @@ struct StickerPreviewModal<Options: View>: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let extra: CGFloat = tool == .outline ? 172 : tool == nil ? 0 : 62
-            let width = min(400, geometry.size.width * StickerShareLayout.widthFraction,
-                            max(1, (geometry.size.height - (framingFailed ? 318 : feedback == nil ? 260 : 284) - extra) / StickerShareLayout.compositeHeightRatio))
+            let inspectorHeight = StickerShareLayout.studioHeight(viewportHeight: geometry.size.height)
+            let width = StickerShareLayout.previewWidth(viewport: geometry.size, expanded: tool != nil)
             ZStack {
                 paper.opacity(reduceTransparency ? 1 : 0.20)
                     .contentShape(Rectangle())
@@ -108,25 +107,41 @@ struct StickerPreviewModal<Options: View>: View {
                         Spacer()
                         options().disabled(interacting || saving || framingFailed)
                     }
-                }.frame(minHeight: 44).padding(.horizontal, 20)
+                }.frame(height: 44).padding(.horizontal, 20)
                 Spacer(minLength: 8)
                 if let image {
                     VStack(spacing: 0) {
                         formatSwipeStrip(width: width)
                         previewPager(image, width: width)
                         pager
-                        studioTools
-                        if let tool { studioPanel(tool) }
-                        if let feedback {
-                            Text(feedback).font(.footnote).multilineTextAlignment(.center)
-                                .foregroundStyle(ink.opacity(0.88))
-                                .accessibilityIdentifier("sticker-export-feedback")
+                        studioTools.frame(height: 44)
+                        if let tool {
+                            ScrollView {
+                                if currentFormat == .transparent && tool != .outline {
+                                    Text(MomentL10n.text("PNG"))
+                                        .font(.caption).foregroundStyle(ink.opacity(0.6))
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                } else {
+                                    studioPanel(tool)
+                                }
+                            }
+                            .scrollIndicators(.hidden)
+                            .frame(height: inspectorHeight)
+                            .transition(.opacity)
                         }
-                        if framingFailed {
-                            Button("Retry saving framing") { commitFraming() }
-                                .font(.footnote.weight(.medium))
-                                .frame(minHeight: 44)
+                        HStack(spacing: 6) {
+                            if let feedback {
+                                Text(feedback).font(.caption).lineLimit(2)
+                                    .multilineTextAlignment(.center)
+                                    .foregroundStyle(ink.opacity(0.88))
+                                    .accessibilityIdentifier("sticker-export-feedback")
+                            }
+                            if framingFailed {
+                                Button("Retry saving framing") { commitFraming() }
+                                    .font(.caption.weight(.medium))
+                            }
                         }
+                        .frame(height: StickerShareLayout.statusHeight)
                         HStack(spacing: 9) {
                             Button(MomentL10n.text(saving ? "Saving…" : "Save")) { save() }
                                 .buttonStyle(StickerDrawerAction(fill: paper.opacity(0.85), ink: ink))
@@ -144,6 +159,7 @@ struct StickerPreviewModal<Options: View>: View {
                 Spacer(minLength: 16)
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(JournalMotion.panel(reduced: reduceMotion), value: tool != nil)
             }
         }
         .accessibilityAction(.escape) { requestClose() }
@@ -201,7 +217,7 @@ struct StickerPreviewModal<Options: View>: View {
         guard !interacting, !saving, !framingFailed else { return }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.23)) {
             format = choice
-            if choice == .transparent && tool != .outline { tool = nil }
+            // Keep the inspector's reserved geometry while browsing formats.
             feedback = nil
         }
     }
@@ -236,7 +252,6 @@ struct StickerPreviewModal<Options: View>: View {
         Text(MomentL10n.text(currentFormat.rawValue))
             .font(.caption2.weight(.medium)).foregroundStyle(ink.opacity(0.7))
             .frame(width: width, height: 32)
-            .background(ink.opacity(0.025))
             .contentShape(Rectangle())
             .gesture(pageGesture(width: width))
             .accessibilityElement(children: .ignore)
@@ -284,7 +299,13 @@ struct StickerPreviewModal<Options: View>: View {
 
     private func toolButton(_ value: StudioTool, icon: String) -> some View {
         Button {
-            tool = tool == value ? nil : value
+            let next: StudioTool? = tool == value ? nil : value
+            if (next == nil) != (tool == nil) {
+                withAnimation(JournalMotion.panel(reduced: reduceMotion)) { tool = next }
+            } else {
+                // Same inspector budget: do not animate the entire artwork.
+                tool = next
+            }
         } label: {
             VStack(spacing:3) {
                 Image(systemName:icon).font(.system(size:16))

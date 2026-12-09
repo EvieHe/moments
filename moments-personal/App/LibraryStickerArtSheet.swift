@@ -39,7 +39,7 @@ struct LibraryStickerArtSheet:View {
                                     Image(uiImage:image).resizable().scaledToFit().padding(8)
                                 } else {
                                     JournalThumbnail(store:store,key:record.id,tier:.small,showProgress:false) {image in
-                                        Image(uiImage:image).resizable().scaledToFit().opacity(0.3).padding(8)
+                                        Image(uiImage:image).resizable().scaledToFit().padding(8)
                                     }
                                 }
                             }.aspectRatio(1,contentMode:.fit)
@@ -54,11 +54,16 @@ struct LibraryStickerArtSheet:View {
                 HStack {ForEach(StickerArtTone.allCases,id:\.self) {v in
                     choice(v.rawValue,active:recipe.tone==v) {recipe.tone=v;readyRecipe=nil}
                 }}.padding(.horizontal,16).disabled(saving)
-                if busy || saving {HStack {ProgressView();Text("\(count) / \(origins.count)").monospacedDigit()}.font(.caption)}
-                if let failure {
-                    Text(failure).font(.caption)
-                    Button(MomentL10n.text("Try again")) {attempt+=1;self.failure=nil}
-                }
+                HStack(spacing: 8) {
+                    if busy || saving {
+                        ProgressView()
+                        Text("\(count) / \(origins.count)").monospacedDigit().font(.caption)
+                    }
+                    if let failure {
+                        Text(failure).font(.caption).lineLimit(2)
+                        Button(MomentL10n.text("Try again")) {attempt+=1;self.failure=nil}.font(.caption)
+                    }
+                }.frame(height: 36)
                 Text(MomentL10n.text("The original sticker stays in your collection.")).font(.footnote)
                 Button {save()} label:{
                     Text(MomentL10n.text("Save art stickers"))
@@ -83,19 +88,20 @@ struct LibraryStickerArtSheet:View {
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
     }
     private func refresh() async {
-        let current=recipe
-        busy=true;failure=nil;readyRecipe=nil;count=0;images=[:]
+        let current=recipe, revision=attempt
+        busy=true;failure=nil;readyRecipe=nil;count=0
         do {
+            var next:[String:UIImage]=[:]
             for key in origins {
                 let data=try await store.renderStickerArt(origin:key,recipe:current,maxEdge:StickerArtRenderer.previewEdge)
                 try Task.checkCancellation()
-                guard recipe==current,let image=UIImage(data:data) else {throw StickerArtError.invalid}
-                images[key]=image;count+=1
+                guard recipe==current,attempt==revision,let image=UIImage(data:data) else {throw StickerArtError.invalid}
+                next[key]=image;count+=1
             }
-            guard !Task.isCancelled,recipe==current else {return}
-            readyRecipe=current;busy=false
+            guard !Task.isCancelled,recipe==current,attempt==revision else {return}
+            images=next;readyRecipe=current;busy=false
         } catch {
-            guard !Task.isCancelled,recipe==current else {return}
+            guard !Task.isCancelled,recipe==current,attempt==revision else {return}
             busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
         }
     }

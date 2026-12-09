@@ -3779,7 +3779,7 @@ struct PersonalRoot: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 7)
-            .animation(JournalMotion.local(reduced: reduceMotion), value: editorSession.editorInspector)
+            .animation(JournalMotion.panel(reduced: reduceMotion), value: editorSession.editorInspector != nil)
         }
     }
 
@@ -4123,8 +4123,9 @@ struct PersonalRoot: View {
             if editorSession.editorInspector == section { closeEditorInspector(day) }
             else {
                 guard commitEditorProposal(day) else { return }
+                let opening = editorSession.editorInspector == nil
                 editorSession.editorInspector = section
-                editorSession.inspectorReveal = UUID()
+                if opening { editorSession.inspectorReveal = UUID() }
             }
         } label: { EditorV3DockGlyph(icon: icon, title: label, active: editorSession.editorInspector == section, ink: theme.ink).frame(width: 58, height: 48).contentShape(Rectangle()) }
             .buttonStyle(.plain)

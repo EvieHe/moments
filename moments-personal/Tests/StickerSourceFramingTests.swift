@@ -6,6 +6,18 @@ import SwiftUI
 @MainActor
 final class StickerSourceFramingTests: XCTestCase {
     func testStickerPagerTracksDragAndSnapsOnePageOnly() {
+        // Geometry is a function of the viewport and whether the panel is
+        // open, never the active format, tool, progress or feedback string.
+        for size in [CGSize(width:320,height:568),CGSize(width:375,height:667),
+                     CGSize(width:390,height:844),CGSize(width:430,height:932)] {
+            let open=StickerShareLayout.previewWidth(viewport:size,expanded:true)
+            let closed=StickerShareLayout.previewWidth(viewport:size,expanded:false)
+            XCTAssertGreaterThan(open,100)
+            XCTAssertLessThanOrEqual(open,closed)
+            XCTAssertLessThanOrEqual(closed,size.width*StickerShareLayout.widthFraction)
+            XCTAssertTrue(open.isFinite)
+            XCTAssertLessThanOrEqual(StickerShareLayout.studioHeight(viewportHeight:size.height),156)
+        }
         let width: CGFloat = 320
         let left = CGSize(width: -90, height: 4)
         XCTAssertEqual(StickerPagerMotion.offset(translation: left, index: 0, count: 3, width: width), -90)
