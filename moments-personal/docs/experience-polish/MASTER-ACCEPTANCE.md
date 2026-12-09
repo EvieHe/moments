@@ -704,3 +704,7 @@ Internal 1.0.0 (5.4) source 29dda11 [48107866612](https://github.com/EvieHe/mome
 
 ### AV01–05 原生产品集成候选
 冻结 V5/V6-C 源码及参数；准确 portable blob 已进入产品，统一 Art 控件、五种新画风、独立批量调色、六参数、版本化缓存、原始与调色底稿持久引用、模板与 undo/backup/share 接入。新增本专项 native/UI 回归，保持旧九配方。独立分支提交整批代码，full CI 尚待实际结果；不关闭 SA01–07 或正式发布门禁，不变更主线。
+
+
+### 2026-12-09 AV05 native compile repair
+Full run 48226555244 @ cd26e4f: Linux passed; both unsigned iPhoneOS (148039589380) and simulator/test-bundle (148039589495) failed on the same two compiler type-check timeouts, ArtStudioNative.swift original lines 27 and 282. No native unit or UI executed. Split the two vector bilinear interpolations into explicitly typed Float weights and RGB/SIMD3 rows, preserving arithmetic order, parameters, seeds and source/alpha rules. Exact repaired Git blob 8c861f6f957605e63045f6095133649526cd2bb6: local Linux Swift 5 Debug -Onone typecheck passed; optimized full portable check passed five distinct deterministic previews, five 1600×960 synthetic HD renders (0.61–0.79 s kernel only), 1×1 translucency, 24 grade settings, invalid input and cancellation. No iOS or visual parity acceptance implied. Repair-first selected actual six Art UI tests plus all native units, then remaining exact complement per CI10. No test or gate removed. Device/aesthetic and full combined gate remain open.

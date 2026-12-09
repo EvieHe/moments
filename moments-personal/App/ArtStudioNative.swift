@@ -24,7 +24,13 @@ struct ArtStudioOutputGrid {
     func index(_ i:Int)->Int {ny[i/width]*logicalWidth+nx[i%width]}
     func point(_ p:SIMD2<Float>)->SIMD2<Float>{SIMD2((p.x+0.5)*Float(width)/Float(logicalWidth)-0.5,(p.y+0.5)*Float(height)/Float(logicalHeight)-0.5)}
     func value(_ a:[Float],_ i:Int)->Float{let x=i%width,y=i/width,u=fx[x],v=fy[y],r=y0[y]*logicalWidth,s=y1[y]*logicalWidth;return (a[r+x0[x]]*(1-u)+a[r+x1[x]]*u)*(1-v)+(a[s+x0[x]]*(1-u)+a[s+x1[x]]*u)*v}
-    func value(_ a:[SIMD3<Float>],_ i:Int)->SIMD3<Float>{let x=i%width,y=i/width,u=fx[x],v=fy[y],r=y0[y]*logicalWidth,s=y1[y]*logicalWidth;return (a[r+x0[x]]*(1-u)+a[r+x1[x]]*u)*(1-v)+(a[s+x0[x]]*(1-u)+a[s+x1[x]]*u)*v}
+    func value(_ a:[SIMD3<Float>],_ i:Int)->SIMD3<Float> {
+        let x=i%width,y=i/width,u=fx[x],v=fy[y],r=y0[y]*logicalWidth,s=y1[y]*logicalWidth
+        let left:Float=1-u, top:Float=1-v
+        let row0:SIMD3<Float> = a[r+x0[x]]*left + a[r+x1[x]]*u
+        let row1:SIMD3<Float> = a[s+x0[x]]*left + a[s+x1[x]]*u
+        return row0*top + row1*v
+    }
     func valueRGB(_ a:[Float],_ i:Int,_ c:Int)->Float{let x=i%width,y=i/width,u=fx[x],v=fy[y],r=y0[y]*logicalWidth,s=y1[y]*logicalWidth;return (a[(r+x0[x])*3+c]*(1-u)+a[(r+x1[x])*3+c]*u)*(1-v)+(a[(s+x0[x])*3+c]*(1-u)+a[(s+x1[x])*3+c]*u)*v}
 }
 
@@ -279,7 +285,10 @@ enum ArtStudioNativeAnalysis {
         var out=[RGB](repeating:.zero,count:dw*dh)
         for y in 0..<dh {let sy=max(0,min(Float(h-1),(Float(y)+0.5)*Float(h)/Float(dh)-0.5)),y0=Int(sy),y1=min(h-1,y0+1),fy=sy-Float(y0)
             for x in 0..<dw {let sx=max(0,min(Float(w-1),(Float(x)+0.5)*Float(w)/Float(dw)-0.5)),x0=Int(sx),x1=min(w-1,x0+1),fx=sx-Float(x0)
-                out[y*dw+x]=(image[y0*w+x0]*(1-fx)+image[y0*w+x1]*fx)*(1-fy)+(image[y1*w+x0]*(1-fx)+image[y1*w+x1]*fx)*fy
+                let left:Float=1-fx, top:Float=1-fy
+                let row0:RGB = image[y0*w+x0]*left + image[y0*w+x1]*fx
+                let row1:RGB = image[y1*w+x0]*left + image[y1*w+x1]*fx
+                out[y*dw+x]=row0*top + row1*fy
             }
         };return out
     }

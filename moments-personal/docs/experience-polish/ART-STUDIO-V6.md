@@ -50,3 +50,7 @@ V5 工作画布 448×448；demo 预处理 subject longest edge=406（含手工�
 - 已验证的两个 Swift 文件按冻结 blob 原样进入 App 与 portable test target。接入五种新画风、独立 Color only 和六参数、可选色调、共享 detail/library/canvas/template 控件；旧 style/tone 默认与原 v2 cache key 保持不变；新配方使用 v6。调色使用实际 artwork base digest，保留 root 和未调色底稿，含恢复、引用清理、备份、Work 只导出可见外观、模板配方和单次提交路径。
 - 添加 native renderer 回归、同源异画风批量调色/undo/backup/GC 回归与真实 UI 调色/重置/取消回归，原有测试继续保留。中英文新增文案为候选，尚未用户审美验收。
 - Swift 独立内核本地通过，不等于完整 App SDK 编译。整批代码候选仅在独立分支触发 full CI；双 SDK、全量 unit/UI、实际 iPhone 取贴、其他真实主体、端侧性能及最终视觉仍待证据，不得标为已通过或发布。
+
+
+### 2026-12-09 AV05 native compile repair
+Full run 48226555244 @ cd26e4f: Linux passed; both unsigned iPhoneOS (148039589380) and simulator/test-bundle (148039589495) failed on the same two compiler type-check timeouts, ArtStudioNative.swift original lines 27 and 282. No native unit or UI executed. Split the two vector bilinear interpolations into explicitly typed Float weights and RGB/SIMD3 rows, preserving arithmetic order, parameters, seeds and source/alpha rules. Exact repaired Git blob 8c861f6f957605e63045f6095133649526cd2bb6: local Linux Swift 5 Debug -Onone typecheck passed; optimized full portable check passed five distinct deterministic previews, five 1600×960 synthetic HD renders (0.61–0.79 s kernel only), 1×1 translucency, 24 grade settings, invalid input and cancellation. No iOS or visual parity acceptance implied. Repair-first selected actual six Art UI tests plus all native units, then remaining exact complement per CI10. No test or gate removed. Device/aesthetic and full combined gate remain open.
