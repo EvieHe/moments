@@ -19,9 +19,17 @@ struct MomentsPersonalApp: App {
             root = files.temporaryDirectory.appendingPathComponent("MomentsUITest-" + id.uuidString)
             let needsFixture = !files.fileExists(atPath: root.appendingPathComponent("Notebook.json").path)
             let testStore = PersonalStore(root: root)
-            if needsFixture, let encoded = environment["MOMENTS_UI_BACKUP"],
-               let backup = Data(base64Encoded: encoded) {
-                try? testStore.restore(backup)
+            if needsFixture {
+                if environment["MOMENTS_UI_DENSE_PHOTOS"] == "1" {
+                    // Never transport multi-megabyte JPEG fixtures through a
+                    // launch environment. Seed the isolated test store using
+                    // the production import transaction instead.
+                    do { try Self.seedDensePhotos(testStore) }
+                    catch { preconditionFailure("Dense photo fixture failed: \(error)") }
+                } else if let encoded = environment["MOMENTS_UI_BACKUP"],
+                          let backup = Data(base64Encoded: encoded) {
+                    try? testStore.restore(backup)
+                }
             }
             _store = StateObject(wrappedValue: testStore)
             return
@@ -29,6 +37,36 @@ struct MomentsPersonalApp: App {
         #endif
         _store = StateObject(wrappedValue: PersonalStore(root: root))
     }
+
+    #if DEBUG
+    private static func seedDensePhotos(_ store:PersonalStore)throws {
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1;format.opaque=true
+        var photos:[Data]=[]
+        for index in 0..<12 {
+            let bytes = try autoreleasepool { () -> Data in
+                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 1200), format: format)
+                let image = renderer.image { context in
+                    let hue = CGFloat(index) / 12
+                    UIColor(hue: hue, saturation: 0.42, brightness: 0.88, alpha: 1).setFill()
+                    context.cgContext.fill(CGRect(x: 0, y: 0, width: 1600, height: 1200))
+                    UIColor.white.withAlphaComponent(0.7).setFill()
+                    context.cgContext.fillEllipse(in: CGRect(x: 180 + CGFloat(index) * 35, y: 160, width: 520, height: 520))
+                    UIColor.black.withAlphaComponent(0.18).setStroke()
+                    context.cgContext.setLineWidth(18)
+                    context.cgContext.move(to: CGPoint(x: 80, y: 900))
+                    context.cgContext.addLine(to: CGPoint(x: 1500, y: 300 + CGFloat(index) * 20))
+                    context.cgContext.strokePath()
+                }
+                guard let data=image.jpegData(compressionQuality:0.72) else {throw PersonalStorageError.invalid}
+                return data
+            }
+            photos.append(bytes)
+        }
+        let inserted=try store.keepPhotos(photos,day:PersonalDay.today)
+        guard inserted.count==12,store.page(PersonalDay.today).photos.count==12 else {throw PersonalStorageError.invalid}
+    }
+    #endif
 
     var body: some Scene {
         WindowGroup {
