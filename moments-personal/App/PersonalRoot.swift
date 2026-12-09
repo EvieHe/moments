@@ -663,8 +663,8 @@ struct PersonalRoot: View {
 
     private var photoPresentation: some View {
         captureSurface
-        .allowsHitTesting(batchTask == nil && batchSelection == nil && !loadingPhoto)
-        .accessibilityHidden(batchTask != nil || batchSelection != nil || loadingPhoto)
+        .allowsHitTesting(batchTask == nil && batchSelection == nil && dailyDraft == nil && !loadingPhoto)
+        .accessibilityHidden(batchTask != nil || batchSelection != nil || dailyDraft != nil || loadingPhoto)
         .confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
             Button("Photo library") { gallery = true }
             Button("Take photo") { takePhoto() }

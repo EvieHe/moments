@@ -534,5 +534,17 @@
   "Deselect all": "取消全选",
   "Select all": "全选",
   "Save art stickers": "保存绘画贴纸",
-  "Apply layout and art": "应用排版与绘画"
+  "Apply layout and art": "应用排版与绘画",
+  "Open journal": "打开手帐",
+  "Time stamp": "时间戳",
+  "Place stamp": "地点戳",
+  "This journal already has content": "这一天已有手帐",
+  "Append stickers": "追加贴纸",
+  "Remove selected daily records?": "移除选中的每日记录？",
+  "Recorded": "记录",
+  "Daily stickers": "每日贴纸",
+  "Generate journal": "生成手帐",
+  "Select": "选择",
+  "Previous week": "上一周",
+  "Next week": "下一周"
 }
