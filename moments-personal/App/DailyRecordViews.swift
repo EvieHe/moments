@@ -466,7 +466,8 @@ enum DailyBoardPlanner {
     }
     static func plan(aspects:[CGFloat],width:CGFloat,
                      measure:(Int,CGFloat)->CGSize)->DailyBoardPlan {
-        let width=max(1,width),target=width*1.5,gap:CGFloat=14
+        let width=width.isFinite ? max(1,min(1600,width)):320
+        let target=width*1.5,gap:CGFloat=14
         guard !aspects.isEmpty else {return DailyBoardPlan(frames:[],height:0,fixed:true)}
         var best:(plan:DailyBoardPlan,score:CGFloat)?
         // Memoize measured sizes for repeated candidate widths within a pass.
@@ -540,7 +541,8 @@ struct DailyBoardLayout:Layout {
         }
     }
     func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize {
-        let width=max(1,proposal.width ?? 320)
+        let proposed=proposal.width ?? 320
+        let width=proposed.isFinite ? max(1,min(1600,proposed)):320
         return CGSize(width:width,height:plan(width:width,subviews:subviews).height)
     }
     func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) {

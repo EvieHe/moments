@@ -409,6 +409,20 @@ struct PersonalPage: Codable, Equatable {
     /// Lay out only the incoming batch; never rewrite existing coordinates.
     func arrangedBatch(_ incoming: [PersonalLayer], columns: Int) throws -> [PersonalLayer] {
         guard !incoming.isEmpty else { return [] }
+        if fixedBounds != nil {
+            // Insert into available space without moving existing objects.
+            var occupied=self
+            var result:[PersonalLayer]=[]
+            for original in incoming {
+                var layer=original
+                guard let point=occupied.fixedFreePosition(for:layer,near:.center) else {
+                    throw PersonalStorageError.paperOverflow
+                }
+                layer.at=point
+                result.append(layer);occupied.items.append(layer)
+            }
+            return result
+        }
         if incoming.count == 1 {
             var item = incoming[0]
             if item.isPhoto { item.at = nextPosition(size: item.logicalSize(), topIfEmpty: true) }
@@ -435,7 +449,49 @@ struct PersonalPage: Codable, Equatable {
         return fitted
     }
 
+    func clampedFixedPosition(for layer:PersonalLayer,near:LayerPoint)->LayerPoint? {
+        guard let board=fixedBounds else {return near}
+        let size=layer.rotatedSize(layer.logicalSize())
+        guard size.width.isFinite,size.height.isFinite,size.width<=board.width,size.height<=board.height else {return nil}
+        let x=min(board.maxX-size.width/2,max(board.minX+size.width/2,near.x*340))
+        let y=min(board.maxY-size.height/2,max(board.minY+size.height/2,near.y*340))
+        return LayerPoint(x:x/340,y:y/340)
+    }
+
+    func fixedFreePosition(for layer:PersonalLayer,near:LayerPoint)->LayerPoint? {
+        guard let board=fixedBounds,let center=clampedFixedPosition(for:layer,near:near) else {return nil}
+        let size=layer.rotatedSize(layer.logicalSize())
+        let occupied=items.map {item -> CGRect in
+            let s=item.rotatedSize(item.logicalSize())
+            return CGRect(x:item.at.x*340-s.width/2,y:item.at.y*340-s.height/2,width:s.width,height:s.height).insetBy(dx:-5,dy:-5)
+        }
+        func available(_ point:LayerPoint)->Bool {
+            let frame=CGRect(x:point.x*340-size.width/2,y:point.y*340-size.height/2,width:size.width,height:size.height)
+            return board.insetBy(dx:-0.001,dy:-0.001).contains(frame) && !occupied.contains{$0.intersects(frame)}
+        }
+        if available(center) {return center}
+        // Candidate edges from real occupied objects plus a bounded grid.
+        // This handles narrow free gaps without changing existing positions.
+        var xs=[board.minX+size.width/2,board.maxX-size.width/2,center.x*340]
+        var ys=[board.minY+size.height/2,board.maxY-size.height/2,center.y*340]
+        for frame in occupied {
+            xs += [frame.minX-size.width/2-1,frame.maxX+size.width/2+1]
+            ys += [frame.minY-size.height/2-1,frame.maxY+size.height/2+1]
+        }
+        xs=Array(Set(xs.filter{$0>=board.minX+size.width/2 && $0<=board.maxX-size.width/2}))
+        ys=Array(Set(ys.filter{$0>=board.minY+size.height/2 && $0<=board.maxY-size.height/2}))
+        xs=Array(xs.sorted{abs($0-center.x*340)<abs($1-center.x*340)}.prefix(40))
+        ys=Array(ys.sorted{abs($0-center.y*340)<abs($1-center.y*340)}.prefix(40))
+        let candidates=xs.flatMap{x in ys.map{y in LayerPoint(x:x/340,y:y/340)}}.sorted{
+            hypot($0.x-center.x,$0.y-center.y)<hypot($1.x-center.x,$1.y-center.y)
+        }
+        return candidates.first(where:available)
+    }
+
     func freePosition(for layer: PersonalLayer, near: LayerPoint = .center) -> LayerPoint {
+        if fixedBounds != nil {
+            return fixedFreePosition(for:layer,near:near) ?? clampedFixedPosition(for:layer,near:near) ?? near
+        }
         let bounds = layer.rotatedSize(layer.logicalSize())
         let halfW = Double(bounds.width) / 2 + 5
         let halfH = Double(bounds.height) / 2 + 5
@@ -596,12 +652,13 @@ struct PersonalBackup: Codable {
 }
 
 enum PersonalStorageError: LocalizedError {
-    case invalid, unavailable, backupTooLarge
+    case invalid, unavailable, backupTooLarge, paperOverflow
     var errorDescription: String? {
         switch self {
         case .backupTooLarge: "This notebook exceeds the 180 MB backup limit."
         case .invalid: "This file could not be read."
         case .unavailable: "The notebook could not be saved. Try again."
+        case .paperOverflow: MomentL10n.text("Not enough space. Choose Free in Layout to keep all content.")
         }
     }
 }
@@ -1118,7 +1175,10 @@ final class PersonalStore: ObservableObject {
                     return
                 }
             }
-            $0.drafts[day] = text
+            // Persist the draft only if it still fits the fixed paper.
+            // The previous valid draft remains recoverable on rejection.
+            $0.drafts[day]=text
+            guard Self.openPage(day,in:$0).fitsPaper else {throw PersonalStorageError.paperOverflow}
         }
     }
 
@@ -1135,7 +1195,8 @@ final class PersonalStore: ObservableObject {
     }
 
     private static func save(_ page: PersonalPage, day: String, in notebook: inout PersonalNotebook) throws {
-        guard Self.canEdit(day, in: notebook),page.fitsPaper,page.paperColor?.valid ?? true else { throw PersonalStorageError.invalid }
+        guard Self.canEdit(day,in:notebook),page.paperColor?.valid ?? true else {throw PersonalStorageError.invalid}
+        guard page.fitsPaper else {throw PersonalStorageError.paperOverflow}
         notebook.pages[day] = page.hasContent || PageRef.isCustom(day) ? page : nil
         if case .notebook(let bookID, _)? = PageRef(key: day),
            let index = notebook.books?.firstIndex(where: { $0.id == bookID }) {
@@ -1388,7 +1449,10 @@ final class PersonalStore: ObservableObject {
         var layer = notebook.stickers[key]?.snapshotLayer(id:id,source:source,at:at)
             ?? PersonalLayer(id:id,sticker:key,at:at,sourcePhoto:source)
         layer.stickerAspect = mediaAspect(layer.sticker).map { min(100,max(0.01,$0)) }
-        let newlyCollected = notebook.stickers[key] == nil
+        let newlyCollected=notebook.stickers[key]==nil
+        let page=Self.openPage(day,in:notebook)
+        guard let position=page.clampedFixedPosition(for:layer,near:at) else {throw PersonalStorageError.paperOverflow}
+        layer.at=position
         try write {
             if newlyCollected { $0.stickers[key] = PersonalSticker(id: key, sourcePhoto: source, day: day, created: .now) }
             $0.stickers[key]?.lastUsed = .now
@@ -1442,7 +1506,10 @@ final class PersonalStore: ObservableObject {
         let source=displayPage(day)
         var proposed=source
         proposed.paperRatio=ratio
-        if let ratio,!proposed.fitsPaper {proposed=try JournalFixedLayout.fit(proposed,ratio:ratio)}
+        if let ratio,!proposed.fitsPaper {
+            guard let fitted=try? JournalFixedLayout.fit(proposed,ratio:ratio) else {throw PersonalStorageError.paperOverflow}
+            proposed=fitted
+        }
         try applyAutoLayout(proposed,source:source,day:day)
     }
 
@@ -2353,7 +2420,8 @@ final class PersonalStore: ObservableObject {
             }
             if page.hasContent || freePage {
                 if freePage {page.paperRatio=nil}
-                page.items.append(contentsOf:try page.arrangedBatch(objects,columns:3))
+                do {page.items.append(contentsOf:try page.arrangedBatch(objects,columns:3))}
+                catch PersonalStorageError.paperOverflow {throw DailyJournalGenerationError.overflow}
                 guard page.fitsPaper else {throw DailyJournalGenerationError.overflow}
             } else {
                 page.items=objects

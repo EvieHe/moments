@@ -575,3 +575,5 @@
 "Ratio" = "Ratio";
 "Auto" = "Auto";
 "Template" = "Template";
+"Not enough space. Choose Free in Layout to keep all content." = "Not enough space. Choose Free in Layout to keep all content.";
+"No other layout fits this content." = "No other layout fits this content.";

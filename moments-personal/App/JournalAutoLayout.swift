@@ -18,7 +18,12 @@ enum JournalLayoutTemplate: String, CaseIterable, Identifiable {
 /// No asset mutations or new persistent fields. The result is a normal
 /// PersonalPage, with the original object IDs and stacking order.
 enum JournalAutoLayout {
-    static func preview(_ page: PersonalPage, template: JournalLayoutTemplate) throws -> PersonalPage {
+    static func preview(_ page:PersonalPage,template:JournalLayoutTemplate,variant:Int=0) throws -> PersonalPage {
+        func columns(_ base:Int)->Int {
+            guard base>1 else {return 1}
+            let choices=[base,max(1,base-1),min(4,base+1)]
+            return choices[max(0,variant)%choices.count]
+        }
         let movable = page.items.filter { $0.locked != true }
         guard !movable.isEmpty else { return page }
         let fixed = page.items.filter { $0.locked == true }
@@ -75,29 +80,29 @@ enum JournalAutoLayout {
         switch template {
         case .everyday:
             try arrange(notes, columns: 1)
-            try arrange(photos, columns: 2)
-            try arrange(stickers, columns: 3)
-            try arrange(decoration, columns: 2)
+            try arrange(photos,columns:columns(2))
+            try arrange(stickers,columns:columns(3))
+            try arrange(decoration,columns:columns(2))
         case .photos:
             try arrange(Array(photos.prefix(1)), columns: 1)
-            try arrange(Array(photos.dropFirst()), columns: 2)
+            try arrange(Array(photos.dropFirst()),columns:columns(2))
             try arrange(notes, columns: 1)
-            try arrange(stickers, columns: 3)
-            try arrange(decoration, columns: 2)
+            try arrange(stickers,columns:columns(3))
+            try arrange(decoration,columns:columns(2))
         case .collage:
             // Keep the author's content sequence, not a hard slot template.
             var group: [PersonalLayer] = []
-            var columns = 1
+            var groupColumns=1
             for item in movable {
-                let next = item.isText ? 1 : 2
-                if next != columns {
-                    try arrange(group, columns: columns)
+                let next=item.isText ? 1:columns(2)
+                if next != groupColumns {
+                    try arrange(group,columns:groupColumns)
                     group.removeAll()
-                    columns = next
+                    groupColumns=next
                 }
                 group.append(item)
             }
-            try arrange(group, columns: columns)
+            try arrange(group,columns:groupColumns)
         }
         guard placements.count == movable.count else { throw PersonalStorageError.invalid }
         var result = page
@@ -123,6 +128,7 @@ struct JournalLayoutReview: View {
     @Environment(\.dismiss) private var dismiss
     @State private var template: JournalLayoutTemplate = .everyday
     @State private var proposed: PersonalPage?
+    @State private var variant=0
     @State private var error: String?
     @State private var artRequest: CanvasStickerArtRequest?
     @State private var artDraft:CanvasStickerArtDraft?
@@ -162,7 +168,7 @@ struct JournalLayoutReview: View {
             }.padding(.horizontal, 20)
             HStack(spacing: 8) {
                 ForEach(JournalLayoutTemplate.allCases) { choice in
-                    Button { template = choice } label: {
+                    Button {template=choice;variant=0} label: {
                         VStack(spacing: 5) {
                             MomentIcon(choice.icon, size: 23)
                             Text(MomentL10n.text(choice.rawValue)).font(.caption)
@@ -175,10 +181,15 @@ struct JournalLayoutReview: View {
                 }
             }.padding(.horizontal, 20).disabled(saving)
             Button(MomentL10n.text("Rearrange")) {
-                let choices=JournalLayoutTemplate.allCases
-                let index=choices.firstIndex(of:template) ?? 0
-                template=choices[(index+1)%choices.count]
-            }.buttonStyle(.plain).font(.caption).disabled(saving)
+                for offset in 1...2 {
+                    let next=(variant+offset)%3
+                    if let candidate=try? JournalAutoLayout.preview(request.source,template:template,variant:next),candidate != proposed {
+                        proposed=candidate;variant=next;error=nil;return
+                    }
+                }
+                error=MomentL10n.text("No other layout fits this content.")
+            }.buttonStyle(.plain).font(.caption).disabled(saving || proposed==nil)
+                .accessibilityIdentifier("layout-rearrange")
             if let proposed {
                 if proposed.items.contains(where:{$0.isSticker && $0.locked != true}) {
                     Button {
@@ -225,7 +236,7 @@ struct JournalLayoutReview: View {
         .onDisappear {saveTask?.cancel()}
         .task(id: template) {
             do {
-                proposed = try JournalAutoLayout.preview(request.source, template: template)
+                proposed=try JournalAutoLayout.preview(request.source,template:template,variant:variant)
                 error = nil
             } catch {
                 proposed = nil

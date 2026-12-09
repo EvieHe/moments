@@ -32,10 +32,17 @@ enum JournalFixedLayout {
         for columns in 1...min(5,page.items.count) {
             var candidate=page
             candidate.items=[]
+            candidate.paperRatio=nil
             guard let arranged=try? candidate.arrangedBatch(page.items,columns:columns) else {continue}
             candidate.items=arranged
-            if let fitted=try? fit(candidate,ratio:ratio) {
-                let occupied=PaperBoardGeometry.occupied(fitted.items)
+            if var fitted=try? fit(candidate,ratio:ratio) {
+                var occupied=PaperBoardGeometry.occupied(fitted.items)
+                if !occupied.isNull,!fitted.items.contains(where:{$0.locked==true}) {
+                    let dx=ratio.extent.midX-occupied.midX,dy=ratio.extent.midY-occupied.midY
+                    for i in fitted.items.indices {fitted.items[i].at.x+=dx/340;fitted.items[i].at.y+=dy/340}
+                    guard fitted.fitsPaper else {continue}
+                    occupied=PaperBoardGeometry.occupied(fitted.items)
+                }
                 let area=Double(occupied.width*occupied.height/(ratio.extent.width*ratio.extent.height))
                 let mean=fitted.items.map(\.displayScale).reduce(0,+)/Double(fitted.items.count)
                 let balance=abs(Double(occupied.midX-ratio.extent.midX))/340 + abs(Double(occupied.midY-ratio.extent.midY))/Double(ratio.height)

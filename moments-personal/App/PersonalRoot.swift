@@ -6092,6 +6092,9 @@ struct PersonalRoot: View {
                 let pending=try store.preparePending(id:id,data:nil,original:nil,key:key,day:day,point:.center)
                 let receipt=try store.commitPending(pending)
                 completeDrop(receipt,select:true)
+            } catch PersonalStorageError.paperOverflow {
+                do {try store.discardPending();pendingArt=nil;pendingDrop=nil;show(PersonalStorageError.paperOverflow.localizedDescription)}
+                catch {pendingDrop=commit;show(error.localizedDescription)}
             } catch {
                 notice=nil;retry=nil;undoAction=nil
                 pendingDrop=commit
@@ -6122,7 +6125,10 @@ struct PersonalRoot: View {
                     let value = try await store.preparePendingAsync(id: id, bitmap: image.cgImage, original: original,
                                                                      key: key, day: day, point: point)
                     let receipt = try store.commitPending(value)
-                    completeDrop(receipt, select: selectAfter)
+                    completeDrop(receipt,select:selectAfter)
+                } catch PersonalStorageError.paperOverflow {
+                    do {try store.discardPending();pendingArt=nil;pendingDrop=nil;show(PersonalStorageError.paperOverflow.localizedDescription)}
+                    catch {pendingDrop=save;show(error.localizedDescription)}
                 } catch {
                     notice = nil
                     retry = nil

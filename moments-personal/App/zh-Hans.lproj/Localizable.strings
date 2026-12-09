@@ -575,3 +575,5 @@
 "Ratio" = "比例";
 "Auto" = "自动排版";
 "Template" = "模板";
+"Not enough space. Choose Free in Layout to keep all content." = "空间不足。在排版中选择自由页面，保留全部内容。";
+"No other layout fits this content." = "暂时没有适合这些内容的其他排版。";

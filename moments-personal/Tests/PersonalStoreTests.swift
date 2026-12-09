@@ -2154,6 +2154,36 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(store.canUndoEdit)
     }
 
+    func testFixedPageClampsExplicitDropAndBatchNeverMovesExistingItems() throws {
+        var page=PersonalPage()
+        page.paperRatio = .portrait
+        var item=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center)
+        item.stickerAspect=1
+        let edge=try XCTUnwrap(page.clampedFixedPosition(for:item,near:LayerPoint(x:1.3,y:-0.2)))
+        item.at=edge
+        page.items=[item]
+        XCTAssertTrue(page.fitsPaper)
+        let incoming=(0..<2).map{_ in PersonalLayer(sticker:item.sticker,at:.center)}
+        let before=page
+        let added=try page.arrangedBatch(incoming,columns:3)
+        XCTAssertEqual(page,before)
+        page.items.append(contentsOf:added)
+        XCTAssertTrue(page.fitsPaper)
+        for i in page.items.indices {
+            for j in page.items.indices where j>i {
+                let a=PaperBoardGeometry.occupied([page.items[i]]),b=PaperBoardGeometry.occupied([page.items[j]])
+                XCTAssertFalse(a.intersects(b))
+            }
+        }
+        var source=PersonalPage()
+        source.items=(0..<4).map{_ in PersonalLayer(sticker:item.sticker,at:.center)}
+        let first=try JournalAutoLayout.preview(source,template:.everyday,variant:0)
+        let next=try JournalAutoLayout.preview(source,template:.everyday,variant:1)
+        XCTAssertNotEqual(first.items.map(\.at),next.items.map(\.at))
+        XCTAssertEqual(first.items.map(\.id),next.items.map(\.id))
+        XCTAssertEqual(next,try JournalAutoLayout.preview(source,template:.everyday,variant:1))
+    }
+
     func testDailySmartBoardKeepsMeasuredCaptionsAndArtInsideBounds() throws {
         for count in 1...100 {
             let ids=Array(0..<count)
