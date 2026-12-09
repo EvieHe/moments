@@ -56,8 +56,20 @@ struct PageStyleDraft {
             if text.count==1 {$0.bold=preset == .title;$0.italic=false}
         }
     }
-    mutating func background(_ value:JournalRGB?) {if selected.isEmpty {page.paperColor=value}}
-    mutating func finish(_ value:PaperFinish) {if selected.isEmpty {page.finish=value}}
+    mutating func background(_ value:JournalRGB?) {
+        guard selected.isEmpty else{return}
+        if var style=page.compositionPaper,let value {
+            style.background = .color;style.color=value;page.compositionPaper=style;page.paperColor=nil
+        } else {page.paperColor=value}
+    }
+    mutating func finish(_ value:PaperFinish) {
+        guard selected.isEmpty else{return}
+        page.finish=value
+        if var style=page.compositionPaper,style.background == .color {
+            switch value {case .fine:style.grain=2;case .rough:style.grain=5;case .frosted:style.grain=0.7}
+            page.compositionPaper=style
+        }
+    }
     mutating func reset() {page=source;art=nil}
     mutating func setArt(_ value:CanvasStickerArtDraft) {
         guard !value.selected.isEmpty,value.selected.isSubset(of:Set(targets(.stickers).map(\.id))) else {return}

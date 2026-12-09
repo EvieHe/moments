@@ -59,8 +59,11 @@ private struct JournalExportPaper: View {
     var pageTitle: String? = nil
     var body: some View {
         let extent = page.boardExtent()
-        let board = PaperBoardGeometry(extent: extent, unit: (page.paperRatio == nil ? 340:390) / max(1, extent.width))
-        if page.paperRatio != nil {
+        let full=page.paperRatio != nil || page.compositionPaper != nil
+        let board = PaperBoardGeometry(extent: extent, unit: (full ? 390:340) / max(1, extent.width))
+        if page.compositionPaper != nil {
+            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages).frame(width:390,alignment:.leading)
+        } else if page.paperRatio != nil {
             JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages)
                 .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
         } else {
@@ -87,14 +90,31 @@ enum JournalExport {
     static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil,trimmedImages:[UUID:UIImage]=[:]) throws -> UIImage {
         let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images, trimmedImages:trimmedImages,pageTitle: pageTitle))
         let extent = page.boardExtent()
-        let height = extent.height * (page.paperRatio == nil ? 340:390) / max(1,extent.width)
-        renderer.scale=renderScale(logicalHeight:height+(page.paperRatio == nil ? 150:0))
+        let full=page.paperRatio != nil || page.compositionPaper != nil
+        let height = extent.height * (full ? 390:340) / max(1,extent.width)
+        renderer.scale=renderScale(logicalHeight:height+(full ? 0:150))
         guard let image = renderer.uiImage else { throw PersonalStorageError.invalid }
         return image
     }
 
     static func make(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pdf: Bool) throws -> URL {
         try make(day: day, image: render(day: day, page: page, theme: theme, images: images), pdf: pdf)
+    }
+
+    static func sectionRects(page:PersonalPage,image:UIImage)->[CGRect] {
+        guard let style=page.compositionPaper,style.ratio != .long,let raster=image.cgImage else{return []}
+        return CompositionSectionExport.pixelRects(sections:style.rects(),extent:page.compositionExtent(),
+            artwork:page.items.map { PaperBoardGeometry.occupied([$0]).insetBy(dx:-4,dy:-4) },
+            pixelWidth:raster.width,pixelHeight:raster.height) ?? []
+    }
+
+    static func sectionImages(_ image:UIImage,rects:[CGRect]) throws -> [UIImage] {
+        guard let raster=image.cgImage,!rects.isEmpty else{throw PersonalStorageError.invalid}
+        return try rects.map { rect in
+            guard CGRect(x:0,y:0,width:raster.width,height:raster.height).contains(rect),
+                  let cropped=raster.cropping(to:rect) else{throw PersonalStorageError.invalid}
+            return UIImage(cgImage:cropped,scale:image.scale,orientation:.up)
+        }
     }
 
     static func split(_ image: UIImage) throws -> [UIImage] {
@@ -137,13 +157,23 @@ enum JournalExport {
         }
     }
 
-    static func make(day: String, image: UIImage, pdf: Bool) throws -> URL {
+    static func make(day: String, image: UIImage, pdf: Bool, sections:[UIImage]=[]) throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let safeName = String(day.map { $0 == "/" || $0 == ":" || $0 == "\\" ? "_" : $0 }.prefix(100))
         let url = dir.appendingPathComponent((safeName.isEmpty ? "Moment" : safeName) + (pdf ? ".pdf" : ".png"))
         do {
-        if pdf {
+        if pdf && !sections.isEmpty {
+            let width:CGFloat=390
+            let document=UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:width,height:520))
+            try document.writePDF(to:url) { context in
+                for section in sections {
+                    let bounds=CGRect(x:0,y:0,width:width,height:width*section.size.height/max(1,section.size.width))
+                    context.beginPage(withBounds:bounds,pageInfo:[:])
+                    section.draw(in:bounds)
+                }
+            }
+        } else if pdf {
             let width: CGFloat = 390
             let total = image.size.height * width / max(1, image.size.width)
             let height: CGFloat = min(842, max(1, total))
@@ -177,6 +207,7 @@ struct JournalExportPreview: Identifiable {
     let image: UIImage
     let pdf: Bool
     var workPageKey: String? = nil
+    var sectionRects:[CGRect]=[]
 }
 
 @MainActor
@@ -187,6 +218,7 @@ struct JournalExportPreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var formatPDF = false
     @State private var splitImages = false
+    @State private var sectionImages:[UIImage]=[]
     @State private var template:JournalShareTemplate = .original
     @State private var includeBrand=false
     @State private var socialImages:[UIImage]=[]
@@ -220,6 +252,14 @@ struct JournalExportPreviewSheet: View {
                         }
                     }.frame(maxWidth:360).padding(12).frame(maxWidth:.infinity)
                         .accessibilityIdentifier("journal-social-preview")
+                } else if !sectionImages.isEmpty && (formatPDF || splitImages) {
+                    LazyVStack(spacing:10) {
+                        ForEach(Array(sectionImages.enumerated()),id:\.offset) { index,image in
+                            Image(uiImage:image).resizable().scaledToFit()
+                                .accessibilityLabel("Journal section \(index+1)")
+                        }
+                    }.frame(maxWidth:360).padding(12).frame(maxWidth:.infinity)
+                        .accessibilityIdentifier("journal-section-preview")
                 } else {
                 // Use the same raster, with PDF page boundaries where applicable.
                 // No full-page shrink: long journals remain vertically scrollable.
@@ -283,8 +323,9 @@ struct JournalExportPreviewSheet: View {
                     if socialImages.count>1 {
                         Text("\(socialImages.count) cards · full journal included").font(.caption2).foregroundStyle(.secondary)
                     }
-                } else if preview.image.size.height > preview.image.size.width * 2.2 {
-                    Toggle("Split long image", isOn: $splitImages).font(.caption).padding(.horizontal, 24)
+                } else if !sectionImages.isEmpty || preview.image.size.height > preview.image.size.width * 2.2 {
+                    Toggle(sectionImages.isEmpty ? "Split long image" : "Export template sections", isOn: $splitImages)
+                        .font(.caption).padding(.horizontal,24).accessibilityIdentifier("journal-export-split")
                 }
             }
             if let error { Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal) }
@@ -310,9 +351,9 @@ struct JournalExportPreviewSheet: View {
                     if !formatPDF && template != .original {
                         shared=try JournalExport.makeImages(socialImages)
                     } else if !formatPDF && splitImages {
-                        shared = try JournalExport.makeSplit(day: preview.day, image: preview.image)
+                        shared = try JournalExport.makeImages(sectionImages.isEmpty ? JournalExport.split(preview.image) : sectionImages)
                     } else {
-                        let url = try JournalExport.make(day: preview.day, image: preview.image, pdf: formatPDF)
+                        let url = try JournalExport.make(day: preview.day, image: preview.image, pdf: formatPDF,sections:formatPDF ? sectionImages:[])
                         shared = JournalSharedFile(url: url)
                     }
                 } catch { self.error = error.localizedDescription }
@@ -330,7 +371,13 @@ struct JournalExportPreviewSheet: View {
         .padding(.top, 14)
         .foregroundStyle(ink)
         .background(ivory.ignoresSafeArea())
-        .onAppear { formatPDF = preview.pdf }
+        .onAppear {
+            formatPDF=preview.pdf
+            if !preview.sectionRects.isEmpty {
+                do {sectionImages=try JournalExport.sectionImages(preview.image,rects:preview.sectionRects)}
+                catch {self.error=error.localizedDescription}
+            }
+        }
         .onChange(of:template) { _,_ in refreshSocial() }
         .onChange(of:includeBrand) { _,_ in refreshSocial() }
         .sheet(item: $shared) { JournalShareSheet(url: $0.url, additionalURLs: $0.additionalURLs) }
@@ -354,7 +401,7 @@ struct JournalExportPreviewSheet: View {
         Task { @MainActor in
             defer { saving = false }
             do {
-                let images = template != .original ? socialImages : (splitImages ? try JournalExport.split(preview.image) : [preview.image])
+                let images = template != .original ? socialImages : (splitImages ? (sectionImages.isEmpty ? try JournalExport.split(preview.image):sectionImages) : [preview.image])
                 guard !images.isEmpty else { throw PersonalStorageError.invalid }
                 let data = try images.map { image -> Data in
                     guard let bytes = image.pngData() else { throw PersonalStorageError.invalid }

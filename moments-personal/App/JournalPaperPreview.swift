@@ -67,6 +67,7 @@ struct JournalStaticCanvas: View {
             }
         }
         .frame(width: board.size.width, height: visibleHeight)
+        .background {if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight)}}
         .clipped()
     }
 
@@ -122,7 +123,7 @@ struct JournalCoverPreview: View {
             .frame(width: 390, height: visibleHeight, alignment: .topLeading)
             .background {
                 if let color=page.paperColor {color.color}
-                else if page.finish == .fine { Color.white }
+                else if page.compositionPaper != nil || page.finish == .fine { Color.white }
                 else { PersonalPaper(theme: theme, finish: page.finish) }
             }
             .scaleEffect(scale, anchor: .topLeading)

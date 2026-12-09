@@ -3,9 +3,12 @@ import SwiftUI
 /// A page-level route, independent from selected-object Layout.
 struct PageLayoutPanel:View {
     let ratio:JournalPaperRatio?
+    let composition:Bool
     let ink:Color
     let setRatio:(JournalPaperRatio?)->Void
     let auto:()->Void
+    let compose:()->Void
+    let paper:()->Void
     let template:(String)->Void
     let photos:()->Void
     @State private var category="Ratio"
@@ -25,11 +28,16 @@ struct PageLayoutPanel:View {
             }
             switch category {
             case "Ratio":
+                if composition {
+                    choice("Page appearance",selected:false,action:paper)
+                        .accessibilityIdentifier("compose-page-appearance")
+                } else {
                 HStack(spacing:5) {
                     ForEach(JournalPaperRatio.allCases,id:\.self) {value in
                         choice(value.rawValue,selected:ratio==value) {setRatio(value)}
                     }
                     choice("Free",selected:ratio==nil){setRatio(nil)}
+                }
                 }
             case "Auto":
                 choice("Auto layout",selected:false,action:auto)
@@ -37,6 +45,8 @@ struct PageLayoutPanel:View {
             case "Template":
                 ScrollView(.horizontal) {
                     HStack(spacing:5) {
+                        choice("Compose current page",selected:false,action:compose)
+                            .accessibilityIdentifier("compose-current-page")
                         ForEach(JournalTemplateComposition.choices.indices,id:\.self) {i in
                             let value=JournalTemplateComposition.choices[i]
                             choice(value.1,selected:false){template(value.0)}
