@@ -23,6 +23,8 @@ struct StickerPreviewModal<Options: View>: View {
     let initialArt: StickerArtRecipe?
     let receivedAppearance: WorkStickerAppearance?
     let saveOutline: (WorkStickerAppearance) throws -> Void
+    let initialPreferences: StickerSharePreferences
+    let savePreferences: (StickerSharePreferences) throws -> Void
     let sendWork: (WorkStickerAppearance) -> Void
     let name: String?
     let created: Date
@@ -55,14 +57,18 @@ struct StickerPreviewModal<Options: View>: View {
     @State private var colorRequest:ColorRequest?
     @State private var placements: [StickerExportFormat: StickerSharePlacement] = [:]
     @State private var appearances: [StickerExportFormat: StickerShareStyle] = [:]
+    @State private var preferences = StickerSharePreferences()
+    @State private var persistedPreferences = StickerSharePreferences()
+    @State private var preferencesFailed = false
+    @State private var pendingOutline: WorkStickerAppearance?
+    @State private var initialized = false
 
     private func appearance(_ choice: StickerExportFormat) -> StickerShareStyle {
-        if let style=appearances[choice] { return style }
-        if let receivedAppearance {
-            return StickerShareStyle(pattern:receivedAppearance.pattern,color:receivedAppearance.color.color,
-                thickness:receivedAppearance.thickness,gap:receivedAppearance.gap)
-        }
-        return choice == .transparent ? .transparent : StickerShareStyle()
+        var result = appearances[choice] ?? receivedAppearance.map {
+            StickerShareStyle(pattern:$0.pattern,color:$0.color.color,thickness:$0.thickness,gap:$0.gap)
+        } ?? StickerShareStyle()
+        if choice != .transparent, let bg=preferences.backgrounds[choice.rawValue] {result.background=bg.color}
+        return result
     }
     private func persistOutline(_ style:StickerShareStyle) {
         let value=WorkStickerAppearance(pattern:style.pattern ?? .solid,
@@ -70,6 +76,7 @@ struct StickerPreviewModal<Options: View>: View {
             thickness:style.thickness,gap:style.gap)
         do {
             try saveOutline(value)
+            pendingOutline=nil
             // Background is format-local, but outline is shared across formats.
             for format in formats {
                 var next=appearance(format)
@@ -77,7 +84,22 @@ struct StickerPreviewModal<Options: View>: View {
                 next.thickness=value.thickness;next.gap=value.gap
                 appearances[format]=next
             }
-        } catch {feedback=MomentL10n.text("Could not save framing.")}
+        } catch {pendingOutline=value;feedback=MomentL10n.text("Could not save framing.")}
+    }
+    private func commitPreferences() {
+        if let outline=pendingOutline {
+            do {try saveOutline(outline);pendingOutline=nil}
+            catch {feedback=MomentL10n.text("Could not save framing.");return}
+        }
+        preferences.lastFormat=currentFormat.rawValue
+        preferences.placements=Dictionary(uniqueKeysWithValues:placements.map{($0.key.rawValue,$0.value)})
+        guard preferences != persistedPreferences else {preferencesFailed=false;return}
+        do {
+            try savePreferences(preferences)
+            persistedPreferences=preferences;preferencesFailed=false
+        } catch {
+            preferencesFailed=true;feedback=MomentL10n.text("Could not save framing.")
+        }
     }
     private func appearanceBinding<T>(_ key: WritableKeyPath<StickerShareStyle, T>) -> Binding<T> {
         let choice = currentFormat
@@ -153,8 +175,8 @@ struct StickerPreviewModal<Options: View>: View {
                                     .foregroundStyle(ink.opacity(0.88))
                                     .accessibilityIdentifier("sticker-export-feedback")
                             }
-                            if framingFailed {
-                                Button("Retry saving framing") { commitFraming() }
+                            if framingFailed || preferencesFailed || pendingOutline != nil {
+                                Button("Retry saving framing") { commitFraming();commitPreferences() }
                                     .font(.caption.weight(.medium))
                             }
                         }
@@ -181,7 +203,17 @@ struct StickerPreviewModal<Options: View>: View {
         }
         .accessibilityAction(.escape) { requestClose() }
         .foregroundStyle(ink)
-        .onAppear { framing = initialFraming; persisted = initialFraming }
+        .onAppear {
+            if !initialized {
+                framing=initialFraming;persisted=initialFraming
+                preferences=initialPreferences;persistedPreferences=initialPreferences
+                placements=Dictionary(uniqueKeysWithValues:initialPreferences.placements.compactMap { key,value in
+                    StickerExportFormat(rawValue:key).map {($0,value)}
+                })
+                if let raw=initialPreferences.lastFormat,let choice=StickerExportFormat(rawValue:raw),formats.contains(choice) {format=choice}
+                initialized=true
+            }
+        }
         .onChange(of: initialFraming) { _, value in
             if !interacting && !framingFailed { framing = value; persisted = value }
         }
@@ -201,7 +233,8 @@ struct StickerPreviewModal<Options: View>: View {
                     if style.pattern == nil { style.pattern = .solid }
                 }
                 appearances[request.format]=style
-                if !request.background {persistOutline(style)}
+                if request.background {preferences.backgrounds[request.format.rawValue]=rgb;commitPreferences()}
+                else {persistOutline(style)}
             }
         }
         .sheet(isPresented:$artOpen) {
@@ -238,6 +271,7 @@ struct StickerPreviewModal<Options: View>: View {
             // Keep the inspector's reserved geometry while browsing formats.
             feedback = nil
         }
+        commitPreferences()
     }
 
     private var pageIndex: Int { formats.firstIndex(of: currentFormat) ?? 0 }
@@ -307,8 +341,10 @@ struct StickerPreviewModal<Options: View>: View {
             }.buttonStyle(.plain).accessibilityLabel("Send work").accessibilityIdentifier("sticker-send-work")
             Button {
                 placements[currentFormat] = .initial
-                appearances.removeValue(forKey:currentFormat)
+                preferences.backgrounds.removeValue(forKey:currentFormat.rawValue)
+                if var style=appearances[currentFormat] {style.background=StickerShareStyle().background;appearances[currentFormat]=style}
                 if currentFormat == .composite { framing = .initial; commitFraming() }
+                commitPreferences()
             } label: {
                 Image(systemName:"arrow.counterclockwise").frame(width:44,height:44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Reset").accessibilityIdentifier("sticker-studio-reset")
@@ -346,7 +382,7 @@ struct StickerPreviewModal<Options: View>: View {
                     Text("Size").font(.caption)
                     Slider(value: Binding(get:{ placement(currentFormat).zoom },set:{ zoom in
                         var p = placement(currentFormat); p.zoom = zoom; placements[currentFormat] = p
-                    }),in:0.4...1.25)
+                    }),in:0.4...1.25,onEditingChanged:{active in if !active {commitPreferences()}})
                     .accessibilityIdentifier("sticker-size-slider")
                     Text("\(Int(placement(currentFormat).zoom*100))%").font(.caption.monospacedDigit())
                 }.frame(minHeight:44)
@@ -457,12 +493,12 @@ struct StickerPreviewModal<Options: View>: View {
         let area = StickerShareArtwork.heroArea(width:width, composite:composite)
         return AnyView(StickerPhotoTouchSurface(
             framing: .initial,
-            onInteraction: { interacting = $0 },
+            onInteraction: { active in interacting=active;if !active {commitPreferences()} },
             onTransform: { delta, multiplier, anchor in
                 placements[choice] = placement(choice).adjusted(in:area,delta:delta,multiplier:multiplier,anchor:anchor)
             },
             onTap: {},
-            onReset: { placements[choice] = .initial },
+            onReset: { placements[choice] = .initial;commitPreferences() },
             identifier: "sticker-hero-transform",
             label: "Size",
             hint: "Drag or pinch to adjust the sticker.",
@@ -505,8 +541,8 @@ struct StickerPreviewModal<Options: View>: View {
         // Outside dismissal must not strand the user if a UIKit gesture's
         // interaction-end callback arrives late. Commit the current framing.
         interacting = false
-        commitFraming()
-        if framingFailed { discardPrompt = true } else { close() }
+        commitFraming();commitPreferences()
+        if framingFailed || preferencesFailed || pendingOutline != nil { discardPrompt = true } else { close() }
     }
 
     private func renderedPNG(_ choice: StickerExportFormat) throws -> Data {
@@ -529,7 +565,8 @@ struct StickerPreviewModal<Options: View>: View {
     }
 
     private func share() {
-        guard !interacting, !framingFailed, !saving else { return }
+        commitPreferences()
+        guard !interacting, !framingFailed, !saving, !preferencesFailed, pendingOutline == nil else { return }
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
         do {
@@ -546,7 +583,8 @@ struct StickerPreviewModal<Options: View>: View {
     }
 
     private func save() {
-        guard !saving, !interacting, !framingFailed else { return }
+        commitPreferences()
+        guard !saving, !interacting, !framingFailed, !preferencesFailed, pendingOutline == nil else { return }
         saving = true
         feedback = nil
         let choice = currentFormat

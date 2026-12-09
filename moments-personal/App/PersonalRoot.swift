@@ -1423,12 +1423,14 @@ struct PersonalRoot: View {
             }.frame(minHeight: 94)
             HStack(spacing: 12) {
                 Button(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal" : "New journal")) { open(dailyDay) }
-                    .font(.caption2).accessibilityIdentifier("daily-open-journal")
+                    .buttonStyle(.plain).font(.caption2).frame(minHeight:44)
+                    .accessibilityIdentifier("daily-open-journal")
                 Spacer()
                 Menu {
                     Toggle(MomentL10n.text("Time stamp"), isOn: $dailyBannerTime)
                     Toggle(MomentL10n.text("Place stamp"), isOn: $dailyBannerPlace)
-                } label: { Image(systemName: "ellipsis").frame(minWidth: 36, minHeight: 36) }
+                } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
+                .accessibilityLabel(MomentL10n.text("Daily stickers")).accessibilityIdentifier("daily-banner-options")
                 Button { openDailyCollection() } label: {
                     Text("\(dailyDay.suffix(5).replacingOccurrences(of: "-", with: ".")) · \(records.count)")
                         .font(.custom("AvenirNext-Regular", size: 11)).monospacedDigit()
@@ -1436,7 +1438,7 @@ struct PersonalRoot: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("daily-open-collection")
             }.foregroundStyle(browseInk.opacity(0.76))
         }.padding(.horizontal, 4)
-        .accessibilityIdentifier("daily-banner")
+
     }
 
     private func openDailyCollection() {
@@ -5065,6 +5067,8 @@ struct PersonalRoot: View {
             initialArt:current.currentRecipe,
             receivedAppearance:current.receivedAppearance,
             saveOutline:{try store.saveCollectionOutline(sticker.id,appearance:$0)},
+            initialPreferences:current.sharePreferences ?? .init(),
+            savePreferences:{try store.saveSharePreferences(sticker.id,preferences:$0)},
             sendWork: { appearance in
                 detail=nil;closeLibraryMenu()
                 workSend=WorkSendRequest(stickerIDs:[sticker.id],appearances:[sticker.id:appearance])

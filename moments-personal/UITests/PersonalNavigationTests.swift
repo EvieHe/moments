@@ -543,7 +543,6 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
         let banner = app.buttons["notebook-diary"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 5))
         let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 5))
         func fullyVisible() -> Bool {
@@ -555,6 +554,7 @@ final class PersonalNavigationTests: XCTestCase {
             let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
             start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
         }
+        XCTAssertTrue(banner.waitForExistence(timeout:5))
         XCTAssertTrue(fullyVisible(), "Diary must be fully visible before testing a tap")
         guard fullyVisible() else { return }
         // The banner now opens the Diary browser, not a duplicate date route.
@@ -1705,17 +1705,30 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
         let save=app.buttons["sticker-art-save"]
         XCTAssertTrue(save.waitForExistence(timeout:8))
+        let style=app.buttons["sticker-art-Retro Gouache"]
+        XCTAssertTrue(style.waitForExistence(timeout:5));style.tap()
         let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)
         XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:25),.completed)
         captureScreenshot(app,name:"StickerArt-preview")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
-        XCTAssertTrue(save.waitForExistence(timeout:8))
+        XCTAssertTrue(save.waitForExistence(timeout:8));style.tap()
         let second=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)
         XCTAssertEqual(XCTWaiter.wait(for:[second],timeout:25),.completed)
         save.tap()
         XCTAssertTrue(open.waitForExistence(timeout:30))
         XCTAssertFalse(save.exists)
+        dismissStickerDetail(app)
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
+        XCTAssertEqual(stickers.count,1,"Applying Art must not create a new sticker")
+        stickers.firstMatch.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        XCTAssertTrue(style.waitForExistence(timeout:5));XCTAssertTrue(style.isSelected)
+        let original=app.buttons["sticker-art-Original"]
+        XCTAssertTrue(original.waitForExistence(timeout:5));original.tap()
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)],timeout:15),.completed)
+        save.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:20))
     }
 
     @MainActor

@@ -81,7 +81,7 @@ struct BatchStickerShareSheet:View {
                 VStack(alignment:.leading,spacing:20) {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:4),spacing:12) {
                         ForEach(Array(request.keys.prefix(20)),id:\.self) { key in
-                            if let image=store.image(key) {
+                            if let image=store.collectionImage(key) {
                                 let a=store.notebook.stickers[key]?.receivedAppearance ?? WorkStickerAppearance()
                                 PersonalCutout(image:image,edge:.original,width:a.thickness,hasShadow:false,
                                     customTint:a.color.color,

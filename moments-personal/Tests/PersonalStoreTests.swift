@@ -2129,6 +2129,10 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.page(day).items.first,layer)
         let appearance=WorkStickerAppearance(pattern:.dash,color:JournalRGB(r:0.3,g:0.5,b:0.4),thickness:4,gap:2)
         try store.saveCollectionOutline(record.id,appearance:appearance)
+        let preferences=StickerSharePreferences(lastFormat:"Card",
+            placements:["Card":StickerSharePlacement(zoom:0.8,x:0.2,y:0.1)],
+            backgrounds:["Card":JournalRGB(r:0.8,g:0.7,b:0.6)])
+        try store.saveSharePreferences(record.id,preferences:preferences)
         let reused=try store.reuse(record.id,day:day,at:.center).layer
         XCTAssertEqual(reused.collectionStickerID,record.id)
         XCTAssertEqual(reused.sticker,styled.displayAsset)
@@ -2137,6 +2141,7 @@ final class PersonalStoreTests: XCTestCase {
         try restored.restore(store.backup())
         let saved=try XCTUnwrap(restored.notebook.stickers[record.id])
         XCTAssertEqual(saved.receivedAppearance,appearance)
+        XCTAssertEqual(saved.sharePreferences,preferences)
         try restored.setCollectionArt([saved],recipe:nil)
         XCTAssertEqual(restored.notebook.stickers[record.id]?.displayAsset,record.id)
         XCTAssertNil(restored.notebook.stickers[record.id]?.currentRecipe)

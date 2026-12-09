@@ -479,6 +479,7 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
     var receivedAppearance: WorkStickerAppearance? = nil
     var artOrigin: StickerArtOrigin? = nil
     var collectionArt: CollectionArtPresentation? = nil
+    var sharePreferences: StickerSharePreferences? = nil
     var originalAsset: String { artOrigin?.original ?? id }
     var displayAsset: String { collectionArt?.asset ?? id }
     var currentRecipe: StickerArtRecipe? {
@@ -491,6 +492,18 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
         if displayAsset != originalAsset { layer.artOriginal = originalAsset }
         receivedAppearance?.apply(to:&layer)
         return layer
+    }
+}
+
+struct StickerSharePreferences: Codable, Equatable {
+    var lastFormat: String? = nil
+    var placements: [String: StickerSharePlacement] = [:]
+    var backgrounds: [String: JournalRGB] = [:]
+    static let formats = Set(["Original + Sticker", "PNG", "Card"])
+    var valid: Bool {
+        (lastFormat.map(Self.formats.contains) ?? true) &&
+        placements.allSatisfy { Self.formats.contains($0.key) && $0.value.valid } &&
+        backgrounds.allSatisfy { Self.formats.contains($0.key) && $0.value.valid }
     }
 }
 
@@ -520,7 +533,7 @@ struct PersonalNotebook: Codable, Equatable {
     var dailyStickers: [DailyStickerRecord]? = nil
     var requiresCaptureReader: Bool {
         !(dailyStickers ?? []).isEmpty ||
-        stickers.values.contains { $0.collectionArt != nil } ||
+        stickers.values.contains { $0.collectionArt != nil || $0.sharePreferences != nil } ||
         (Array(pages.values) + Array((deletedPages ?? [:]).values)).contains { $0.items.contains { $0.collectionStickerID != nil } }
     }
     var pages: [String: PersonalPage] = [:]
@@ -1819,6 +1832,14 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    func saveSharePreferences(_ key:String,preferences:StickerSharePreferences) throws {
+        guard preferences.valid else {throw PersonalStorageError.invalid}
+        try write(record:false) { value in
+            guard value.stickers[key] != nil else {throw PersonalStorageError.invalid}
+            value.stickers[key]?.sharePreferences=preferences
+        }
+    }
+
     func collectionImage(_ id:String) -> UIImage? { image(notebook.stickers[id]?.displayAsset ?? id) }
 
     func renderStickerArt(origin:String,recipe:StickerArtRecipe,maxEdge:Int) async throws -> Data {
@@ -2321,6 +2342,7 @@ final class PersonalStore: ObservableObject {
               (value.pageNames ?? [:]).keys.allSatisfy({ storedKey($0, in: value) }),
               value.stickers.allSatisfy({ $0.key == $0.value.id && ($0.value.sourceFraming?.valid ?? true) && ($0.value.sourceFraming == nil || $0.value.sourcePhoto != nil) && ($0.value.receivedAppearance?.valid ?? true) }),
               value.stickers.values.allSatisfy({ sticker in
+                  guard sticker.sharePreferences?.valid ?? true else {return false}
                   if let art=sticker.collectionArt {
                       guard art.version>0,art.recipe != nil || art.asset==sticker.originalAsset else {return false}
                   }
