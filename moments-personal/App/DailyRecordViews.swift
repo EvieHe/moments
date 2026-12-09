@@ -125,6 +125,18 @@ struct DailyCaptureDraft: Identifiable {
     }
 }
 
+// Pure ordering also lets the native test suite cover first/last and empty
+// batches without requiring Photos authorization.
+enum DailyPreviewWindow {
+    static func indices(count:Int,selected:Int)->[Int] {
+        guard count>0,selected>=0,selected<count else {return []}
+        var indices=[selected]
+        if selected>0 {indices.append(selected-1)}
+        if selected<count-1 {indices.append(selected+1)}
+        return indices
+    }
+}
+
 @MainActor
 struct DailyCapturePreview: View {
     let draft: DailyCaptureDraft
@@ -137,7 +149,8 @@ struct DailyCapturePreview: View {
     let cancel: () -> Void
     let add: () -> Void
     @State private var previews: [Int: UIImage] = [:]
-    @State private var attempted = false
+    @State private var attempted = Set<Int>()
+    @State private var previewDraftID:UUID?
     var body: some View {
         VStack(spacing: 12) {
             HStack {
@@ -149,12 +162,12 @@ struct DailyCapturePreview: View {
             TabView(selection:$selectedIndex) {
                 ForEach(0..<draft.count, id: \.self) { i in
                     GeometryReader { g in
-                        if let image = previews[i] {
+                        if previewDraftID == draft.id,let image = previews[i] {
                             let rect=DailyFlightGeometry.fit(image.size,in:g.frame(in:.global))
                             Image(uiImage: image).resizable().scaledToFit()
                                 .frame(width:g.size.width,height:g.size.height)
                                 .preference(key:DailyPhotoFrames.self,value:[i:rect])
-                        } else if attempted {
+                        } else if previewDraftID == draft.id && attempted.contains(i) {
                             VStack(spacing:10) {
                                 Image(systemName:"photo").font(.system(size:24,weight:.light))
                                 Text(MomentL10n.text("Could not open photo.")).font(.caption)
@@ -175,18 +188,30 @@ struct DailyCapturePreview: View {
                 Text(MomentL10n.text("Add all stickers"))
                     .font(.callout.weight(.medium)).frame(maxWidth:.infinity,minHeight:48)
                     .foregroundStyle(paper).background(ink,in:RoundedRectangle(cornerRadius:16))
-            }.buttonStyle(.plain).disabled(busy || !attempted)
+            }.buttonStyle(.plain).disabled(busy || previewDraftID != draft.id || !attempted.contains(selectedIndex))
                 .accessibilityIdentifier("daily-capture-add")
         }.padding(20).background(paper).foregroundStyle(ink)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
-            .task(id:draft.id) {
-                for i in 0..<draft.count {
-                    guard !Task.isCancelled else { return }
-                    if let data = try? await draft.data(at:i), let image = PersonalStore.previewImage(data) {
-                        previews[i] = image
-                    }
+            .task(id:draft.id.uuidString+":"+String(selectedIndex)) {
+                guard !Task.isCancelled else {return}
+                let index=selectedIndex
+                let session=draft.id
+                let window=DailyPreviewWindow.indices(count:draft.count,selected:index)
+                if previewDraftID != session {
+                    previews=[:];attempted=[];previewDraftID=session
                 }
-                attempted = true
+                let retained=Set(window)
+                previews=previews.filter{retained.contains($0.key)}
+                attempted.formIntersection(retained)
+                // Load the current photo first and retain at most its two
+                // neighbours. The actual import reads original bytes separately.
+                for i in window where !attempted.contains(i) {
+                    guard !Task.isCancelled,previewDraftID==session,selectedIndex==index else {return}
+                    let data=try? await draft.data(at:i)
+                    guard !Task.isCancelled,previewDraftID==session,selectedIndex==index else {return}
+                    if let data,let image=PersonalStore.previewImage(data) {previews[i]=image}
+                    attempted.insert(i)
+                }
             }
     }
 }
