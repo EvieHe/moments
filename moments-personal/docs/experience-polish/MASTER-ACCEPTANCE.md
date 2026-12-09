@@ -809,3 +809,6 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 
 ### CI repair follow-up
 - Run 48246569684: Linux portable suites passed (6/6, 37.7s); native arm64 compile found previous background fix still passed a View to ShapeStyle. Corrected to pass plain Color; SwiftUI ShapeStyle background extends through safe areas by default. New full validation required.
+
+### CI repair follow-up 2 — SwiftUI optional shadowing
+- Run 48247014195: both iOS device and simulator build reached JournalCompositionReview.swift:141 and failed because `if let error` shadows the @State error property; Retry then attempts to assign nil to the immutable String binding. Renamed the local optional binding to `message`, leaving Retry's `error=nil` bound to the state property. No UI behavior change. Portable checks pass; Xcode compiler still required for native confirmation.

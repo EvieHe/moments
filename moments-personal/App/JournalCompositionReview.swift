@@ -138,7 +138,7 @@ struct JournalLayoutReview:View {
                 if temporal && tab == .layouts {Text(MomentL10n.text("Choose a layout to leave the time template.")).font(.caption2).foregroundStyle(.secondary)}
             }
             if saving {HStack{ProgressView();Text("\(progress) / \(renderTotal)").monospacedDigit()}.font(.caption).accessibilityIdentifier("layout-art-saving")}
-            if let error {HStack {Text(error).font(.caption).foregroundStyle(.secondary);Button("Retry"){if metrics==nil {error=nil;scanAttempt &+= 1}else{invalidate()}}.font(.caption).disabled(saving)}.padding(.horizontal)}
+            if let message = error {HStack {Text(message).font(.caption).foregroundStyle(.secondary);Button("Retry"){if metrics==nil {error=nil;scanAttempt &+= 1}else{invalidate()}}.font(.caption).disabled(saving)}.padding(.horizontal)}
             if request.source.items.contains(where:{$0.locked==true}) {Text(MomentL10n.text("Locked objects stay in place.")).font(.caption2).foregroundStyle(.secondary)}
         }
         .foregroundStyle(theme.ink).padding(.vertical,10)
