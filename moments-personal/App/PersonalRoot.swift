@@ -60,6 +60,7 @@ struct PersonalRoot: View {
     @State private var dailyOverflowAppend=false
     @State private var dailyOverflowBook:UUID?
     @State private var dailyBookPicker=false
+    @State private var dailyDestinationAfterDismiss:UUID?
     @State private var dailyRemoveConfirm = false
     @AppStorage("moments.daily.smart") private var dailySmart = false
     @AppStorage("moments.daily.banner.time") private var dailyBannerTime = true
@@ -430,7 +431,18 @@ struct PersonalRoot: View {
     private var captureSurfaceContent: some View {
         AnyView(ZStack(alignment: .topLeading) {
             if capture.route == .home {
-                (activeBook != nil ? AnyView(bookBrowser) : dailyExpanded ? AnyView(dailyCollectionView) : AnyView(home)).transition(.opacity)
+                if activeBook != nil {
+                    AnyView(bookBrowser).transition(.opacity)
+                } else if dailyExpanded {
+                    AnyView(dailyCollectionView).transition(.opacity)
+                } else {
+                    // The navigation bar owns its own layout space. Inset-based
+                    // scroll underlap exposed tappable AX buttons behind the bar.
+                    VStack(spacing:0) {
+                        AnyView(home).frame(maxWidth:.infinity,maxHeight:.infinity)
+                        navigation
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity).transition(.opacity)
+                }
             }
             if let day = mountedPaperDay {
                 AnyView(paper(day)).id(day)
@@ -518,8 +530,7 @@ struct PersonalRoot: View {
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if capture.route == .home && activeBook == nil && !dailyExpanded { navigation }
-            else if capture.route == .targets { targetNavigation }
+            if capture.route == .targets {targetNavigation}
         }
         .overlay(alignment: .bottom) { toast }
         .disabled(pendingDrop != nil || savingDrop)
@@ -1258,16 +1269,15 @@ struct PersonalRoot: View {
                         AnyView(browseMonthHeader(displayedMonth,target:true))
                         calendarGrid(displayedMonth,target:true)
                     } else { AnyView(calendarMonthPager) }
-                    Button("Today") {
-                        if target {
+                    if target {
+                        Button("Today") {
                             targetMonth = .now
                             capture.selectDate(PersonalDay.today)
-                        } else { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthDrag=CalendarSwipeState();month = .now; dailyDay = PersonalDay.today }
+                        }.buttonStyle(.plain)
+                            .font(.callout.weight(.medium))
+                            .frame(minHeight:44)
+                            .frame(maxWidth:.infinity,alignment:.trailing)
                     }
-                    .buttonStyle(.plain)
-                    .font(.callout.weight(.medium))
-                    .frame(minHeight: 44)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
                     if !target { AnyView(dailyBanner) }
                     AnyView(notebookBanners(target:target))
                 }
@@ -1420,6 +1430,15 @@ struct PersonalRoot: View {
             if target {
                 targetIcon(.month(-1),icon:"chevron.left",label:"Previous month")
                 targetIcon(.month(1),icon:"chevron.right",label:"Next month")
+            } else {
+                Button {
+                    monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil
+                    monthDrag=CalendarSwipeState();month = .now;dailyDay=PersonalDay.today
+                } label:{
+                    Text(MomentL10n.text("Today")).font(.caption.weight(.medium))
+                        .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .foregroundStyle(browseInk.opacity(0.75))
             }
         }
         .padding(.horizontal, 6)
@@ -1446,7 +1465,7 @@ struct PersonalRoot: View {
                                     dayCell(key,target:target,reveal:target ? .immediate:reveal,order:week*2+column/3).id(key)
                                         .frame(maxWidth: .infinity)
                                 } else {
-                                    Color.clear.frame(maxWidth: .infinity).frame(height: 63)
+                                    Color.clear.frame(maxWidth:.infinity).frame(height:target ? 63:50)
                                         .accessibilityHidden(true)
                                 }
                             }
@@ -1484,9 +1503,11 @@ struct PersonalRoot: View {
                 }
             }.frame(minHeight: 94)
             HStack(spacing: 12) {
-                Button(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal" : "New journal")) { open(dailyDay) }
-                    .buttonStyle(.plain).font(.caption2).frame(minHeight:44)
-                    .accessibilityIdentifier("daily-open-journal")
+                Button {open(dailyDay)} label:{
+                    Text(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal":"New journal"))
+                        .font(.caption2).frame(minWidth:44,minHeight:44)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("daily-open-journal")
                 Spacer()
                 Menu {
                     Toggle(MomentL10n.text("Time stamp"), isOn: $dailyBannerTime)
@@ -1496,7 +1517,7 @@ struct PersonalRoot: View {
                 Button { openDailyCollection() } label: {
                     Text("\(dailyDay.suffix(5).replacingOccurrences(of: "-", with: ".")) · \(records.count)")
                         .font(.custom("AvenirNext-Regular", size: 11)).monospacedDigit()
-                        .frame(minHeight: 36)
+                        .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("daily-open-collection")
             }.foregroundStyle(browseInk.opacity(0.76))
         }.padding(.horizontal, 4)
@@ -1539,12 +1560,17 @@ struct PersonalRoot: View {
                 }
                 Button(MomentL10n.text("Cancel"),role:.cancel){}
             }
-            .sheet(isPresented:$dailyBookPicker) {
+            .sheet(isPresented:$dailyBookPicker,onDismiss:{
+                if let bookID=dailyDestinationAfterDismiss {
+                    dailyDestinationAfterDismiss=nil
+                    generateDailyJournal(append:false,bookID:bookID)
+                }
+            }) {
                 NavigationStack {
                     List(store.books) {book in
                         Button {
+                            dailyDestinationAfterDismiss=book.id
                             dailyBookPicker=false
-                            generateDailyJournal(append:false,bookID:book.id)
                         } label:{
                             HStack {
                                 Text(book.name)
@@ -1921,7 +1947,7 @@ struct PersonalRoot: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 63, maxHeight: 63)
+                    .frame(maxWidth:.infinity,minHeight:target ? 63:50,maxHeight:target ? 63:50)
                     .background(hovering || (!target && dailyDay == day) ? theme.tint.opacity(0.65) : calendarTile, in: RoundedRectangle(cornerRadius: 11))
                     .overlay(alignment: .topTrailing) {
                         if day == PersonalDay.today {
@@ -4980,15 +5006,7 @@ struct PersonalRoot: View {
                         (skipped>0 ? " · "+MomentL10n.format("%lld without subjects",Int64(skipped)):"") +
                         (failedPhotos>0 ? " · "+MomentL10n.format("%lld photos could not be read",Int64(failedPhotos)):"")
                     if let unfinished {
-                        show(summary,retry:{
-                            guard capture.route == .home,activeBook==nil,batchTask==nil,dailyDraft==nil else {
-                                show(MomentL10n.text("Return to the daily collection to retry."),retry:{
-                                    reopenDailyRetry(unfinished)
-                                })
-                                return
-                            }
-                            reopenDailyRetry(unfinished)
-                        })
+                        show(summary,retry:{reopenDailyRetry(unfinished)})
                     } else {show(summary)}
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     return

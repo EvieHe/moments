@@ -18,14 +18,29 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func openSelectedDailyJournal(_ app: XCUIApplication) {
-        let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
-        let journal = app.buttons["daily-open-journal"]
-        XCTAssertFalse(app.buttons["journal-done"].exists, "Selecting a date must not open or create a journal")
-        for _ in 0..<5 where !journal.isHittable { browse.swipeUp() }
-        XCTAssertTrue(journal.waitForExistence(timeout:5))
-        XCTAssertTrue(journal.isHittable)
-        journal.tap()
+    private func revealDailyAction(_ app:XCUIApplication,_ identifier:String) {
+        let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
+        let button=app.buttons[identifier]
+        XCTAssertTrue(browse.waitForExistence(timeout:5))
+        XCTAssertTrue(button.waitForExistence(timeout:5))
+        func visible()->Bool {
+            let nav=app.buttons["write-today"]
+            return button.exists && button.isHittable && !button.frame.isEmpty &&
+                browse.frame.insetBy(dx:-1,dy:-1).contains(button.frame) &&
+                (!nav.exists || button.frame.maxY<=nav.frame.minY+1)
+        }
+        for _ in 0..<5 where !visible() {
+            let start=browse.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.8))
+            start.press(forDuration:0.05,thenDragTo:browse.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.25)))
+        }
+        XCTAssertTrue(visible(),"Daily action must not be covered by tab bar: "+identifier)
+        if visible() {button.tap()}
+    }
+
+    @MainActor
+    private func openSelectedDailyJournal(_ app:XCUIApplication) {
+        XCTAssertFalse(app.buttons["journal-done"].exists,"Selecting a date must not open or create a journal")
+        revealDailyAction(app,"daily-open-journal")
     }
 
     // Text-only creation uses the explicit journal action, not global +.
@@ -132,6 +147,62 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout:10))
         XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,1)
         XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,2)
+    }
+
+    @MainActor
+    func testDailyGenerateInNotebookPreservesDiaryAndCancelDoesNotCreatePage() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        var pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        let diary=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let objects=try XCTUnwrap(diary["items"] as? [[String:Any]])
+        let sticker=try XCTUnwrap(objects.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
+        let photo=try XCTUnwrap(objects.first(where:{$0["kind"] as? String=="photo"})?["sticker"] as? String)
+        let book=UUID(),first=UUID(),record=UUID()
+        let key="book:"+book.uuidString.lowercased()+":"+first.uuidString.lowercased()
+        pages[key]=["items":[],"finish":"Fine paper"]
+        notebook["pages"]=pages
+        notebook["books"]=[["id":book.uuidString,"name":"Daily works","finish":"Fine paper",
+                            "pageOrder":[first.uuidString],"lastPage":first.uuidString,"updated":1000,"archived":false]]
+        notebook["dailyStickers"]=[["id":record.uuidString,"day":fixture.day,"asset":sticker,
+                                   "source":photo,"recorded":1000,"metadata":[:]]]
+        root["notebook"]=notebook;root["version"]=4
+        let run=UUID().uuidString
+        let app=app(run:run,backup:try JSONSerialization.data(withJSONObject:root))
+        app.buttons["day-"+fixture.day].tap()
+        revealDailyAction(app,"daily-open-collection")
+        let tile=app.buttons["daily-record-"+record.uuidString]
+        XCTAssertTrue(tile.waitForExistence(timeout:8))
+        let generate=app.buttons["daily-generate"]
+        XCTAssertTrue(generate.isEnabled)
+        generate.tap()
+        app.buttons["New page in a notebook"].tap()
+        let destination=app.buttons["daily-destination-"+book.uuidString]
+        XCTAssertTrue(destination.waitForExistence(timeout:5))
+        app.navigationBars["Choose notebook"].buttons["Cancel"].tap()
+        XCTAssertTrue(generate.waitForExistence(timeout:5))
+        XCTAssertTrue(tile.exists)
+        generate.tap()
+        app.buttons["New page in a notebook"].tap()
+        XCTAssertTrue(destination.waitForExistence(timeout:5));destination.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:12))
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)
+        captureScreenshot(app,name:"Daily-generated-custom-notebook")
+        app.buttons["journal-done"].tap()
+        let count=app.buttons["notebook-page-jump"]
+        XCTAssertTrue(count.waitForExistence(timeout:8))
+        XCTAssertEqual(count.label,"2 / 2","Cancelled chooser must not allocate an empty page")
+        app.buttons["Back to journal"].tap()
+        app.buttons["day-"+fixture.day].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,2)
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,1)
+        app.buttons["journal-back"].tap()
+        revealDailyAction(app,"daily-open-collection")
+        XCTAssertTrue(tile.waitForExistence(timeout:8))
     }
 
     @MainActor
