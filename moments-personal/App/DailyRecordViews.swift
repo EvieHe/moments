@@ -15,10 +15,35 @@ struct DailyPhotoMetadata: Codable, Equatable, Sendable {
     var longitude: Double? = nil
     var place: String? = nil
 
+    private static func wallClockFormatter(_ zone:TimeZone)->DateFormatter {
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX")
+        formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.timeZone=zone
+        formatter.isLenient=false
+        formatter.dateFormat="yyyy:MM:dd HH:mm:ss"
+        return formatter
+    }
+    static func validLocalTime(_ raw:String)->Bool {
+        guard raw.count==19,raw.range(of:#"^\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}$"#,options:.regularExpression) != nil else {return false}
+        let formatter=wallClockFormatter(TimeZone(secondsFromGMT:0)!)
+        return formatter.date(from:raw).map{formatter.string(from:$0)==raw} ?? false
+    }
+    static func validOffset(_ value:String)->Bool {
+        guard value.range(of:#"^[+-]\d{2}:\d{2}$"#,options:.regularExpression) != nil,
+              let hours=Int(value.dropFirst().prefix(2)),let minutes=Int(value.suffix(2)) else {return false}
+        return hours<=14 && minutes<60 && (hours<14 || minutes==0)
+    }
+    static func camera(at date:Date,zone:TimeZone)->Self {
+        let formatter=wallClockFormatter(zone)
+        let minutes=zone.secondsFromGMT(for:date)/60
+        let offset=String(format:"%@%02d:%02d",minutes<0 ? "-":"+",abs(minutes)/60,abs(minutes)%60)
+        return Self(capturedAt:date,localTime:formatter.string(from:date),offset:offset)
+    }
     var valid: Bool {
         (capturedAt?.timeIntervalSinceReferenceDate.isFinite ?? true) &&
-        (localTime.map { $0.count == 19 && $0.range(of: #"^\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}$"#, options: .regularExpression) != nil } ?? true) &&
-        (offset.map { $0.range(of: #"^[+-]\d{2}:\d{2}$"#, options: .regularExpression) != nil } ?? true) &&
+        (localTime.map(Self.validLocalTime) ?? true) &&
+        (offset.map(Self.validOffset) ?? true) &&
         ((latitude == nil) == (longitude == nil)) &&
         (latitude.map { $0.isFinite && (-90...90).contains($0) } ?? true) &&
         (longitude.map { $0.isFinite && (-180...180).contains($0) } ?? true) &&
@@ -39,7 +64,7 @@ struct DailyPhotoMetadata: Codable, Equatable, Sendable {
             formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
             if let raw, formatter.date(from: raw).map({ formatter.string(from: $0) == raw }) == true {
                 value.localTime = raw
-                if let zone, zone.range(of: #"^[+-]\d{2}:\d{2}$"#, options: .regularExpression) != nil {
+                if let zone, Self.validOffset(zone) {
                     formatter.dateFormat = "yyyy:MM:dd HH:mm:ssXXXXX"
                     if let instant = formatter.date(from: raw + zone) {
                         value.offset = zone; value.capturedAt = instant
@@ -58,6 +83,9 @@ struct DailyPhotoMetadata: Codable, Equatable, Sendable {
         }
         if let override, override.valid {
             value.capturedAt = override.capturedAt ?? value.capturedAt
+            if let localTime=override.localTime {
+                value.localTime=localTime;value.offset=override.offset
+            }
             if let lat = override.latitude, let lon = override.longitude { value.latitude = lat; value.longitude = lon }
             value.place = override.place
         }
@@ -100,12 +128,13 @@ struct DailyCaptureDraft: Identifiable {
     var items: [PhotosPickerItem] = []
     var cameraData: Data? = nil
     var capturedAt: Date? = nil
+    var cameraMetadata:DailyPhotoMetadata?=nil
     var count: Int { cameraData == nil ? items.count : 1 }
     func retryDraft(indices:[Int])->DailyCaptureDraft? {
         let requested=Array(Set(indices)).sorted().filter{(0..<count).contains($0)}
         guard !requested.isEmpty else {return nil}
         if let cameraData {
-            return DailyCaptureDraft(day:day,cameraData:cameraData,capturedAt:capturedAt)
+            return DailyCaptureDraft(day:day,cameraData:cameraData,capturedAt:capturedAt,cameraMetadata:cameraMetadata)
         }
         return DailyCaptureDraft(day:day,items:requested.map{items[$0]})
     }
@@ -117,6 +146,7 @@ struct DailyCaptureDraft: Identifiable {
         return data
     }
     func metadata(at index: Int) -> DailyPhotoMetadata? {
+        if let cameraMetadata {return cameraMetadata}
         if let capturedAt { return DailyPhotoMetadata(capturedAt: capturedAt) }
         guard items.indices.contains(index), let identifier = items[index].itemIdentifier,
               let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject else { return nil }

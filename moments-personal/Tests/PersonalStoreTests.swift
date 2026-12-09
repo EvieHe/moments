@@ -2344,6 +2344,27 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(PersonalStore(root:root).dailyRecords(day),store.dailyRecords(day))
     }
 
+    func testDailyCameraWallClockAndStrictDateValidation() throws {
+        let instant=Date(timeIntervalSince1970:1_700_000_000)
+        let east=try XCTUnwrap(TimeZone(secondsFromGMT:8*3600))
+        let west=try XCTUnwrap(TimeZone(secondsFromGMT:-8*3600))
+        let camera=DailyPhotoMetadata.camera(at:instant,zone:east)
+        XCTAssertEqual(camera.capturedAt,instant)
+        XCTAssertEqual(camera.localTime,"2023:11:15 06:13:20")
+        XCTAssertEqual(camera.offset,"+08:00")
+        XCTAssertTrue(camera.valid)
+        XCTAssertEqual(DailyPhotoMetadata.camera(at:instant,zone:west).offset,"-08:00")
+        XCTAssertEqual(camera.label(recorded:.now,day:"2023-11-15",time:true,location:false),"06:13")
+        XCTAssertFalse(DailyPhotoMetadata(localTime:"2023:02:29 09:20:00").valid)
+        XCTAssertFalse(DailyPhotoMetadata(localTime:"2024:02:29 25:20:00").valid)
+        XCTAssertTrue(DailyPhotoMetadata(localTime:"2024:02:29 09:20:00").valid)
+        XCTAssertFalse(DailyPhotoMetadata(offset:"+14:01").valid)
+        XCTAssertFalse(DailyPhotoMetadata(offset:"+09:60").valid)
+        XCTAssertTrue(DailyPhotoMetadata(offset:"+05:45").valid)
+        let bytes=try JSONEncoder().encode(camera)
+        XCTAssertEqual(try JSONDecoder().decode(DailyPhotoMetadata.self,from:bytes),camera)
+    }
+
     func testCaptureManifestInvalidDailyReferencesFailClosedOnReload() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}

@@ -270,7 +270,7 @@ struct PersonalRoot: View {
     @State private var camera = false
     @State private var cameraPermissionInFlight = false
     @State private var cameraChoice: CameraChoice?
-    private enum CameraChoice { case gallery, photo(Data,Date) }
+    private enum CameraChoice { case gallery, photo(Data,DailyPhotoMetadata) }
     @State private var loadingPhoto = false
     @State private var batchSelection: JournalPhotoSelection?
     @State private var batchTask: Task<Void, Never>?
@@ -792,7 +792,7 @@ struct PersonalRoot: View {
             }) { image in
                 let capturedAt=Date()
                 if let image, let data=image.jpegData(compressionQuality:0.88) {
-                    cameraChoice = .photo(data,capturedAt)
+                    cameraChoice = .photo(data,DailyPhotoMetadata.camera(at:capturedAt,zone:.current))
                 } else { cameraChoice = nil }
                 camera = false
             }
@@ -6094,11 +6094,11 @@ struct PersonalRoot: View {
         case .gallery:
             guard capture.route == .home, globalCaptureDay == pickerDay else { globalCaptureDay=nil;return }
             gallery=true
-        case .photo(let data,let capturedAt):
+        case .photo(let data,let metadata):
             guard let day=pickerDay else { globalCaptureDay=nil;return }
             if capture.route == .home,globalCaptureDay == day {
                 dailyPhotoIndex=0;dailySourceFrames=[:]
-                dailyDraft = DailyCaptureDraft(day: day, cameraData: data, capturedAt: capturedAt)
+                dailyDraft = DailyCaptureDraft(day: day, cameraData: data, capturedAt: metadata.capturedAt,cameraMetadata:metadata)
                 return
             }
             guard capture.route == .paper(day) else { return }
