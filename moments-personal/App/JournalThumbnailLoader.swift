@@ -134,7 +134,7 @@ struct JournalPaperMedia<Content: View>: View {
 
     private var requestID: String { key + ":" + String(tier.rawValue) }
     private var cachedImage: UIImage? {
-        tier == .detail ? store.cachedPaperImage(key) : store.cachedThumbnail(key, tier: tier)
+        tier == .detail ? (store.cachedPaperImage(key) ?? store.cachedThumbnail(key, tier: .medium)) : store.cachedThumbnail(key, tier: tier)
     }
 
     var body: some View {
