@@ -589,6 +589,7 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
     var collectionID: UUID? = nil
     var sourceFraming: StickerSourceFraming? = nil
     var receivedAppearance: WorkStickerAppearance? = nil
+    var listBackdrop: StickerListBackdrop? = nil
     var artOrigin: StickerArtOrigin? = nil
     var collectionArt: CollectionArtPresentation? = nil
     var sharePreferences: StickerSharePreferences? = nil
@@ -2163,6 +2164,21 @@ final class PersonalStore: ObservableObject {
         try write(record:false) { next in
             guard next.stickers[key] != nil else {throw PersonalStorageError.invalid}
             next.stickers[key]?.receivedAppearance=appearance
+        }
+    }
+
+    func setCollectionBackdrop(_ key:String,backdrop:StickerListBackdrop?) throws {
+        try write(record:false) {value in
+            guard value.stickers[key] != nil else {throw PersonalStorageError.invalid}
+            value.stickers[key]?.listBackdrop=backdrop
+        }
+    }
+
+    func resetCollectionListStyle(_ key:String) throws {
+        try write(record:false) {value in
+            guard value.stickers[key] != nil else {throw PersonalStorageError.invalid}
+            value.stickers[key]?.receivedAppearance=nil
+            value.stickers[key]?.listBackdrop=nil
         }
     }
 

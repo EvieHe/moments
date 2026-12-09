@@ -188,11 +188,15 @@ struct JournalStickerStrip: View {
     let items: [PersonalLayer]
     let store: PersonalStore
     var contactShadow = false
+    var stacked = false
     var body: some View {
         GeometryReader { geometry in
             let count = max(1, items.count)
             let width = min(geometry.size.height * 1.12, geometry.size.width / (1 + CGFloat(count - 1) * 0.78))
-            HStack(spacing: -width * 0.22) {
+            let columns = stacked ? min(2,count):count
+            let rows = stacked ? (count+columns-1)/columns:1
+            let tile = stacked ? min(geometry.size.width*0.52,geometry.size.height/CGFloat(rows)*1.35):width
+            ZStack {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     JournalThumbnail(store: store, key: item.sticker, tier: .medium, showProgress: false) { image in
                         if item.isSticker {
@@ -205,10 +209,12 @@ struct JournalStickerStrip: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 9))
                         }
                     }
-                    .frame(width: width, height: geometry.size.height * 0.87)
+                    .frame(width:tile,height:stacked ? tile:geometry.size.height*0.87)
                     .rotationEffect(.degrees(index.isMultiple(of: 2) ? -4 : 5))
+                    .offset(x:stacked ? (CGFloat(index%columns)-CGFloat(columns-1)/2)*tile*0.64 : (CGFloat(index)-CGFloat(count-1)/2)*width*0.78,
+                            y:stacked ? (CGFloat(index/columns)-CGFloat(rows-1)/2)*tile*0.60:0)
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
         }.accessibilityHidden(true)
     }
 }

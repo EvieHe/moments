@@ -62,14 +62,14 @@ enum JournalRevealStyle {
         switch self { case .calendar:3;case .paper:5;case .tile:4 }
     }
     var initialScale:CGFloat {
-        switch self { case .calendar:0.91;case .paper:0.97;case .tile:0.97 }
+        switch self { case .calendar:0.91;case .paper:0.82;case .tile:0.97 }
     }
     func delay(order:Int)->Double {
         let step:Double
         let base:Double
         switch self {
         case .calendar: step=0.012;base=0.025
-        case .paper: step=0.019;base=0.045
+        case .paper: step=0.035;base=0.06
         case .tile: step=0.022;base=0.015
         }
         return base+Double(min(7,max(0,order)))*step

@@ -66,6 +66,9 @@ struct PersonalRoot: View {
     @State private var dailyDestinationAfterDismiss:UUID?
     @State private var dailyRemoveConfirm = false
     @AppStorage("moments.daily.smart") private var dailySmart = false
+    @AppStorage("moments.sticker.list.edge") private var listEdgeWidth=2.2
+    @AppStorage("moments.sticker.list.shadow") private var listShadow=true
+    @AppStorage("moments.sticker.list.backdrop") private var listBackdrop=StickerListBackdrop.clear.rawValue
     @AppStorage("moments.daily.banner.time") private var dailyBannerTime = true
     @AppStorage("moments.daily.banner.place") private var dailyBannerPlace = true
     @AppStorage("moments.daily.collection.time") private var dailyCollectionTime = true
@@ -1699,7 +1702,7 @@ struct PersonalRoot: View {
                                 .frame(maxWidth:.infinity,alignment:.leading)
                             Spacer(minLength:6)
                             if !art.isEmpty {
-                                JournalStickerStrip(items:art,store:store,contactShadow:true)
+                                JournalStickerStrip(items:art,store:store,contactShadow:true,stacked:true)
                                     .frame(maxWidth:.infinity).frame(height:g.size.height*0.47)
                             } else if let note {
                                 Text(note).font(.caption).lineLimit(3).foregroundStyle(browseInk.opacity(0.7))
@@ -2324,8 +2327,9 @@ struct PersonalRoot: View {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:.immediate)
-                .frame(width: size.width, height: size.height)
+                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.reveal)
+                .id(day+"-"+(currentCover == day ? "active":"adjacent"))
+                .frame(width: min(size.width,size.height*0.75), height: min(size.height,size.width/0.75))
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
         }
@@ -5078,8 +5082,9 @@ struct PersonalRoot: View {
                     if !dailyFlights.isEmpty {
                         // Destination views report their real global geometry.
                         // A bounded wait is presentation-only after durable save.
-                        for _ in 0..<8 {
-                            if !DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport).isEmpty {break}
+                        for _ in 0..<20 {
+                            let visible=DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport)
+                            if visible.count==dailyFlights.count {break}
                             if Task.isCancelled || dailyFlightDay != day {break}
                             try? await Task.sleep(for:.milliseconds(25))
                         }
@@ -5090,7 +5095,7 @@ struct PersonalRoot: View {
                             dailyLandingIDs=Set(dailyFlights.map(\.id))
                             if !dailyFlights.isEmpty {
                                 dailyLandingProgress=true
-                                try? await Task.sleep(for:.milliseconds(750))
+                                try? await Task.sleep(for:.milliseconds(650+min(12,dailyFlights.count)*45))
                             }
                         }
                         clearDailyFlights()
@@ -5532,6 +5537,15 @@ struct PersonalRoot: View {
                         Button(group.name) { perform { try store.assignCollection([sticker.id], to: group.id) } }
                     }
                 }
+                Menu(MomentL10n.text("Background")) {
+                    ForEach(StickerListBackdrop.allCases) {value in
+                        Button(MomentL10n.text(value.rawValue)) {perform {try store.setCollectionBackdrop(sticker.id,backdrop:value)}}
+                    }
+                }
+                Button(MomentL10n.text("Restore default")) {
+                    perform {try store.resetCollectionListStyle(sticker.id)}
+                    detail=nil
+                }
                 Button("Rename") {
                     renameValue = store.notebook.stickers[sticker.id]?.name ?? ""
                     renameOpen = true
@@ -5788,6 +5802,18 @@ struct PersonalRoot: View {
                         .frame(height: 116)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .accessibilityLabel("Theme preview")
+                }
+                Section(MomentL10n.text("Stickers")) {
+                    VStack(alignment:.leading) {
+                        Text(MomentL10n.text("Width"))
+                        Slider(value:$listEdgeWidth,in:1...4,step:0.2)
+                    }
+                    Toggle(MomentL10n.text("Shadow"),isOn:$listShadow)
+                    Picker(MomentL10n.text("Background"),selection:$listBackdrop) {
+                        ForEach(StickerListBackdrop.allCases) {value in
+                            Text(MomentL10n.text(value.rawValue)).tag(value.rawValue)
+                        }
+                    }
                 }
                 Section("Default paper") {
                     Picker("Paper", selection: Binding(
