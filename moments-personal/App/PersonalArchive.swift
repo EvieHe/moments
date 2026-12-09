@@ -7,6 +7,7 @@ import ImageIO
 enum PersonalArchive {
     static let magic = Data("MOMENTS3\n".utf8)
     static let v31Magic = Data("MOMENTS4\n".utf8)
+    static let captureMagic = Data("MOMENTS5\n".utf8)
     private static let maxManifest = 64_000_000
     private static let maxAsset = 40_000_000
     private static let maxCount = 500_000
@@ -59,7 +60,7 @@ enum PersonalArchive {
         defer { try? FileManager.default.removeItem(at: partial) }
         let handle = try FileHandle(forWritingTo: partial)
         defer { try? handle.close() }
-        try handle.write(contentsOf: notebook.requiresV31Reader ? v31Magic : magic)
+        try handle.write(contentsOf: notebook.requiresCaptureReader ? captureMagic : notebook.requiresV31Reader ? v31Magic : magic)
         try handle.write(contentsOf: number(manifest.count))
         try handle.write(contentsOf: manifest)
         try handle.write(contentsOf: number(keys.count))
@@ -89,7 +90,7 @@ enum PersonalArchive {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         let prefix = try handle.read(upToCount: magic.count) ?? Data()
-        if prefix != magic && prefix != v31Magic {
+        if prefix != magic && prefix != v31Magic && prefix != captureMagic {
             // Legacy JSON import remains supported, with its old size limit.
             let length = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1
             guard length > 0, length <= 180_000_000 else { throw PersonalStorageError.invalid }
@@ -98,6 +99,7 @@ enum PersonalArchive {
         let manifestLength = try readNumber(handle, limit: maxManifest)
         let manifest = try readExact(handle, manifestLength)
         let notebook = try JSONDecoder().decode(PersonalNotebook.self, from: manifest)
+        guard !notebook.requiresCaptureReader || prefix == captureMagic else { throw PersonalStorageError.invalid }
         try PersonalStore.validateNotebook(notebook)
         let required = PersonalStore.referencedKeys(notebook)
         let count = try readNumber(handle, limit: maxCount)

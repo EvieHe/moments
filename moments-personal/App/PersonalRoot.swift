@@ -44,6 +44,16 @@ struct PersonalRoot: View {
     @State private var trayOldestFirst=false
     // Non-persistent capture intent: never open/create a journal until media is chosen.
     @State private var globalCaptureDay: String?
+    @State private var dailyDay = PersonalDay.today
+    @State private var dailyExpanded = false
+    @State private var dailyDraft: DailyCaptureDraft?
+    @State private var dailySelection = Set<UUID>()
+    @State private var dailyAppendConfirm = false
+    @State private var dailyRemoveConfirm = false
+    @AppStorage("moments.daily.banner.time") private var dailyBannerTime = true
+    @AppStorage("moments.daily.banner.place") private var dailyBannerPlace = true
+    @AppStorage("moments.daily.collection.time") private var dailyCollectionTime = true
+    @AppStorage("moments.daily.collection.place") private var dailyCollectionPlace = true
     @State private var libraryGallery=false
     @State private var libraryPicker:[PhotosPickerItem]=[]
     @State private var libraryImportTarget:LibraryImportTarget?
@@ -402,7 +412,9 @@ struct PersonalRoot: View {
 
     private var captureSurfaceContent: some View {
         AnyView(ZStack(alignment: .topLeading) {
-            if capture.route == .home { (activeBook == nil ? AnyView(home) : AnyView(bookBrowser)).transition(.opacity) }
+            if capture.route == .home {
+                (activeBook != nil ? AnyView(bookBrowser) : dailyExpanded ? AnyView(dailyCollectionView) : AnyView(home)).transition(.opacity)
+            }
             if let day = mountedPaperDay {
                 AnyView(paper(day)).id(day)
                     .blur(radius: capture.route == .photo && !reduceTransparency ? 16 : 0)
@@ -475,7 +487,7 @@ struct PersonalRoot: View {
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if capture.route == .home && activeBook == nil { navigation }
+            if capture.route == .home && activeBook == nil && !dailyExpanded { navigation }
             else if capture.route == .targets { targetNavigation }
         }
         .overlay(alignment: .bottom) { toast }
@@ -662,8 +674,9 @@ struct PersonalRoot: View {
         .onChange(of: picker) { _, items in
             guard !items.isEmpty, let day = pickerDay else { return }
             if capture.route == .home, globalCaptureDay == day {
-                guard store.canOpen(day) else { picker=[];globalCaptureDay=nil;return }
-                open(day, edit:true)
+                dailyDraft = DailyCaptureDraft(day: day, items: items)
+                picker = []
+                return
             }
             importPhotos(items, day: day)
         }
@@ -687,6 +700,10 @@ struct PersonalRoot: View {
                         batchSelection = nil; batchImportMessage = nil
                         importPhotos(choice.items, day: choice.day, keepRaw: true)
                     })
+            } else if let draft = dailyDraft {
+                DailyCapturePreview(draft: draft, ink: theme.ink, paper: ivory, message: batchImportMessage,
+                    cancel: { dailyDraft = nil; globalCaptureDay = nil; batchImportMessage = nil },
+                    add: { recordDailyDraft(draft) })
             } else if loadingPhoto {
                 ProgressView("Opening photos…").padding(22)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
@@ -1183,12 +1200,13 @@ struct PersonalRoot: View {
                         if target {
                             targetMonth = .now
                             capture.selectDate(PersonalDay.today)
-                        } else { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthDrag=CalendarSwipeState();month = .now }
+                        } else { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthDrag=CalendarSwipeState();month = .now; dailyDay = PersonalDay.today }
                     }
                     .buttonStyle(.plain)
                     .font(.callout.weight(.medium))
                     .frame(minHeight: 44)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    if !target { AnyView(dailyBanner) }
                     AnyView(notebookBanners(target:target))
                 }
                 .padding(.horizontal,14).padding(.vertical,10)
@@ -1377,6 +1395,92 @@ struct PersonalRoot: View {
         }
         .padding(8)
         .background(Color.white,in:RoundedRectangle(cornerRadius:22))
+    }
+
+    private var dailyBanner: some View {
+        let records = store.dailyRecords(dailyDay)
+        return VStack(alignment: .trailing, spacing: 3) {
+            HStack {
+                if records.isEmpty {
+                    Button { beginDailyCapture(dailyDay) } label: {
+                        Image(systemName: "plus").font(.system(size: 21, weight: .light))
+                            .foregroundStyle(browseInk.opacity(0.45))
+                            .frame(maxWidth: .infinity, minHeight: 90)
+                    }.buttonStyle(.plain).accessibilityIdentifier("daily-add-empty")
+                } else {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            ForEach(records) { record in
+                                Button { openDailyCollection() } label: {
+                                    DailyStickerTile(store: store, record: record, showTime: dailyBannerTime,
+                                        showPlace: dailyBannerPlace, height: 74)
+                                        .frame(width: 90)
+                                }.buttonStyle(.plain)
+                            }
+                        }.padding(.horizontal, 4)
+                    }.scrollIndicators(.hidden)
+                }
+            }.frame(minHeight: 94)
+            HStack(spacing: 12) {
+                Button(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal" : "New journal")) { open(dailyDay) }
+                    .font(.caption2).accessibilityIdentifier("daily-open-journal")
+                Spacer()
+                Menu {
+                    Toggle(MomentL10n.text("Time stamp"), isOn: $dailyBannerTime)
+                    Toggle(MomentL10n.text("Place stamp"), isOn: $dailyBannerPlace)
+                } label: { Image(systemName: "ellipsis").frame(minWidth: 36, minHeight: 36) }
+                Button { openDailyCollection() } label: {
+                    Text("\(dailyDay.suffix(5).replacingOccurrences(of: "-", with: ".")) · \(records.count)")
+                        .font(.custom("AvenirNext-Regular", size: 11)).monospacedDigit()
+                        .frame(minHeight: 36)
+                }.buttonStyle(.plain).accessibilityIdentifier("daily-open-collection")
+            }.foregroundStyle(browseInk.opacity(0.76))
+        }.padding(.horizontal, 4)
+        .accessibilityIdentifier("daily-banner")
+    }
+
+    private func openDailyCollection() {
+        calendarScrollMemory.remember()
+        dailySelection.removeAll()
+        withAnimation(JournalMotion.route(reduced: reduceMotion)) { dailyExpanded = true }
+    }
+
+    private var dailyCollectionView: some View {
+        DailyCollectionBrowser(store: store, day: $dailyDay, selected: $dailySelection,
+            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, ink: browseInk, paper: ivory,
+            close: {
+                dailySelection.removeAll()
+                month = PersonalDay.date(dailyDay) ?? .now
+                withAnimation(JournalMotion.route(reduced: reduceMotion)) { dailyExpanded = false }
+            },
+            add: { beginDailyCapture(dailyDay) },
+            generate: {
+                if store.hasVisibleContent(dailyDay) { dailyAppendConfirm = true }
+                else { generateDailyJournal(append: false) }
+            },
+            remove: { dailyRemoveConfirm = true },
+            open: { record in
+                if let sticker = store.notebook.stickers[record.asset] { detail = sticker }
+            })
+            .confirmationDialog(MomentL10n.text("This journal already has content"), isPresented: $dailyAppendConfirm) {
+                Button(MomentL10n.text("Append stickers")) { generateDailyJournal(append: true) }
+                Button(MomentL10n.text("Cancel"), role: .cancel) {}
+            }
+            .confirmationDialog(MomentL10n.text("Remove selected daily records?"), isPresented: $dailyRemoveConfirm) {
+                Button(MomentL10n.text("Remove"), role: .destructive) {
+                    perform { try store.removeDailyRecords(dailySelection); dailySelection.removeAll() }
+                }
+                Button(MomentL10n.text("Cancel"), role: .cancel) {}
+            }
+    }
+
+    private func generateDailyJournal(append: Bool) {
+        perform {
+            store.endHistory()
+            try store.createDailyJournal(dailyDay, ids: dailySelection, appendExisting: append)
+            dailySelection.removeAll()
+            open(dailyDay, edit: true)
+        }
     }
 
     private func requestNewNotebook() {
@@ -1614,6 +1718,7 @@ struct PersonalRoot: View {
     private func dayCell(_ day: String,target:Bool,reveal:JournalRevealPhase = .immediate,order:Int=0) -> some View {
         let page = store.displayPage(day)
         let hasContent = store.hasVisibleContent(day)
+        let dailyMark = store.dailyRecords(day).first
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
         let hovering = target && day == capture.target
         return Button {
@@ -1622,12 +1727,21 @@ struct PersonalRoot: View {
                 guard !monthDrag.isDragging,
                       capture.route == .home, tab == .time, activeBook == nil,
                       PersonalDay.date(day).map({ PersonalDay.calendar.isDate($0, equalTo: month, toGranularity: .month) }) == true else { return }
-                open(day)
+                withAnimation(JournalMotion.local(reduced: reduceMotion)) {
+                    dailyDay = day
+                    dailySelection.removeAll()
+                }
             }
         } label: {
             Group {
                     ZStack(alignment: .topLeading) {
-                        if hasContent {
+                        if let dailyMark, !target {
+                            DailyStickerImage(store: store, record: dailyMark)
+                                .padding(.horizontal, 3).padding(.top, 15).padding(.bottom, 2)
+                                .journalReveal(reveal,style:.calendar,order:order)
+                            Text(dayNumber).font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(calendarDateInk).padding(.leading, 4).padding(.top, 4)
+                        } else if hasContent {
                             JournalDayMark(page: page, theme: theme, store: store,
                                            draft: store.notebook.drafts[day] != nil, enlarged: true)
                                 .padding(.horizontal, 1)
@@ -1647,7 +1761,7 @@ struct PersonalRoot: View {
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 63, maxHeight: 63)
-                    .background(hovering ? theme.tint.opacity(0.65) : calendarTile, in: RoundedRectangle(cornerRadius: 11))
+                    .background(hovering || (!target && dailyDay == day) ? theme.tint.opacity(0.65) : calendarTile, in: RoundedRectangle(cornerRadius: 11))
                     .overlay(alignment: .topTrailing) {
                         if day == PersonalDay.today {
                             Circle().fill(theme.ink).frame(width: 5, height: 5).padding(5)
@@ -4514,11 +4628,15 @@ struct PersonalRoot: View {
     }
 
     private func startBatch(day: String, sourceID: UUID?, count: Int,
-                            libraryTarget:LibraryImportTarget?=nil,
+                            libraryTarget:LibraryImportTarget?=nil, dailyDraftID:UUID?=nil,
+                            metadata: ((Int) -> DailyPhotoMetadata?)? = nil,
                             load: @escaping (Int) async throws -> Data) {
         guard batchTask == nil, count > 0, capture.held == nil, !capture.isTracking,
               pendingDrop == nil, !savingDrop else { return }
-        if libraryTarget != nil {
+        if let dailyDraftID {
+            guard capture.route == .home, dailyDraft?.id == dailyDraftID else { return }
+            store.endHistory()
+        } else if libraryTarget != nil {
             guard capture.route == .home,tab == .library else { return }
             store.endHistory()
         } else if let sourceID {
@@ -4545,19 +4663,38 @@ struct PersonalRoot: View {
                     batchProgress = MomentL10n.format("Photo %lld of %lld", Int64(index + 1), Int64(count))
                     let data = try await load(index)
                     try Task.checkCancellation()
-                    if let source = try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)")) {
+                    if var source = try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)")) {
+                        source.metadata = metadata?(index)
                         sources.append(source)
                     }
                     batchCompleted = index + 1
                 }
                 try Task.checkCancellation()
-                if libraryTarget != nil {
+                if let dailyDraftID {
+                    guard capture.route == .home, dailyDraft?.id == dailyDraftID else { return }
+                } else if libraryTarget != nil {
                     guard capture.route == .home,tab == .library else { return }
                 } else if let sourceID {
                     guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
                 } else { guard capture.route == .paper(day) else { return } }
                 guard !sources.isEmpty else { reportBatchMessage("No separate subjects found."); return }
                 batchProgress = MomentL10n.text("Adding stickers…")
+                if let dailyDraftID {
+                    let result = try await store.collectExtractedBatch(sources, day: day, workspace: workspace,
+                        collection: nil, recordDaily: true)
+                    guard dailyDraft?.id == dailyDraftID else { return }
+                    withAnimation(JournalMotion.route(reduced: reduceMotion)) {
+                        dailyDraft = nil; globalCaptureDay = nil; dailyDay = day
+                        dailyExpanded = true; tab = .time; dailySelection.removeAll()
+                        month = PersonalDay.date(day) ?? .now
+                    }
+                    batchImportMessage = nil
+                    let skipped = count - sources.count
+                    show(MomentL10n.format("Saved %lld stickers · %lld new", Int64(result.processed), Int64(result.dailyAdded)) +
+                        (skipped > 0 ? " · " + MomentL10n.format("%lld without subjects", Int64(skipped)) : ""))
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    return
+                }
                 if let libraryTarget {
                     let result=try await store.collectExtractedBatch(sources,day:day,workspace:workspace,
                         collection:libraryTarget.collection,assignDefault:libraryTarget.assignDefault)
@@ -4593,7 +4730,7 @@ struct PersonalRoot: View {
     private func reportBatchMessage(_ message: String) {
         // A multi-photo chooser covers the root toast. Keep the error in
         // the actual visible dialog so retry/keep photos remain discoverable.
-        if batchSelection != nil { batchImportMessage = MomentL10n.text(message) }
+        if batchSelection != nil || dailyDraft != nil { batchImportMessage = MomentL10n.text(message) }
         else { show(MomentL10n.text(message)) }
     }
 
@@ -5528,14 +5665,23 @@ struct PersonalRoot: View {
 
     /// Global + is a capture shortcut; the library and editor keep their
     /// existing entry points. Opening/cancelling a picker never writes data.
-    private func beginGlobalCapture() {
+    private func beginGlobalCapture() { beginDailyCapture(PersonalDay.today) }
+
+    private func beginDailyCapture(_ day: String) {
         guard capture.route == .home, activeBook == nil, !camera, !gallery,
-              !cameraPermissionInFlight, !loadingPhoto, batchTask == nil else { return }
-        let day=PersonalDay.today
-        guard store.canOpen(day) else { show(MomentL10n.text("This page is unavailable."));return }
-        closeLibraryMenu();librarySearchFocused=false
-        replacementID=nil;picker=[];pickerDay=day;globalCaptureDay=day
+              !cameraPermissionInFlight, !loadingPhoto, batchTask == nil, dailyDraft == nil,
+              PersonalDay.date(day) != nil, day <= PersonalDay.today else { return }
+        closeLibraryMenu(); librarySearchFocused=false
+        replacementID=nil; picker=[]; pickerDay=day; globalCaptureDay=day
+        batchImportMessage=nil
         takePhoto()
+    }
+
+    private func recordDailyDraft(_ draft: DailyCaptureDraft) {
+        startBatch(day: draft.day, sourceID: nil, count: draft.count, dailyDraftID: draft.id,
+                   metadata: { draft.metadata(at: $0) }) { index in
+            try await draft.data(at: index)
+        }
     }
 
     /// Serialize full-screen camera dismissal before presenting PhotosPicker
@@ -5552,8 +5698,8 @@ struct PersonalRoot: View {
         case .photo(let data):
             guard let day=pickerDay else { globalCaptureDay=nil;return }
             if capture.route == .home,globalCaptureDay == day {
-                guard store.canOpen(day) else { globalCaptureDay=nil;return }
-                open(day,edit:true)
+                dailyDraft = DailyCaptureDraft(day: day, cameraData: data, capturedAt: .now)
+                return
             }
             guard capture.route == .paper(day) else { return }
             openPhoto(data,day:day)

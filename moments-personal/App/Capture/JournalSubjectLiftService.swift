@@ -131,6 +131,7 @@ final class JournalSubjectLiftService {
 struct JournalBatchSource: Sendable {
     let original: URL
     let cutouts: [URL]
+    var metadata: DailyPhotoMetadata? = nil
 }
 
 extension JournalSubjectLiftService {

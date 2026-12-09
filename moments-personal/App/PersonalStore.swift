@@ -484,7 +484,20 @@ struct StickerCollection: Identifiable, Codable, Equatable {
     var name: String
 }
 
+/// A daily reference is independent of the library's asset identity and any
+/// journal placement. One immutable cutout can occur on multiple days.
+struct DailyStickerRecord: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    let day: String
+    let asset: String
+    let source: String
+    let recorded: Date
+    let metadata: DailyPhotoMetadata
+}
+
 struct PersonalNotebook: Codable, Equatable {
+    var dailyStickers: [DailyStickerRecord]? = nil
+    var requiresCaptureReader: Bool { !(dailyStickers ?? []).isEmpty }
     var pages: [String: PersonalPage] = [:]
     var drafts: [String: String] = [:]
     var stickers: [String: PersonalSticker] = [:]
@@ -1965,25 +1978,32 @@ final class PersonalStore: ObservableObject {
         let layers: [PersonalLayer]
         let collected: Int
         var processed: Int = 0
+        var dailyAdded: Int = 0
     }
 
     private struct BatchMedia: Sendable {
         let key: String
         let source: String
         let aspect: Double
+        let metadata: DailyPhotoMetadata
     }
 
     /// Stage each immutable media file off-main. Only the final move and one
     /// manifest write happen on the main actor. No visible partial batch.
     func collectExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL,
-                               collection: UUID?, assignDefault: Bool = false) async throws -> BatchReceipt {
+                               collection: UUID?, assignDefault: Bool = false,
+                               recordDaily: Bool = false) async throws -> BatchReceipt {
         try await placeExtractedBatch(sources, day: day, workspace: workspace,
-                                     libraryOnly: true, collection: collection, assignDefault: assignDefault)
+                                     libraryOnly: true, collection: collection, assignDefault: assignDefault,
+                                     recordDaily: recordDaily)
     }
 
     func placeExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL,
                              libraryOnly: Bool = false, collection: UUID? = nil,
-                             assignDefault: Bool = false) async throws -> BatchReceipt {
+                             assignDefault: Bool = false, recordDaily: Bool = false) async throws -> BatchReceipt {
+        guard !recordDaily || (libraryOnly && PersonalDay.date(day) != nil && day <= PersonalDay.today) else {
+            throw PersonalStorageError.invalid
+        }
         func validDestination() -> Bool {
             if libraryOnly {
                 return !historyActive && PageRef.targetSyntax(day) &&
@@ -2003,7 +2023,9 @@ final class PersonalStore: ObservableObject {
             var seen = Set<String>()
             for source in sources where !source.cutouts.isEmpty {
                 try Task.checkCancellation()
-                let original = try Self.stageImmutable(Data(contentsOf: source.original), in: staging)
+                let originalBytes = try Data(contentsOf: source.original, options: .mappedIfSafe)
+                let original = try Self.stageImmutable(originalBytes, in: staging)
+                let metadata = DailyPhotoMetadata.read(originalBytes, override: source.metadata)
                 for url in source.cutouts {
                     try Task.checkCancellation()
                     let bytes = try Data(contentsOf: url)
@@ -2013,8 +2035,9 @@ final class PersonalStore: ObservableObject {
                           let h = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
                           w > 0, h > 0 else { throw PersonalStorageError.invalid }
                     let key = try Self.stageImmutable(bytes, in: staging)
-                    if seen.insert(key).inserted {
-                        result.append(BatchMedia(key: key, source: original, aspect: min(100, max(0.01, w/h))))
+                    let identity = recordDaily ? key + ":" + original : key
+                    if seen.insert(identity).inserted {
+                        result.append(BatchMedia(key: key, source: original, aspect: min(100, max(0.01, w/h)), metadata: metadata))
                     }
                 }
             }
@@ -2031,9 +2054,10 @@ final class PersonalStore: ObservableObject {
         var moved: [URL] = []
         var inserted: [PersonalLayer] = []
         var collected: [String: PersonalSticker] = [:]
+        var dailyAdded = 0
         do {
             let requiredMedia=Set(prepared.flatMap { item -> [String] in
-                if libraryOnly && notebook.stickers[item.key] != nil { return [item.key] }
+                if libraryOnly && !recordDaily && notebook.stickers[item.key] != nil { return [item.key] }
                 return [item.key,item.source]
             })
             for key in requiredMedia {
@@ -2053,6 +2077,16 @@ final class PersonalStore: ObservableObject {
                         }
                         if let collection { $0.stickers[item.key]?.collectionID = collection }
                         else if assignDefault { $0.stickers[item.key]?.collectionID = nil }
+                    }
+                    if recordDaily {
+                        var records = $0.dailyStickers ?? []
+                        var seen = Set(records.filter { $0.day == day }.map { $0.asset + ":" + $0.source })
+                        for item in prepared where seen.insert(item.key + ":" + item.source).inserted {
+                            records.append(DailyStickerRecord(id: UUID(), day: day, asset: item.key, source: item.source,
+                                recorded: .now, metadata: item.metadata))
+                            dailyAdded += 1
+                        }
+                        $0.dailyStickers = records
                     }
                     return
                 }
@@ -2087,7 +2121,42 @@ final class PersonalStore: ObservableObject {
                 undoHistory[index].stickers[key] = value
             }
         }
-        return BatchReceipt(layers: inserted, collected: collected.count, processed: prepared.count)
+        return BatchReceipt(layers: inserted, collected: collected.count, processed: prepared.count, dailyAdded: dailyAdded)
+    }
+
+    func dailyRecords(_ day: String) -> [DailyStickerRecord] {
+        (notebook.dailyStickers ?? []).filter { $0.day == day }
+    }
+
+    func removeDailyRecords(_ ids: Set<UUID>) throws {
+        try write(record: false) { value in
+            value.dailyStickers = (value.dailyStickers ?? []).filter { !ids.contains($0.id) }
+        }
+    }
+
+    /// Generate only on explicit request. Existing diary artwork is never
+    /// overwritten. The journal gets independent layer IDs, not daily references.
+    func createDailyJournal(_ day: String, ids: Set<UUID>, appendExisting: Bool = false) throws {
+        guard !historyActive, !stagingPlacement, pendingPlacement == nil,
+              PersonalDay.date(day) != nil, Self.canEdit(day, in: notebook),
+              appendExisting || !hasVisibleContent(day) else { throw PersonalStorageError.invalid }
+        let records = dailyRecords(day).filter { ids.isEmpty || ids.contains($0.id) }
+        guard !records.isEmpty, ids.isEmpty || Set(records.map(\.id)) == ids else { throw PersonalStorageError.invalid }
+        try write(record: false) { value in
+            var page = Self.openPage(day, in: value)
+            let objects = try records.map { record -> PersonalLayer in
+                guard bytes(record.asset) != nil, bytes(record.source) != nil else { throw PersonalStorageError.invalid }
+                let sticker = value.stickers[record.asset]
+                var layer = PersonalLayer(sticker: record.asset, at: .center, sourcePhoto: record.source)
+                layer.stickerAspect = mediaAspect(record.asset).map { min(100, max(0.01, $0)) }
+                layer.artOriginal = sticker?.artOrigin?.original
+                sticker?.receivedAppearance?.apply(to: &layer)
+                value.stickers[record.asset]?.lastUsed = .now
+                return layer
+            }
+            page.items.append(contentsOf: try page.arrangedBatch(objects, columns: 3))
+            try Self.save(page, day: day, in: &value)
+        }
     }
 
     func reuseBatch(_ keys: [String], day: String) throws -> [PersonalLayer] {
@@ -2140,6 +2209,9 @@ final class PersonalStore: ObservableObject {
         var result = Set(notebook.stickers.keys)
         result.formUnion(notebook.stickers.values.compactMap(\.sourcePhoto))
         result.formUnion(notebook.stickers.values.compactMap{ $0.artOrigin?.original })
+        for record in notebook.dailyStickers ?? [] {
+            result.insert(record.asset); result.insert(record.source)
+        }
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
             result.formUnion(page.items.filter(\.hasMedia).map(\.sticker))
             result.formUnion(page.items.compactMap(\.sourcePhoto))
@@ -2154,7 +2226,7 @@ final class PersonalStore: ObservableObject {
             guard let data = bytes(key) else { throw PersonalStorageError.invalid }
             return (key, data)
         })
-        let backup = try JSONEncoder().encode(PersonalBackup(version:notebook.requiresV31Reader ? 3 : 2, notebook:notebook, media:media))
+        let backup = try JSONEncoder().encode(PersonalBackup(version:notebook.requiresCaptureReader ? 4 : notebook.requiresV31Reader ? 3 : 2, notebook:notebook, media:media))
         guard backup.count <= Self.backupLimit else { throw PersonalStorageError.backupTooLarge }
         return backup
     }
@@ -2162,7 +2234,11 @@ final class PersonalStore: ObservableObject {
     nonisolated static func validateNotebook(_ value: PersonalNotebook) throws {
         let pages = Array(value.pages.values) + Array((value.deletedPages ?? [:]).values)
         let books = value.books ?? []
-        guard Set(books.map(\.id)).count == books.count,
+        let records = value.dailyStickers ?? []
+        guard Set(records.map(\.id)).count == records.count,
+              Set(records.map { $0.day + ":" + $0.asset + ":" + $0.source }).count == records.count,
+              records.allSatisfy({ PersonalDay.date($0.day) != nil && $0.recorded.timeIntervalSinceReferenceDate.isFinite && $0.metadata.valid }),
+              Set(books.map(\.id)).count == books.count,
               books.allSatisfy({ book in
                   !book.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
                   Set(book.pageOrder).count == book.pageOrder.count &&
@@ -2367,7 +2443,8 @@ final class PersonalStore: ObservableObject {
     func restore(_ data: Data) throws {
         guard data.count <= Self.backupLimit, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
-        guard (1...3).contains(backup.version),
+        guard (1...4).contains(backup.version),
+              !backup.notebook.requiresCaptureReader || backup.version == 4,
               Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
         try Self.validateNotebook(backup.notebook)
         for (key, bytes) in backup.media {

@@ -61,6 +61,46 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook.pages,before.pages)
     }
 
+    func testDailyReferencesDeduplicateBySourceAndDayPreserveMediaAndGenerateExplicitly() async throws {
+        let root = directory(), workspace = directory(), restoredRoot = directory()
+        defer { for url in [root, workspace, restoredRoot] { try? FileManager.default.removeItem(at: url) } }
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let store = PersonalStore(root: root)
+        let day = PersonalDay.today
+        let previous = PersonalDay.key(try XCTUnwrap(PersonalDay.calendar.date(byAdding: .day, value: -1, to: .now)))
+        let original = workspace.appendingPathComponent("original"), cutout = workspace.appendingPathComponent("cutout")
+        try png(.white).write(to: original); try png(.red).write(to: cutout)
+        let source = JournalBatchSource(original: original, cutouts: [cutout,cutout],
+            metadata: DailyPhotoMetadata(capturedAt: Date(timeIntervalSince1970: 1_700_000_000)))
+        let first = try await store.collectExtractedBatch([source], day: day, workspace: workspace, collection: nil, recordDaily: true)
+        XCTAssertEqual(first.dailyAdded,1); XCTAssertTrue(store.notebook.pages.isEmpty)
+        // A fresh workspace mirrors the real retry session.
+        try FileManager.default.removeItem(at: workspace.appendingPathComponent("hashed"))
+        let retry = try await store.collectExtractedBatch([source], day: day, workspace: workspace, collection: nil, recordDaily: true)
+        XCTAssertEqual(retry.dailyAdded,0)
+        try FileManager.default.removeItem(at: workspace.appendingPathComponent("hashed"))
+        let earlier = try await store.collectExtractedBatch([source], day: previous, workspace: workspace, collection: nil, recordDaily: true)
+        XCTAssertEqual(earlier.dailyAdded,1)
+        XCTAssertEqual(store.notebook.stickers.count,1)
+        XCTAssertEqual(store.dailyRecords(day).first?.metadata.capturedAt, source.metadata?.capturedAt)
+        XCTAssertTrue(store.notebook.pages.isEmpty)
+        let record = try XCTUnwrap(store.dailyRecords(day).first)
+        try store.createDailyJournal(day, ids: [record.id])
+        XCTAssertEqual(store.page(day).layers.count,1)
+        XCTAssertThrowsError(try store.createDailyJournal(day, ids: []))
+        XCTAssertEqual(store.page(day).layers.count,1)
+        try store.removeSticker(record.asset)
+        XCTAssertEqual(store.dailyRecords(day).count,1)
+        XCTAssertTrue(PersonalStore.referencedKeys(store.notebook).contains(record.asset))
+        let restored = PersonalStore(root: restoredRoot)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.dailyRecords(day),store.dailyRecords(day))
+        try restored.removeDailyRecords([record.id])
+        XCTAssertTrue(restored.dailyRecords(day).isEmpty)
+        XCTAssertEqual(restored.page(day).layers.count,1)
+        XCTAssertEqual(restored.dailyRecords(previous).count,1)
+    }
+
     func testLibraryOnlyBatchInvalidDestinationAndCancelAreAtomic() async throws {
         let root=directory(),workspace=directory()
         defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:workspace) }

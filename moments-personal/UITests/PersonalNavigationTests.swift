@@ -17,7 +17,18 @@ final class PersonalNavigationTests: XCTestCase {
         return app
     }
 
-    // Text-only creation belongs to the existing date entry, not global +.
+    @MainActor
+    private func openSelectedDailyJournal(_ app: XCUIApplication) {
+        let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
+        let journal = app.buttons["daily-open-journal"]
+        XCTAssertFalse(app.buttons["journal-done"].exists, "Selecting a date must not open or create a journal")
+        for _ in 0..<5 where !journal.isHittable { browse.swipeUp() }
+        XCTAssertTrue(journal.waitForExistence(timeout:5))
+        XCTAssertTrue(journal.isHittable)
+        journal.tap()
+    }
+
+    // Text-only creation uses the explicit journal action, not global +.
     @MainActor
     private func tapWriteToday(_ app:XCUIApplication) {
         let tab=app.buttons["tab-Journal"]
@@ -39,6 +50,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(day.waitForExistence(timeout:5))
         XCTAssertTrue(day.isHittable)
         day.tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10),"Today did not open the editable journal: "+app.debugDescription)
     }
 
@@ -108,20 +120,17 @@ final class PersonalNavigationTests: XCTestCase {
         let selected=NSPredicate { _,_ in add.exists && add.isEnabled }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:selected,object:nil)],timeout:8),.completed,"Confirm actual picker selection: "+app.debugDescription)
         add.tap()
-        XCTAssertTrue(app.buttons["photo-back"].waitForExistence(timeout:12),"Single selected photo must open the shared source preview")
-        XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout:5))
-        XCTAssertTrue(app.buttons["photo-add-all"].exists)
-        app.buttons["photo-keep"].tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10))
-        let photos=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo"))
-        let stickers=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker"))
-        XCTAssertEqual(photos.count,2,"Today's existing photo and newly selected photo must coexist")
-        XCTAssertEqual(stickers.count,2,"Existing stickers must survive the global capture entry")
+        XCTAssertTrue(app.buttons["daily-capture-cancel"].waitForExistence(timeout:12),"Single selected photo must open the daily source preview")
+        XCTAssertTrue(app.buttons["daily-capture-add"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        app.buttons["daily-capture-cancel"].tap()
+        XCTAssertTrue(plus.waitForExistence(timeout:5))
         app.terminate()
         let restored=self.app(run:run)
         restored.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(restored)
         XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout:10))
-        XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,2)
+        XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,1)
         XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,2)
     }
 
@@ -418,6 +427,7 @@ final class PersonalNavigationTests: XCTestCase {
             app.buttons["journal-back"].tap()
         }
         day.tap()
+        openSelectedDailyJournal(app)
         verifyEditor()
         XCTAssertFalse(app.buttons["Timeline"].exists)
         let tabs = ["Journal", "Stickers"].map { app.buttons["tab-\($0)"].frame }
@@ -590,6 +600,7 @@ final class PersonalNavigationTests: XCTestCase {
             XCTFail("No tappable date"); return
         }
         date.tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
     }
 
@@ -671,6 +682,7 @@ final class PersonalNavigationTests: XCTestCase {
             "day-", ", journal")).firstMatch
         XCTAssertTrue(calendarEntry.waitForExistence(timeout: 5))
         calendarEntry.tap()
+        openSelectedDailyJournal(reopened)
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A quiet afternoon")
         reopened.buttons["Back"].tap()
@@ -774,6 +786,7 @@ final class PersonalNavigationTests: XCTestCase {
         let run=UUID().uuidString
         let app=app(run:run,backup:fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10))
         let stickers=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker"))
         XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
@@ -817,6 +830,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.terminate()
         let restored=self.app(run:run)
         restored.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(restored)
         XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout:10))
         let restoredObject=restored.descendants(matching:.any)[id].firstMatch
         let restoredPeer=restored.descendants(matching:.any)[peerID].firstMatch
@@ -879,6 +893,7 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup(twoPhotos: true)
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         let source = app.buttons["Reopen original photo"]
         XCTAssertTrue(source.waitForExistence(timeout: 5))
         source.tap()
@@ -897,6 +912,7 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup(twoPhotos: true)
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         app.buttons["Reopen original photo"].tap()
         let sources = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "photo-source-"))
@@ -932,6 +948,7 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         tapEditorTool(app, "Auto layout")
         let apply = app.buttons["apply-auto-layout"]
@@ -1110,6 +1127,7 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture=try mixedJournalBackup()
         let app=app(run:UUID().uuidString,backup:fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
         tapEditorTool(app,"Auto layout")
         let open=app.buttons["layout-art-open"],apply=app.buttons["canvas-art-apply"]
@@ -1166,6 +1184,7 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         app.buttons["journal-done"].tap()
         app.buttons["journal-share-direct"].tap()
@@ -1184,6 +1203,7 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture=try mixedJournalBackup()
         let app=app(run:UUID().uuidString,backup:fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
         app.buttons["journal-done"].tap()
         app.buttons["journal-share-direct"].tap()
