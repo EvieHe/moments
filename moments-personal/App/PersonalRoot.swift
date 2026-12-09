@@ -2587,8 +2587,14 @@ struct PersonalRoot: View {
                     else {
                         VStack(spacing: 14) {
                             Text("No stickers yet").font(.headline)
-                            Button("Take photo") { beginTrayCapture(camera: true) }
-                            Button("Photo library") { beginTrayCapture(camera: false) }
+                            // The normal Content drawer already owns these actions in
+                            // its five-item dock. Only expose the fallback when that
+                            // dock is absent; duplicate camera controls make the
+                            // accessible action ambiguous and clutter the empty state.
+                            if !inTray || templateSelectionID != nil || selectingLibrary {
+                                Button("Take photo") { beginTrayCapture(camera: true) }
+                                Button("Photo library") { beginTrayCapture(camera: false) }
+                            }
                         }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
