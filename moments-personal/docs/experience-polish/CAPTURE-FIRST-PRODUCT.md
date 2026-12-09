@@ -110,3 +110,21 @@
 - CF-08d Share：复用 PNG/PDF、导出预览、保存、系统分享、近场 Send work（现有合法源图/隐私选项），不得将浏览器演示按钮冒充实际导出。
 - CF-01a 手帐本首页：保留月历下方纵向 banner 作为当前默认、可比较两列书本封面样式（候选；review 后决定是否替代默认或提供视图切换），二者复用 notebookArt 真实 3–4 个不同贴纸实例、名称/页数、书本进入和现有缩放翻页/新建/管理。封面以浅纸色/克制书脊/极轻页叠、2–4 个错落重叠贴纸形成识别，不只放单一贴纸，不伪造真实空本内容；封面叠贴不遮书名，不要求元数据标签（每日标签安全约束不用于封面装饰叠放）。有真实照片/文本则可作为 fallback，空本无假素材。连续跨本拖拽仍保持现有纵向 target 列表/悬停命中及回归，不强制使用新封面几何。书本打开保留原浏览/页锚点/返回路径。
 - CF-10c Demo review：首张编辑页预览必须展示四入口及其二级功能（包含 Layout 重生成与原模板、Content 抽屉收合和返回、Style 与选中对象工具、Share 路径）；贴纸详情展示去灰背景与 Art 原位修改/恢复；手帐本展示 banner 和多贴纸叠放书封两版。用同一真实 fixture 的原生对照验收，浏览器原型固定坐标/示意矢量/CSS 色调仅供交互评审，不可代替真实渲染、拖拽/持久化/CI 证据。
+
+## Review 补充 R4 — 画布优先、统一选择与收藏外观持久化（2026-12-09）
+用户确认 A 两列书本封面为首页默认（真实 2–4 贴纸叠放；保留旧 banner 作为可复用目标列表，跨本拖拽不改变）；Avenir Next 标签直接在透明贴纸下方，不设单贴方框、卡片、色块、双语或图标。R4 覆盖 R3 中冲突的面板/选择及持久化约定。设计待原生验证；未实现。
+### CF-08e 画布与紧凑工具面板
+- 默认固定比例页使用安全区全宽，左右各约 8–12pt（原 paper width=viewport-50 需评估改造）；适配可用高度，保持纸面实际比例，不强制居中小缩略图或四周额外大空隙；自由长页仍可滚动、双指平移/缩放。顶部 Back、Undo/Redo、选择入口紧凑，底部单行上下文 dock。手帐已有内容不得因 UI 改造变更几何。
+- Layout/Style/对象 inspector 采用非模态底部紧凑面板：单行工具分类 + 当前单项控制，通常 110–170pt（含面板头，dock 单独计算），不得默认 58%/93% 全屏抽屉覆盖画布。面板占位进入 viewport 几何计算，固定页先适配剩余宽/高保证完整构图可见；保留逻辑坐标、缩放焦点与退出恢复，必要时允许用户缩放/平移。选中局部保证可见且不改变对象实际位置；不每次滑杆重排或跳焦点。参数实时反映在同一纸面，Apply 一次撤销、Cancel 精确恢复，关闭/切换面板按一致提案规则处理。低频完整模板库、字体库、系统色板可显式扩展，关闭返回原面板和锚点；照片裁剪的特殊全图操作可使用独立适配空间。Content 才默认复用约 58%/93% 抽屉，可下拉压缩为紧凑条、点贴添加后收合；明确关闭/拖出，不跳独立 Tab。分享可使用原生系统 sheet。320/375/390/430pt、3:4/9:16/1:1/Free、键盘/动态字号/横竖布局，实际截图核对画布无遮挡、可操作。视觉建议而非已测量。
+### CF-08f 统一选择及类型工具完整迁移矩阵
+- 仅两个业务状态：selectedIDs 为空（页面级），非空（对象级，单个或多个）；多选手势只是编辑集合的输入模式，不另建 editor route。点击对象单选、长按/顶部选择图标/图层缩略条追加或取消，点击空白清除；双击文字原地编辑，双指画布变换不误选，现有连续跟手/裁剪/键盘/锁定手势契约保持。当前代码 selection UUID? + paperMultiSelection Set<UUID>? 仅支持未锁贴纸且批量栏主要为 Art；不能声称已有全部类型批量支持。迁移到统一派生 selection context、类型能力集合及批量事务，保留旧可达路径、测试和无障碍替代。
+- 未选中：Layout（比例/现有 Everyday、Photo story、Free collage/Rearrange/四矢量模板/Photo layouts）、Style（整页未锁贴纸 Art/Tone/Outline/Effect，Paper 为页面级，照片/文字不误改）、Content（相机/相册/文字/贴纸/Decor）、Share（PNG/PDF/Save/System/Nearby）。撤销/重做/退出和原图小相片入口保留。对无选中状态不暴露破坏性全页 Delete/Move/Copy/Rotate。
+- 贴纸同类型选择：Style[Art/Tone/Outline(旧 edge、None/Solid/Dash/Dot、宽度/颜色/gap)/Effect(None/Soft/Raised、Opacity、Paper backing)]、Transform[Flip H/V、Rotate、Scale、Precision]、Arrange[图层缩略条、Front/Forward/Backward/Back、Lock/Unlock]、Actions[Copy、Copy/Paste style、Original（单个或明确逐一）、Move/Copy day、Delete、Deselect]。原日历代表能力按新每日集合语义及旧页兼容迁移。无选择默认整页 Art/Outline/Effect；非空只对选中符合类型且未锁对象生效，不修改未选中对象。
+- 文字：Edit（单对象原地）、Font（全字体搜索/中文与英文适用/字号/Title Body Caption Handwritten 预设）、Color（自定义/最近/HEX）、Style（Bold/Italic/Underline/Highlight/Background）、Text Layout（对齐/Fit/Letter/Line spacing）、Arrange/Transform/Actions 共用。多文字批量字体/样式/对齐等相容属性，编辑不同内容不批量覆盖。原自适应文字框、侧边宽度与直接移动/缩放保留。
+- 照片：Crop（自由八点、比例、原图焦点变换，单对象）、Frame（原有六种、边宽/颜色）、Shape（所有已有形状、圆角）、Adjust（Light/Color/Opacity/Filter Original Soft Vivid Mono/Shadow）、Replace（单对象）、共享 Arrange/Transform/Actions。多照片只对相容样式/调整生效，裁剪/替换需单选；不套用贴纸 Art。
+- 装饰：Style（参数/文字日期数字按原类型、角/弧度、Outline/Filled、Opacity）、Color（固定色素材禁改/可 tint、前景背景）、Stroke（线型/宽度/间距）、Size（Scale/Width/Height/Equal sides）、共享 Arrange/Transform/Actions。多个同类且参数兼容时批量。
+- 混合选择显示共同且安全的操作（移动/复制/删除/锁定/适用的几何/图层操作），或 Style 内明确显示「贴纸 n / 照片 n / 文字 n」子范围后才应用；类型不适用的控件不显示或明确不可用。锁定对象不被批量修改，解锁显式；同一批写入为原子、一次撤销，混合初值显示 mixed 而非假装一致。图层/变换顺序、原始资源和既有 ID 保留；整页操作与对象操作分清，任何省略入口都须有明确映射和 UI 路径测试。原选择状态只是 UI 简化，不删除原功能。现有低频操作可以放在横滑末端或统一 Actions 子面板，不能隐藏在无说明的多层菜单中。
+### CF-07c 收藏贴纸外观与分享构图分离
+- 已核实 StickerPreviewDrawer 的 appearances/placements 仅 @State，sourceFraming 持久化；stickerTile 目前固定 white edge/1.4，不读取自定义外观。修复为统一持久化的收藏外观（Art recipe、原始与显示媒体引用、Outline pattern/color/width/gap、适用的 shadow/opacity 等共享字段；支持恢复默认）+ 每格式分享构图偏好（format、Size/placement zoom/x/y、Background、原图 framing、格式独有样式如 PNG 透明语义）。持久化现有所有可编辑偏好，不因关闭预览或切换格式丢失。
+- Outline 修改默认属于当前贴纸本身：详情、贴纸库、每日集合、月历代表、收藏抽屉和后续新放置使用同一个 resolved appearance/renderer；需支持微缩时可读的真实轮廓与可见边界计算。默认 PNG 导出尊重用户保存的描边，背景仍透明，允许明确仅导出样式选项；历史作品中已放置实例默认保留原外观（同 R3）。Size、拖拽位置、分享背景仅作用对应分享构图，不把方形背景烘焙进 PNG/收藏列表，不改变真实 alpha/原图或每日智能布局的资产比例。原图裁剪/位置继续持久化。各 format 共享贴纸外观，独立构图；Reset 当前构图与 Restore original/default appearance 区分，避免误清艺术及描边。
+- 调整时实时预览，滑杆/手势结束或确认后原子保存，取消恢复，保存失败提示重试、不谎报成功。重启、备份/导入、分享格式切换、缓存版本、原始媒体 digest、引用清理、历史艺术记录、单/批量及导出一致性纳入验收；无需创建额外收藏贴纸。审计 receivedAppearance 兼容/旧默认，避免把本地修改当接收来源。每张贴纸透明无矩形卡片，时间地点为单语小字，显示可关。
