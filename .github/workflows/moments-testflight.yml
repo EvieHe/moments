@@ -172,5 +172,5 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
           SOURCE_BRANCH: ${{ github.ref_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          DISTRIBUTION: internal
+          DISTRIBUTION: ${{ github.ref == 'refs/heads/feat/moments-personal' && ((github.event_name == 'workflow_dispatch' && inputs.distribution == 'external') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:external]'))) && 'external' || 'internal' }}
         run: python3 scripts/send-testflight-notification.py
