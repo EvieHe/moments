@@ -849,3 +849,7 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 
 ### CI12/Q11 — repair-only workflow checkpoint
 Added integration-only exact UI diagnostic route and suppressed duplicated native runs for same-repo draft integration PRs; ready PR/full release gate retained. Previous ec9a694 push 48289416808 failed two UI methods: testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal and testGlobalCapturePickerSelectionUsesExistingTodayJournal. Pilot both exact methods; no assertion removed or product code modified. All software/device acceptance remains open where not evidenced. See CI-ITERATION-OPTIMIZATION.md for scope; do not count diagnostic as release evidence.
+
+## MF-20261210-01 r4 — approved experience simplification
+
+See [batch requirements and live acceptance ledger](MF-20261210-01.md). New product decision: default fixed portrait notebook pages, independent same-day Diary pages, recoverable page deletion; compact daily grid; direct Layout and Style; template assets reused without independent generation mode. Old journal migration not required for this iteration. Historical acceptance remains recorded, but superseded UI entry expectations must be replaced by tests for approved new behavior. Implementation candidates and unrun native/device verification are explicitly separate.

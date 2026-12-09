@@ -4,6 +4,50 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testNightBatchPaperArtworkRoundTripAndUndo() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let key=try store.createBook(name:"Paper",finish:.fine)
+        store.beginHistory()
+        var draft=PageStyleDraft(source:store.displayPage(key),selected:[])
+        draft.paperArtwork(.ocean)
+        try store.applyPageStyle(draft,day:key)
+        XCTAssertEqual(store.page(key).paperRatio,.portrait)
+        XCTAssertEqual(store.page(key).compositionPaper?.background,.ocean)
+        XCTAssertEqual(store.page(key).boardExtent(),JournalPaperRatio.portrait.extent)
+        var color=PageStyleDraft(source:store.displayPage(key),selected:[])
+        color.background(JournalRGB(r:0.1,g:0.3,b:0.8))
+        try store.applyPageStyle(color,day:key)
+        XCTAssertNil(store.page(key).compositionPaper)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(key).compositionPaper?.background,.ocean)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.page(key).compositionPaper?.background,.ocean)
+    }
+
+    func testNightBatchListStyleResetDoesNotMutatePlacement() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.appendBookPage(.diary)
+        let layer=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let key=try XCTUnwrap(store.notebook.stickers.keys.first)
+        let original=store.displayPage(day)
+        try store.setCollectionBackdrop(key,backdrop:.sage)
+        try store.saveCollectionOutline(key,appearance:WorkStickerAppearance(pattern:.solid,thickness:4))
+        XCTAssertEqual(store.dailySticker(key)?.listBackdrop,.sage)
+        XCTAssertEqual(store.displayPage(day),original)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.dailySticker(key)?.listBackdrop,.sage)
+        try reopened.resetCollectionListStyle(key)
+        XCTAssertNil(reopened.dailySticker(key)?.listBackdrop)
+        XCTAssertNil(reopened.dailySticker(key)?.receivedAppearance)
+        XCTAssertEqual(reopened.displayPage(day).items.first?.id,layer.id)
+        XCTAssertEqual(reopened.displayPage(day),original)
+    }
+
     func testNightBatchIndependentDiaryPagesAndSoftDelete() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
