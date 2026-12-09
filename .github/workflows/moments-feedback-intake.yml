@@ -7,6 +7,8 @@ on:
       - '.github/scripts/asc-feedback-intake.py'
   schedule:
     - cron: '7,22,37,52 * * * *'
+    # Beijing 23:00: refresh pending feedback ahead of daily review.
+    - cron: '0 15 * * *'
   workflow_dispatch:
 permissions:
   contents: read

@@ -30,8 +30,18 @@ def get(jwt, url, params=None):
     if params:
         url += "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"Authorization":"Bearer "+jwt,"Accept":"application/json"})
-    with urllib.request.urlopen(req, timeout=25) as response:
-        return json.load(response)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=25) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as e:
+            if e.code not in (429,500,502,503,504) or attempt == 2:
+                raise
+        except (TimeoutError, urllib.error.URLError):
+            if attempt == 2:
+                raise
+        import time
+        time.sleep(2 ** attempt)
 
 def collect(jwt, app_id, kind):
     resource = "betaFeedback" + kind + "Submissions"
