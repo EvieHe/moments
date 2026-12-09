@@ -61,7 +61,6 @@ struct LibraryStickerArtSheet:View {
                         Button(MomentL10n.text("Try again")) {attempt+=1;self.failure=nil}.font(.caption)
                     }
                 }.frame(height: 36)
-                
                 Button {save()} label:{
                     Text(MomentL10n.text("Save art stickers"))
                         .font(.system(size:15,weight:.semibold)).frame(maxWidth:.infinity,minHeight:48)
