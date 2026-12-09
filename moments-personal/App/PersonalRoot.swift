@@ -963,14 +963,15 @@ struct PersonalRoot: View {
             .confirmationDialog("Move journal to recently deleted?", isPresented: Binding(
                 get: { deleteDay != nil }, set: { if !$0 { deleteDay = nil } }
             ), presenting: deleteDay) { day in
-                Button("Delete journal", role: .destructive) {
+                Button("Delete page", role: .destructive) {
                     perform {
                         let previousIndex = bookKeys.firstIndex(of: day) ?? 0
                         try store.deletePage(day)
                         store.endHistory()
-                        if capture.route != .home { capture.reset() }
+                        if capture.route != .home { capture.reset(); editing=false; selection=nil; typing=false; inlineText=nil; editorSession.editorInspector=nil }
                         if currentCover == day {
                             currentCover = bookKeys.isEmpty ? nil : bookKeys[min(previousIndex, bookKeys.count - 1)]
+                            bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: bookDensity) }
                         }
                         deleteDay = nil
                         show(MomentL10n.text("Journal deleted. Restore in Settings → Recently deleted."))
@@ -1538,10 +1539,7 @@ struct PersonalRoot: View {
                 withAnimation(JournalMotion.route(reduced: reduceMotion)) { dailyExpanded = false }
             },
             add: { beginDailyCapture(dailyDay) },
-            generate: {
-                if store.hasVisibleContent(dailyDay) { dailyAppendConfirm = true }
-                else { generateDailyJournal(append:false) }
-            },
+            generate: { dailyBookPicker=true },
             generateInBook:{dailyBookPicker=true},
             remove: { dailyRemoveConfirm = true },
             representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
@@ -1565,7 +1563,15 @@ struct PersonalRoot: View {
                 }
             }) {
                 NavigationStack {
-                    List(store.books) {book in
+                    List {
+                        Button {
+                            dailyDestinationAfterDismiss=JournalBook.diaryID
+                            dailyBookPicker=false
+                        } label: {
+                            HStack { Text(MomentL10n.text("Diary")); Spacer(); Image(systemName:"chevron.right").font(.caption) }
+                                .foregroundStyle(browseInk)
+                        }.accessibilityIdentifier("daily-destination-diary")
+                        ForEach(store.books) {book in
                         Button {
                             dailyDestinationAfterDismiss=book.id
                             dailyBookPicker=false
@@ -1576,6 +1582,7 @@ struct PersonalRoot: View {
                                 Image(systemName:"chevron.right").font(.caption)
                             }.foregroundStyle(browseInk)
                         }.accessibilityIdentifier("daily-destination-"+book.id.uuidString)
+                        }
                     }
                     .navigationTitle(MomentL10n.text("Choose notebook"))
                     .navigationBarTitleDisplayMode(.inline)
@@ -2925,6 +2932,12 @@ struct PersonalRoot: View {
                                 guard finishInline(day) else { return }
                                 perform { try store.redoEdit(); selection = nil; show(MomentL10n.text("Redone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
+                            if store.hasVisibleContent(day) || PageRef.isCustom(day) {
+                                tool("trash", "Delete page") {
+                                    guard commitEditorProposal(day), finishInline(day) else { return }
+                                    deleteDay=day
+                                }.accessibilityIdentifier("editor-delete-page")
+                            }
                             Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
                                 .frame(minHeight: 44).accessibilityIdentifier("journal-done")
                         }
@@ -4133,7 +4146,7 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("editor-page-style")
                 editorDockButton("plus.circle","Content","Content") {
                     guard commitEditorProposal(day),finishInline(day) else {return}
-                    typing=false;editorSession.editorInspector=nil;palette=true
+                    typing=false;editorSession.editorInspector=nil;librarySelection.removeAll();selectingLibrary=true;palette=true
                 }.accessibilityIdentifier("editor-content-drawer")
                 editorDockButton("square.and.arrow.up", "Share", "Share journal") {
                     guard commitEditorProposal(day), finishInline(day) else {return}

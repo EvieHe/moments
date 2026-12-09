@@ -4,6 +4,38 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testNightBatchIndependentDiaryPagesAndSoftDelete() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let first=try store.appendBookPage(.diary)
+        let second=try store.appendBookPage(.diary)
+        XCTAssertNotEqual(first,second)
+        XCTAssertEqual(store.bookRef(first),.diary)
+        XCTAssertEqual(store.pageKeys(.diary),[second,first])
+        XCTAssertTrue(store.books.isEmpty)
+        XCTAssertEqual(store.page(first).paperRatio,.portrait)
+        XCTAssertEqual(store.page(second).paperRatio,.portrait)
+        try store.deletePage(second)
+        XCTAssertEqual(store.pageKeys(.diary),[first])
+        XCTAssertFalse(store.canOpen(second))
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.pageKeys(.diary),[first])
+        try reopened.restorePage(second)
+        XCTAssertEqual(reopened.pageKeys(.diary),[second,first])
+    }
+
+    func testNightBatchNewNotebookHasFixedPortraitPages() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let first=try store.createBook(name:"New",finish:.fine)
+        let second=try store.appendBookPage(store.bookRef(first))
+        XCTAssertEqual(store.page(first).paperRatio,.portrait)
+        XCTAssertEqual(store.page(second).paperRatio,.portrait)
+    }
+
     func testDailyPreviewWindowPrioritizesSelectedAndBoundsMemory() {
         XCTAssertEqual(DailyPreviewWindow.indices(count:0,selected:0),[])
         XCTAssertEqual(DailyPreviewWindow.indices(count:1,selected:0),[0])
