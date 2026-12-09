@@ -482,10 +482,21 @@ struct PersonalPage: Codable, Equatable {
         ys=Array(Set(ys.filter{$0>=board.minY+size.height/2 && $0<=board.maxY-size.height/2}))
         xs=Array(xs.sorted{abs($0-center.x*340)<abs($1-center.x*340)}.prefix(40))
         ys=Array(ys.sorted{abs($0-center.y*340)<abs($1-center.y*340)}.prefix(40))
-        let candidates=xs.flatMap{x in ys.map{y in LayerPoint(x:x/340,y:y/340)}}.sorted{
-            hypot($0.x-center.x,$0.y-center.y)<hypot($1.x-center.x,$1.y-center.y)
+        var best: LayerPoint?
+        var bestDistance = Double.infinity
+        for x in xs {
+            for y in ys {
+                let point = LayerPoint(x: Double(x) / 340, y: Double(y) / 340)
+                let dx = point.x - center.x
+                let dy = point.y - center.y
+                let distance = dx * dx + dy * dy
+                if distance < bestDistance, available(point) {
+                    best = point
+                    bestDistance = distance
+                }
+            }
         }
-        return candidates.first(where:available)
+        return best
     }
 
     func freePosition(for layer: PersonalLayer, near: LayerPoint = .center) -> LayerPoint {
