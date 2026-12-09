@@ -224,8 +224,10 @@ struct DailyCollectionBrowser: View {
     @State private var placeError:String?
 
     private var selectedAssets:[String] {
-        Set(store.dailyRecords(day).filter{selected.contains($0.id)}.map(\.asset))
-            .filter{store.notebook.stickers[$0] != nil}.sorted()
+        Set(store.dailyRecords(day).filter{selected.contains($0.id)}.map(\.asset)).sorted()
+    }
+    private var selectedLibraryAssets:Set<String> {
+        Set(selectedAssets.filter{store.notebook.stickers[$0] != nil})
     }
 
     private var week: [String] {
@@ -297,16 +299,16 @@ struct DailyCollectionBrowser: View {
                         Button(MomentL10n.text("Share images")) {share(selectedAssets)}.disabled(selectedAssets.isEmpty)
                         Menu(MomentL10n.text("Move to collection")) {
                             Button(MomentL10n.text("Default")) {
-                                do {try store.assignCollection(Set(selectedAssets),to:nil)}
+                                do {try store.assignCollection(selectedLibraryAssets,to:nil)}
                                 catch {placeError=error.localizedDescription}
                             }
                             ForEach(store.collections) { group in
                                 Button(group.name) {
-                                    do {try store.assignCollection(Set(selectedAssets),to:group.id)}
+                                    do {try store.assignCollection(selectedLibraryAssets,to:group.id)}
                                     catch {placeError=error.localizedDescription}
                                 }
                             }
-                        }.disabled(selectedAssets.isEmpty)
+                        }.disabled(selectedLibraryAssets.isEmpty || selectedLibraryAssets.count != selectedAssets.count)
                         Button(MomentL10n.text("Remove"),role:.destructive,action:remove).disabled(selected.isEmpty)
                     }
                 } label: { Image(systemName:"ellipsis").frame(width:44,height:44) }

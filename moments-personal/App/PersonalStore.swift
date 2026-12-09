@@ -558,6 +558,8 @@ enum DailyJournalGenerationError: Error { case overflow }
 struct PersonalNotebook: Codable, Equatable {
     var dailyStickers: [DailyStickerRecord]? = nil
     var dailyRepresentatives:[String:UUID]? = nil
+    // A removed library item can still be referenced by an independent day.
+    var retainedDailyStickers:[String:PersonalSticker]? = nil
     var requiresCaptureReader: Bool {
         !(dailyStickers ?? []).isEmpty ||
         stickers.values.contains { $0.collectionArt != nil || $0.sharePreferences != nil } ||
@@ -1887,7 +1889,28 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func collectionImage(_ id:String) -> UIImage? { image(notebook.stickers[id]?.displayAsset ?? id) }
+    func dailySticker(_ id:String)->PersonalSticker? {
+        notebook.stickers[id] ?? notebook.retainedDailyStickers?[id] ??
+            notebook.dailyStickers?.first(where:{$0.asset==id}).map {
+                PersonalSticker(id:id,sourcePhoto:$0.source,day:$0.day,created:$0.recorded)
+            }
+    }
+    func collectionImage(_ id:String) -> UIImage? { image(dailySticker(id)?.displayAsset ?? id) }
+    func collectionAspect(_ id:String)->Double {
+        mediaAspect(dailySticker(id)?.displayAsset ?? id) ?? 1
+    }
+    func restoreDailySticker(_ id:String) throws -> PersonalSticker {
+        guard let record=dailySticker(id),bytes(record.displayAsset) != nil,
+              notebook.dailyStickers?.contains(where:{$0.asset==id}) == true else {throw PersonalStorageError.invalid}
+        if let current=notebook.stickers[id] {return current}
+        var restored=record
+        if let group=restored.collectionID,!collections.contains(where:{$0.id==group}) {restored.collectionID=nil}
+        try write(record:false) {value in
+            value.stickers[id]=restored
+            value.retainedDailyStickers?[id]=nil
+        }
+        return restored
+    }
 
     func renderStickerArt(origin:String,recipe:StickerArtRecipe,maxEdge:Int) async throws -> Data {
         try Task.checkCancellation()
@@ -1905,7 +1928,16 @@ final class PersonalStore: ObservableObject {
     func removeSticker(_ key: String) throws { try removeStickers([key]) }
 
     func removeStickers(_ keys: Set<String>) throws {
-        try write { next in for key in keys { next.stickers[key] = nil } }
+        try write { next in
+            let referenced=Set((next.dailyStickers ?? []).map(\.asset))
+            for key in keys {
+                if referenced.contains(key),let sticker=next.stickers[key] {
+                    var retained=next.retainedDailyStickers ?? [:]
+                    retained[key]=sticker;next.retainedDailyStickers=retained
+                }
+                next.stickers[key]=nil
+            }
+        }
     }
 
     var collections: [StickerCollection] { notebook.stickerCollections ?? [] }
@@ -2205,9 +2237,12 @@ final class PersonalStore: ObservableObject {
                 if libraryOnly {
                     for item in prepared {
                         if $0.stickers[item.key] == nil {
-                            let sticker = PersonalSticker(id: item.key, sourcePhoto: item.source, day: day, created: .now)
-                            $0.stickers[item.key] = sticker
-                            collected[item.key] = sticker
+                            var sticker = $0.retainedDailyStickers?[item.key] ??
+                                PersonalSticker(id:item.key,sourcePhoto:item.source,day:day,created:.now)
+                            if let group=sticker.collectionID,!($0.stickerCollections ?? []).contains(where:{$0.id==group}) {sticker.collectionID=nil}
+                            $0.stickers[item.key]=sticker
+                            $0.retainedDailyStickers?[item.key]=nil
+                            collected[item.key]=sticker
                         }
                         if let collection { $0.stickers[item.key]?.collectionID = collection }
                         else if assignDefault { $0.stickers[item.key]?.collectionID = nil }
@@ -2292,6 +2327,8 @@ final class PersonalStore: ObservableObject {
         try write(record: false) { value in
             value.dailyStickers = (value.dailyStickers ?? []).filter { !ids.contains($0.id) }
             value.dailyRepresentatives=value.dailyRepresentatives?.filter{!ids.contains($0.value)}
+            let referenced=Set((value.dailyStickers ?? []).map(\.asset))
+            value.retainedDailyStickers=value.retainedDailyStickers?.filter{referenced.contains($0.key)}
         }
     }
 
@@ -2307,7 +2344,7 @@ final class PersonalStore: ObservableObject {
             var page = Self.openPage(day, in: value)
             let objects = try records.map { record -> PersonalLayer in
                 guard bytes(record.asset) != nil, bytes(record.source) != nil else { throw PersonalStorageError.invalid }
-                let sticker = value.stickers[record.asset]
+                let sticker = value.stickers[record.asset] ?? value.retainedDailyStickers?[record.asset]
                 var layer = sticker?.snapshotLayer(source:record.source,at:.center)
                     ?? PersonalLayer(sticker:record.asset,at:.center,sourcePhoto:record.source)
                 layer.stickerAspect = mediaAspect(layer.sticker).map { min(100,max(0.01,$0)) }
@@ -2381,6 +2418,12 @@ final class PersonalStore: ObservableObject {
         for record in notebook.dailyStickers ?? [] {
             result.insert(record.asset); result.insert(record.source)
         }
+        for record in (notebook.retainedDailyStickers ?? [:]).values {
+            result.insert(record.id)
+            if let key=record.sourcePhoto {result.insert(key)}
+            if let key=record.artOrigin?.original {result.insert(key)}
+            if let key=record.collectionArt?.asset {result.insert(key)}
+        }
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
             result.formUnion(page.items.filter(\.hasMedia).map(\.sticker))
             result.formUnion(page.items.compactMap(\.sourcePhoto))
@@ -2405,7 +2448,16 @@ final class PersonalStore: ObservableObject {
         let pages = Array(value.pages.values) + Array((value.deletedPages ?? [:]).values)
         let books = value.books ?? []
         let records = value.dailyStickers ?? []
-        guard (value.dailyRepresentatives ?? [:]).allSatisfy({key,id in records.contains{$0.day==key && $0.id==id}}),
+        guard (value.retainedDailyStickers ?? [:]).allSatisfy({key,record in
+                  key==record.id && records.contains(where:{$0.asset==key}) &&
+                  (record.receivedAppearance?.valid ?? true) &&
+                  (record.sharePreferences?.valid ?? true) &&
+                  (record.sourceFraming?.valid ?? true) &&
+                  (record.sourceFraming==nil || record.sourcePhoto != nil) &&
+                  (record.artOrigin.map{$0.original != record.id && $0.version>0} ?? true) &&
+                  (record.collectionArt.map{$0.version>0 && ($0.recipe != nil || $0.asset==record.originalAsset)} ?? true)
+              }),
+              (value.dailyRepresentatives ?? [:]).allSatisfy({key,id in records.contains{$0.day==key && $0.id==id}}),
               Set(records.map(\.id)).count == records.count,
               Set(records.map { $0.day + ":" + $0.asset + ":" + $0.source }).count == records.count,
               records.allSatisfy({ PersonalDay.date($0.day) != nil && $0.recorded.timeIntervalSinceReferenceDate.isFinite && $0.metadata.valid }),
@@ -2490,10 +2542,10 @@ final class PersonalStore: ObservableObject {
         else { throw PersonalStorageError.invalid }
         var manifest = WorkPackageManifest()
         for key in stickerIDs {
-            guard let sticker=notebook.stickers[key] else { throw PersonalStorageError.invalid }
+            guard let sticker=dailySticker(key) else { throw PersonalStorageError.invalid }
             manifest.stickers.append(WorkStickerRecord(asset:sticker.displayAsset,name:sticker.name,
                 sourcePhoto:includeSources ? sticker.sourcePhoto : nil,
-                appearance:appearances[key] ?? sticker.receivedAppearance ?? WorkStickerAppearance()))
+                appearance:appearances[key] ?? sticker.receivedAppearance ?? WorkStickerAppearance(pattern:.solid)))
         }
         for key in pageKeys {
             guard canOpen(key), hasVisibleContent(key) || PageRef.isCustom(key) else { throw PersonalStorageError.invalid }

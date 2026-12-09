@@ -9,7 +9,7 @@ struct CollectionStickerArtwork: View {
     let tier:JournalPreviewTier
     var widthScale:Double=0.35
     var body:some View {
-        let record=store.notebook.stickers[id]
+        let record=store.dailySticker(id)
         JournalThumbnail(store:store,key:record?.displayAsset ?? id,tier:tier,showProgress:false) {image in
             if let style=record?.receivedAppearance {
                 PersonalCutout(image:image,edge:.original,width:style.thickness,hasShadow:false,

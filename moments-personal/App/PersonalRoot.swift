@@ -56,6 +56,7 @@ struct PersonalRoot: View {
     @State private var dailySelection = Set<UUID>()
     @State private var dailyAppendConfirm = false
     @State private var dailyOverflowConfirm=false
+    @State private var dailyRestoreID:String?
     @State private var dailyOverflowAppend=false
     @State private var dailyRemoveConfirm = false
     @AppStorage("moments.daily.smart") private var dailySmart = false
@@ -1513,13 +1514,22 @@ struct PersonalRoot: View {
             representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
             share:{ keys in if !keys.isEmpty {batchStickerShare=BatchStickerShareRequest(keys:keys)} },
             open: { record in
-                if let sticker = store.notebook.stickers[record.asset] { detail = sticker }
+                if let sticker=store.notebook.stickers[record.asset] {detail=sticker}
+                else {dailyRestoreID=record.asset}
             })
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:dailyExpanded)
             .confirmationDialog(MomentL10n.text("This journal already has content"), isPresented: $dailyAppendConfirm) {
                 Button(MomentL10n.text("Append stickers")) { generateDailyJournal(append: true) }
                 Button(MomentL10n.text("Cancel"), role: .cancel) {}
             }
+            .confirmationDialog(MomentL10n.text("This sticker is no longer in your collection"),
+                isPresented:Binding(get:{dailyRestoreID != nil},set:{if !$0 {dailyRestoreID=nil}})) {
+                Button(MomentL10n.text("Restore to collection")) {
+                    if let id=dailyRestoreID {perform {detail=try store.restoreDailySticker(id)}}
+                    dailyRestoreID=nil
+                }
+                Button(MomentL10n.text("Cancel"),role:.cancel){dailyRestoreID=nil}
+            } message:{Text(MomentL10n.text("The daily record and original sticker are still saved."))}
             .confirmationDialog(MomentL10n.text("The stickers need more space"),isPresented:$dailyOverflowConfirm) {
                 Button(MomentL10n.text("Use a free page")) {generateDailyJournal(append:dailyOverflowAppend,freePage:true)}
                 Button(MomentL10n.text("Cancel"),role:.cancel) {}
