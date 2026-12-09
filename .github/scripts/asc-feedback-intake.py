@@ -91,11 +91,10 @@ def run():
     digest = hashlib.sha256(json.dumps(rows,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     if STATE.exists() and STATE.read_text().strip()==digest:
         print("Snapshot unchanged; no email sent"); return
-    if rows:
-        mail(rows,digest)
-        print("Private feedback snapshot delivered to owner mailbox",flush=True)
-    else:
-        print("No feedback in last 30 days",flush=True)
+    # Deliver changed empty snapshots too, so the ledger can distinguish deleted
+    # or aged-out feedback from a stale collector. Preserve historical ledger rows.
+    mail(rows,digest)
+    print("Private feedback snapshot delivered to owner mailbox",flush=True)
     STATE.parent.mkdir(parents=True,exist_ok=True)
     STATE.write_text(digest)
     with open(os.environ["GITHUB_OUTPUT"],"a") as f:
