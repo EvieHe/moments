@@ -550,8 +550,10 @@ struct DailyStickerRecord: Identifiable, Codable, Equatable, Sendable {
     let asset: String
     let source: String
     let recorded: Date
-    let metadata: DailyPhotoMetadata
+    var metadata: DailyPhotoMetadata
 }
+
+enum DailyJournalGenerationError: Error { case overflow }
 
 struct PersonalNotebook: Codable, Equatable {
     var dailyStickers: [DailyStickerRecord]? = nil
@@ -2273,6 +2275,19 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    func setDailyPlace(_ id:UUID,name:String,removeLocation:Bool=false) throws {
+        let trimmed=name.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard trimmed.count<=150 else {throw PersonalStorageError.invalid}
+        try write(record:false) { value in
+            guard let index=value.dailyStickers?.firstIndex(where:{$0.id==id}) else {throw PersonalStorageError.invalid}
+            value.dailyStickers?[index].metadata.place=trimmed.isEmpty ? nil:trimmed
+            if removeLocation {
+                value.dailyStickers?[index].metadata.latitude=nil
+                value.dailyStickers?[index].metadata.longitude=nil
+            }
+        }
+    }
+
     func removeDailyRecords(_ ids: Set<UUID>) throws {
         try write(record: false) { value in
             value.dailyStickers = (value.dailyStickers ?? []).filter { !ids.contains($0.id) }
@@ -2282,7 +2297,7 @@ final class PersonalStore: ObservableObject {
 
     /// Generate only on explicit request. Existing diary artwork is never
     /// overwritten. The journal gets independent layer IDs, not daily references.
-    func createDailyJournal(_ day: String, ids: Set<UUID>, appendExisting: Bool = false) throws {
+    func createDailyJournal(_ day: String, ids: Set<UUID>, appendExisting: Bool = false, freePage:Bool=false) throws {
         guard !historyActive, !stagingPlacement, pendingPlacement == nil,
               PersonalDay.date(day) != nil, Self.canEdit(day, in: notebook),
               appendExisting || !hasVisibleContent(day) else { throw PersonalStorageError.invalid }
@@ -2299,11 +2314,16 @@ final class PersonalStore: ObservableObject {
                 value.stickers[record.asset]?.lastUsed = .now
                 return layer
             }
-            if page.hasContent {
-                page.items.append(contentsOf: try page.arrangedBatch(objects, columns: 3))
+            if page.hasContent || freePage {
+                if freePage {page.paperRatio=nil}
+                page.items.append(contentsOf:try page.arrangedBatch(objects,columns:3))
+                guard page.fitsPaper else {throw DailyJournalGenerationError.overflow}
             } else {
                 page.items=objects
-                page=try JournalFixedLayout.generate(page,ratio:.portrait)
+                guard let generated=try? JournalFixedLayout.generate(page,ratio:.portrait) else {
+                    throw DailyJournalGenerationError.overflow
+                }
+                page=generated
             }
             try Self.save(page, day: day, in: &value)
         }

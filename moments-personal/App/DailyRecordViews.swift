@@ -212,12 +212,21 @@ struct DailyCollectionBrowser: View {
     let generate: () -> Void
     let remove: () -> Void
     let representative:(UUID)->Void
+    let share:([String])->Void
     let open: (DailyStickerRecord) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var days: [String] = []
     @State private var position: String?
     @State private var selecting = false
+    @State private var placeEditingID:UUID?
+    @State private var placeName=""
+    @State private var placeError:String?
+
+    private var selectedAssets:[String] {
+        Set(store.dailyRecords(day).filter{selected.contains($0.id)}.map(\.asset))
+            .filter{store.notebook.stickers[$0] != nil}.sorted()
+    }
 
     private var week: [String] {
         let date = PersonalDay.date(day) ?? .now
@@ -280,7 +289,24 @@ struct DailyCollectionBrowser: View {
                         Button(MomentL10n.text("Select all")) { selected = Set(store.dailyRecords(day).map(\.id)) }
                         if selected.count==1,let id=selected.first {
                             Button(MomentL10n.text("Use in calendar")) {representative(id)}
+                            Button(MomentL10n.text("Edit place")) {
+                                placeName=store.dailyRecords(day).first{$0.id==id}?.metadata.place ?? ""
+                                placeEditingID=id
+                            }
                         }
+                        Button(MomentL10n.text("Share images")) {share(selectedAssets)}.disabled(selectedAssets.isEmpty)
+                        Menu(MomentL10n.text("Move to collection")) {
+                            Button(MomentL10n.text("Default")) {
+                                do {try store.assignCollection(Set(selectedAssets),to:nil)}
+                                catch {placeError=error.localizedDescription}
+                            }
+                            ForEach(store.collections) { group in
+                                Button(group.name) {
+                                    do {try store.assignCollection(Set(selectedAssets),to:group.id)}
+                                    catch {placeError=error.localizedDescription}
+                                }
+                            }
+                        }.disabled(selectedAssets.isEmpty)
                         Button(MomentL10n.text("Remove"),role:.destructive,action:remove).disabled(selected.isEmpty)
                     }
                 } label: { Image(systemName:"ellipsis").frame(width:44,height:44) }
@@ -373,6 +399,27 @@ struct DailyCollectionBrowser: View {
                     .accessibilityIdentifier("daily-generate")
             }.buttonStyle(.plain).padding(.horizontal,12)
         }.foregroundStyle(ink).background(paper)
+        .alert(MomentL10n.text("Edit place"),isPresented:Binding(get:{placeEditingID != nil},set:{if !$0 {placeEditingID=nil}})) {
+            TextField(MomentL10n.text("Place stamp"),text:$placeName)
+            Button(MomentL10n.text("Save")) {
+                if let id=placeEditingID {
+                    do {try store.setDailyPlace(id,name:placeName)}
+                    catch {placeError=error.localizedDescription}
+                }
+                placeEditingID=nil
+            }
+            Button(MomentL10n.text("Remove location"),role:.destructive) {
+                if let id=placeEditingID {
+                    do {try store.setDailyPlace(id,name:"",removeLocation:true)}
+                    catch {placeError=error.localizedDescription}
+                }
+                placeEditingID=nil
+            }
+            Button(MomentL10n.text("Cancel"),role:.cancel){placeEditingID=nil}
+        }
+        .alert(MomentL10n.text("Error"),isPresented:Binding(get:{placeError != nil},set:{if !$0 {placeError=nil}})) {
+            Button("OK",role:.cancel){placeError=nil}
+        } message:{Text(placeError ?? "")}
     }
 }
 

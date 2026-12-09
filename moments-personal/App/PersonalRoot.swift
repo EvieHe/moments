@@ -55,6 +55,8 @@ struct PersonalRoot: View {
     @State private var dailyLandingProgress=false
     @State private var dailySelection = Set<UUID>()
     @State private var dailyAppendConfirm = false
+    @State private var dailyOverflowConfirm=false
+    @State private var dailyOverflowAppend=false
     @State private var dailyRemoveConfirm = false
     @AppStorage("moments.daily.smart") private var dailySmart = false
     @AppStorage("moments.daily.banner.time") private var dailyBannerTime = true
@@ -464,6 +466,20 @@ struct PersonalRoot: View {
                                 .accessibilityLabel("Expand or collapse stickers")
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityAction { withAnimation(panelMotion) { paletteExpanded.toggle() } }
+                            if case .paper(let day)=capture.route,templateSelectionID==nil,!selectingLibrary {
+                                HStack(spacing:0) {
+                                    editorDockButton("square.grid.2x2","Stickers","Stickers") {}
+                                        .accessibilityAddTraits(.isSelected)
+                                    editorDockButton("photo","Photos","Add photo") {beginTrayCapture(camera:false)}
+                                    editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
+                                    editorDockButton("text.cursor","Text","Write text") {
+                                        closePalette();addTextOnPaper(day)
+                                    }
+                                    editorDockButton("square.on.circle","Decor","Decor") {
+                                        closePalette();editorSession.editorInspector = .decorLibrary
+                                    }
+                                }.frame(maxWidth:.infinity).padding(.bottom,4)
+                            }
                             stickerPalette
                         }
                         .frame(height: currentHeight)
@@ -1495,6 +1511,7 @@ struct PersonalRoot: View {
             },
             remove: { dailyRemoveConfirm = true },
             representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
+            share:{ keys in if !keys.isEmpty {batchStickerShare=BatchStickerShareRequest(keys:keys)} },
             open: { record in
                 if let sticker = store.notebook.stickers[record.asset] { detail = sticker }
             })
@@ -1503,6 +1520,10 @@ struct PersonalRoot: View {
                 Button(MomentL10n.text("Append stickers")) { generateDailyJournal(append: true) }
                 Button(MomentL10n.text("Cancel"), role: .cancel) {}
             }
+            .confirmationDialog(MomentL10n.text("The stickers need more space"),isPresented:$dailyOverflowConfirm) {
+                Button(MomentL10n.text("Use a free page")) {generateDailyJournal(append:dailyOverflowAppend,freePage:true)}
+                Button(MomentL10n.text("Cancel"),role:.cancel) {}
+            } message:{Text(MomentL10n.text("Keep every sticker without cropping or reducing it too far."))}
             .confirmationDialog(MomentL10n.text("Remove selected daily records?"), isPresented: $dailyRemoveConfirm) {
                 Button(MomentL10n.text("Remove"), role: .destructive) {
                     perform { try store.removeDailyRecords(dailySelection); dailySelection.removeAll() }
@@ -1511,13 +1532,15 @@ struct PersonalRoot: View {
             }
     }
 
-    private func generateDailyJournal(append: Bool) {
-        perform {
+    private func generateDailyJournal(append:Bool,freePage:Bool=false) {
+        do {
             store.endHistory()
-            try store.createDailyJournal(dailyDay, ids: dailySelection, appendExisting: append)
+            try store.createDailyJournal(dailyDay,ids:dailySelection,appendExisting:append,freePage:freePage)
             dailySelection.removeAll()
-            open(dailyDay, edit: true)
-        }
+            open(dailyDay,edit:true)
+        } catch DailyJournalGenerationError.overflow {
+            dailyOverflowAppend=append;dailyOverflowConfirm=true
+        } catch {show(error.localizedDescription)}
     }
 
     private func requestNewNotebook() {
@@ -3892,8 +3915,27 @@ struct PersonalRoot: View {
                                 }
                                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
                             } else {
+                                Menu {
+                                    Button("3:4") {perform {try store.applyPageRatio(.portrait,day:day)}}
+                                    Button("9:16") {perform {try store.applyPageRatio(.story,day:day)}}
+                                    Button("1:1") {perform {try store.applyPageRatio(.square,day:day)}}
+                                    Button("Free") {perform {try store.applyPageRatio(nil,day:day)}}
+                                    Button("Auto layout") {requestAutoLayout(day)}
+                                } label: {EditorV3DockGlyph(icon:"rectangle.portrait",title:"Layout",active:false,ink:theme.ink)}
+                                    .buttonStyle(.plain).accessibilityIdentifier("editor-layout-menu")
                                 editorDockButton("paintbrush", "Style", "Style") {beginPageStyle(day,selected:[])}
                                     .accessibilityIdentifier("editor-page-style")
+                                editorDockButton("plus.circle","Content","Content") {
+                                    guard commitEditorProposal(day),finishInline(day) else {return}
+                                    typing=false;editorSession.editorInspector=nil;palette=true
+                                }.accessibilityIdentifier("editor-content-drawer")
+                                editorDockButton("square.and.arrow.up", "Share", "Share journal") {
+                                    guard commitEditorProposal(day), finishInline(day) else { return }
+                                    typing = false
+                                    exportJournal(day, pdf: false)
+                                }
+                                // Legacy direct shortcuts remain reachable by scrolling
+                                // until all original interaction tests are revalidated.
                                 editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
                                 editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
                                 editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
@@ -3915,25 +3957,14 @@ struct PersonalRoot: View {
                                 } label: {
                                     EditorV3DockGlyph(icon:"doc.plaintext",title:"Templates",active:false,ink:theme.ink)
                                 }.buttonStyle(.plain).accessibilityLabel("Templates").accessibilityIdentifier("journal-templates")
-                                Menu {
-                                    Button("3:4") {perform {try store.applyPageRatio(.portrait,day:day)}}
-                                    Button("9:16") {perform {try store.applyPageRatio(.story,day:day)}}
-                                    Button("1:1") {perform {try store.applyPageRatio(.square,day:day)}}
-                                    Button("Free") {perform {try store.applyPageRatio(nil,day:day)}}
-                                    Button("Auto layout") {requestAutoLayout(day)}
-                                } label: {EditorV3DockGlyph(icon:"rectangle.portrait",title:"Layout",active:false,ink:theme.ink)}
-                                    .buttonStyle(.plain).accessibilityIdentifier("editor-layout-menu")
+
                                 editorDockButton("sparkles", "Auto layout", "Auto layout") { requestAutoLayout(day) }
                                 editorDockButton("rectangle.split.2x2", "Photo layouts", "Photo layouts") {
                                     guard capture.held==nil,commitEditorProposal(day),finishInline(day) else { return }
                                     typing=false;selection=nil
                                     kitPhotoLayoutReview=KitPhotoLayoutRequest(day:day,source:store.displayPage(day))
                                 }
-                                editorDockButton("square.and.arrow.up", "Share", "Share journal") {
-                                    guard commitEditorProposal(day), finishInline(day) else { return }
-                                    typing = false
-                                    exportJournal(day, pdf: false)
-                                }
+
                             }
                         }
                         .padding(.horizontal, 4)
