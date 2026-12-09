@@ -216,12 +216,24 @@ struct DailyCapturePreview: View {
     }
 }
 
+// Serialize exact full-resolution scans so adjacent lazy boards cannot
+// concurrently allocate several full-size RGBA buffers.
+actor DailyAlphaWorker {
+    static let shared=DailyAlphaWorker()
+    func scan(_ url:URL) throws -> KitStickerVisibleGeometry {
+        try Task.checkCancellation()
+        return try autoreleasepool {try JournalStickerAlpha.analyze(url)}
+    }
+}
+
 @MainActor
 struct DailyStickerImage: View {
     let store: PersonalStore
     let record: DailyStickerRecord
+    var tier:JournalPreviewTier = .small
+    var trim:TemplateStickerTrim?=nil
     var body: some View {
-        CollectionStickerArtwork(store:store,id:record.asset,tier:.small)
+        CollectionStickerArtwork(store:store,id:record.asset,tier:tier,trim:trim)
     }
 }
 
@@ -233,15 +245,16 @@ struct DailyStickerTile: View {
     let showPlace: Bool
     let height: CGFloat
     var smartAspect:CGFloat?=nil
+    var trim:TemplateStickerTrim?=nil
     var body: some View {
         let caption=record.metadata.label(recorded:record.recorded,day:record.day,time:showTime,location:showPlace)
         VStack(spacing:5) {
             Group {
                 if let aspect=smartAspect {
                     Color.clear.aspectRatio(aspect,contentMode:.fit)
-                        .overlay {DailyStickerImage(store:store,record:record).padding(5)}
+                        .overlay {DailyStickerImage(store:store,record:record,tier:.medium,trim:trim).padding(10)}
                 } else {
-                    DailyStickerImage(store:store,record:record).padding(5).frame(height:height)
+                    DailyStickerImage(store:store,record:record,tier:height>=150 ? .medium:.small).padding(5).frame(height:height)
                 }
             }.background {GeometryReader {g in Color.clear.preference(key:DailyTargetFrames.self,value:[record.id:g.frame(in:.global)])}}
             if !caption.isEmpty {
@@ -316,14 +329,14 @@ struct DailyCollectionBrowser: View {
         day = next; selected.removeAll(); updateRange()
         withAnimation(reduced ? nil : .easeOut(duration:0.26)) { position = next }
     }
-    private func recordButton(_ record:DailyStickerRecord,height:CGFloat,smartAspect:CGFloat?=nil)->some View {
+    private func recordButton(_ record:DailyStickerRecord,height:CGFloat,smartAspect:CGFloat?=nil,trim:TemplateStickerTrim?=nil)->some View {
         Button {
             if selecting {
                 guard !sweep.suppressTap else {return}
                 if selected.contains(record.id) {selected.remove(record.id)} else {selected.insert(record.id)}
             } else {open(record)}
         } label:{
-            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:height,smartAspect:smartAspect)
+            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:height,smartAspect:smartAspect,trim:trim)
                 .frame(maxWidth:.infinity)
                 .opacity(landingIDs.contains(record.id) ? 0:1)
                 .overlay(alignment:.topTrailing) {
@@ -425,11 +438,9 @@ struct DailyCollectionBrowser: View {
                                 LazyVStack(spacing:18) {
                                     if useSmart {
                                         ForEach(Array(DailyBoardPlanner.boards(records).enumerated()),id:\.offset) {_,board in
-                                            let aspects=board.map{DailyBoardPlanner.safeAspect(store.collectionAspect($0.asset))}
-                                            DailyBoardLayout(aspects:aspects) {
-                                                ForEach(Array(board.enumerated()),id:\.element.id) {index,record in
-                                                    recordButton(record,height:190,smartAspect:aspects[index])
-                                                }
+                                            DailySmartBoard(store:store,records:board) {record,geometry in
+                                                recordButton(record,height:190,
+                                                    smartAspect:geometry.map{DailyBoardPlanner.safeAspect($0.aspect)},trim:geometry?.trim)
                                             }.frame(maxWidth:.infinity)
                                         }
                                     } else {
@@ -609,13 +620,52 @@ enum DailyBoardPlanner {
         return DailyBoardPlan(frames:frames,height:max(0,y-gap),fixed:false)
     }
 }
+@MainActor
+private struct DailySmartBoard<Content:View>:View {
+    @ObservedObject var store:PersonalStore
+    let records:[DailyStickerRecord]
+    @ViewBuilder let content:(DailyStickerRecord,KitStickerVisibleGeometry?)->Content
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var resolvedKeys:[String]=[]
+    @State private var geometry:[String:KitStickerVisibleGeometry]=[:]
+
+    var body:some View {
+        let keys=records.map{store.dailySticker($0.asset)?.displayAsset ?? $0.asset}
+        let ready=resolvedKeys==keys && keys.allSatisfy{geometry[$0] != nil}
+        let aspects=keys.map{DailyBoardPlanner.safeAspect(geometry[$0]?.aspect ?? 1)}
+        DailyBoardLayout(aspects:aspects,enabled:ready) {
+            ForEach(Array(records.enumerated()),id:\.element.id) {index,record in
+                content(record,ready ? geometry[keys[index]]:nil)
+            }
+        }
+        .task(id:keys) {
+            let scanned=await store.dailyVisibleGeometry(keys)
+            guard !Task.isCancelled else {return}
+            withAnimation(reduced ? nil:.easeInOut(duration:0.24)) {
+                geometry=scanned;resolvedKeys=keys
+            }
+        }
+    }
+}
+
 struct DailyBoardLayout:Layout {
     let aspects:[CGFloat]
+    var enabled=true
     private func plan(width:CGFloat,subviews:Subviews)->DailyBoardPlan {
-        DailyBoardPlanner.plan(aspects:aspects,width:width) {i,w in
-            guard i<subviews.count else {return .zero}
-            return subviews[i].sizeThatFits(ProposedViewSize(width:w,height:nil))
+        func measure(_ index:Int,_ proposedWidth:CGFloat)->CGSize {
+            guard index<subviews.count else {return .zero}
+            return subviews[index].sizeThatFits(ProposedViewSize(width:proposedWidth,height:nil))
         }
+        if !enabled {
+            var y:CGFloat=0
+            let frames=aspects.indices.map {i in
+                let height=max(1,measure(i,width).height)
+                defer {y+=height+18}
+                return CGRect(x:0,y:y,width:width,height:height)
+            }
+            return DailyBoardPlan(frames:frames,height:max(0,y-18),fixed:false)
+        }
+        return DailyBoardPlanner.plan(aspects:aspects,width:width,measure:measure)
     }
     func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize {
         let proposed=proposal.width ?? 320

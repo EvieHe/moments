@@ -888,7 +888,11 @@ final class PersonalStore: ObservableObject {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
                 let decoded = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
-                if decoded.books != nil || (Array(decoded.pages.values)+Array((decoded.deletedPages ?? [:]).values)).contains(where: { $0.items.contains {  $0.decoration?.isKitArtwork == true } }) { try Self.validateNotebook(decoded) }
+                if decoded.requiresCaptureReader || decoded.dailyStickers != nil ||
+                    decoded.dailyRepresentatives != nil || decoded.retainedDailyStickers != nil ||
+                    decoded.books != nil || (Array(decoded.pages.values)+Array((decoded.deletedPages ?? [:]).values)).contains(where: { $0.items.contains { $0.decoration?.isKitArtwork == true } }) {
+                    try Self.validateNotebook(decoded)
+                }
                 notebook = hydrateLegacyPhotoGeometry(decoded)
             }
             openingError = nil
@@ -2002,6 +2006,23 @@ final class PersonalStore: ObservableObject {
     func collectionAspect(_ id:String)->Double {
         mediaAspect(dailySticker(id)?.displayAsset ?? id) ?? 1
     }
+
+    // Geometry is keyed by immutable display digest, not the mutable
+    // collection ID. A changed Art recipe requests a new measurement.
+    // Reuse the template's exact alpha scan; never write trimmed media.
+    func dailyVisibleGeometry(_ keys:[String]) async -> [String:KitStickerVisibleGeometry] {
+        var result:[String:KitStickerVisibleGeometry]=[:]
+        for key in Set(keys).sorted() {
+            guard !Task.isCancelled else {return [:]}
+            if let cached=templateAlphaCache[key] {result[key]=cached;continue}
+            guard let url=thumbnailURL(key) else {continue}
+            guard let scanned=try? await DailyAlphaWorker.shared.scan(url),!Task.isCancelled else {continue}
+            if templateAlphaCache.count>=256 {templateAlphaCache.removeAll(keepingCapacity:true)}
+            templateAlphaCache[key]=scanned
+            result[key]=scanned
+        }
+        return Task.isCancelled ? [:]:result
+    }
     func restoreDailySticker(_ id:String) throws -> PersonalSticker {
         guard let record=dailySticker(id),bytes(record.displayAsset) != nil,
               notebook.dailyStickers?.contains(where:{$0.asset==id}) == true else {throw PersonalStorageError.invalid}
@@ -2353,9 +2374,18 @@ final class PersonalStore: ObservableObject {
                     if recordDaily {
                         var records = $0.dailyStickers ?? []
                         var seen = Set(records.filter { $0.day == day }.map { $0.asset + ":" + $0.source })
+                        // Subjects from the same original on the same day
+                        // share edited metadata. A retry must not resurrect
+                        // a location the user has removed.
+                        var metadataBySource:[String:DailyPhotoMetadata]=[:]
+                        for existing in records where existing.day==day {
+                            if metadataBySource[existing.source]==nil {metadataBySource[existing.source]=existing.metadata}
+                        }
                         for item in prepared where seen.insert(item.key + ":" + item.source).inserted {
+                            let metadata=metadataBySource[item.source] ?? item.metadata
+                            metadataBySource[item.source]=metadata
                             records.append(DailyStickerRecord(id: UUID(), day: day, asset: item.key, source: item.source,
-                                recorded: .now, metadata: item.metadata))
+                                recorded: .now, metadata: metadata))
                             dailyAdded += 1
                         }
                         $0.dailyStickers = records
@@ -2417,12 +2447,15 @@ final class PersonalStore: ObservableObject {
         let trimmed=name.trimmingCharacters(in:.whitespacesAndNewlines)
         guard trimmed.count<=150 else {throw PersonalStorageError.invalid}
         try write(record:false) { value in
-            guard let index=value.dailyStickers?.firstIndex(where:{$0.id==id}) else {throw PersonalStorageError.invalid}
-            value.dailyStickers?[index].metadata.place=trimmed.isEmpty ? nil:trimmed
-            if removeLocation {
-                value.dailyStickers?[index].metadata.latitude=nil
-                value.dailyStickers?[index].metadata.longitude=nil
+            guard var records=value.dailyStickers,let record=records.first(where:{$0.id==id}) else {throw PersonalStorageError.invalid}
+            for index in records.indices where records[index].day==record.day && records[index].source==record.source {
+                records[index].metadata.place=removeLocation || trimmed.isEmpty ? nil:trimmed
+                if removeLocation {
+                    records[index].metadata.latitude=nil
+                    records[index].metadata.longitude=nil
+                }
             }
+            value.dailyStickers=records
         }
     }
 
@@ -2513,7 +2546,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func cleanUnusedMedia() throws -> Int64 {
-        guard !historyActive, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.unavailable }
+        guard openingError==nil,!historyActive, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.unavailable }
         let referenced = Self.referencedKeys(notebook)
         let files = try FileManager.default.contentsOfDirectory(at: mediaDirectory, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])
         var removed: Int64 = 0
@@ -2526,7 +2559,7 @@ final class PersonalStore: ObservableObject {
             cache.removeObject(forKey: key as NSString)
             removed += Int64(values.fileSize ?? 0)
         }
-        if removed > 0 { thumbnailLoader.clear(); StickerContourCache.shared.clear() }
+        if removed > 0 { thumbnailLoader.clear(); StickerContourCache.shared.clear(); templateAlphaCache.removeAll() }
         return removed
     }
 

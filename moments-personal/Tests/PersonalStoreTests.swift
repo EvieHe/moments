@@ -2264,6 +2264,62 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(next,try JournalAutoLayout.preview(source,template:.everyday,variant:1))
     }
 
+    func testDailyExactVisibleGeometryKeepsSourceAndCachesByDigest() async throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:100,height:100),format:format).image {context in
+            UIColor.red.setFill();context.fill(CGRect(x:20,y:30,width:60,height:20))
+        }
+        let original=try XCTUnwrap(image.pngData())
+        let layer=try store.place(original,original:nil,day:PersonalDay.today,at:.center).layer
+        let key=layer.sticker
+        let value=await store.dailyVisibleGeometry([key,key])
+        let geometry=try XCTUnwrap(value[key])
+        XCTAssertEqual(geometry.aspect,3,accuracy:0.001)
+        XCTAssertNotNil(geometry.trim)
+        XCTAssertEqual(value.count,1)
+        let repeated=await store.dailyVisibleGeometry([key])
+        XCTAssertEqual(repeated,value)
+        XCTAssertEqual(store.bytes(key),original)
+    }
+
+    func testDailySiblingMetadataPersistsAndRetryDoesNotResurrectLocation() async throws {
+        let root=directory(),workspace=directory()
+        defer {for url in [root,workspace] {try? FileManager.default.removeItem(at:url)}}
+        try FileManager.default.createDirectory(at:workspace,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let original=workspace.appendingPathComponent("original"),a=workspace.appendingPathComponent("a"),b=workspace.appendingPathComponent("b"),c=workspace.appendingPathComponent("c")
+        try png(.white).write(to:original);try png(.red).write(to:a);try png(.blue).write(to:b);try png(.green).write(to:c)
+        let metadata=DailyPhotoMetadata(latitude:22,longitude:114,place:"Original")
+        _=try await store.collectExtractedBatch([JournalBatchSource(original:original,cutouts:[a,b],metadata:metadata)],day:day,workspace:workspace,collection:nil,recordDaily:true)
+        let id=try XCTUnwrap(store.dailyRecords(day).first?.id)
+        try store.setDailyPlace(id,name:"Edited")
+        XCTAssertEqual(store.dailyRecords(day).map(\.metadata.place),["Edited","Edited"])
+        try store.setDailyPlace(id,name:"",removeLocation:true)
+        try FileManager.default.removeItem(at:workspace.appendingPathComponent("hashed"))
+        _=try await store.collectExtractedBatch([JournalBatchSource(original:original,cutouts:[a,c],metadata:metadata)],day:day,workspace:workspace,collection:nil,recordDaily:true)
+        XCTAssertEqual(store.dailyRecords(day).count,3)
+        XCTAssertTrue(store.dailyRecords(day).allSatisfy{$0.metadata.place==nil && $0.metadata.latitude==nil && $0.metadata.longitude==nil})
+        XCTAssertEqual(PersonalStore(root:root).dailyRecords(day),store.dailyRecords(day))
+    }
+
+    func testCaptureManifestInvalidDailyReferencesFailClosedOnReload() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        _=PersonalStore(root:root)
+        var invalid=PersonalNotebook()
+        invalid.dailyRepresentatives=[PersonalDay.today:UUID()]
+        let path=root.appendingPathComponent("Notebook.json")
+        let bytes=try JSONEncoder().encode(invalid)
+        try bytes.write(to:path)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNotNil(reopened.openingError)
+        XCTAssertThrowsError(try reopened.cleanUnusedMedia())
+        XCTAssertEqual(try Data(contentsOf:path),bytes)
+    }
+
     func testDailySmartBoardKeepsMeasuredCaptionsAndArtInsideBounds() throws {
         for count in 1...100 {
             let ids=Array(0..<count)
