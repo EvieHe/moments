@@ -819,3 +819,6 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 
 ### Capture-first UI evidence refresh — run 48248035894 @ d4f8932
 - Native build, unsigned iPhoneOS SDK build and Linux fast feedback passed. UI shard 2: 17/17; shard 3: 18/18; shard 1: 17/17; shard 0: 206 unit/UI assertions, zero failures (job later marked cancelled by runner although xcodebuild summary and target capture tests passed). `testGlobalCaptureDirectPhotoPickerCancelDoesNotCreateJournal` and `testGlobalCapturePickerSelectionUsesExistingTodayJournal` both passed. This proves simulator no-camera fallback, actual PhotosPicker selection, daily preview and cancel/history preservation; it does not prove the physical camera UI's internal album button. Full regression gate was skipped, so run `[ci:full]` on final candidate.
+
+### Final V1 candidate preflight — full regression requested
+- Consolidated requirements and delivery plan committed in FINAL-V1-EXPERIENCE-REVIEW.md. Before full gate: native build/device SDK/Linux passed on d4f8932; UI shards 1/2/3 passed 17/17, 17/17, 18/18; UI shard 0 produced 206 assertions with zero failures including picker selection test but job ended cancelled. This is not a complete full-run green. Full CI required on current candidate.
