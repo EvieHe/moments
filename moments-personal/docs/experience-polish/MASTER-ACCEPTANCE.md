@@ -60,7 +60,9 @@
 
 | CF-05-P02 | CF-04/05 | 每日单/批自动取贴过滤实际 mask 像素级小碎片、全过滤后走无主体恢复；原编辑器/分类取贴语义不变 | I | 待 | 待 | 初始噪声阈值 max(4px, 0.05% mask pixels)，真实照片和边缘小主体效果待原生验证 |
 
-增量统计（14 项）：代码实现 14/14；运行自测通过 0/14；完整产品符合 0/14。仅源码走查，不代表全产品实现率。全范围分母待逐项审计 CF-01–12 及全部保留旧项后冻结，不从 P 状态推算百分比。
+| CF-09-P02 | CF-08/09/10 | 整页 Style 固定分类/操作区，仅参数滚动；混合文字预设保留字号层级/原强调，越界提示 | I | 待 | 待 | 增加原生文字层级、锁定与几何测试；视觉/真实视口需 CI 与真机 |
+
+增量统计（15 项）：代码实现 15/15；运行自测通过 0/15；完整产品符合 0/15。仅源码走查，不代表全产品实现率。全范围分母待逐项审计 CF-01–12 及全部保留旧项后冻结，不从 P 状态推算百分比。
 
 最新真实基线 [CI 48217733233](https://github.com/EvieHe/moments/actions/runs/48217733233)，SHA `c6b2c7af078aa11ca6f5f8e1ce2b5b3beb678b3c`：Linux 和 unsigned arm64 成功；模拟器编译及原生 unit 182/182；优先 UI 8/9；余量未执行、最终门禁失败。唯一失败 `testThemePersistsAndCancelPhotoSourceKeepsEditorOpen`（PersonalNavigationTests.swift:882，Take photo 可命中断言）。已定位普通 Content dock 与空收藏 fallback 重复暴露同名操作的源代码问题并移除重复路径；是否为该失败的完整根因仍须原生复验。原有 PNG、日历导航和指定本生成用例在该基线通过。不把旧 SHA 成功计为新增代码验证。未合并、未签名、未发布。
 
@@ -744,3 +746,6 @@ User confirms registered com.eviehe.moments.ios, new App Store Connect record an
 
 ### E-20261208-V1 convergence — F04/SA07/M17/REL12/REL13
 - Integrated main 14e8c97 into Art 60c6155. Retain Art's actual scoped photo tile selection: 48070392218 UI-1 confirmed testGlobalCapturePickerSelectionUsesExistingTodayJournal passed (53.413s), UI-2 confirmed custom notebook creation (66.182s), UI-3 confirmed testCanvasArtNormalEditorPreviewApplyUndoAndOriginal including repeated entry and restart (109.656s). Main's competing remote-picker implementation targets the same regression, not a second feature; preserve its evidence above, not replace the proven scoped implementation. Retain all TestFlight files verbatim. TestFlight 48074273194 archive failed because Apple team has no registered device/development provisioning profile; upload not performed. Full 48070392218 Linux/SDKs and all but one UI passed: calendar physical horizontal gesture did not change month; AX shows app remained on December, not a confirmed crash. Context test uses a full physical swipe from a visible enabled date; dedicated 100pt/30pt gesture threshold checks retained unchanged. This is a diagnostic correction, not proof of production root cause. Prior launch/background assertion failures and device crash report remain open pending full cumulative gate and physical acceptance. Do not ship final release.
+
+### REL12/REL13 — external-test build request (2026-12-09)
+Internal 1.0.0 (5.4) source 29dda11 [48107866612](https://github.com/EvieHe/moments/actions/runs/48107866612) attempt 4: Archive, upload and export succeeded. User reports phone installation unavailable; ASC processing/distribution and physical acceptance remain open. 174/174 native unit + 1/1 smoke at 29dda11; full UI gate remains open. Latest design-only commits preserved. Explicit user-authorized external-eligible upload request, internal default retained; no automatic Beta Review, group/public invitation or formal release. Native upload validation pending for new candidate. No product code/data changes. See TESTFLIGHT.md.

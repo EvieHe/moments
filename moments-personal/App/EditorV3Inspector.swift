@@ -101,9 +101,14 @@ struct EditorV3Panel<Content: View>: View {
     let title: String
     let surface: EditorV3Surface
     let close: () -> Void
+    var compactContent:Bool=false
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
+            if compactContent {
+                content().frame(height:165)
+                    .accessibilityIdentifier("editor-inspector-"+title)
+            } else {
             HStack {
                 Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))
                     .accessibilityIdentifier("editor-inspector-" + title)
@@ -125,6 +130,7 @@ struct EditorV3Panel<Content: View>: View {
                 }
                 .scrollIndicators(.hidden)
                 .frame(height: 118)
+            }
             }
         }
         .padding(.horizontal, 12).padding(.bottom, 8)

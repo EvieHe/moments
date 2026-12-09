@@ -2181,6 +2181,28 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNotNil(restored.bytes(first.sticker))
     }
 
+    func testPageStyleTextPresetPreservesHierarchyAndLockedText() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        var first=try store.addText("Heading",day:day)
+        first.fontSize=22;first.bold=true;try store.update(first,day:day)
+        var second=try store.addText("Body",day:day)
+        second.fontSize=14;second.italic=true;try store.update(second,day:day)
+        var locked=try store.addText("Locked",day:day)
+        locked.locked=true;try store.update(locked,day:day)
+        let source=store.displayPage(day)
+        var draft=PageStyleDraft(source:source,selected:[])
+        draft.textPreset(.title)
+        let a=try XCTUnwrap(draft.page.items.first(where:{$0.id==first.id}))
+        let b=try XCTUnwrap(draft.page.items.first(where:{$0.id==second.id}))
+        XCTAssertEqual(a.noteSize,28);XCTAssertEqual(b.noteSize,20)
+        XCTAssertEqual(a.noteSize-b.noteSize,first.noteSize-second.noteSize)
+        XCTAssertEqual(a.bold,true);XCTAssertEqual(b.italic,true)
+        XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id}),locked)
+        XCTAssertEqual(draft.page.items.map(\.at),source.items.map(\.at))
+    }
+
     func testPageStyleScopeLockedObjectsAndSingleUndo() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}

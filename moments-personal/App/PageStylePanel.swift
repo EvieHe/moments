@@ -15,6 +15,12 @@ enum PageStyleCategory:String,CaseIterable,Identifiable {
     }
 }
 
+enum PageTextPreset:String,CaseIterable {
+    case title="Title",body="Body",caption="Caption",handwritten="Handwritten"
+    var size:Double {switch self {case .title:28;case .body:16;case .caption:12;case .handwritten:20}}
+    var typeface:NoteTypeface {switch self {case .title:.serif;case .body,.caption:.system;case .handwritten:.handwritten}}
+}
+
 /// Value-only transaction. A scope is captured once and never silently
 /// widened. Each control edits only the explicit properties it owns.
 struct PageStyleDraft {
@@ -37,6 +43,18 @@ struct PageStyleDraft {
     mutating func edit(_ category:PageStyleCategory,_ change:(inout PersonalLayer)->Void) {
         let ids=Set(targets(category).map(\.id))
         for i in page.items.indices where ids.contains(page.items[i].id) {change(&page.items[i])}
+    }
+    mutating func textPreset(_ preset:PageTextPreset) {
+        let text=targets(.text)
+        guard let minimum=text.map(\.noteSize).min(),let maximum=text.map(\.noteSize).max() else {return}
+        // Uniform bounded delta retains title/body/caption differences;
+        // unlike assigning a single font size, no text hierarchy collapses.
+        let delta=min(36-maximum,max(11-minimum,preset.size-maximum))
+        edit(.text) {
+            $0.typeface=preset.typeface;$0.fontPostScriptName=nil
+            $0.fontSize=$0.noteSize+delta
+            if text.count==1 {$0.bold=preset == .title;$0.italic=false}
+        }
     }
     mutating func background(_ value:JournalRGB?) {if selected.isEmpty {page.paperColor=value}}
     mutating func finish(_ value:PaperFinish) {if selected.isEmpty {page.finish=value}}
@@ -77,8 +95,9 @@ struct PageStylePanel: View {
     }
     private func choice(_ title:String,action:@escaping()->Void)->some View {
         Button(action:action) {
-            Text(MomentL10n.text(title)).font(.caption2).lineLimit(1).padding(.horizontal,9).frame(minHeight:32)
-                .background(ink.opacity(0.065),in:Capsule())
+            Text(MomentL10n.text(title)).font(.caption2).lineLimit(1).padding(.horizontal,9)
+                .frame(minWidth:44,minHeight:44)
+                .background(ink.opacity(0.065),in:Capsule()).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
     private func knob(_ title:String,value:Double,range:ClosedRange<Double>,mixed:Bool=false,action:@escaping(Double)->Void)->some View {
@@ -116,22 +135,40 @@ struct PageStylePanel: View {
                     ForEach(categories) {c in
                         Button {category=c} label:{
                             Text(MomentL10n.text(c.rawValue)).font(.caption.weight(category==c ? .semibold:.regular))
-                                .padding(.horizontal,8).frame(minHeight:32)
-                                .background(ink.opacity(category==c ? 0.14:0.03),in:Capsule())
+                                .padding(.horizontal,8).frame(minWidth:44,minHeight:44)
+                                .background(ink.opacity(category==c ? 0.14:0.03),in:Capsule()).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("page-style-"+c.rawValue)
+                            .accessibilityAddTraits(category==c ? .isSelected:[])
                     }
                 }
             }.scrollIndicators(.hidden).disabled(saving)
+            ScrollViewReader {proxy in
+                ScrollView {
+                    VStack(alignment:.leading,spacing:4) {
+                        Color.clear.frame(height:0).id("style-controls-start")
+                        if !draft.previewPage.fitsPaper {
+                            Text(MomentL10n.text("Not enough space. Choose Free in Layout to keep all content."))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        controls.disabled(saving)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                }.scrollIndicators(.hidden)
+                    .onChange(of:category) {_,_ in proxy.scrollTo("style-controls-start",anchor:.top)}
+            }.frame(maxHeight:.infinity)
             HStack {
-                Text(draft.selected.isEmpty ? MomentL10n.text("All") : MomentL10n.format("%lld selected",Int64(draft.selected.count))).font(.caption2)
+                Text(draft.selected.isEmpty ? MomentL10n.text("All") : MomentL10n.format("%lld selected",Int64(draft.selected.count)))
+                    .font(.caption2).lineLimit(1)
                 Spacer()
-                Button(MomentL10n.text("Cancel"),action:cancel).font(.caption)
+                Button(action:cancel) {
+                    Text(MomentL10n.text("Cancel")).font(.caption).frame(minWidth:44,minHeight:44)
+                }
                 Button(action:apply) {
-                    if saving {Text(progress ?? "…").monospacedDigit().font(.caption)}
-                    else {Text(MomentL10n.text("Apply")).font(.caption.weight(.semibold))}
-                }.disabled(!draft.page.fitsPaper || saving || !draft.hasChanges).accessibilityIdentifier("page-style-apply")
-            }.frame(minHeight:30)
-            controls.disabled(saving)
+                    Group {
+                        if saving {Text(progress ?? "…").monospacedDigit().font(.caption)}
+                        else {Text(MomentL10n.text("Apply")).font(.caption.weight(.semibold))}
+                    }.frame(minWidth:44,minHeight:44)
+                }.disabled(!draft.previewPage.fitsPaper || saving || !draft.hasChanges).accessibilityIdentifier("page-style-apply")
+            }.frame(height:44)
         }
     }
     @ViewBuilder private var controls:some View {
@@ -166,6 +203,13 @@ struct PageStylePanel: View {
             knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(category){$0.displayOpacity}){v in edit(.stickers){$0.objectOpacity=v}}
             colors("Paper backing",current:layer?.backing,mixed:draft.mixed(.stickers){$0.backing}){v in edit(.stickers){$0.backing=v}}
         case .text:
+            ScrollView(.horizontal) {
+                HStack(spacing:4) {
+                    ForEach(PageTextPreset.allCases,id:\.self) {preset in
+                        choice(preset.rawValue) {var next=draft;next.textPreset(preset);update(next)}
+                    }
+                }
+            }.scrollIndicators(.hidden)
             ScrollView(.horizontal) {
                 HStack {ForEach(NoteTypeface.allCases,id:\.self){face in choice(face.rawValue){edit(.text){$0.typeface=face;$0.fontPostScriptName=nil}}}}
             }.scrollIndicators(.hidden)

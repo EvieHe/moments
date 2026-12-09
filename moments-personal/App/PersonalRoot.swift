@@ -3925,7 +3925,7 @@ struct PersonalRoot: View {
                                 })
                         }
                     } else if section == .pageStyle,let draft=pageStyleDraft {
-                        EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()}) {
+                        EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()},compactContent:true) {
                             PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                                 art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
                                 saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
@@ -4401,7 +4401,7 @@ struct PersonalRoot: View {
         let surface=EditorV3Surface(theme:theme,finish:page.finish)
         return VStack(spacing:5) {
             if let draft=pageStyleDraft {
-                EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()}) {
+                EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
                                 saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
                 }

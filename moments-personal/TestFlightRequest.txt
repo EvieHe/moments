@@ -1,3 +1,5 @@
 Internal beta request 2 — integrated Sticker Art + camera-first capture + motion, source bc4620e, device registration confirmed. Full regression independent; internal testing only.
 
 Request 3: after 48104339190 preflight HTTP 500, bounded retry with minimal filtered query and alternate linked app lookup; no product source change or Mac build unless app verified.
+
+Request 4: user explicitly requests external-testing-eligible beta; [testflight:external] on this push. Preserve internal-only default for subsequent requests. No automatic group assignment, Beta App Review submission or public release. Use latest integrated product source; Capture First changes are documentation only.

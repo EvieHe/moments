@@ -1,6 +1,15 @@
-name: Moments Internal TestFlight
+name: Moments TestFlight
 on:
   workflow_dispatch:
+    inputs:
+      distribution:
+        description: TestFlight distribution eligibility (external requires Beta App Review)
+        type: choice
+        options:
+          - internal
+          - external
+        default: internal
+        required: true
   push:
     branches: ['feat/moments-personal']
     paths:
@@ -38,13 +47,15 @@ jobs:
   beta:
     if: github.ref == 'refs/heads/feat/moments-personal'
     needs: preflight
-    name: Archive and upload internal beta only
+    name: Archive and upload TestFlight beta
     # Alternate official hosted image; macos-15 includes Xcode 26.3.
     # This is not a higher account concurrency quota.
     runs-on: macos-15
     timeout-minutes: 35
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      # Explicit per-request opt-in; ordinary requests remain internal-only.
+      TESTFLIGHT_DISTRIBUTION: ${{ ((github.event_name == 'workflow_dispatch' && inputs.distribution == 'external') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:external]'))) && 'external' || 'internal' }}
     defaults:
       run:
         working-directory: moments-personal
@@ -94,7 +105,8 @@ jobs:
           openssl pkey -in "$key" -noout >/dev/null
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           build="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
-          echo "Internal beta source $GITHUB_SHA; build $build"
+          [[ "$TESTFLIGHT_DISTRIBUTION" == internal || "$TESTFLIGHT_DISTRIBUTION" == external ]]
+          echo "TestFlight $TESTFLIGHT_DISTRIBUTION source $GITHUB_SHA; build $build"
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$work/Moments.xcarchive" \
             -derivedDataPath "$work/DerivedData" "${auth[@]}" \
@@ -117,7 +129,7 @@ jobs:
           assert plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes()) == plistlib.loads(Path("App/PrivacyInfo.xcprivacy").read_bytes())
           PY
           codesign --verify --deep --strict "$app"
-          # Fail closed if the installed Xcode does not support internal-only.
+          # Fail closed if the installed Xcode does not support the distribution flag.
           xcodebuild -help > "$work/xcode-help.txt" 2>&1
           grep -q 'testFlightInternalTestingOnly' "$work/xcode-help.txt"
           python3 - "$work/ExportOptions.plist" <<'PY'
@@ -125,14 +137,23 @@ jobs:
           with open(sys.argv[1], "wb") as f:
               plistlib.dump(dict(method="app-store-connect", destination="upload",
                   signingStyle="automatic", teamID=os.environ["APPLE_TEAM_ID"],
-                  testFlightInternalTestingOnly=True,
+                  testFlightInternalTestingOnly=(os.environ["TESTFLIGHT_DISTRIBUTION"] == "internal"),
                   manageAppVersionAndBuildNumber=False, uploadSymbols=True), f)
+          PY
+          python3 - "$work/ExportOptions.plist" <<'PY'
+          import os, plistlib, sys
+          with open(sys.argv[1], "rb") as f:
+              options = plistlib.load(f)
+          assert options["method"] == "app-store-connect" and options["destination"] == "upload"
+          assert options["testFlightInternalTestingOnly"] is (os.environ["TESTFLIGHT_DISTRIBUTION"] == "internal")
+          print("Validated TestFlight distribution:", os.environ["TESTFLIGHT_DISTRIBUTION"])
           PY
           xcodebuild -exportArchive -archivePath "$work/Moments.xcarchive" \
             -exportPath "$work/export" -exportOptionsPlist "$work/ExportOptions.plist" "${auth[@]}"
           {
-            echo "### Internal TestFlight upload completed"
+            echo "### TestFlight upload completed ($TESTFLIGHT_DISTRIBUTION)"
             echo "Source: $GITHUB_SHA"
             echo "Version: 1.0.0 ($build)"
-            echo "Apple processing, export compliance, internal group and device acceptance are separate."
+            echo "Apple processing, export compliance, tester group, and device acceptance are separate."
+            echo "External eligibility requires Beta App Review before external distribution; no automatic review or public link."
           } >> "$GITHUB_STEP_SUMMARY"
