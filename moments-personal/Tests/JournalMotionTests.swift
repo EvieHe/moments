@@ -66,6 +66,23 @@ final class JournalMotionTests: XCTestCase {
         }
     }
 
+    func testDailyPageWindowRefreshesBothEndsWithoutFutureDates() {
+        let today="2026-12-09",day="2025-01-01"
+        let window=DailyPageWindow.keys(around:day,today:today)
+        XCTAssertEqual(window.count,361)
+        XCTAssertEqual(window[180],day)
+        XCTAssertFalse(DailyPageWindow.needsRefresh(window,day:day,today:today))
+        XCTAssertTrue(DailyPageWindow.needsRefresh(window,day:window[2],today:today))
+        XCTAssertTrue(DailyPageWindow.needsRefresh(window,day:window[358],today:today))
+        let newer=DailyPageWindow.keys(around:window[358],today:today)
+        XCTAssertTrue(newer.contains(window[358]))
+        XCTAssertGreaterThan(newer.last!,window.last!)
+        let end=DailyPageWindow.keys(around:today,today:today)
+        XCTAssertEqual(end.last,today)
+        XCTAssertFalse(DailyPageWindow.needsRefresh(end,day:today,today:today))
+        XCTAssertTrue(DailyPageWindow.needsRefresh(end,day:today,today:"2026-12-10"))
+    }
+
     func testDailyFlightTargetsExcludeOffscreenPartialAndInvalidGeometry() {
         let visible=UUID(),partial=UUID(),outside=UUID(),invalid=UUID(),missing=UUID()
         let viewport=CGRect(x:0,y:100,width:320,height:500)

@@ -150,6 +150,37 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal() {
+        let run=UUID().uuidString
+        let app=app(run:run)
+        revealDailyAction(app,"daily-open-collection")
+        let back=app.buttons["daily-back"]
+        let count=app.staticTexts["daily-record-count"]
+        XCTAssertTrue(back.waitForExistence(timeout:5))
+        XCTAssertTrue(count.waitForExistence(timeout:5))
+        XCTAssertTrue(count.label.hasSuffix("· 0"))
+        XCTAssertFalse(app.buttons["daily-generate"].exists)
+        let initial=count.label
+        let previous=app.buttons["Previous week"]
+        XCTAssertTrue(previous.isHittable);previous.tap()
+        let changed=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in count.label != initial && count.label.hasSuffix("· 0")},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:8),.completed)
+        let previousCount=count.label
+        let frame=app.frame
+        let start=app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:2,dy:frame.height*0.5))
+        start.press(forDuration:0.05,thenDragTo:start.withOffset(CGVector(dx:frame.width*0.72,dy:0)))
+        XCTAssertTrue(app.buttons["daily-open-collection"].waitForExistence(timeout:8))
+        XCTAssertFalse(back.exists)
+        revealDailyAction(app,"daily-open-collection")
+        XCTAssertTrue(count.waitForExistence(timeout:5))
+        XCTAssertEqual(count.label,previousCount)
+        app.terminate()
+        let restored=self.app(run:run)
+        openLibrary(restored,section:"Journals")
+        XCTAssertTrue(restored.staticTexts["No pages yet"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
     func testDailyGenerateInNotebookPreservesDiaryAndCancelDoesNotCreatePage() throws {
         continueAfterFailure=false
         let fixture=try mixedJournalBackup()

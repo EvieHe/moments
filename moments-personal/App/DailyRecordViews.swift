@@ -402,27 +402,55 @@ struct DailyStickerTile: View {
 /// propagates down to the vertical collection and blocks sweep auto-scroll.
 private struct DailyPagingLock:UIViewRepresentable {
     let locked:Bool
+    let back:()->Void
     final class Probe:UIView {
         weak var coordinator:Coordinator?
         override func didMoveToWindow() {super.didMoveToWindow();coordinator?.update(self)}
         override func layoutSubviews() {super.layoutSubviews();coordinator?.update(self)}
     }
-    @MainActor final class Coordinator {
+    @MainActor final class Coordinator:NSObject,UIGestureRecognizerDelegate {
         var locked=false
+        var back:()->Void={}
         weak var pager:UIScrollView?
-        var original=true
+        private var original=true
+        private var edge:UIScreenEdgePanGestureRecognizer?
         func restore() {
-            pager?.panGestureRecognizer.isEnabled=original;pager=nil
+            if let pager {
+                pager.panGestureRecognizer.isEnabled=original
+                if let edge {pager.removeGestureRecognizer(edge)}
+            }
+            edge=nil;pager=nil
         }
         func update(_ view:UIView) {
-            guard locked,view.window != nil else {restore();return}
+            guard view.window != nil else {restore();return}
             var ancestor=view.superview
             while let current=ancestor,!(current is UIScrollView) {ancestor=current.superview}
             guard let target=ancestor as? UIScrollView else {restore();return}
             if pager !== target {
                 restore();pager=target;original=target.panGestureRecognizer.isEnabled
+                let gesture=UIScreenEdgePanGestureRecognizer(target:self,action:#selector(edgeChanged(_:)))
+                gesture.edges = .left
+                gesture.delegate=self
+                target.addGestureRecognizer(gesture)
+                // Edge return wins over the day pager, without disabling
+                // vertical content scrolling or ordinary native paging.
+                target.panGestureRecognizer.require(toFail:gesture)
+                edge=gesture
             }
-            if target.panGestureRecognizer.isEnabled {target.panGestureRecognizer.isEnabled=false}
+            let enabled=original && !locked
+            if target.panGestureRecognizer.isEnabled != enabled {target.panGestureRecognizer.isEnabled=enabled}
+        }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
+            guard let edge=gestureRecognizer as? UIScreenEdgePanGestureRecognizer,let pager else {return false}
+            let velocity=edge.velocity(in:pager)
+            return velocity.x>0 && velocity.x>abs(velocity.y)*1.35
+        }
+        @objc private func edgeChanged(_ gesture:UIScreenEdgePanGestureRecognizer) {
+            guard gesture.state == .ended,let pager else {return}
+            let translation=gesture.translation(in:pager),velocity=gesture.velocity(in:pager)
+            let width=pager.bounds.width
+            let progress=JournalMotion.edgeProgress(startX:0,translation:CGSize(width:translation.x,height:translation.y),width:width)
+            if JournalMotion.shouldCompleteBack(progress:progress,projected:translation.x+velocity.x*0.14,width:width) {back()}
         }
     }
     func makeCoordinator()->Coordinator {Coordinator()}
@@ -431,9 +459,24 @@ private struct DailyPagingLock:UIViewRepresentable {
         return probe
     }
     func updateUIView(_ view:Probe,context:Context) {
-        context.coordinator.locked=locked;context.coordinator.update(view)
+        context.coordinator.locked=locked;context.coordinator.back=back;context.coordinator.update(view)
     }
     static func dismantleUIView(_ view:Probe,coordinator:Coordinator) {coordinator.restore()}
+}
+
+/// Keep a bounded native paging window around the selected date. Refresh
+/// both ends so historical visits can page toward today as well as the past.
+enum DailyPageWindow {
+    static func keys(around day:String,today:String)->[String] {
+        guard day<=today,let date=PersonalDay.date(day) else {return []}
+        return (-180...180).compactMap {
+            PersonalDay.calendar.date(byAdding:.day,value:$0,to:date).map(PersonalDay.key)
+        }.filter{$0<=today}
+    }
+    static func needsRefresh(_ keys:[String],day:String,today:String)->Bool {
+        guard let index=keys.firstIndex(of:day),let last=keys.last else {return true}
+        return index<7 || (last<today && keys.count-index<=7)
+    }
 }
 
 @MainActor
@@ -487,11 +530,9 @@ struct DailyCollectionBrowser: View {
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start).map(PersonalDay.key) }
     }
     private func updateRange() {
-        if let index=days.firstIndex(of:day),index>=7 {return}
-        let date = PersonalDay.date(day) ?? .now
-        let newDays = (-180...180).compactMap { PersonalDay.calendar.date(byAdding: .day, value: $0, to: date).map(PersonalDay.key) }
-            .filter { $0 <= PersonalDay.today }
-        days = Array(Set(days + newDays)).sorted()
+        let today=PersonalDay.today
+        guard DailyPageWindow.needsRefresh(days,day:day,today:today) else {return}
+        days=DailyPageWindow.keys(around:day,today:today)
     }
     private func change(_ next: String) {
         guard !selecting,next <= PersonalDay.today, next != day else { return }
@@ -619,7 +660,7 @@ struct DailyCollectionBrowser: View {
                                 }.padding(16).animation(reduced ? nil:.easeInOut(duration:0.24),value:useSmart)
                                     .background {
                                         if selecting && key==day {
-                                            StickerSweepProbe(controller:sweep,selection:sweepSelection,enabled:true)
+                                            StickerSweepProbe(controller:sweep,selection:sweepSelection,enabled:true,reservedLeadingEdge:24)
                                         }
                                     }
                             }
@@ -638,7 +679,7 @@ struct DailyCollectionBrowser: View {
                         }
                         }.containerRelativeFrame(.horizontal).id(key)
                     }
-                }.scrollTargetLayout().background {DailyPagingLock(locked:selecting)}
+                }.scrollTargetLayout().background {DailyPagingLock(locked:selecting,back:close)}
             }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
             .background {
                 GeometryReader {g in
@@ -651,6 +692,7 @@ struct DailyCollectionBrowser: View {
             .onAppear {updateRange();position=day}
             .onChange(of:scenePhase) {_,phase in
                 if phase != .active,let baseline=sweep.cancel() {sweepSelection.wrappedValue=baseline}
+                if phase == .active {updateRange()}
             }
             .onDisappear {sweep.abandon()}
             .onChange(of:position) { _, value in
