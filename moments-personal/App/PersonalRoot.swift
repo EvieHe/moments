@@ -1606,11 +1606,8 @@ struct PersonalRoot: View {
                 Button(MomentL10n.text("Cancel"),role:.cancel){dailyRestoreID=nil}
             } message:{Text(MomentL10n.text("The daily record and original sticker are still saved."))}
             .confirmationDialog(MomentL10n.text("The stickers need more space"),isPresented:$dailyOverflowConfirm) {
-                Button(MomentL10n.text("Use a free page")) {
-                    generateDailyJournal(append:dailyOverflowAppend,freePage:true,bookID:dailyOverflowBook)
-                }
-                Button(MomentL10n.text("Cancel"),role:.cancel) {}
-            } message:{Text(MomentL10n.text("Keep every sticker without cropping or reducing it too far."))}
+                Button(MomentL10n.text("OK"),role:.cancel) {}
+            } message:{Text(MomentL10n.text("Select fewer stickers and create another page."))}
             .confirmationDialog(MomentL10n.text("Remove selected daily records?"), isPresented: $dailyRemoveConfirm) {
                 Button(MomentL10n.text("Remove"), role: .destructive) {
                     perform { try store.removeDailyRecords(dailySelection); dailySelection.removeAll() }
@@ -1710,7 +1707,7 @@ struct PersonalRoot: View {
                             Spacer(minLength:6)
                         }.padding(14).padding(.leading,4)
                     }.padding(.trailing,4).padding(.bottom,6)
-                }.aspectRatio(0.78,contentMode:.fit)
+                }.aspectRatio(0.75,contentMode:.fit)
                 Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
                     .font(.caption2).foregroundStyle(browseInk.opacity(0.55)).padding(.leading,5)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
@@ -5094,6 +5091,7 @@ struct PersonalRoot: View {
                             dailyFlights.removeAll{targets[$0.id]==nil}
                             dailyLandingIDs=Set(dailyFlights.map(\.id))
                             if !dailyFlights.isEmpty {
+                                await Task.yield()
                                 dailyLandingProgress=true
                                 try? await Task.sleep(for:.milliseconds(650+min(12,dailyFlights.count)*45))
                             }
