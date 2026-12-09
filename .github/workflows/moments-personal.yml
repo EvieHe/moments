@@ -46,7 +46,7 @@ jobs:
           fetch-depth: 2
       - name: Validate changed source and affected portable tests
         env:
-          MOMENTS_BASE: ${{ github.event.before }}
+          MOMENTS_BASE: ${{ github.event.before || github.event.pull_request.base.sha }}
         run: |
           swiftc --version
           python3 moments-personal/scripts/ci-fast.py
