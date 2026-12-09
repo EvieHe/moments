@@ -2082,6 +2082,7 @@ final class PersonalStore: ObservableObject {
                     // Existing collection/name/source framing are never overwritten.
                     $0.stickers[item.key]?.lastUsed = .now
                     var layer = PersonalLayer(sticker: item.key, at: .center, sourcePhoto: item.source)
+                    layer.inheritArt($0.stickers[item.key]?.artOrigin)
                     layer.stickerAspect = item.aspect
                     inserted.append(layer)
                 }

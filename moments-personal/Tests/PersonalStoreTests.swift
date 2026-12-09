@@ -2126,6 +2126,77 @@ final class PersonalStoreTests: XCTestCase {
         for layer in layers {XCTAssertNotNil(restored.bytes(layer.sticker))}
     }
 
+    func testLibraryColorBatchRestoresEachArtworkAndAllReusePathsKeepProvenance() async throws {
+        let root=directory(),temp=directory(),destination=directory()
+        defer {for folder in [root,temp,destination] {try? FileManager.default.removeItem(at:folder)}}
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let record=try XCTUnwrap(store.notebook.stickers[first.sticker])
+        let original=try XCTUnwrap(store.bytes(first.sticker))
+        var artworkKeys=[String]()
+        for style in [StickerArtStyle.pastel,.gouache] {
+            let recipe=StickerArtRecipe(style:style,tone:.quiet)
+            let bytes=try await store.renderStickerArt(origin:record.id,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+            let url=temp.appendingPathComponent(UUID().uuidString)
+            try bytes.write(to:url)
+            let keys=try store.collectArtVariants([record],recipe:recipe,rendered:[record.id:url])
+            artworkKeys.append(try XCTUnwrap(keys.first))
+        }
+        XCTAssertEqual(Set(artworkKeys).count,2)
+        let artworks=try artworkKeys.map{try XCTUnwrap(store.notebook.stickers[$0])}
+        let recipe=StickerArtRecipe(style:.colorOnly,tone:.cream,customGrade:.init(temperature:10))
+        var files=[String:URL]()
+        for artwork in artworks {
+            let input=artwork.artInput(for:recipe)
+            XCTAssertEqual(input,artwork.id)
+            let bytes=try await store.renderStickerArt(origin:input,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+            let url=temp.appendingPathComponent(UUID().uuidString)
+            try bytes.write(to:url);files[input]=url
+        }
+        let colored=try store.collectArtVariants(artworks,recipe:recipe,rendered:files)
+        XCTAssertEqual(Set(colored).count,2)
+        let coloredRecords=try colored.map{try XCTUnwrap(store.notebook.stickers[$0])}
+        let neutral=StickerArtRecipe(style:.colorOnly,tone:.natural)
+        var restoredFiles=[String:URL]()
+        for (artwork,variant) in zip(artworks,coloredRecords) {
+            XCTAssertEqual(variant.artOrigin?.original,record.id)
+            XCTAssertEqual(variant.artOrigin?.renderInput,artwork.id)
+            let input=variant.artInput(for:neutral)
+            let bytes=try await store.renderStickerArt(origin:input,recipe:neutral,maxEdge:StickerArtRenderer.saveEdge)
+            XCTAssertEqual(bytes,store.bytes(artwork.id))
+            let url=temp.appendingPathComponent(UUID().uuidString)
+            try bytes.write(to:url);restoredFiles[input]=url
+        }
+        XCTAssertEqual(try store.collectArtVariants(coloredRecords,recipe:neutral,rendered:restoredFiles),artworkKeys)
+        let reused=try store.reuseBatch(colored,day:day)
+        XCTAssertEqual(reused.map(\.artOriginal),[record.id,record.id])
+        XCTAssertEqual(reused.compactMap(\.artColorBase),artworkKeys)
+        let key=try XCTUnwrap(colored.first),base=try XCTUnwrap(artworkKeys.first)
+        let pending=try store.preparePending(id:UUID(),data:nil,original:nil,key:key,day:day,point:.center)
+        let dropped=try store.commitPending(pending).layer
+        XCTAssertEqual(dropped.artOriginal,record.id)
+        XCTAssertEqual(dropped.artColorBase,base)
+        let source=temp.appendingPathComponent("original.png"),cutout=temp.appendingPathComponent("duplicate-art.png")
+        try png(.blue).write(to:source)
+        try XCTUnwrap(store.bytes(key)).write(to:cutout)
+        let imported=try await store.placeExtractedBatch([JournalBatchSource(original:source,cutouts:[cutout])],day:day,workspace:temp)
+        XCTAssertEqual(imported.collected,0)
+        let duplicate=try XCTUnwrap(imported.layers.first)
+        XCTAssertEqual(duplicate.artOriginal,record.id)
+        XCTAssertEqual(duplicate.artColorBase,base)
+        try store.removeSticker(record.id)
+        for artwork in artworkKeys {try store.removeSticker(artwork)}
+        store.endHistory()
+        _=try store.cleanUnusedMedia()
+        XCTAssertEqual(store.bytes(record.id),original)
+        for artwork in artworkKeys {XCTAssertNotNil(store.bytes(artwork))}
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.notebook,store.notebook)
+        for artwork in artworkKeys {XCTAssertNotNil(restored.bytes(artwork))}
+    }
+
     func testArtCorruptSourceAndDestinationNeverCommitOrOverwrite() async throws {
         let root=directory(),temp=directory()
         defer {for folder in [root,temp] {try? FileManager.default.removeItem(at:folder)}}

@@ -638,6 +638,15 @@ enum ArtStudioNativeRenderer {
         }
         // Very translucent objects are still valid. Use a binary analysis mask
         // only if the normal >127 mask is empty; actual output alpha is untouched.
+        // Bilinear downsampling can miss a sparse opaque island altogether.
+        // Seed analysis from the strongest real source pixel in that case only.
+        let missedCoverage = !stride(from:3,to:logical.count,by:4).contains(where:{logical[$0]>0})
+        if missedCoverage,let peak=alpha.indices.max(by:{alpha[$0]<alpha[$1]}) {
+            let x=min(lw-1,(peak%w)*lw/w),y=min(lh-1,(peak/w)*lh/h)
+            let target=(y*lw+x)*4,source=peak*4,a=Int(alpha[peak])
+            for c in 0..<3 {logical[target+c]=UInt8(min(255,(Int(bytes[source+c])*255+a/2)/a))}
+            logical[target+3]=255
+        }
         if !stride(from:3,to:logical.count,by:4).contains(where:{logical[$0]>127}) {
             for i in stride(from:3,to:logical.count,by:4) where logical[i]>0{logical[i]=255}
         }
@@ -651,7 +660,13 @@ enum ArtStudioNativeRenderer {
             switch medium{case .minimalLine:style = .simple;case .handDrawInk:style = .ink;case .watercolor:style = .water;case .waxCrayon:style = .crayon;case .coloredPencil:throw ArtStudioPencilStage.Failure.invalid}
             guard let result=try ArtStudioV5Stage.render(a,styles:[style],target:target)[style] else{throw ArtStudioPencilStage.Failure.invalid};straight=result
         }
-        for i in stride(from:0,to:straight.count,by:4){if i%(w*4)==0{try Task.checkCancellation()};let a=Int(straight[i+3]);for c in 0..<3{straight[i+c]=UInt8((Int(straight[i+c])*a+127)/255)}}
+        // Never let the stylized edge band erase an entire valid sticker.
+        let preserveCoverage = missedCoverage || !stride(from:3,to:straight.count,by:4).contains(where:{straight[$0]>0})
+        for i in stride(from:0,to:straight.count,by:4){
+            if i%(w*4)==0{try Task.checkCancellation()}
+            if preserveCoverage {straight[i+3]=alpha[i/4]}
+            let a=Int(straight[i+3]);for c in 0..<3{straight[i+c]=UInt8((Int(straight[i+c])*a+127)/255)}
+        }
         return straight
     }
 }
