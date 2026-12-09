@@ -806,3 +806,6 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 - Native arm64 build and focused test build both failed at JournalCompositionReview.swift:145 because the trailing-closure background overload did not resolve for the supported SwiftUI deployment target. Replaced with the explicit View.background(ShapeStyle) overload, preserving exact paper color and safe-area fill.
 - Linux fast feedback stopped at git diff --check due solely to one extra blank line at EOF in verify-art-stroke-bounds.sh; normalized EOF. Earlier artifact kernel timeout was not reproduced in this run because diff check stopped before tests. Copy 630/630 and 14 selector contract checks passed before diff gate.
 - Both native failures shared the same source compile error; no XCTest executed. Retry all native gates after this fix; no test removal or weakened timeout.
+
+### CI repair follow-up
+- Run 48246569684: Linux portable suites passed (6/6, 37.7s); native arm64 compile found previous background fix still passed a View to ShapeStyle. Corrected to pass plain Color; SwiftUI ShapeStyle background extends through safe areas by default. New full validation required.
