@@ -47,7 +47,7 @@ enum JournalCompositionV3 {
         }
         let task=Task.detached(priority:.userInitiated) { () throws -> [UUID:Metrics] in
             var result:[UUID:Metrics]=[:]
-            var shapeCache:[URL:ObjectAtlasShape]=[:],aspectCache:[URL:Double]=[:],dateCache:[URL:Date]=[:]
+            var shapeCache:[URL:ObjectAtlasShape]=[:],aspectCache:[URL:Double]=[:],eventCache:[URL:CompositionEvent]=[:]
             for input in inputs {
                 try Task.checkCancellation()
                 guard let url=input.url else{throw PersonalStorageError.invalid}
@@ -59,13 +59,14 @@ enum JournalCompositionV3 {
                     if let cached=shapeCache[url]{shape=cached}
                     else {shape=try autoreleasepool{ObjectAtlasShapeReader.read(try Data(contentsOf:url,options:.mappedIfSafe))};if let shape{shapeCache[url]=shape}}
                 }
-                let timestamp:Date?
+                var event=CompositionEvent(timestamp:nil,location:nil)
                 if let photo=input.photo {
-                    if let cached=dateCache[photo]{timestamp=cached}
-                    else if let actual=Self.captureDate(photo){dateCache[photo]=actual;timestamp=actual}
-                    else{timestamp=input.fallback}
-                } else {timestamp=input.fallback}
-                result[input.id]=Metrics(aspect:aspect,shape:shape,event:CompositionEvent(timestamp:timestamp,location:nil))
+                    if let cached=eventCache[photo]{event=cached}
+                    else if let actual=Self.captureEvent(photo){eventCache[photo]=actual;event=actual}
+                }
+                // Collection creation is not the time the photo was taken.
+                // Never substitute it for unknown capture metadata.
+                result[input.id]=Metrics(aspect:aspect,shape:shape,event:event)
             }
             return result
         }
@@ -82,10 +83,27 @@ enum JournalCompositionV3 {
         let orientation=(p[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
         return min(100,max(0.01,(5...8).contains(orientation) ? h/w:w/h))
     }
-    nonisolated private static func captureDate(_ url:URL)->Date? {
+    nonisolated private static func captureEvent(_ url:URL)->CompositionEvent? {
         guard let p=properties(url),let exif=p[kCGImagePropertyExifDictionary] as? [CFString:Any],let value=exif[kCGImagePropertyExifDateTimeOriginal] as? String else{return nil}
-        let format=DateFormatter();format.locale=Locale(identifier:"en_US_POSIX");format.dateFormat="yyyy:MM:dd HH:mm:ss";format.timeZone = .current
-        return format.date(from:value)
+        let format=DateFormatter()
+        format.locale=Locale(identifier:"en_US_POSIX")
+        format.dateFormat="yyyy:MM:dd HH:mm:ss"
+        format.timeZone=TimeZone(secondsFromGMT:0)
+        format.isLenient=false
+        guard let wall=format.date(from:value),format.string(from:wall)==value else{return nil}
+        let clock=String(value.dropFirst(11).prefix(5))
+        // Without a recorded offset the wall clock is real, but the
+        // absolute instant is unknown: preserve display, do not infer zone.
+        let offset=exif["OffsetTimeOriginal" as CFString] as? String
+        let instant:Date?
+        if let offset,offset.range(of:"^[+-][0-9]{2}:[0-9]{2}$",options:.regularExpression) != nil {
+            let parts=offset.dropFirst().split(separator:":")
+            if parts.count==2,let h=Int(parts[0]),let m=Int(parts[1]),h<=14,m<60,(h<14 || m==0) {
+                let sign=offset.hasPrefix("-") ? -1:1
+                instant=wall.addingTimeInterval(Double(-sign*(h*3600+m*60)))
+            } else {instant=nil}
+        } else {instant=nil}
+        return CompositionEvent(timestamp:instant,location:nil,localClock:clock)
     }
     /// Adapter boundary: the experience-refactor can pass explicit per-instance
     /// timestamps/locations here; they win over real EXIF/collection metadata.
@@ -163,8 +181,8 @@ enum JournalCompositionV3 {
             result.items=original;return Draft(result:result)
         }
         for i in media.indices {
-            if media[i].isSticker && media[i].stickerAspect==nil {media[i].stickerAspect=metrics[media[i].id]?.aspect}
-            if media[i].isPhoto && media[i].photoAspect==nil {media[i].photoAspect=metrics[media[i].id]?.aspect}
+            if preset != nil && media[i].isSticker && media[i].stickerAspect==nil {media[i].stickerAspect=metrics[media[i].id]?.aspect}
+            if preset != nil && media[i].isPhoto && media[i].photoAspect==nil {media[i].photoAspect=metrics[media[i].id]?.aspect}
             if preset == .foodDiary && media[i].isSticker && usesDefaultStickerAppearance(media[i]) {
                 media[i].edge = .white;media[i].whiteEdge=true;media[i].edgeWidth=2.5
                 if i%5==1 || i%5==3 {media[i].customEdge=CompositionPaperStyle.rgb(0xDEA841);media[i].outlinePattern = .solid}
@@ -203,7 +221,7 @@ enum JournalCompositionV3 {
             let generated=makeDecorations(preset:preset,day:day,plan:plan,media:media,moved:moved,metrics:metrics,fixed:fixed)
             result.items=generated.behind+result.items+generated.front
         }
-        guard Set(result.items.map(\.id)).count==result.items.count else{throw PersonalStorageError.invalid}
+        guard result.fitsPaper,Set(result.items.map(\.id)).count==result.items.count else{throw PersonalStorageError.invalid}
         return result
     }
     static func usesDefaultStickerAppearance(_ item:PersonalLayer)->Bool {
