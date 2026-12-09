@@ -26,6 +26,28 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.pageKeys(.diary),[second,first])
     }
 
+    func testNightBatchFixedLayoutRetainsIdentityAndRelativeScale() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.appendBookPage(.diary)
+        let a=try store.place(png(.red),original:nil,day:day,at:LayerPoint(x:0.3,y:0.3)).layer
+        var b=try store.place(png(.blue),original:nil,day:day,at:LayerPoint(x:0.7,y:0.8)).layer
+        b.scale=0.75
+        try store.update(b,day:day)
+        let source=store.displayPage(day)
+        let result=try JournalFixedLayout.generate(source,ratio:.portrait)
+        XCTAssertEqual(result.items.map(\.id),source.items.map(\.id))
+        XCTAssertTrue(result.fitsPaper)
+        let bounds=result.items.map{PaperBoardGeometry.occupied([$0])}
+        XCTAssertFalse(bounds[0].intersects(bounds[1]))
+        XCTAssertEqual(result.items[0].displayScale/result.items[1].displayScale,
+                       source.items[0].displayScale/source.items[1].displayScale,accuracy:0.001)
+        XCTAssertEqual(result.items.first?.id,a.id)
+        try store.applyAutoLayout(result,source:source,day:day)
+        XCTAssertEqual(store.displayPage(day),result)
+    }
+
     func testNightBatchNewNotebookHasFixedPortraitPages() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}

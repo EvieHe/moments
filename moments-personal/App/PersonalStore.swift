@@ -2707,6 +2707,26 @@ final class PersonalStore: ObservableObject {
         return destination
     }
 
+    func reuseBatchForFixedLayout(_ keys:[String],day:String) throws -> [PersonalLayer] {
+        guard !keys.isEmpty else {throw PersonalStorageError.invalid}
+        var inserted:[PersonalLayer]=[]
+        try write {
+            var page=Self.openPage(day,in:$0)
+            for key in keys {
+                guard let item=$0.stickers[key],bytes(key) != nil else {throw PersonalStorageError.invalid}
+                var layer=item.snapshotLayer(source:item.sourcePhoto,at:.center)
+                layer.stickerAspect=mediaAspect(layer.sticker).map{min(100,max(0.01,$0))}
+                inserted.append(layer);$0.stickers[key]?.lastUsed = .now
+            }
+            page.items.append(contentsOf:inserted)
+            page=try JournalFixedLayout.generate(page,ratio:page.paperRatio ?? .portrait)
+            try Self.save(page,day:day,in:&$0)
+            let ids=Set(inserted.map(\.id))
+            inserted=page.items.filter{ids.contains($0.id)}
+        }
+        return inserted
+    }
+
     func reuseBatch(_ keys: [String], day: String) throws -> [PersonalLayer] {
         guard !keys.isEmpty else { return [] }
         var inserted: [PersonalLayer] = []
