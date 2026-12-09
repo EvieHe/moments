@@ -83,7 +83,8 @@ enum WorkPackageCodec {
 
     static func validate(_ manifest: WorkPackageManifest) throws {
         let records = manifest.pages.count + manifest.stickers.count
-        guard manifest.version == 1, manifest.minimumReader == 1,
+        guard MomentsSchema.acceptsWork(manifest.version,minimumReader:manifest.minimumReader,
+                  extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader}),
               (1...maxRecords).contains(records),
               manifest.assets.count <= maxAssets,
               Set(manifest.assets.map(\.digest)).count == manifest.assets.count,
@@ -114,7 +115,7 @@ enum WorkPackageCodec {
                 guard page.representative.map({ id in page.items.contains { $0.id == id && $0.isSticker } }) ?? true,
                       page.items.allSatisfy({ item in
                           (item.content?.utf8.count ?? 0) <= 100_000 &&
-                          item.artOriginal == nil && (item.hasMedia || (item.sticker.isEmpty && item.sourcePhoto == nil)) &&
+                          item.artOriginal == nil && item.dailyPlacementEvent==nil && item.collectionStickerID==nil && (item.hasMedia || (item.sticker.isEmpty && item.sourcePhoto == nil)) &&
                           (item.photoAspect.map { $0 <= 100 } ?? true)
                       }) else { throw PersonalStorageError.invalid }
                 scratch.pages[PageRef.notebook(bookID:book.id,pageID:record.id).key] = page

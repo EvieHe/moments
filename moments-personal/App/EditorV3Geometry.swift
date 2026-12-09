@@ -358,6 +358,22 @@ struct JournalDecoration: Codable, Equatable {
     var kitData: KitComponentData?
     var kitColors: [JournalRGB]?
     var kitStretchRule: Bool?
+#if canImport(UIKit)
+    var compositionShape: CompositionDecorShape?
+    var compositionNodes: [LayerPoint]?
+    private var compositionFieldsValid: Bool {
+        guard let shape=compositionShape else{return compositionNodes==nil}
+        guard kind == .rectangle,!isKitArtwork else{return false}
+        if shape == .serpent {
+            guard let nodes=compositionNodes,(2...20).contains(nodes.count),
+                nodes.allSatisfy({$0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y)}) else{return false}
+            return zip(nodes,nodes.dropFirst()).allSatisfy{$0.y <= $1.y}
+        }
+        return compositionNodes==nil
+    }
+#else
+    private var compositionFieldsValid: Bool {true}
+#endif
     var isKitVector: Bool { kind == .kitVector }
     var isKitArtwork: Bool { kind == .kitVector || kind == .kitComponent }
     var kitComponentSpec: KitComponentSpec? { kind == .kitComponent ? kitAssetID.flatMap { KitComponentSpec.specs[$0] } : nil }
@@ -390,7 +406,7 @@ struct JournalDecoration: Codable, Equatable {
         (0.5...12).contains(stroke) && (0...40).contains(corner) &&
         (0.5...3).contains(spacing) && (-1...1).contains(bend) &&
         color.valid && caption.count <= 60 && date.count <= 40 &&
-        kitFieldsValid
+        kitFieldsValid && compositionFieldsValid
     }
     static func preset(_ kind: JournalDecorationKind, date: String) -> Self {
         var value = Self(kind:kind)
