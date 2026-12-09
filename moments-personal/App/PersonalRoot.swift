@@ -859,7 +859,7 @@ struct PersonalRoot: View {
                 configure:{art in
                     guard var draft=pageStyleDraft,capture.route == .paper(request.day),
                           draft.page==request.source else {return}
-                    draft.setArt(art);pageStyleDraft=draft
+                    draft.setArt(art);pageStyleDraft=draft;applyPageStyle(request.day)
                 }) {_,_,_ in throw PersonalStorageError.invalid}
         }
         .sheet(item:$canvasArtRequest) { request in
@@ -2856,9 +2856,8 @@ struct PersonalRoot: View {
                     return
                 }
             }
-            if previous != next,let draft=pageStyleDraft {
-                if draft.hasChanges || pageStyleSaveTask != nil {selection=previous;return}
-                cancelPageStyle()
+            if previous != next,pageStyleDraft != nil {
+                if !commitEditorProposal(day) {selection=previous;return}
             }
             if editorSession.editorInspector != .layers || next == nil {editorSession.editorInspector=nil}
         }
@@ -2930,11 +2929,11 @@ struct PersonalRoot: View {
                                     .accessibilityIdentifier("paper-multi-open")
                             }
                             tool("arrow.uturn.backward", "Undo edit") {
-                                guard finishInline(day) else { return }
+                                guard commitEditorProposal(day),finishInline(day) else { return }
                                 perform { try store.undoEdit(); selection = nil; show(MomentL10n.text("Undone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
                             tool("arrow.uturn.forward", "Redo edit") {
-                                guard finishInline(day) else { return }
+                                guard commitEditorProposal(day),finishInline(day) else { return }
                                 perform { try store.redoEdit(); selection = nil; show(MomentL10n.text("Redone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
                             if store.hasVisibleContent(day) || PageRef.isCustom(day) {
@@ -3523,7 +3522,7 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0) -> some View {
-        if pageStyleDraft != nil {
+        if pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
             let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
             let logical=layer.logicalSize(aspect:aspect)
             PaperObjectArt(layer:layer,image:image,unit:board.unit)
@@ -4006,7 +4005,7 @@ struct PersonalRoot: View {
                 .padding(.horizontal, 3)
                 .background { surface.chrome(corner: 24) }
                 .foregroundStyle(theme.ink)
-                .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil || pageStyleDraft != nil)
+                .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 7)
@@ -4029,7 +4028,7 @@ struct PersonalRoot: View {
                     })
                 }
             } else if section == .pageStyle,let draft=pageStyleDraft {
-                EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()},compactContent:true) {
+                EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
                         saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
@@ -4430,7 +4429,7 @@ struct PersonalRoot: View {
     }
 
     private func exitPaperMulti(_ day:String) {
-        cancelPageStyle()
+        guard commitEditorProposal(day) else {return}
         let previous=paperMultiPrevious
         paperMultiSelection=nil;paperMultiPrevious=nil
         selection=store.displayPage(day).items.contains(where:{$0.id==previous}) ? previous:nil
@@ -4438,7 +4437,7 @@ struct PersonalRoot: View {
 
     private func togglePaperMulti(_ id:UUID,day:String) {
         guard var selected=paperMultiSelection,
-              pageStyleDraft==nil,store.displayPage(day).items.contains(where:{$0.id==id && $0.locked != true}) else {return}
+              commitEditorProposal(day),store.displayPage(day).items.contains(where:{$0.id==id && $0.locked != true}) else {return}
         if selected.contains(id) {selected.remove(id)} else {selected.insert(id)}
         paperMultiSelection=selected
     }
@@ -4451,7 +4450,7 @@ struct PersonalRoot: View {
         let surface=EditorV3Surface(theme:theme,finish:page.finish)
         return VStack(spacing:5) {
             if let draft=pageStyleDraft {
-                EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()},compactContent:true) {
+                EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
                                 saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
                 }
@@ -4484,7 +4483,7 @@ struct PersonalRoot: View {
             }.scrollIndicators(.hidden)
             HStack {
                 Button(MomentL10n.text(current==ids ? "Deselect all":"Select all")) {
-                    guard pageStyleDraft==nil else {return}
+                    guard commitEditorProposal(day) else {return}
                     paperMultiSelection=current==ids ? []:ids
                 }.frame(minHeight:44).accessibilityIdentifier("paper-multi-all").disabled(ids.isEmpty)
                 Spacer()
@@ -4531,20 +4530,29 @@ struct PersonalRoot: View {
                             guard capture.route == .paper(day),pageStyleDraft?.source==draft.source else {throw PersonalStorageError.invalid}
                             try store.applyPageStyle(draft,day:day,rendered:files)
                         },progress:{pageStyleProgress="\($0) / \(count)"})
-                    cancelPageStyle()
+                    pageStyleSaveTask=nil;pageStyleProgress=nil
+                    pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
                 } catch {
                     guard !Task.isCancelled else {return}
                     pageStyleSaveTask=nil;pageStyleProgress=nil
+                    pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
                     show(error.localizedDescription)
                 }
             }
         } else {
-            do {try store.applyPageStyle(draft,day:day);cancelPageStyle()}
-            catch {show(error.localizedDescription)}
+            do {
+                try store.applyPageStyle(draft,day:day)
+                pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
+            } catch {
+                pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
+                show(error.localizedDescription)
+            }
         }
     }
 
     private func openPageStyleArt(_ day:String) {
+        guard pageStyleSaveTask==nil else {return}
+        if pageStyleDraft?.hasChanges == true {applyPageStyle(day)}
         guard let draft=pageStyleDraft,pageStyleSaveTask==nil else {return}
         let ids=Set(draft.targets(.stickers).map(\.id))
         guard !ids.isEmpty else {return}
@@ -4656,8 +4664,15 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitEditorProposal(_ day: String) -> Bool {
         if let draft=pageStyleDraft {
-            guard !draft.hasChanges,pageStyleSaveTask==nil else {show(MomentL10n.text("Apply"));return false}
-            cancelPageStyle()
+            if pageStyleSaveTask != nil {cancelPageStyle()}
+            else {
+                if draft.hasChanges {
+                    guard draft.art==nil else {cancelPageStyle();return true}
+                    do {try store.applyPageStyle(draft,day:day)}
+                    catch {show(error.localizedDescription);return false}
+                }
+                cancelPageStyle()
+            }
         }
         guard let next = editorSession.inspectorProposal else { return true }
         return commitEditorStyle(next, day: day)

@@ -66,6 +66,7 @@ extension PersonalPage {
     }
     func compositionExtent(items replacement:[PersonalLayer]?=nil,reserve:CGRect?=nil,fitted:Bool=false)->CGRect {
         let values=replacement ?? items
+        if let fixedBounds {return fixedBounds}
         guard let compositionPaper else {
             return fixedBounds ?? (fitted ? PaperBoardGeometry.fitted(values) : PaperBoardGeometry.extent(values,reserve:reserve))
         }

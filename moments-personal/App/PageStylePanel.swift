@@ -58,9 +58,17 @@ struct PageStyleDraft {
     }
     mutating func background(_ value:JournalRGB?) {
         guard selected.isEmpty else{return}
+        if page.paperRatio != nil {page.compositionPaper=nil;page.paperColor=value;return}
         if var style=page.compositionPaper,let value {
             style.background = .color;style.color=value;page.compositionPaper=style;page.paperColor=nil
         } else {page.paperColor=value}
+    }
+    mutating func paperArtwork(_ value:CompositionPaperStyle.Background) {
+        guard selected.isEmpty,page.paperRatio == .portrait else {return}
+        var style=CompositionPaperStyle()
+        style.background=value;style.ratio = .portrait;style.sectionTops=[0];style.grain=0
+        style.color=CompositionPaperStyle.rgb(value == .ocean ? 0x216A92:0x4C5830)
+        page.compositionPaper=style;page.paperColor=nil
     }
     mutating func finish(_ value:PaperFinish) {
         guard selected.isEmpty else{return}
@@ -95,15 +103,21 @@ struct PageStylePanel: View {
     let cancel:()->Void
     var saving:Bool=false
     var progress:String?=nil
-    @State private var category:PageStyleCategory = .look
+    @State private var category:PageStyleCategory = .stickers
+    @State private var adjusting=false
 
     private var categories:[PageStyleCategory] {
         PageStyleCategory.allCases.filter { c in
-            c == .look || (c == .paper && draft.selected.isEmpty) || !draft.targets(c).isEmpty
+            c != .look && ((c == .paper && draft.selected.isEmpty) || !draft.targets(c).isEmpty)
         }
     }
+    private var activeCategory:PageStyleCategory {categories.contains(category) ? category : (categories.first ?? .stickers)}
+    private func publish(_ next:PageStyleDraft) {
+        update(next)
+        if !adjusting {apply()}
+    }
     private func edit(_ c:PageStyleCategory,_ action:(inout PersonalLayer)->Void) {
-        var next=draft;next.edit(c,action);update(next)
+        var next=draft;next.edit(c,action);publish(next)
     }
     private func choice(_ title:String,action:@escaping()->Void)->some View {
         Button(action:action) {
@@ -118,7 +132,10 @@ struct PageStylePanel: View {
                 Text(MomentL10n.text(title)).font(.caption2)
                 if mixed {Text(MomentL10n.text("Mixed")).font(.caption2).foregroundStyle(.secondary)}
             }.frame(minWidth:52,alignment:.leading)
-            Slider(value:Binding(get:{value},set:action),in:range).tint(ink)
+            Slider(value:Binding(get:{value},set:action),in:range,onEditingChanged:{active in
+                adjusting=active
+                if !active {apply()}
+            }).tint(ink)
                 .accessibilityLabel(MomentL10n.text(title))
                 .accessibilityValue(mixed ? MomentL10n.text("Mixed"):String(format:"%.2f",value))
         }.frame(minHeight:44)
@@ -146,11 +163,11 @@ struct PageStylePanel: View {
                 HStack(spacing:4) {
                     ForEach(categories) {c in
                         Button {category=c} label:{
-                            Text(MomentL10n.text(c.rawValue)).font(.caption.weight(category==c ? .semibold:.regular))
+                            Text(MomentL10n.text(c.rawValue)).font(.caption.weight(activeCategory==c ? .semibold:.regular))
                                 .padding(.horizontal,8).frame(minWidth:44,minHeight:44)
-                                .background(ink.opacity(category==c ? 0.14:0.03),in:Capsule()).contentShape(Rectangle())
+                                .background(ink.opacity(activeCategory==c ? 0.14:0.03),in:Capsule()).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("page-style-"+c.rawValue)
-                            .accessibilityAddTraits(category==c ? .isSelected:[])
+                            .accessibilityAddTraits(activeCategory==c ? .isSelected:[])
                     }
                 }
             }.scrollIndicators(.hidden).disabled(saving)
@@ -159,7 +176,7 @@ struct PageStylePanel: View {
                     VStack(alignment:.leading,spacing:4) {
                         Color.clear.frame(height:0).id("style-controls-start")
                         if !draft.previewPage.fitsPaper {
-                            Text(MomentL10n.text("Not enough space. Choose Free in Layout to keep all content."))
+                            Text(MomentL10n.text("The stickers need more space"))
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                         controls.disabled(saving)
@@ -168,32 +185,21 @@ struct PageStylePanel: View {
                     .onChange(of:category) {_,_ in proxy.scrollTo("style-controls-start",anchor:.top)}
             }.frame(maxHeight:.infinity)
             HStack {
-                VStack(alignment:.leading,spacing:1) {
-                    Text(MomentL10n.text("Style")).font(.caption.weight(.medium))
-                        .accessibilityIdentifier("editor-inspector-Style")
-                    Text(draft.selected.isEmpty ? MomentL10n.text("All") : MomentL10n.format("%lld selected",Int64(draft.selected.count)))
-                        .font(.caption2).lineLimit(1)
-                }
+                Text(draft.selected.isEmpty ? MomentL10n.text("All") : MomentL10n.format("%lld selected",Int64(draft.selected.count)))
+                    .font(.caption2).accessibilityIdentifier("editor-inspector-Style")
                 Spacer()
-                Button(action:cancel) {
-                    Text(MomentL10n.text("Cancel")).font(.caption).frame(minWidth:44,minHeight:44)
-                }.accessibilityIdentifier("page-style-cancel")
-                Button(action:apply) {
-                    Group {
-                        if saving {Text(progress ?? "…").monospacedDigit().font(.caption)}
-                        else {Text(MomentL10n.text("Apply")).font(.caption.weight(.semibold))}
-                    }.frame(minWidth:44,minHeight:44)
-                }.disabled(!draft.previewPage.fitsPaper || saving || !draft.hasChanges).accessibilityIdentifier("page-style-apply")
-            }.frame(height:44)
+                if saving {ProgressView().controlSize(.small);Text(progress ?? "…").monospacedDigit().font(.caption2)}
+            }.frame(minHeight:24)
+
         }
     }
     @ViewBuilder private var controls:some View {
-        let layer=draft.targets(category).first
-        switch category {
+        let layer=draft.targets(activeCategory).first
+        switch activeCategory {
         case .look:
             HStack {
                 ForEach(Array(["Original","Clean","Soft","Studio"].enumerated()),id:\.offset) {i,name in
-                    choice(name) {var next=draft;next.look(i);update(next)}
+                    choice(name) {var next=draft;next.look(i);publish(next)}
                 }
             }
         case .stickers:
@@ -216,13 +222,13 @@ struct PageStylePanel: View {
             colors("Edge color",current:layer?.customEdge,mixed:draft.mixed(.stickers){$0.customEdge}){v in edit(.stickers){$0.customEdge=v}}
             knob("Width",value:layer?.displayEdgeWidth ?? 3,range:1...6,mixed:draft.mixed(.stickers){$0.displayEdgeWidth}){v in edit(.stickers){$0.edgeWidth=v}}
             knob("Gap",value:layer?.outlineGap ?? 0,range:0...12,mixed:draft.mixed(.stickers){$0.outlineGap ?? 0}){v in edit(.stickers){$0.outlineGap=v}}
-            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(category){$0.displayOpacity}){v in edit(.stickers){$0.objectOpacity=v}}
+            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(activeCategory){$0.displayOpacity}){v in edit(.stickers){$0.objectOpacity=v}}
             colors("Paper backing",current:layer?.backing,mixed:draft.mixed(.stickers){$0.backing}){v in edit(.stickers){$0.backing=v}}
         case .text:
             ScrollView(.horizontal) {
                 HStack(spacing:4) {
                     ForEach(PageTextPreset.allCases,id:\.self) {preset in
-                        choice(preset.rawValue) {var next=draft;next.textPreset(preset);update(next)}
+                        choice(preset.rawValue) {var next=draft;next.textPreset(preset);publish(next)}
                     }
                 }
             }.scrollIndicators(.hidden)
@@ -255,7 +261,7 @@ struct PageStylePanel: View {
             knob("Color",value:layer?.photoSaturation ?? 1,range:0...2,mixed:draft.mixed(.photos){$0.photoSaturation ?? 1}){v in edit(.photos){$0.photoSaturation=v}}
             knob("Border",value:layer?.photoBorderWidth ?? 0,range:0...12,mixed:draft.mixed(.photos){$0.photoBorderWidth ?? 0}){v in edit(.photos){$0.photoBorderWidth=v}}
             colors("Border color",current:layer?.photoBorderColor,mixed:draft.mixed(.photos){$0.photoBorderColor}){v in edit(.photos){$0.photoBorderColor=v}}
-            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(category){$0.displayOpacity}){v in edit(.photos){$0.objectOpacity=v}}
+            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(activeCategory){$0.displayOpacity}){v in edit(.photos){$0.objectOpacity=v}}
             HStack {
                 ForEach([("Original",0.0,1.0),("Soft",0.08,0.75),("Vivid",0.02,1.35),("Mono",0.0,0.0)],id:\.0) {preset in
                     choice(preset.0){edit(.photos){$0.photoBrightness=preset.1;$0.photoSaturation=preset.2}}
@@ -265,18 +271,42 @@ struct PageStylePanel: View {
         case .paper:
             HStack {
                 ForEach(PaperFinish.allCases,id:\.self) {finish in
-                    choice(finish.rawValue){var next=draft;next.finish(finish);update(next)}
+                    choice(finish.rawValue){var next=draft;next.finish(finish);publish(next)}
                         .accessibilityIdentifier("paper-"+finish.rawValue)
                         .accessibilityAddTraits(draft.page.finish==finish ? .isSelected:[])
                 }
             }
-            colors("Background",current:draft.page.paperColor){v in var next=draft;next.background(v);update(next)}
+            ScrollView(.horizontal) {
+                HStack(spacing:8) {
+                    ForEach([UInt32(0xFFFFFF),0xF7F3E8,0xE5D9CE,0xDCE5D8,0xDCE5E9,0xC9B9C7,0x9D8173,0x47584C,0x363B46,0x2547C7],id:\.self){hex in
+                        let color=CompositionPaperStyle.rgb(hex)
+                        Button {var next=draft;next.background(color);publish(next)} label:{
+                            Circle().fill(color.color).frame(width:29,height:29)
+                                .overlay{Circle().strokeBorder(ink.opacity(draft.page.paperColor==color ? 0.85:0.15),lineWidth:draft.page.paperColor==color ? 2:1)}
+                                .frame(width:44,height:44)
+                        }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Paper color")+" "+String(hex,radix:16))
+                    }
+                }
+            }.scrollIndicators(.hidden)
+            if draft.page.paperRatio == .portrait {
+                HStack {
+                    ForEach([CompositionPaperStyle.Background.ocean,.forest]) {background in
+                        Button {var next=draft;next.paperArtwork(background);publish(next)} label:{
+                            VStack(spacing:3) {
+                                if let asset=background.asset {Image(asset).resizable().scaledToFill().frame(width:58,height:54).clipped().clipShape(RoundedRectangle(cornerRadius:5))}
+                                Text(MomentL10n.text(background.rawValue)).font(.caption2)
+                            }
+                        }.buttonStyle(.plain).accessibilityIdentifier("paper-background-"+background.rawValue)
+                    }
+                }
+            }
+            choice("Original") {var next=draft;next.background(nil);publish(next)}
         case .decor:
             colors("Color",current:layer?.decoration?.color){v in edit(.decor){
                 if $0.decoration?.canTintKit==true {$0.decoration?.kitTint=v}
                 else if $0.decoration?.isKitVector != true && $0.decoration?.isKitComponentFixedColor != true,let v {$0.decoration?.color=v}
             }}
-            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(category){$0.displayOpacity}){v in edit(.decor){$0.objectOpacity=v}}
+            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(activeCategory){$0.displayOpacity}){v in edit(.decor){$0.objectOpacity=v}}
             HStack {ForEach(JournalStrokePattern.allCases.filter{$0 != .none},id:\.self){p in choice(p.rawValue){edit(.decor){if $0.decoration?.isKitArtwork != true {$0.decoration?.pattern=p}}}}}
         }
     }

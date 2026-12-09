@@ -297,6 +297,12 @@ struct PersonalPage: Codable, Equatable {
     var paperColor: JournalRGB?
     var compositionPaper: CompositionPaperStyle?
     var fixedBounds: CGRect? {paperRatio?.extent}
+    var paperGeometryValid:Bool {
+        guard let style=compositionPaper else {return true}
+        guard style.valid else {return false}
+        guard let ratio=paperRatio else {return true}
+        return style.sectionTops == [0] && abs(style.ratio.height-ratio.height)<0.01
+    }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil
@@ -1297,7 +1303,7 @@ final class PersonalStore: ObservableObject {
     private static func save(_ page: PersonalPage, day: String, in notebook: inout PersonalNotebook) throws {
         guard Self.canEdit(day,in:notebook),page.paperColor?.valid ?? true,
               page.compositionPaper?.valid ?? true,
-              page.compositionPaper == nil || page.paperRatio == nil else {throw PersonalStorageError.invalid}
+              page.paperGeometryValid else {throw PersonalStorageError.invalid}
         guard page.fitsPaper else {throw PersonalStorageError.paperOverflow}
         var page=page
         if let old=notebook.pages[day],old.requiresCompositionReader {
@@ -1686,7 +1692,7 @@ final class PersonalStore: ObservableObject {
         let after=Dictionary(grouping:proposed.items,by:\.id)
         guard after.values.allSatisfy({$0.count==1}),source.finish==proposed.finish,
               source.representative==proposed.representative, proposed.compositionPaper?.valid ?? true, proposed.fitsPaper,
-              proposed.compositionPaper == nil || proposed.paperRatio == nil else {throw PersonalStorageError.invalid}
+              proposed.paperGeometryValid else {throw PersonalStorageError.invalid}
         let removed=source.items.filter{after[$0.id]==nil}
         guard removed.allSatisfy({$0.compositionGenerated==true && !$0.hasMedia && !$0.isPrimary && $0.locked != true}),
               proposed.items.filter({retained.contains($0.id)}).map(\.id)==source.items.filter({after[$0.id] != nil}).map(\.id),
@@ -2861,7 +2867,7 @@ final class PersonalStore: ObservableObject {
         else { throw PersonalStorageError.invalid }
         for page in pages {
             guard page.fitsPaper,page.paperColor?.valid ?? true,page.compositionPaper?.valid ?? true,
-                  page.compositionPaper == nil || page.paperRatio == nil,
+                  page.paperGeometryValid,
                   Set(page.items.map(\.id)).count == page.items.count,
                   page.items.filter(\.isPrimary).count <= 1 else { throw PersonalStorageError.invalid }
             for item in page.items {
