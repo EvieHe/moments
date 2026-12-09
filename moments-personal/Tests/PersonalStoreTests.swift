@@ -2070,6 +2070,62 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNotNil(restored.bytes(first.sticker))
     }
 
+
+    func testIndependentColorKeepsDifferentArtInputsAndRetainsSources() async throws {
+        let root=directory(),temp=directory(),destination=directory()
+        defer {for folder in [root,temp,destination] {try? FileManager.default.removeItem(at:folder)}}
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let second=try store.reuse(first.sticker,day:day,at:LayerPoint(x:0.6,y:1.2)).layer
+        let original=try XCTUnwrap(store.bytes(first.sticker))
+        store.beginHistory()
+        for (layer,style) in [(first,StickerArtStyle.pastel),(second,.gouache)] {
+            let recipe=StickerArtRecipe(style:style,tone:.quiet)
+            let output=try await store.renderStickerArt(origin:first.sticker,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+            let url=temp.appendingPathComponent(layer.id.uuidString);try output.write(to:url)
+            try store.applyCanvasArt(source:store.displayPage(day),day:day,selected:[layer.id],recipe:recipe,rendered:[first.sticker:url])
+        }
+        let before=store.displayPage(day)
+        let layers=before.items.filter{[first.id,second.id].contains($0.id)}
+        XCTAssertEqual(layers.count,2)
+        XCTAssertEqual(Set(layers.map(\.sticker)).count,2)
+        let recipe=StickerArtRecipe(style:.colorOnly,tone:.cream,customGrade:.init(temperature:10))
+        var files:[String:URL]=[:]
+        for layer in layers {
+            let key=layer.artInput(for:recipe)
+            let output=try await store.renderStickerArt(origin:key,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+            let url=temp.appendingPathComponent(key);try output.write(to:url);files[key]=url
+        }
+        XCTAssertEqual(files.count,2)
+        try store.applyCanvasArt(source:before,day:day,selected:[first.id,second.id],recipe:recipe,rendered:files)
+        let after=store.displayPage(day)
+        for old in layers {
+            let new=try XCTUnwrap(after.items.first{$0.id==old.id})
+            XCTAssertEqual(new.artOriginal,first.sticker)
+            XCTAssertEqual(new.artColorBase,old.sticker)
+            XCTAssertEqual(new.artInput(for:recipe),old.sticker)
+            XCTAssertEqual(new.at,old.at)
+            XCTAssertNotEqual(new.sticker,old.sticker)
+            let neutral=StickerArtRecipe(style:.colorOnly,tone:.natural)
+            let recovered=try await store.renderStickerArt(origin:new.artInput(for:neutral),recipe:neutral,maxEdge:StickerArtRenderer.saveEdge)
+            XCTAssertEqual(recovered,store.bytes(old.sticker))
+        }
+        XCTAssertTrue(store.canUndoEdit)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),before)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),after)
+        store.endHistory()
+        _=try store.cleanUnusedMedia()
+        XCTAssertEqual(store.bytes(first.sticker),original)
+        for layer in layers {XCTAssertNotNil(store.bytes(layer.sticker))}
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.displayPage(day),after)
+        for layer in layers {XCTAssertNotNil(restored.bytes(layer.sticker))}
+    }
+
     func testArtCorruptSourceAndDestinationNeverCommitOrOverwrite() async throws {
         let root=directory(),temp=directory()
         defer {for folder in [root,temp] {try? FileManager.default.removeItem(at:folder)}}

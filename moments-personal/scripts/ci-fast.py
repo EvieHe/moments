@@ -13,6 +13,7 @@ WORKFLOW = ".github/workflows/moments-personal.yml"
 SUITES = {
     "art-stroke-bounds": ("verify-art-stroke-bounds.sh", {
         "App/StickerArtStrokeBounds.swift", "App/StickerArtRenderer.swift", "App/StickerArtKernel.swift",
+        "App/ArtStudioNative.swift", "scripts/art-studio-native-check.swift",
         "scripts/art-stroke-bounds-check.swift", "scripts/art-kernel-check.swift", "scripts/verify-art-stroke-bounds.sh",
     }),
     "vector-kit": ("verify-vector-kit-contract.sh", {

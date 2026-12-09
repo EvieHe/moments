@@ -141,7 +141,7 @@ struct JournalLayoutReview: View {
                     guard let proposed else { return }
                     if let artDraft {
                         saving=true;error=nil;renderedCount=0
-                        renderTotal=artDraft.recipe == nil ? 0 : Set(proposed.items.filter{artDraft.selected.contains($0.id)}.map{$0.artOriginal ?? $0.sticker}).count
+                        renderTotal=artDraft.recipe == nil ? 0 : Set(proposed.items.filter{artDraft.selected.contains($0.id)}.map{$0.artInput(for:artDraft.recipe)}).count
                         saveTask=Task {
                             do {
                                 try await commitCanvasStickerArt(store:store,source:proposed,selected:artDraft.selected,recipe:artDraft.recipe,

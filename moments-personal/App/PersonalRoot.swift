@@ -4915,7 +4915,7 @@ struct PersonalRoot: View {
             loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
             loadArtBytes: {store.bytes(current.artOrigin?.original ?? current.id)},
             renderArt: {recipe,edge in
-                try await store.renderStickerArt(origin:current.artOrigin?.original ?? current.id,recipe:recipe,maxEdge:edge)
+                try await store.renderStickerArt(origin:current.artInput(for:recipe),recipe:recipe,maxEdge:edge)
             },
             saveArt: { data, recipe in
                 guard let sourceRecord=store.notebook.stickers[sticker.id],sourceRecord==current else {throw PersonalStorageError.invalid}
@@ -4924,7 +4924,7 @@ struct PersonalRoot: View {
                 try data.write(to:url,options:.atomic)
                 try Task.checkCancellation()
                 _=try store.collectArtVariants([sourceRecord],recipe:recipe,
-                    rendered:[sourceRecord.artOrigin?.original ?? sourceRecord.id:url])
+                    rendered:[sourceRecord.artInput(for:recipe):url])
             },
             receivedAppearance:current.receivedAppearance,
             sendWork: { appearance in

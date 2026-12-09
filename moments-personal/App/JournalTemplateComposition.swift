@@ -109,7 +109,7 @@ enum JournalTemplateComposition {
                 let ratio=aspects[placement.selectionIndex]
                 var layer=PersonalLayer(sticker:record.id,at:.center,sourcePhoto:record.sourcePhoto)
                 layer.stickerAspect=ratio
-                layer.artOriginal=record.artOrigin?.original
+                layer.inheritArt(record.artOrigin)
                 layer.templateStickerTrim=trims[placement.selectionIndex]
                 layer.whiteEdge=atlas;layer.edge=atlas ? .white:.original;layer.shadow=false
                 if atlas { layer.edgeWidth=1 }

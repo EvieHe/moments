@@ -701,3 +701,6 @@ Internal 1.0.0 (5.4) source 29dda11 [48107866612](https://github.com/EvieHe/mome
 
 ### AV01–05 Art Studio V5 + V6-C 冻结
 [ART-STUDIO-V6.md](ART-STUDIO-V6.md) 固定用户已确认五种风格、参数与原型源码、golden SHA256。10/10 离线参考 RGBA 复现；本地 Swift portable 全五画风及高清合成样本验证通过，但尚未提交 App 代码、未执行原生双 SDK/CI/设备验收，不关闭既有 SA01–07 门禁。独立分支，主线不变。
+
+### AV01–05 原生产品集成候选
+冻结 V5/V6-C 源码及参数；准确 portable blob 已进入产品，统一 Art 控件、五种新画风、独立批量调色、六参数、版本化缓存、原始与调色底稿持久引用、模板与 undo/backup/share 接入。新增本专项 native/UI 回归，保持旧九配方。独立分支提交整批代码，full CI 尚待实际结果；不关闭 SA01–07 或正式发布门禁，不变更主线。

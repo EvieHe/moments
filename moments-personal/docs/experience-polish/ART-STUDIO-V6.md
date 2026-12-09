@@ -45,3 +45,8 @@ V5 工作画布 448×448；demo 预处理 subject longest edge=406（含手工�
 - 在本地环境重新运行已确认参考：OpenCV 4.13.0、NumPy 2.3.5、SciPy 1.17.0、scikit-image 0.26.0、Pillow 12.3.0。Coffee/Cat ×5，10/10 与批准 PNG 解码 RGBA 完全一致。输出资产清单见 reference-manifest.json。素材是已有授权示例和手工遮罩；用户参考图未上传。
 - 本地 Swift 原生候选实现 V5 四画风 + V6-C 彩铅（结构分析、色域、连通区、Canny/细化/路径、统一笔宽、分区直线排线、颜料积色、高清目标像素笔触、六参数独立调色）。实际 Linux Swift -O 通过五种 preview 的重复/差异、五种 1600×960 合成样本、1×1 半透明、24 参数和异常/取消检查；两个真实样本的原生完整入口五种画风 10/10 重复一致。视觉对照与 Python 非逐像素相等；Swift 随机数、mean shift、Lab/kmeans、抗锯齿等独立实现有差异，猫五官/边缘仍需真实设备及用户验收。1600×960 测试为合成图，不是实际真机性能；本地 HD 单次约0.69–0.82s，不外推 iPhone。
 - 已编译的本地 Swift 源文件 Git blob 1351671a291344e0954387ba23d0bfd47c7794a9（ArtStudioNative.swift）和 f1ba2797ea378f5470335b64586ce6f3f65262d3（ArtStudioNativeCheck.swift）。本会话的可下载源码及离线恢复脚本保留确切字节；当前连接器未取得这些新生成文件的内容引用，不能声称已上传源文件。产品 Art 配方、UI、持久事务、模板、缓存及双 SDK/CI 尚未集成验证；为遵守一次完整代码提交要求，不提交半成品 App 修改或触发全量 CI。
+
+## 2026-12-09 原生产品集成候选（更新前述阶段状态）
+- 已验证的两个 Swift 文件按冻结 blob 原样进入 App 与 portable test target。接入五种新画风、独立 Color only 和六参数、可选色调、共享 detail/library/canvas/template 控件；旧 style/tone 默认与原 v2 cache key 保持不变；新配方使用 v6。调色使用实际 artwork base digest，保留 root 和未调色底稿，含恢复、引用清理、备份、Work 只导出可见外观、模板配方和单次提交路径。
+- 添加 native renderer 回归、同源异画风批量调色/undo/backup/GC 回归与真实 UI 调色/重置/取消回归，原有测试继续保留。中英文新增文案为候选，尚未用户审美验收。
+- Swift 独立内核本地通过，不等于完整 App SDK 编译。整批代码候选仅在独立分支触发 full CI；双 SDK、全量 unit/UI、实际 iPhone 取贴、其他真实主体、端侧性能及最终视觉仍待证据，不得标为已通过或发布。

@@ -59,8 +59,8 @@ final class StickerArtRendererTests: XCTestCase {
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:directory)}
         let bundle=Bundle(for:StickerArtRendererTests.self)
-        let recipes=StickerArtStyle.allCases.flatMap { style in
-            StickerArtTone.allCases.map { StickerArtRecipe(style:style,tone:$0) }
+        let recipes=StickerArtStyle.legacyCases.flatMap { style in
+            StickerArtTone.legacyCases.map { StickerArtRecipe(style:style,tone:$0) }
         }
         let info=ProcessInfo.processInfo
         var report=["algorithm=\(StickerArtRenderer.version); preview=\(StickerArtRenderer.previewEdge); saveCap=\(StickerArtRenderer.saveEdge)"]
@@ -212,8 +212,8 @@ final class StickerArtRendererTests: XCTestCase {
     func testNineRecipesKeepDimensionsAlphaAndOriginal() throws {
         let input=try fixture(),original=try decoded(input)
         var unique=Set<Data>()
-        for style in StickerArtStyle.allCases {
-            for tone in StickerArtTone.allCases {
+        for style in StickerArtStyle.legacyCases {
+            for tone in StickerArtTone.legacyCases {
                 let recipe=StickerArtRecipe(style:style,tone:tone)
                 let output=try StickerArtRenderer.renderSync(input,recipe:recipe,maxEdge:480)
                 let rendered=try decoded(output)
@@ -228,5 +228,28 @@ final class StickerArtRendererTests: XCTestCase {
         XCTAssertEqual(unique.count,9)
         XCTAssertEqual(try decoded(input).2,original.2)
         XCTAssertThrowsError(try StickerArtRenderer.renderSync(Data(),recipe:.init(),maxEdge:480))
+    }
+
+    func testV6NewMediaPreserveBoundsAndColorIdentity() throws {
+        let input=try fixture(),original=try decoded(input)
+        var results=Set<Data>()
+        for style in [StickerArtStyle.minimalLine,.handDrawInk,.coloredPencil,.watercolor,.waxCrayon] {
+            let recipe=StickerArtRecipe(style:style,tone:.natural)
+            let data=try StickerArtRenderer.renderSync(input,recipe:recipe,maxEdge:480)
+            XCTAssertEqual(data,try StickerArtRenderer.renderSync(input,recipe:recipe,maxEdge:480))
+            let result=try decoded(data)
+            XCTAssertEqual(result.0,original.0);XCTAssertEqual(result.1,original.1)
+            XCTAssertTrue(stride(from:3,to:result.2.count,by:4).allSatisfy{result.2[$0]<=original.2[$0]})
+            results.insert(data)
+        }
+        XCTAssertEqual(results.count,5)
+        let grade=ArtStudioColorGrade(brightness:8,contrast:-10,saturation:-35,temperature:20)
+        let recipe=StickerArtRecipe(style:.colorOnly,tone:.natural,customGrade:grade)
+        let changed=try decoded(StickerArtRenderer.renderSync(input,recipe:recipe,maxEdge:480))
+        XCTAssertNotEqual(changed.2,original.2)
+        XCTAssertEqual(stride(from:3,to:changed.2.count,by:4).map{changed.2[$0]},stride(from:3,to:original.2.count,by:4).map{original.2[$0]})
+        XCTAssertEqual(try JSONDecoder().decode(StickerArtRecipe.self,from:JSONEncoder().encode(recipe)),recipe)
+        let old=try JSONDecoder().decode(StickerArtRecipe.self,from:Data(#"{"style":"Oil Pastel","tone":"Quiet Diary"}"#.utf8))
+        XCTAssertEqual(old,.init());XCTAssertEqual(StickerArtRenderer.version(for:old),2)
     }
 }

@@ -24,7 +24,7 @@ struct LibraryStickerArtSheet:View {
     @State private var attempt=0
     @State private var failure:String?
     @State private var job:Task<Void,Never>?
-    private var origins:[String] {Set(request.records.map{$0.artOrigin?.original ?? $0.id}).sorted()}
+    private var origins:[String] {Set(request.records.map{$0.artInput(for:recipe)}).sorted()}
     private var ready:Bool {readyRecipe==recipe && !busy && !saving && failure==nil}
     var body:some View {
         NavigationStack {
@@ -35,7 +35,7 @@ struct LibraryStickerArtSheet:View {
                         ForEach(request.records) {record in
                             ZStack {
                                 RoundedRectangle(cornerRadius:12).fill(theme.ink.opacity(0.035))
-                                if let image=images[record.artOrigin?.original ?? record.id] {
+                                if let image=images[record.artInput(for:recipe)] {
                                     Image(uiImage:image).resizable().scaledToFit().padding(8)
                                 } else {
                                     JournalThumbnail(store:store,key:record.id,tier:.small,showProgress:false) {image in
@@ -46,14 +46,9 @@ struct LibraryStickerArtSheet:View {
                         }
                     }.padding(.horizontal,16)
                 }
-                Text(MomentL10n.text("Art style")).font(.caption)
-                HStack {ForEach(StickerArtStyle.allCases,id:\.self) {v in
-                    choice(v.rawValue,active:recipe.style==v) {recipe.style=v;readyRecipe=nil}
-                }}.padding(.horizontal,16).disabled(saving)
-                Text(MomentL10n.text("Color tone")).font(.caption)
-                HStack {ForEach(StickerArtTone.allCases,id:\.self) {v in
-                    choice(v.rawValue,active:recipe.tone==v) {recipe.tone=v;readyRecipe=nil}
-                }}.padding(.horizontal,16).disabled(saving)
+                StickerArtRecipeControls(recipe:recipe,ink:theme.ink,prefix:"library-art-",allowsRestore:false,disabled:saving) {next in
+                    if let next {recipe=next;readyRecipe=nil}
+                }.padding(.horizontal,16)
                 if busy || saving {HStack {ProgressView();Text("\(count) / \(origins.count)").monospacedDigit()}.font(.caption)}
                 if let failure {
                     Text(failure).font(.caption)
@@ -72,15 +67,8 @@ struct LibraryStickerArtSheet:View {
                     Button(MomentL10n.text("Cancel")) {if saving {job?.cancel()} else {dismiss()}}
                 }}
         }.interactiveDismissDisabled(saving)
-            .task(id:"\(recipe.style.rawValue)|\(recipe.tone.rawValue)|\(attempt)") {await refresh()}
+            .task(id:"\(recipe.cacheKey)|\(attempt)") {await refresh()}
             .onDisappear {job?.cancel()}
-    }
-    private func choice(_ label:String,active:Bool,action:@escaping()->Void)->some View {
-        Button(action:action) {
-            Text(MomentL10n.text(label)).font(.caption2.weight(.medium)).multilineTextAlignment(.center)
-                .frame(maxWidth:.infinity,minHeight:44)
-                .background(theme.ink.opacity(active ? 0.14:0.04),in:RoundedRectangle(cornerRadius:9))
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
     }
     private func refresh() async {
         let current=recipe

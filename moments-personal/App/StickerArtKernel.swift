@@ -2,15 +2,60 @@ import Foundation
 
 enum StickerArtStyle: String, CaseIterable, Hashable, Codable, Sendable {
     case pastel = "Oil Pastel", crayon = "Soft Crayon", gouache = "Retro Gouache"
+    case minimalLine = "Minimal Line", handDrawInk = "Hand Draw Ink", coloredPencil = "Colored Pencil"
+    case watercolor = "Watercolor", waxCrayon = "Wax Crayon", colorOnly = "Color only"
+    static let legacyCases: [Self] = [.pastel,.crayon,.gouache]
+    static var drawingCases: [Self] { allCases.filter{$0 != .colorOnly} }
+    var medium: ArtStudioMedium? {
+        switch self {
+        case .minimalLine: return .minimalLine
+        case .handDrawInk: return .handDrawInk
+        case .coloredPencil: return .coloredPencil
+        case .watercolor: return .watercolor
+        case .waxCrayon: return .waxCrayon
+        default: return nil
+        }
+    }
 }
 
 enum StickerArtTone: String, CaseIterable, Hashable, Codable, Sendable {
     case warm = "Warm Bread", quiet = "Quiet Diary", forest = "Forest Studio"
+    case natural = "Natural", cream = "Cream Linen", rose = "Dusty Rose", sage = "Olive Mist"
+    case cool = "Blue Hour", monochrome = "Monochrome"
+    static let legacyCases: [Self] = [.warm,.quiet,.forest]
+    var colorGrade: ArtStudioColorGrade {
+        switch self {
+        case .natural: return .init()
+        case .warm: return .init(brightness:3,contrast:-8,saturation:-9,temperature:20,tint:2,fade:8)
+        case .quiet: return .init(brightness:4,contrast:-10,saturation:-23,temperature:1,tint:7,fade:10)
+        case .forest: return .init(brightness:0,contrast:-5,saturation:-14,temperature:3,tint:-13,fade:6)
+        case .cream: return .init(brightness:9,contrast:-18,saturation:-27,temperature:14,tint:2,fade:14)
+        case .rose: return .init(brightness:4,contrast:-13,saturation:-22,temperature:5,tint:19,fade:10)
+        case .sage: return .init(brightness:3,contrast:-13,saturation:-30,temperature:6,tint:-21,fade:9)
+        case .cool: return .init(brightness:-3,contrast:5,saturation:-17,temperature:-23,tint:5,fade:6)
+        case .monochrome: return .init(contrast:9,saturation:-100)
+        }
+    }
 }
 
 struct StickerArtRecipe: Hashable, Codable, Sendable {
     var style: StickerArtStyle = .pastel
     var tone: StickerArtTone = .quiet
+    var customGrade: ArtStudioColorGrade? = nil
+    var isLegacy: Bool {
+        StickerArtStyle.legacyCases.contains(style) && StickerArtTone.legacyCases.contains(tone) && customGrade == nil
+    }
+    var isIdentityColor: Bool {
+        style == .colorOnly && tone == .natural && (customGrade?.isNeutral ?? true)
+    }
+    var cacheKey: String {
+        let base = style.rawValue + "|" + tone.rawValue
+        return customGrade.map { base + "|" + $0.cacheKey } ?? base
+    }
+    func finish(_ bytes:[UInt8],width:Int,height:Int,applyTone:Bool)throws->[UInt8] {
+        let toned=applyTone ? try tone.colorGrade.apply(bytes,width:width,height:height) : bytes
+        return try (customGrade ?? .init()).apply(toned,width:width,height:height)
+    }
 }
 
 enum StickerArtError: LocalizedError {
@@ -86,13 +131,15 @@ enum StickerArtKernel {
         case .pastel: return .init(colors:14,saturation:1.03,radii:[23,12,5],width:0.72,opacity:0.76,grain:0.15)
         case .crayon: return .init(colors:17,saturation:0.85,radii:[18,9,3],width:0.34,opacity:0.68,grain:0.25)
         case .gouache: return .init(colors:9,saturation:0.91,radii:[29,15,7],width:0.94,opacity:0.91,grain:0.075)
+        default: return .init(colors:14,saturation:1.03,radii:[23,12,5],width:0.72,opacity:0.76,grain:0.15)
         }
     }
     private static func clamp(_ v:Float,_ a:Float=0,_ b:Float=1)->Float { min(b,max(a,v)) }
     private static func grade(_ c:RGB,recipe:StickerArtRecipe,preset:Preset)->RGB {
         // Preserve hue relationships; compress extremes, not a monochrome tint.
         let l=c.gray
-        let sat:Float = preset.saturation * (recipe.tone == .quiet ? 0.78 : recipe.tone == .warm ? 0.91 : 0.89)
+        let legacyTone=StickerArtTone.legacyCases.contains(recipe.tone)
+        let sat:Float = preset.saturation * (legacyTone ? (recipe.tone == .quiet ? 0.78 : recipe.tone == .warm ? 0.91 : 0.89):1)
         let neutral=RGB(r:l,g:l,b:l)
         var t=neutral.mixed(c,sat)
         t=RGB(r:0.90*t.r+0.052,g:0.90*t.g+0.052,b:0.90*t.b+0.052)
@@ -100,6 +147,7 @@ enum StickerArtKernel {
         case .warm: t.r+=0.022; t.g+=0.010; t.b-=0.018
         case .quiet: t.r+=0.010; t.g-=0.006; t.b+=0.008
         case .forest: t.r-=0.010; t.g+=0.013; t.b-=0.006
+        default: break
         }
         return RGB(r:clamp(t.r),g:clamp(t.g),b:clamp(t.b))
     }
@@ -117,6 +165,11 @@ enum StickerArtKernel {
         guard w>0,h>0,w<=1600,h<=1600,sw>0,sh>0,sw<=360,sh<=360,
               original.bytes.count==w*h*4,small.bytes.count==sw*sh*4,
               stride(from:3,to:original.bytes.count,by:4).contains(where:{original.bytes[$0]>0}) else {throw StickerArtError.empty}
+        if recipe.style == .colorOnly {return try recipe.finish(original.bytes,width:w,height:h,applyTone:true)}
+        if let medium=recipe.style.medium {
+            let rendered=try ArtStudioNativeRenderer.render(original.bytes,width:w,height:h,medium:medium)
+            return try recipe.finish(rendered,width:w,height:h,applyTone:true)
+        }
         let p=preset(recipe.style)
         // The straight-alpha conversion depends only on the input pixel.
         // Compute it once instead of repeating 25 divisions per neighborhood.
@@ -250,6 +303,6 @@ enum StickerArtKernel {
             }
         }
         try Task.checkCancellation()
-        return output
+        return try recipe.finish(output,width:w,height:h,applyTone:!StickerArtTone.legacyCases.contains(recipe.tone))
     }
 }

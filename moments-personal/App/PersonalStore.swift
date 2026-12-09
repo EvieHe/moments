@@ -121,6 +121,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var stickerAspect: Double?
     // Original cutout retained even if removed from the sticker library.
     var artOriginal: String?
+    var artColorBase: String?
     var textWidth: Double?
     var fontSize: Double?
     var typeface: NoteTypeface?
@@ -502,7 +503,7 @@ struct PersonalNotebook: Codable, Equatable {
         if !(books ?? []).isEmpty || !(pageNames ?? [:]).isEmpty || !(receivedWorkIDs ?? []).isEmpty || stickers.values.contains(where: { $0.receivedAppearance != nil || $0.artOrigin != nil }) { return true }
         return (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains { page in
             page.items.contains { item in
-                item.artOriginal != nil || item.isDecoration || item.templateCompactText == true || item.templateStickerBaseEdge != nil || item.templateStickerTrim != nil || item.fontPostScriptName != nil || item.outlinePattern != nil ||
+                item.artOriginal != nil || item.artColorBase != nil || item.isDecoration || item.templateCompactText == true || item.templateStickerBaseEdge != nil || item.templateStickerTrim != nil || item.fontPostScriptName != nil || item.outlinePattern != nil ||
                 item.photoFrame == .vintage || item.photoFrame == .film || item.photoFrame == .tape
             }
         }
@@ -1306,7 +1307,7 @@ final class PersonalStore: ObservableObject {
 
     private func insert(_ key: String, source: String?, day: String, at: LayerPoint, id: UUID) throws -> Placement {
         var layer = PersonalLayer(id: id, sticker: key, at: at, sourcePhoto: source)
-        layer.artOriginal=notebook.stickers[key]?.artOrigin?.original
+        layer.inheritArt(notebook.stickers[key]?.artOrigin)
         layer.stickerAspect = mediaAspect(key).map { min(100, max(0.01, $0)) }
         if let appearance = notebook.stickers[key]?.receivedAppearance { appearance.apply(to:&layer) }
         let newlyCollected = notebook.stickers[key] == nil
@@ -1398,7 +1399,12 @@ final class PersonalStore: ObservableObject {
         }
         let targets=source.items.filter { selected.contains($0.id) }
         guard targets.count==selected.count,targets.allSatisfy({$0.isSticker && $0.locked != true}) else {throw PersonalStorageError.invalid}
-        let origins=Set(targets.map{$0.artOriginal ?? $0.sticker})
+        let origins=Set(targets.map{$0.artInput(for:recipe)})
+        if recipe?.style == .colorOnly {
+            for key in Set(targets.map{$0.artOriginal ?? $0.sticker}) {
+                guard let data=bytes(key),Self.digest(data)==key else {throw PersonalStorageError.invalid}
+            }
+        }
         guard (recipe == nil ? rendered.isEmpty : Set(rendered.keys)==origins) else {throw PersonalStorageError.invalid}
         var replacements:[String:String]=[:],created:[URL]=[]
         do {
@@ -1414,15 +1420,14 @@ final class PersonalStore: ObservableObject {
                 guard current==source else {throw PersonalStorageError.invalid}
                 var result=proposed
                 for i in result.items.indices where selected.contains(result.items[i].id) {
-                    let origin=result.items[i].artOriginal ?? result.items[i].sticker
-                    guard let output=replacements[origin] else {throw PersonalStorageError.invalid}
+                    let input=result.items[i].artInput(for:recipe)
+                    guard let output=replacements[input] else {throw PersonalStorageError.invalid}
                     // For legacy layers, freeze the original effective aspect
                     // before the thumbnail decoder can round the pixel ratio.
                     if result.items[i].stickerAspect == nil {
                         result.items[i].stickerAspect=mediaAspect(result.items[i].sticker).map{min(100,max(0.01,$0))}
                     }
-                    result.items[i].sticker=output
-                    result.items[i].artOriginal=output==origin ? nil:origin
+                    result.items[i].applyArtAppearance(output,recipe:recipe)
                 }
                 try Self.save(result,day:day,in:&next)
             }
@@ -1587,7 +1592,12 @@ final class PersonalStore: ObservableObject {
         let targets=appended.filter{selected.contains($0.id)}
         guard targets.count==selected.count,targets.allSatisfy({$0.isSticker && $0.locked != true}),
               !selected.isEmpty || (recipe==nil && rendered.isEmpty) else {throw PersonalStorageError.invalid}
-        let origins=Set(targets.map{$0.artOriginal ?? $0.sticker})
+        let origins=Set(targets.map{$0.artInput(for:recipe)})
+        if recipe?.style == .colorOnly {
+            for key in Set(targets.map{$0.artOriginal ?? $0.sticker}) {
+                guard let data=bytes(key),Self.digest(data)==key else {throw PersonalStorageError.invalid}
+            }
+        }
         guard recipe==nil ? rendered.isEmpty : Set(rendered.keys)==origins else {throw PersonalStorageError.invalid}
         var replacements:[String:String]=[:],created:[URL]=[]
         do {
@@ -1600,10 +1610,9 @@ final class PersonalStore: ObservableObject {
             }
             var page=proposal.page
             for index in page.items.indices where selected.contains(page.items[index].id) {
-                let origin=page.items[index].artOriginal ?? page.items[index].sticker
-                guard let output=replacements[origin] else {throw PersonalStorageError.invalid}
-                page.items[index].sticker=output
-                page.items[index].artOriginal=output==origin ? nil:origin
+                let input=page.items[index].artInput(for:recipe)
+                guard let output=replacements[input] else {throw PersonalStorageError.invalid}
+                page.items[index].applyArtAppearance(output,recipe:recipe)
             }
             try write {
                 guard Self.openPage(request.day,in:$0)==request.source else {throw PersonalStorageError.invalid}
@@ -1711,7 +1720,12 @@ final class PersonalStore: ObservableObject {
         guard openingError==nil,pendingPlacement==nil,!stagingPlacement,!historyActive,!records.isEmpty,
               Set(records.map(\.id)).count==records.count,
               records.allSatisfy({notebook.stickers[$0.id]==$0}) else {throw PersonalStorageError.invalid}
-        let origins=Set(records.map{$0.artOrigin?.original ?? $0.id})
+        let origins=Set(records.map{$0.artInput(for:recipe)})
+        if recipe.style == .colorOnly {
+            for key in Set(records.map{$0.artOrigin?.original ?? $0.id}) {
+                guard let data=bytes(key),Self.digest(data)==key else {throw PersonalStorageError.invalid}
+            }
+        }
         guard Set(rendered.keys)==origins else {throw PersonalStorageError.invalid}
         var keys:[String:String]=[:],created:[URL]=[]
         do {
@@ -1722,12 +1736,13 @@ final class PersonalStore: ObservableObject {
             }
             try write(record:false) { next in
                 for record in records {
-                    let origin=record.artOrigin?.original ?? record.id
-                    guard let key=keys[origin] else {throw PersonalStorageError.invalid}
-                    if key==origin {continue}
-                    let association=StickerArtOrigin(original:origin,recipe:recipe,version:StickerArtRenderer.version)
+                    let origin=record.artOrigin?.original ?? record.id,input=record.artInput(for:recipe)
+                    guard let key=keys[input] else {throw PersonalStorageError.invalid}
+                    if key==origin || key==record.id {continue}
+                    let association=StickerArtOrigin(original:origin,recipe:recipe,version:StickerArtRenderer.version(for:recipe),
+                        input:input==origin ? nil:input)
                     if let existing=next.stickers[key] {
-                        guard existing.artOrigin==association else {throw PersonalStorageError.invalid}
+                        guard existing.artOrigin==association || (recipe.style == .colorOnly && existing.artOrigin?.original==origin) else {throw PersonalStorageError.invalid}
                         continue
                     }
                     next.stickers[key]=PersonalSticker(id:key,sourcePhoto:record.sourcePhoto,day:record.day,
@@ -1735,7 +1750,7 @@ final class PersonalStore: ObservableObject {
                         receivedAppearance:record.receivedAppearance,artOrigin:association)
                 }
             }
-            return records.compactMap{keys[$0.artOrigin?.original ?? $0.id]}
+            return records.compactMap{keys[$0.artInput(for:recipe)]}
         } catch {
             let retained=Self.referencedKeys(notebook)
             for url in created where !retained.contains(url.lastPathComponent) {try? FileManager.default.removeItem(at:url)}
@@ -1747,7 +1762,8 @@ final class PersonalStore: ObservableObject {
         try Task.checkCancellation()
         guard origin.count==64,origin.allSatisfy({$0.isASCII && $0.isHexDigit}) else {throw PersonalStorageError.invalid}
         let variant=maxEdge==StickerArtRenderer.saveEdge ? notebook.stickers.values.first(where:{
-            $0.artOrigin==StickerArtOrigin(original:origin,recipe:recipe,version:StickerArtRenderer.version)
+            $0.artOrigin?.renderInput==origin && $0.artOrigin?.recipe==recipe &&
+            $0.artOrigin?.version==StickerArtRenderer.version(for:recipe)
         })?.id:nil
         let checkedVariant=variant.flatMap{key in key.count==64 && key.allSatisfy({$0.isASCII && $0.isHexDigit}) ? key:nil}
         return try await StickerArtRenderer.renderVerifiedFile(mediaDirectory.appendingPathComponent(origin),
@@ -2098,7 +2114,7 @@ final class PersonalStore: ObservableObject {
             for key in keys {
                 guard let item = $0.stickers[key], bytes(key) != nil else { throw PersonalStorageError.invalid }
                 var layer = PersonalLayer(sticker: key, at: .center, sourcePhoto: item.sourcePhoto)
-                layer.artOriginal=item.artOrigin?.original
+                layer.inheritArt(item.artOrigin)
                 item.receivedAppearance?.apply(to:&layer)
                 layer.stickerAspect = mediaAspect(key).map { min(100, max(0.01, $0)) }
                 inserted.append(layer)
@@ -2140,10 +2156,12 @@ final class PersonalStore: ObservableObject {
         var result = Set(notebook.stickers.keys)
         result.formUnion(notebook.stickers.values.compactMap(\.sourcePhoto))
         result.formUnion(notebook.stickers.values.compactMap{ $0.artOrigin?.original })
+        result.formUnion(notebook.stickers.values.compactMap{ $0.artOrigin?.input })
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
             result.formUnion(page.items.filter(\.hasMedia).map(\.sticker))
             result.formUnion(page.items.compactMap(\.sourcePhoto))
             result.formUnion(page.items.compactMap(\.artOriginal))
+            result.formUnion(page.items.compactMap(\.artColorBase))
         }
         return result
     }
@@ -2181,6 +2199,8 @@ final class PersonalStore: ObservableObject {
               value.stickers.values.allSatisfy({ sticker in
                   guard let art=sticker.artOrigin else {return true}
                   return art.original != sticker.id && art.version > 0 &&
+                      (art.input == nil || art.recipe.style == .colorOnly) &&
+                      (art.input != sticker.id || art.recipe.isIdentityColor) &&
                       (value.stickers[art.original]?.artOrigin == nil)
               }),
               Set(value.receivedWorkIDs ?? []).count == (value.receivedWorkIDs ?? []).count,
@@ -2198,6 +2218,7 @@ final class PersonalStore: ObservableObject {
                       item.fontPostScriptName.map({ !$0.isEmpty && $0.count <= 256 }) ?? true,
                       item.isDecoration ? (item.decoration.map(VectorKitBundle.valid) == true && item.sticker.isEmpty && item.sourcePhoto == nil) : item.decoration == nil,
                       item.artOriginal == nil || (item.isSticker && item.artOriginal != item.sticker),
+                      item.artColorBase == nil || (item.isSticker && item.artOriginal != nil && item.artColorBase != item.sticker),
                       item.crop?.valid ?? true,
                       item.photoAspect.map({ $0.isFinite && $0 > 0 }) ?? true,
                       item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,
@@ -2254,6 +2275,7 @@ final class PersonalStore: ObservableObject {
                 if !includeSources { page.items[index].sourcePhoto=nil }
                 // Work v1 transfers rendered artwork, not the private undo source.
                 page.items[index].artOriginal=nil
+                page.items[index].artColorBase=nil
             }
             page.representative=representative
             manifest.pages.append(WorkPageRecord(title:String(pageLabel(key).prefix(100)),page:page))

@@ -33,10 +33,9 @@ struct StickerArtSheet: View {
                         }
                         if busy || saving { ProgressView().tint(ink) }
                     }.frame(height:250).accessibilityIdentifier("sticker-art-preview")
-                    Text(MomentL10n.text("Art style")).font(.caption.weight(.medium))
-                    choices(StickerArtStyle.allCases,selected:recipe.style) { recipe.style=$0 }
-                    Text(MomentL10n.text("Color tone")).font(.caption.weight(.medium))
-                    choices(StickerArtTone.allCases,selected:recipe.tone) { recipe.tone=$0 }
+                    StickerArtRecipeControls(recipe:recipe,ink:ink,prefix:"sticker-art-",allowsRestore:false,disabled:saving) { next in
+                        if let next {recipe=next;previewRecipe=nil}
+                    }
                     Text(MomentL10n.text("The original sticker stays in your collection.")).font(.footnote).foregroundStyle(ink.opacity(0.65))
                     if let failure {
                         Text(failure).font(.footnote)
@@ -57,20 +56,8 @@ struct StickerArtSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button(MomentL10n.text("Cancel")) { if saving {saveTask?.cancel()} else {dismiss()} } } }
         }.interactiveDismissDisabled(saving)
-            .task(id:"\(recipe.style.rawValue)-\(recipe.tone.rawValue)-\(attempt)") { await refresh() }
+            .task(id:"\(recipe.cacheKey)|\(attempt)") { await refresh() }
             .onDisappear { saveTask?.cancel() }
-    }
-    private func choices<T:RawRepresentable & Hashable>(_ values:[T],selected:T,choose:@escaping(T)->Void)->some View where T.RawValue==String {
-        HStack(spacing:6) {
-            ForEach(values,id:\.self) { value in
-                Button { choose(value) } label: {
-                    Text(MomentL10n.text(value.rawValue)).font(.system(size:11,weight:.medium))
-                        .multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:46)
-                        .background(ink.opacity(value==selected ? 0.14:0.035),in:RoundedRectangle(cornerRadius:9))
-                }.buttonStyle(.plain).accessibilityAddTraits(value==selected ? .isSelected:[])
-                    .accessibilityIdentifier("sticker-art-"+value.rawValue)
-            }
-        }.disabled(saving)
     }
     private func refresh() async {
         let current=recipe,revision=attempt
