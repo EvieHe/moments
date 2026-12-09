@@ -791,3 +791,5 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 
 ### AV04 shared controls integration checkpoint
 - Detail, library batch and canvas Art now use the shared recipe controls including Color only and six independent adjustments; retained Capture First Original restore, stable preview, cancellation, save path and per-placement selection. Current page style/composition progress counts use actual render input. Exact-match source edit guards passed; localization merge, native compile, product visual review and full tests still open. [skip ci].
+
+- AV04 candidate copy: merged 20 new Art keys into the existing English, Chinese and canonical catalog without changing any existing localized value. Exact parsed .strings key uniqueness and parity: 630/630. Chinese aesthetic copy approval and actual repository copy gate remain pending.
