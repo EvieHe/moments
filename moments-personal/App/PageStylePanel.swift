@@ -118,7 +118,7 @@ struct PageStylePanel: View {
             }
         case .stickers:
             HStack {
-                choice("Art",action:art)
+                choice("Art",action:art).accessibilityIdentifier("page-style-art")
                 ForEach(JournalStrokePattern.allCases,id:\.self) {p in choice(p.rawValue){edit(.stickers){$0.outlinePattern=p}}}
             }
             HStack {
@@ -164,7 +164,13 @@ struct PageStylePanel: View {
             knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1){v in edit(.photos){$0.objectOpacity=v}}
             HStack {choice("Shadow"){edit(.photos){$0.shadow=true}};choice("None"){edit(.photos){$0.shadow=false}}}
         case .paper:
-            HStack {ForEach(PaperFinish.allCases,id:\.self){finish in choice(finish.rawValue){var next=draft;next.finish(finish);update(next)}}}
+            HStack {
+                ForEach(PaperFinish.allCases,id:\.self) {finish in
+                    choice(finish.rawValue){var next=draft;next.finish(finish);update(next)}
+                        .accessibilityIdentifier("paper-"+finish.rawValue)
+                        .accessibilityAddTraits(draft.page.finish==finish ? .isSelected:[])
+                }
+            }
             colors("Background",current:draft.page.paperColor){v in var next=draft;next.background(v);update(next)}
         case .decor:
             colors("Color",current:layer?.decoration?.color){v in edit(.decor){

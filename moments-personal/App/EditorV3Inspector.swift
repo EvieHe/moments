@@ -3,7 +3,7 @@ import UIKit
 
 enum EditorV3Section: String, Hashable {
     case font = "Font", color = "Color", style = "Style", layout = "Layout"
-    case pageStyle = "Page style"
+    case pageStyle = "Page style", pageLayout = "Page layout"
     case outline = "Outline", effect = "Effect", flip = "Flip"
     case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper", layers = "Layers"
     case decorLibrary = "Decor", decorStyle = "Decoration style", decorStroke = "Stroke", decorSize = "Size"
@@ -528,7 +528,7 @@ struct EditorV3Inspector: View {
                         chip("Equal sides",selected:abs(decor.width-decor.height)<1) { set { $0.decoration?.height=decor.width } }
                     }
                 }
-            case .paper, .layers, .decorLibrary, .pageStyle: EmptyView()
+            case .paper, .layers, .decorLibrary, .pageStyle, .pageLayout: EmptyView()
             }
         }
         .sheet(isPresented:$showDeviceFonts) { deviceFontPicker }

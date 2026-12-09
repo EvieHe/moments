@@ -2981,8 +2981,8 @@ struct PersonalRoot: View {
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
         guard page.hasContent else { return }
-        typing = false; selection = nil
-        layoutReview = JournalLayoutRequest(day: day, source: page)
+        typing=false;selection=nil;editorSession.editorInspector=nil
+        layoutReview=JournalLayoutRequest(day:day,source:page)
     }
 
     private func exportJournal(_ day: String, pdf: Bool) {
@@ -3817,7 +3817,18 @@ struct PersonalRoot: View {
             let isTyping = typing || inlineText != nil
             VStack(spacing: 8) {
                 if let section = editorSession.editorInspector {
-                    if section == .pageStyle,let draft=pageStyleDraft {
+                    if section == .pageLayout {
+                        EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
+                            PageLayoutPanel(ratio:page.paperRatio,ink:theme.ink,
+                                setRatio:{value in perform {try store.applyPageRatio(value,day:day)}},
+                                auto:{requestAutoLayout(day)},template:{startVectorTemplate($0,day:day)},
+                                photos:{
+                                    guard capture.held==nil,commitEditorProposal(day),finishInline(day) else {return}
+                                    typing=false;selection=nil;editorSession.editorInspector=nil
+                                    kitPhotoLayoutReview=KitPhotoLayoutRequest(day:day,source:store.displayPage(day))
+                                })
+                        }
+                    } else if section == .pageStyle,let draft=pageStyleDraft {
                         EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()}) {
                             PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                                 art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()})
@@ -3925,14 +3936,14 @@ struct PersonalRoot: View {
                                 }
                                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
                             } else {
-                                Menu {
-                                    Button("3:4") {perform {try store.applyPageRatio(.portrait,day:day)}}
-                                    Button("9:16") {perform {try store.applyPageRatio(.story,day:day)}}
-                                    Button("1:1") {perform {try store.applyPageRatio(.square,day:day)}}
-                                    Button("Free") {perform {try store.applyPageRatio(nil,day:day)}}
-                                    Button("Auto layout") {requestAutoLayout(day)}
-                                } label: {EditorV3DockGlyph(icon:"rectangle.portrait",title:"Layout",active:false,ink:theme.ink)}
-                                    .buttonStyle(.plain).accessibilityIdentifier("editor-layout-menu")
+                                Button {
+                                    if editorSession.editorInspector == .pageLayout {closeEditorInspector(day)}
+                                    else if commitEditorProposal(day) {editorSession.editorInspector = .pageLayout}
+                                } label:{
+                                    EditorV3DockGlyph(icon:"rectangle.portrait",title:"Layout",active:editorSession.editorInspector == .pageLayout,ink:theme.ink)
+                                        .frame(width:58,height:48)
+                                }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Layout"))
+                                    .accessibilityIdentifier("editor-layout-menu")
                                 editorDockButton("paintbrush", "Style", "Style") {beginPageStyle(day,selected:[])}
                                     .accessibilityIdentifier("editor-page-style")
                                 editorDockButton("plus.circle","Content","Content") {
@@ -3940,41 +3951,10 @@ struct PersonalRoot: View {
                                     typing=false;editorSession.editorInspector=nil;palette=true
                                 }.accessibilityIdentifier("editor-content-drawer")
                                 editorDockButton("square.and.arrow.up", "Share", "Share journal") {
-                                    guard commitEditorProposal(day), finishInline(day) else { return }
-                                    typing = false
-                                    exportJournal(day, pdf: false)
+                                    guard commitEditorProposal(day), finishInline(day) else {return}
+                                    typing=false;editorSession.editorInspector=nil
+                                    exportJournal(day,pdf:false)
                                 }
-                                // Legacy direct shortcuts remain reachable by scrolling
-                                // until all original interaction tests are revalidated.
-                                editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
-                                editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
-                                editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
-                                editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
-                                if page.items.contains(where: { $0.isSticker && $0.locked != true }) {
-                                    editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:nil) }
-                                        .accessibilityIdentifier("editor-canvas-art")
-                                    editorDockButton("checkmark.circle","Select","Select stickers") {enterPaperMulti(day)}
-                                        .accessibilityIdentifier("editor-canvas-select")
-                                }
-                                editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
-                                editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
-                                Menu {
-                                    ForEach(JournalTemplateComposition.choices.indices,id:\.self) { i in
-                                        let choice=JournalTemplateComposition.choices[i]
-                                        Button(choice.1) { startVectorTemplate(choice.0,day:day) }
-                                            .accessibilityIdentifier("choose-vector-template-"+choice.0)
-                                    }
-                                } label: {
-                                    EditorV3DockGlyph(icon:"doc.plaintext",title:"Templates",active:false,ink:theme.ink)
-                                }.buttonStyle(.plain).accessibilityLabel("Templates").accessibilityIdentifier("journal-templates")
-
-                                editorDockButton("sparkles", "Auto layout", "Auto layout") { requestAutoLayout(day) }
-                                editorDockButton("rectangle.split.2x2", "Photo layouts", "Photo layouts") {
-                                    guard capture.held==nil,commitEditorProposal(day),finishInline(day) else { return }
-                                    typing=false;selection=nil
-                                    kitPhotoLayoutReview=KitPhotoLayoutRequest(day:day,source:store.displayPage(day))
-                                }
-
                             }
                         }
                         .padding(.horizontal, 4)
