@@ -50,6 +50,9 @@ struct PersonalRoot: View {
     @State private var dailyPhotoIndex=0
     @State private var dailySourceFrames:[Int:CGRect]=[:]
     @State private var dailyTargetFrames:[UUID:CGRect]=[:]
+    @State private var dailyViewport:CGRect = .zero
+    @State private var dailyFlightTargets:[UUID:CGRect]=[:]
+    @State private var dailyFlightDay:String?
     @State private var dailyFlights:[DailySubjectFlight]=[]
     @State private var dailyLandingIDs=Set<UUID>()
     @State private var dailyLandingProgress=false
@@ -695,6 +698,7 @@ struct PersonalRoot: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 batchTask?.cancel()
+                clearDailyFlights()
                 targetListScroll.stopHeldPan()
                 boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
@@ -757,12 +761,19 @@ struct PersonalRoot: View {
         }
         .onPreferenceChange(DailyPhotoFrames.self) {dailySourceFrames=$0}
         .onPreferenceChange(DailyTargetFrames.self) {dailyTargetFrames=$0}
+        .onPreferenceChange(DailyCollectionViewport.self) {dailyViewport=$0}
+        .onChange(of:dailyDay) {_,day in
+            if let flightDay=dailyFlightDay,day != flightDay {clearDailyFlights()}
+        }
+        .onChange(of:dailyExpanded) {_,expanded in
+            if !expanded {clearDailyFlights()}
+        }
         .overlay {
             if !dailyFlights.isEmpty {
                 GeometryReader {g in
                     let origin=g.frame(in:.global).origin
                     ForEach(Array(dailyFlights.enumerated()),id:\.element.id) {index,flight in
-                        let target=dailyTargetFrames[flight.id].map{DailyFlightGeometry.fit(flight.image.size,in:$0)}
+                        let target=dailyFlightTargets[flight.id].map{DailyFlightGeometry.fit(flight.image.size,in:$0)}
                         let destination=target ?? flight.source
                         let rect=dailyLandingProgress ? destination:flight.source
                         Image(uiImage:flight.image).resizable().scaledToFit()
@@ -4997,7 +5008,9 @@ struct PersonalRoot: View {
                         collection: nil, recordDaily: true)
                     guard let completedDraft=dailyDraft,completedDraft.id==dailyDraftID else {return}
                     let unfinished=completedDraft.retryDraft(indices:recovery.retryIndices)
-                    if !reduceMotion,let photoFrame,photoFrame.width>0,photoFrame.height>0 {
+                    if !reduceMotion,scenePhase == .active,let photoFrame,photoFrame.width>0,photoFrame.height>0 {
+                        clearDailyFlights()
+                        dailyFlightDay=day
                         dailyFlights=makeDailyFlights(sources:sources,photoIndex:index,sourceFrame:photoFrame,
                             records:store.dailyRecords(day).filter{!existing.contains($0.id)})
                         dailyLandingIDs=Set(dailyFlights.map(\.id))
@@ -5012,13 +5025,21 @@ struct PersonalRoot: View {
                         // Destination views report their real global geometry.
                         // A bounded wait is presentation-only after durable save.
                         for _ in 0..<8 {
-                            if dailyFlights.allSatisfy({dailyTargetFrames[$0.id] != nil}) {break}
-                            if Task.isCancelled {break}
+                            if !DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport).isEmpty {break}
+                            if Task.isCancelled || dailyFlightDay != day {break}
                             try? await Task.sleep(for:.milliseconds(25))
                         }
-                        dailyLandingProgress=true
-                        try? await Task.sleep(for:.milliseconds(750))
-                        dailyFlights=[];dailyLandingIDs=[];dailyLandingProgress=false
+                        if !Task.isCancelled,dailyFlightDay==day,dailyDay==day,dailyExpanded,scenePhase == .active {
+                            let targets=DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport)
+                            dailyFlightTargets=targets
+                            dailyFlights.removeAll{targets[$0.id]==nil}
+                            dailyLandingIDs=Set(dailyFlights.map(\.id))
+                            if !dailyFlights.isEmpty {
+                                dailyLandingProgress=true
+                                try? await Task.sleep(for:.milliseconds(750))
+                            }
+                        }
+                        clearDailyFlights()
                     }
                     batchImportMessage = nil
                     let skipped=recovery.empty.count
@@ -5062,6 +5083,11 @@ struct PersonalRoot: View {
                 reportBatchMessage("Could not add stickers. Try again.")
             }
         }
+    }
+
+    private func clearDailyFlights() {
+        dailyFlights=[];dailyLandingIDs=[];dailyLandingProgress=false
+        dailyFlightTargets=[:];dailyFlightDay=nil
     }
 
     private func makeDailyFlights(sources:[JournalBatchSource],photoIndex:Int,sourceFrame:CGRect,

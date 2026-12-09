@@ -631,6 +631,11 @@ struct DailyCollectionBrowser: View {
                     }
                 }.scrollTargetLayout().background {DailyPagingLock(locked:selecting)}
             }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
+            .background {
+                GeometryReader {g in
+                    Color.clear.preference(key:DailyCollectionViewport.self,value:g.frame(in:.global))
+                }.allowsHitTesting(false)
+            }
             // Preserve vertical access to long collections during selection.
             // Swiping days commits a new scope; it cannot silently retain
             // IDs selected on the previous day.
@@ -654,13 +659,19 @@ struct DailyCollectionBrowser: View {
                 Button(action:add) { Image(systemName:"plus").frame(width:44,height:44) }
                     .accessibilityLabel(MomentL10n.text("Add stickers"))
                 Spacer()
+                if !store.dailyRecords(day).isEmpty {
+                    Button(action:generate) {
+                        Text(MomentL10n.text("Generate journal"))
+                            .font(.caption).padding(.horizontal,10).padding(.vertical,6)
+                            .overlay {Capsule().strokeBorder(ink.opacity(0.20),lineWidth:1)}
+                            .frame(minHeight:44)
+                    }.disabled(selecting && selected.isEmpty)
+                        .accessibilityIdentifier("daily-generate")
+                }
+                Spacer()
                 Text("\(day.suffix(5).replacingOccurrences(of:"-",with:".")) · \(store.dailyRecords(day).count)")
                     .font(.custom("AvenirNext-Regular",size:11)).monospacedDigit()
-                Spacer()
-                Button(MomentL10n.text("Generate journal"),action:generate)
-                    .font(.caption).padding(.horizontal,6).frame(minHeight:44)
-                    .disabled(store.dailyRecords(day).isEmpty || (selecting && selected.isEmpty))
-                    .accessibilityIdentifier("daily-generate")
+                    .accessibilityIdentifier("daily-record-count")
             }.buttonStyle(.plain).padding(.horizontal,12)
         }.foregroundStyle(ink).background(paper)
         .alert(MomentL10n.text("Edit place"),isPresented:Binding(get:{placeEditingID != nil},set:{if !$0 {placeEditingID=nil}})) {
@@ -852,12 +863,36 @@ struct DailyTargetFrames:PreferenceKey {
     static var defaultValue:[UUID:CGRect] {[:]}
     static func reduce(value:inout [UUID:CGRect],nextValue:()->[UUID:CGRect]) {value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
 }
+struct DailyCollectionViewport:PreferenceKey {
+    static var defaultValue:CGRect { .zero }
+    static func reduce(value:inout CGRect,nextValue:()->CGRect) {
+        let next=nextValue()
+        if !next.isEmpty {value=next}
+    }
+}
 struct DailySubjectFlight:Identifiable {
     let id:UUID
     let image:UIImage
     let source:CGRect
 }
 enum DailyFlightGeometry {
+    /// Snapshot only real, sufficiently visible destination art. Offscreen
+    /// or invalid geometry must not hide records or produce a fake flight.
+    static func visibleTargets(ids:[UUID],frames:[UUID:CGRect],viewport:CGRect)->[UUID:CGRect] {
+        guard usable(viewport) else {return [:]}
+        var result:[UUID:CGRect]=[:]
+        for id in ids {
+            guard let frame=frames[id],usable(frame) else {continue}
+            let overlap=frame.intersection(viewport)
+            guard !overlap.isNull,!overlap.isEmpty,
+                  overlap.width*overlap.height >= frame.width*frame.height*0.75 else {continue}
+            result[id]=frame
+        }
+        return result
+    }
+    private static func usable(_ frame:CGRect)->Bool {
+        [frame.minX,frame.minY,frame.width,frame.height].allSatisfy(\.isFinite) && frame.width>0 && frame.height>0
+    }
     static func fit(_ size:CGSize,in rect:CGRect)->CGRect {
         guard size.width>0,size.height>0,rect.width>0,rect.height>0 else {return .zero}
         let scale=min(rect.width/size.width,rect.height/size.height)

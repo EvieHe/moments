@@ -66,6 +66,18 @@ final class JournalMotionTests: XCTestCase {
         }
     }
 
+    func testDailyFlightTargetsExcludeOffscreenPartialAndInvalidGeometry() {
+        let visible=UUID(),partial=UUID(),outside=UUID(),invalid=UUID(),missing=UUID()
+        let viewport=CGRect(x:0,y:100,width:320,height:500)
+        let valid=CGRect(x:20,y:130,width:200,height:180)
+        let frames:[UUID:CGRect]=[visible:valid,partial:CGRect(x:20,y:550,width:200,height:180),
+            outside:CGRect(x:340,y:130,width:200,height:180),invalid:.zero]
+        let targets=DailyFlightGeometry.visibleTargets(ids:[visible,partial,outside,invalid,missing],frames:frames,viewport:viewport)
+        XCTAssertEqual(targets,[visible:valid])
+        XCTAssertTrue(DailyFlightGeometry.visibleTargets(ids:[visible],frames:frames,viewport:.zero).isEmpty)
+        XCTAssertTrue(DailyFlightGeometry.visibleTargets(ids:[outside],frames:frames,viewport:viewport).isEmpty)
+    }
+
     func testReduceMotionDisablesCustomTransitions() {
         XCTAssertNil(JournalMotion.route(reduced: true))
         XCTAssertNil(JournalMotion.panel(reduced: true))
