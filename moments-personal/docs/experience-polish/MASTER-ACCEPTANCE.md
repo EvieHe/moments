@@ -839,3 +839,10 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 - Shared Art controls ignore unchanged recipes; single/batch previews use revision plus request identity and debounce slider input, with cancellation recovery. Canvas follows the same no-op rule. Debug app compiles optimized with Debug assertions retained; frozen V5/V6 analysis parameters, test assertions and Release settings unchanged. Verify native build, real photo timing, Color Only UI, full regression and true-device evidence before release.
 
 - Dense editor regression: previous CI reached the editor but no seeded objects were visible. Replaced oversized launch-environment backup transport with a DEBUG-only isolated fixture using the real `keepPhotos` transaction; exactly 12 distinct 1600×1200 media are persisted, and UI traverses the viewport to assert all 12 identities and inspector entry. This is a test-fixture repair, not evidence of the physical-device crash being fixed.
+
+
+### E-20261209-EMPTY-EDITOR — P0 physical empty-page report (CF-08/09, F13, Q11, A01/A07)
+- User reports an untouched blank journal also crashes on entry. Media load is not a necessary trigger. Prior memory-tier mitigation is retained but is not root-cause evidence.
+- Candidate change: bound SwiftUI generic construction at inspector, dock, canvas and primary-note boundaries; preserve layout, focus, IDs, gesture and persistence paths. This targets a plausible stack-pressure contributor, not a confirmed crash signature.
+- Extend testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone with three additional real empty entry/exit cycles, foreground state, primary field and Layout action assertions, and unchanged no-blank-page assertion. Existing independent text undo/redo and dense-media regressions remain required.
+- Status: implementation candidate; native build, regression and physical reproduction pending. No release or crash-resolution claim. No user data deletion required.

@@ -936,6 +936,16 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Write here"].exists)
         captureScreenshot(app, name: "Editor-empty")
         app.buttons["journal-done"].tap()
+        // Repeat the real empty editor route without introducing any media,
+        // without relaunching. A crash must not be masked by a relaunch.
+        for cycle in 0..<3 {
+            tapWriteToday(app)
+            XCTAssertEqual(app.state, .runningForeground, "blank editor cycle \(cycle)")
+            XCTAssertTrue(app.descendants(matching: .any)["journal-text"].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["editor-layout-menu"].exists)
+            app.buttons["journal-done"].tap()
+            XCTAssertEqual(app.state, .runningForeground)
+        }
         openLibrary(app, section: "Journals")
         XCTAssertTrue(app.staticTexts["No pages yet"].exists)
     }

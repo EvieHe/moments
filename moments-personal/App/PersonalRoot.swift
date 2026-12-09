@@ -3237,8 +3237,8 @@ struct PersonalRoot: View {
         }
     }
 
-    private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> some View {
-        PaperLiveZoom(feedback:paperFeedback) {
+    private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> AnyView {
+        AnyView(PaperLiveZoom(feedback:paperFeedback) {
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
@@ -3315,7 +3315,7 @@ struct PersonalRoot: View {
         }
         .frame(width: board.size.width, height: board.size.height)
         .personalBoard(day, board: board)
-        }
+        })
     }
 
     private func emptyNote() -> PersonalLayer {
@@ -3332,11 +3332,11 @@ struct PersonalRoot: View {
         return note
     }
 
-    private func primaryField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
+    private func primaryField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry) -> AnyView {
         let unit = board.unit
         let logical = layer.logicalSize()
         let showArtwork = !typing && !(layer.content ?? "").isEmpty
-        return TextField("", text: Binding(
+        return AnyView(TextField("", text: Binding(
             get: { store.text(day) },
             set: { value in
                 guard commitEditorProposal(day) else { return }
@@ -3368,7 +3368,7 @@ struct PersonalRoot: View {
             if !(layer.content ?? "").isEmpty {
                 Button("Arrange text") { typing = false; selection = layer.id }
             }
-        }
+        })
     }
 
     /// New secondary notes reuse the existing inline edit transaction. A
@@ -3929,149 +3929,11 @@ struct PersonalRoot: View {
             let isTyping = typing || inlineText != nil
             VStack(spacing: 8) {
                 if let section = editorSession.editorInspector {
-                    if section == .pageLayout {
-                        EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
-                            PageLayoutPanel(ratio:page.paperRatio,composition:page.compositionPaper != nil,ink:theme.ink,
-                                setRatio:{value in perform {try store.applyPageRatio(value,day:day)}},
-                                auto:{requestAutoLayout(day)},compose:{requestAutoLayout(day,tab:.templates)},
-                                paper:{requestAutoLayout(day,tab:.paper)},template:{startVectorTemplate($0,day:day)},
-                                photos:{
-                                    guard capture.held==nil,commitEditorProposal(day),finishInline(day) else {return}
-                                    typing=false;selection=nil;editorSession.editorInspector=nil
-                                    kitPhotoLayoutReview=KitPhotoLayoutRequest(day:day,source:store.displayPage(day))
-                                })
-                        }
-                    } else if section == .pageStyle,let draft=pageStyleDraft {
-                        EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()},compactContent:true) {
-                            PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
-                                art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
-                        }
-                    } else if section == .decorLibrary {
-                        EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
-                            VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value in
-                                perform {
-                                    let object=try store.addDecoration(value,day:day)
-                                    selection=object.id; editorSession.editorInspector=nil; revealPaperEnd=UUID()
-                                }
-                            }
-                        }
-                    } else if section == .paper {
-                        EditorV3Panel(title: "Paper", surface: surface, close: { editorSession.editorInspector = nil }) {
-                            HStack(spacing: 6) {
-                                ForEach(PaperFinish.allCases, id: \.self) { finish in
-                                    Button {
-                                        perform { try store.paper(finish, day: day) }
-                                    } label: {
-                                        VStack(spacing: 3) {
-                                            PersonalPaper(theme: theme, finish: finish)
-                                                .frame(height: 35).clipShape(RoundedRectangle(cornerRadius: 7))
-                                            Text(MomentL10n.text(finish.rawValue)).font(.system(size: 10)).lineLimit(1)
-                                        }.frame(maxWidth: .infinity, minHeight: 44)
-                                    }.buttonStyle(.plain)
-                                    .accessibilityIdentifier("paper-" + finish.rawValue)
-                                    .accessibilityAddTraits(page.finish == finish ? .isSelected : [])
-                                }
-                            }
-                        }
-                    } else if section == .layers, let layer = selected {
-                        EditorV3Panel(title:"Layers",surface:surface,close:{ closeEditorInspector(day) }) {
-                            editorLayerStrip(day,page:page,selected:layer)
-                        }
-                    } else if let layer = selected, layer.locked != true {
-                        EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) }) {
-                            EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
-                                change: { commitEditorStyle($0, day: day) },
-                                preview: { stageEditorStyle($0, day: day) },
-                                finish: { commitEditorProposal(day) },
-                                discard: { editorSession.inspectorProposal=nil; editorSession.inspectorFailed=false })
-                            if editorSession.inspectorFailed {
-                                HStack {
-                                    Button("Retry") { commitEditorProposal(day) }
-                                    Spacer()
-                                    Button("Discard") { editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false }
-                                }.font(.caption).frame(minHeight: 44)
-                            }
-                        }
-                        .id(section)
-                    }
+                    paperInspectorContent(section,day:day,page:page,selected:selected,surface:surface)
                 }
                 HStack(spacing: 0) {
                     ScrollView(.horizontal) {
-                        HStack(spacing: 2) {
-                            if let layer = selected {
-                                if layer.locked == true {
-                                    editorDockButton("lock.open", "Unlock", "Unlock") {
-                                        var next = layer; next.locked = false; commitEditorStyle(next, day: day)
-                                    }
-                                } else if layer.isText {
-                                    if !isTyping {
-                                        editorDockButton("text.cursor", "Edit", "Edit text on paper") {
-                                            editorSession.editorInspector = nil
-                                            if layer.isPrimary { selection = layer.id; typing = true }
-                                            else { beginInline(layer, day: day) }
-                                        }
-                                    }
-                                    editorSectionButton(.font, icon: "textformat", label: "Font", day: day)
-                                    editorSectionButton(.color, icon: "paintpalette", label: "Color", day: day)
-                                    editorSectionButton(.style, icon: "bold", label: "Style", day: day)
-                                    editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
-                                    if !isTyping {
-                                        editorDockButton("textformat.size", "Fit", "Fit text") {
-                                            var next = layer; next.autoTextWidth = true; _ = commitEditorStyle(next, day: day)
-                                        }
-                                    }
-                                } else if layer.isDecoration {
-                                    editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
-                                    if layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
-                                        editorSectionButton(.color,icon:"paintpalette",label:"Color",day:day)
-                                    }
-                                    if layer.decoration?.isKitArtwork != true {
-                                        editorSectionButton(.decorStroke,icon:"lineweight",label:"Stroke",day:day)
-                                    }
-                                    editorSectionButton(.decorSize,icon:"arrow.up.left.and.arrow.down.right",label:"Size",day:day)
-                                } else if layer.isSticker {
-                                    editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
-                                    editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
-                                    editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:layer.id) }
-                                        .accessibilityIdentifier("editor-sticker-art")
-                                    editorDockButton("checkmark.circle","Select","Select stickers") {enterPaperMulti(day)}
-                                        .accessibilityIdentifier("editor-sticker-select")
-                                    editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
-                                    editorDuplicateButton(layer, day: day)
-                                } else {
-                                    editorDockButton("crop", "Crop", "Crop photo") { beginEditorCrop(layer, day: day) }
-                                    editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
-                                    editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
-                                    editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day)
-                                    editorDockButton("photo.badge.plus", "Replace", "Replace photo") {
-                                        replacementID = layer.id; pickerDay = day; gallery = true
-                                    }
-                                }
-                                if !isTyping { editorDirectActions(layer, day: day, page: page) }
-                            } else {
-                                Button {
-                                    if editorSession.editorInspector == .pageLayout {closeEditorInspector(day)}
-                                    else if commitEditorProposal(day) {editorSession.editorInspector = .pageLayout}
-                                } label:{
-                                    EditorV3DockGlyph(icon:"rectangle.portrait",title:"Layout",active:editorSession.editorInspector == .pageLayout,ink:theme.ink)
-                                        .frame(width:58,height:48)
-                                }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Layout"))
-                                    .accessibilityIdentifier("editor-layout-menu")
-                                editorDockButton("paintbrush", "Style", "Style") {beginPageStyle(day,selected:[])}
-                                    .accessibilityIdentifier("editor-page-style")
-                                editorDockButton("plus.circle","Content","Content") {
-                                    guard commitEditorProposal(day),finishInline(day) else {return}
-                                    typing=false;editorSession.editorInspector=nil;palette=true
-                                }.accessibilityIdentifier("editor-content-drawer")
-                                editorDockButton("square.and.arrow.up", "Share", "Share journal") {
-                                    guard commitEditorProposal(day), finishInline(day) else {return}
-                                    typing=false;editorSession.editorInspector=nil
-                                    exportJournal(day,pdf:false)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 4)
+                        paperDockContent(day,page:page,selected:selected,isTyping:isTyping)
                     }
                     .scrollIndicators(.hidden)
                     .frame(maxWidth: .infinity)
@@ -4129,6 +3991,159 @@ struct PersonalRoot: View {
             .padding(.bottom, 7)
             .animation(JournalMotion.panel(reduced: reduceMotion), value: editorSession.editorInspector != nil)
         }
+    }
+
+    // Separate the inspector and dock at their construction boundaries, rather
+    // than erasing only the already-built outer toolbar. Empty pages never
+    // construct an inspector; keep the existing conditional layout and IDs.
+    private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
+        AnyView(Group {
+            if section == .pageLayout {
+                EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
+                    PageLayoutPanel(ratio:page.paperRatio,composition:page.compositionPaper != nil,ink:theme.ink,
+                        setRatio:{value in perform {try store.applyPageRatio(value,day:day)}},
+                        auto:{requestAutoLayout(day)},compose:{requestAutoLayout(day,tab:.templates)},
+                        paper:{requestAutoLayout(day,tab:.paper)},template:{startVectorTemplate($0,day:day)},
+                        photos:{
+                            guard capture.held==nil,commitEditorProposal(day),finishInline(day) else {return}
+                            typing=false;selection=nil;editorSession.editorInspector=nil
+                            kitPhotoLayoutReview=KitPhotoLayoutRequest(day:day,source:store.displayPage(day))
+                        })
+                }
+            } else if section == .pageStyle,let draft=pageStyleDraft {
+                EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()},compactContent:true) {
+                    PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
+                        art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
+                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
+                }
+            } else if section == .decorLibrary {
+                EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
+                    VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value in
+                        perform {
+                            let object=try store.addDecoration(value,day:day)
+                            selection=object.id; editorSession.editorInspector=nil; revealPaperEnd=UUID()
+                        }
+                    }
+                }
+            } else if section == .paper {
+                EditorV3Panel(title: "Paper", surface: surface, close: { editorSession.editorInspector = nil }) {
+                    HStack(spacing: 6) {
+                        ForEach(PaperFinish.allCases, id: \.self) { finish in
+                            Button {
+                                perform { try store.paper(finish, day: day) }
+                            } label: {
+                                VStack(spacing: 3) {
+                                    PersonalPaper(theme: theme, finish: finish)
+                                        .frame(height: 35).clipShape(RoundedRectangle(cornerRadius: 7))
+                                    Text(MomentL10n.text(finish.rawValue)).font(.system(size: 10)).lineLimit(1)
+                                }.frame(maxWidth: .infinity, minHeight: 44)
+                            }.buttonStyle(.plain)
+                            .accessibilityIdentifier("paper-" + finish.rawValue)
+                            .accessibilityAddTraits(page.finish == finish ? .isSelected : [])
+                        }
+                    }
+                }
+            } else if section == .layers, let layer = selected {
+                EditorV3Panel(title:"Layers",surface:surface,close:{ closeEditorInspector(day) }) {
+                    editorLayerStrip(day,page:page,selected:layer)
+                }
+            } else if let layer = selected, layer.locked != true {
+                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) }) {
+                    EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
+                        change: { commitEditorStyle($0, day: day) },
+                        preview: { stageEditorStyle($0, day: day) },
+                        finish: { commitEditorProposal(day) },
+                        discard: { editorSession.inspectorProposal=nil; editorSession.inspectorFailed=false })
+                    if editorSession.inspectorFailed {
+                        HStack {
+                            Button("Retry") { commitEditorProposal(day) }
+                            Spacer()
+                            Button("Discard") { editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false }
+                        }.font(.caption).frame(minHeight: 44)
+                    }
+                }
+                .id(section)
+            }
+        })
+    }
+
+    private func paperDockContent(_ day:String,page:PersonalPage,selected:PersonalLayer?,isTyping:Bool)->AnyView {
+        AnyView(
+        HStack(spacing: 2) {
+            if let layer = selected {
+                if layer.locked == true {
+                    editorDockButton("lock.open", "Unlock", "Unlock") {
+                        var next = layer; next.locked = false; commitEditorStyle(next, day: day)
+                    }
+                } else if layer.isText {
+                    if !isTyping {
+                        editorDockButton("text.cursor", "Edit", "Edit text on paper") {
+                            editorSession.editorInspector = nil
+                            if layer.isPrimary { selection = layer.id; typing = true }
+                            else { beginInline(layer, day: day) }
+                        }
+                    }
+                    editorSectionButton(.font, icon: "textformat", label: "Font", day: day)
+                    editorSectionButton(.color, icon: "paintpalette", label: "Color", day: day)
+                    editorSectionButton(.style, icon: "bold", label: "Style", day: day)
+                    editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
+                    if !isTyping {
+                        editorDockButton("textformat.size", "Fit", "Fit text") {
+                            var next = layer; next.autoTextWidth = true; _ = commitEditorStyle(next, day: day)
+                        }
+                    }
+                } else if layer.isDecoration {
+                    editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
+                    if layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
+                        editorSectionButton(.color,icon:"paintpalette",label:"Color",day:day)
+                    }
+                    if layer.decoration?.isKitArtwork != true {
+                        editorSectionButton(.decorStroke,icon:"lineweight",label:"Stroke",day:day)
+                    }
+                    editorSectionButton(.decorSize,icon:"arrow.up.left.and.arrow.down.right",label:"Size",day:day)
+                } else if layer.isSticker {
+                    editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
+                    editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
+                    editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:layer.id) }
+                        .accessibilityIdentifier("editor-sticker-art")
+                    editorDockButton("checkmark.circle","Select","Select stickers") {enterPaperMulti(day)}
+                        .accessibilityIdentifier("editor-sticker-select")
+                    editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
+                    editorDuplicateButton(layer, day: day)
+                } else {
+                    editorDockButton("crop", "Crop", "Crop photo") { beginEditorCrop(layer, day: day) }
+                    editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
+                    editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
+                    editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day)
+                    editorDockButton("photo.badge.plus", "Replace", "Replace photo") {
+                        replacementID = layer.id; pickerDay = day; gallery = true
+                    }
+                }
+                if !isTyping { editorDirectActions(layer, day: day, page: page) }
+            } else {
+                Button {
+                    if editorSession.editorInspector == .pageLayout {closeEditorInspector(day)}
+                    else if commitEditorProposal(day) {editorSession.editorInspector = .pageLayout}
+                } label:{
+                    EditorV3DockGlyph(icon:"rectangle.portrait",title:"Layout",active:editorSession.editorInspector == .pageLayout,ink:theme.ink)
+                        .frame(width:58,height:48)
+                }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Layout"))
+                    .accessibilityIdentifier("editor-layout-menu")
+                editorDockButton("paintbrush", "Style", "Style") {beginPageStyle(day,selected:[])}
+                    .accessibilityIdentifier("editor-page-style")
+                editorDockButton("plus.circle","Content","Content") {
+                    guard commitEditorProposal(day),finishInline(day) else {return}
+                    typing=false;editorSession.editorInspector=nil;palette=true
+                }.accessibilityIdentifier("editor-content-drawer")
+                editorDockButton("square.and.arrow.up", "Share", "Share journal") {
+                    guard commitEditorProposal(day), finishInline(day) else {return}
+                    typing=false;editorSession.editorInspector=nil
+                    exportJournal(day,pdf:false)
+                }
+            }
+        }
+        .padding(.horizontal, 4)
+        )
     }
 
     private func beginEditorCrop(_ layer: PersonalLayer, day: String) {
