@@ -109,9 +109,7 @@ struct StickerArtSheet: View {
             // change owns a newer task and is intentionally ignored here.
             guard recipe==current,attempt==revision,!originalSelected else {return}
             busy=false
-            failure=MomentL10n.text(Task.isCancelled
-                ? "Rendering was interrupted. Try again."
-                : "Unable to render this sticker. Try again.")
+            failure=MomentL10n.text("Unable to render this sticker. Try again.")
         }
     }
     private func saveCurrent() {
