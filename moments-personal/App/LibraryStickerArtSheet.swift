@@ -25,7 +25,7 @@ struct LibraryStickerArtSheet:View {
     @State private var attempt=0
     @State private var failure:String?
     @State private var job:Task<Void,Never>?
-    private var origins:[String] {Set(request.records.map(\.originalAsset)).sorted()}
+    private var origins:[String] {Set(request.records.map{$0.artInput(for:originalSelected ? nil:recipe)}).sorted()}
     private var ready:Bool {(originalSelected || readyRecipe==recipe) && !busy && !saving && failure==nil}
     var body:some View {
         NavigationStack {
@@ -36,7 +36,7 @@ struct LibraryStickerArtSheet:View {
                         ForEach(request.records) {record in
                             ZStack {
                                 RoundedRectangle(cornerRadius:12).fill(theme.ink.opacity(0.035))
-                                if let image=images[record.originalAsset] {
+                                if let image=images[record.artInput(for:originalSelected ? nil:recipe)] {
                                     Image(uiImage:image).resizable().scaledToFit().padding(8)
                                 } else {
                                     JournalThumbnail(store:store,key:record.displayAsset,tier:.small,showProgress:false) {image in
@@ -47,17 +47,10 @@ struct LibraryStickerArtSheet:View {
                         }
                     }.padding(.horizontal,16)
                 }
-                Text(MomentL10n.text("Art style")).font(.caption)
-                HStack {
-                    choice("Original",active:originalSelected) {originalSelected=true;readyRecipe=nil}
-                    ForEach(StickerArtStyle.allCases,id:\.self) {v in
-                        choice(v.rawValue,active:!originalSelected && recipe.style==v) {recipe.style=v;originalSelected=false;readyRecipe=nil}
-                    }
-                }.padding(.horizontal,16).disabled(saving)
-                Text(MomentL10n.text("Color tone")).font(.caption)
-                HStack {ForEach(StickerArtTone.allCases,id:\.self) {v in
-                    choice(v.rawValue,active:!originalSelected && recipe.tone==v) {recipe.tone=v;originalSelected=false;readyRecipe=nil}
-                }}.padding(.horizontal,16).disabled(saving)
+                StickerArtRecipeControls(recipe:originalSelected ? nil:recipe,ink:theme.ink,prefix:"library-art-",allowsRestore:true,disabled:saving) {next in
+                    readyRecipe=nil;failure=nil
+                    if let next {recipe=next;originalSelected=false} else {originalSelected=true}
+                }.padding(.horizontal,16)
                 HStack(spacing: 8) {
                     if busy || saving {
                         ProgressView()
@@ -81,15 +74,8 @@ struct LibraryStickerArtSheet:View {
                     Button(MomentL10n.text("Cancel")) {if saving {job?.cancel()} else {dismiss()}}
                 }}
         }.interactiveDismissDisabled(saving)
-            .task(id:"\(recipe.style.rawValue)|\(recipe.tone.rawValue)|\(attempt)|\(originalSelected)") {await refresh()}
+            .task(id:"\(recipe.cacheKey)|\(attempt)|\(originalSelected)") {await refresh()}
             .onDisappear {job?.cancel()}
-    }
-    private func choice(_ label:String,active:Bool,action:@escaping()->Void)->some View {
-        Button(action:action) {
-            Text(MomentL10n.text(label)).font(.caption2.weight(.medium)).multilineTextAlignment(.center)
-                .frame(maxWidth:.infinity,minHeight:44)
-                .background(theme.ink.opacity(active ? 0.14:0.04),in:RoundedRectangle(cornerRadius:9))
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
     }
     private func refresh() async {
         let current=recipe, revision=attempt
@@ -104,13 +90,13 @@ struct LibraryStickerArtSheet:View {
             for key in origins {
                 let data=try await store.renderStickerArt(origin:key,recipe:current,maxEdge:StickerArtRenderer.previewEdge)
                 try Task.checkCancellation()
-                guard recipe==current,attempt==revision,let image=UIImage(data:data) else {throw StickerArtError.invalid}
+                guard !originalSelected,recipe==current,attempt==revision,let image=UIImage(data:data) else {throw StickerArtError.invalid}
                 next[key]=image;count+=1
             }
-            guard !Task.isCancelled,recipe==current,attempt==revision else {return}
+            guard !Task.isCancelled,!originalSelected,recipe==current,attempt==revision else {return}
             images=next;readyRecipe=current;busy=false
         } catch {
-            guard !Task.isCancelled,recipe==current,attempt==revision else {return}
+            guard !Task.isCancelled,!originalSelected,recipe==current,attempt==revision else {return}
             busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
         }
     }

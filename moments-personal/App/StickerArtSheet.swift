@@ -53,13 +53,10 @@ struct StickerArtSheet: View {
                     // device the status and save action keep the same budget.
                     ScrollView {
                         VStack(alignment:.leading,spacing:12) {
-                            Text(MomentL10n.text("Art style")).font(.caption.weight(.medium))
-                            Button(MomentL10n.text("Original")) {originalSelected=true}
-                                .frame(minHeight:44).accessibilityIdentifier("sticker-art-Original")
-                                .accessibilityAddTraits(originalSelected ? .isSelected : []).disabled(saving)
-                            choices(StickerArtStyle.allCases,selected:recipe.style) {recipe.style=$0;originalSelected=false}
-                            Text(MomentL10n.text("Color tone")).font(.caption.weight(.medium))
-                            choices(StickerArtTone.allCases,selected:recipe.tone) {recipe.tone=$0;originalSelected=false}
+                            StickerArtRecipeControls(recipe:originalSelected ? nil:recipe,ink:ink,prefix:"sticker-art-",allowsRestore:true,disabled:saving) { next in
+                                previewRecipe=nil;failure=nil
+                                if let next {recipe=next;originalSelected=false} else {originalSelected=true}
+                            }
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.scrollIndicators(.hidden).frame(maxHeight:.infinity)
                     .accessibilityIdentifier("sticker-art-controls")
@@ -88,20 +85,8 @@ struct StickerArtSheet: View {
             .onAppear {
                 if !initialized { recipe=initialRecipe ?? StickerArtRecipe();originalSelected=initialRecipe == nil;initialized=true }
             }
-            .task(id:"\(recipe.style.rawValue)-\(recipe.tone.rawValue)-\(attempt)-\(originalSelected)") { await refresh() }
+            .task(id:"\(recipe.cacheKey)|\(attempt)|\(originalSelected)") { await refresh() }
             .onDisappear { saveTask?.cancel() }
-    }
-    private func choices<T:RawRepresentable & Hashable>(_ values:[T],selected:T,choose:@escaping(T)->Void)->some View where T.RawValue==String {
-        HStack(spacing:6) {
-            ForEach(values,id:\.self) { value in
-                Button { choose(value) } label: {
-                    Text(MomentL10n.text(value.rawValue)).font(.system(size:11,weight:.medium))
-                        .multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:46)
-                        .background(ink.opacity(!originalSelected && value==selected ? 0.14:0.035),in:RoundedRectangle(cornerRadius:9))
-                }.buttonStyle(.plain).accessibilityAddTraits(!originalSelected && value==selected ? .isSelected:[])
-                    .accessibilityIdentifier("sticker-art-"+value.rawValue)
-            }
-        }.disabled(saving)
     }
     private func refresh() async {
         let current=recipe,revision=attempt

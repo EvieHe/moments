@@ -4478,7 +4478,7 @@ struct PersonalRoot: View {
     private func applyPageStyle(_ day:String) {
         guard let draft=pageStyleDraft,pageStyleSaveTask==nil,draft.hasChanges else {return}
         if let art=draft.art {
-            let count=Set(draft.page.items.filter{art.selected.contains($0.id)}.map{$0.artOriginal ?? $0.sticker}).count
+            let count=Set(draft.page.items.filter{art.selected.contains($0.id)}.map{$0.artInput(for:art.recipe)}).count
             pageStyleProgress="0 / \(art.recipe == nil ? 0:count)"
             pageStyleSaveTask=Task { @MainActor in
                 do {
@@ -5429,7 +5429,7 @@ struct PersonalRoot: View {
             loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
             loadArtBytes: {store.bytes(current.originalAsset)},
             renderArt: {recipe,edge in
-                try await store.renderStickerArt(origin:current.originalAsset,recipe:recipe,maxEdge:edge)
+                try await store.renderStickerArt(origin:current.artInput(for:recipe),recipe:recipe,maxEdge:edge)
             },
             saveArt: { data, recipe in
                 guard let sourceRecord=store.notebook.stickers[sticker.id],sourceRecord==current else {throw PersonalStorageError.invalid}
@@ -5437,7 +5437,7 @@ struct PersonalRoot: View {
                 defer {try? FileManager.default.removeItem(at:url)}
                 try data.write(to:url,options:.atomic)
                 try Task.checkCancellation()
-                try store.setCollectionArt([sourceRecord],recipe:recipe,rendered:[sourceRecord.originalAsset:url])
+                try store.setCollectionArt([sourceRecord],recipe:recipe,rendered:[sourceRecord.artInput(for:recipe):url])
             },
             restoreArt:{
                 guard let record=store.notebook.stickers[sticker.id] else {throw PersonalStorageError.invalid}

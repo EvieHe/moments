@@ -788,3 +788,6 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 
 ### AV04 combined persistence checkpoint
 - Candidate combines stable collection IDs/immutable placement snapshots with independent V6 color-only art provenance. Optional artColorBase / CollectionArtPresentation.input retained by GC and backup; private recovery fields stripped on Work export. Art-aware JSON v6 / MOMENTS7 framing added to prevent older readers silently discarding provenance; legacy v1–5 / MOMENTS3–6 preserved. Source replacement guards passed; UI wiring, schema/store regression tests, native compiler and visual gate remain open. [skip ci], not deliverable.
+
+### AV04 shared controls integration checkpoint
+- Detail, library batch and canvas Art now use the shared recipe controls including Color only and six independent adjustments; retained Capture First Original restore, stable preview, cancellation, save path and per-placement selection. Current page style/composition progress counts use actual render input. Exact-match source edit guards passed; localization merge, native compile, product visual review and full tests still open. [skip ci].
