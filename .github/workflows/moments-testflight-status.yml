@@ -1,0 +1,38 @@
+name: Moments TestFlight ASC Status
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/moments-testflight-status.yml'
+      - '.github/scripts/asc-build-status.py'
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Optional exact CFBundleVersion, for example 8.1'
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: moments-testflight-asc-status
+  cancel-in-progress: false
+jobs:
+  status:
+    name: Query Apple processing and internal TestFlight availability
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate status client
+        run: python3 .github/scripts/asc-build-status.py --self-check
+      - name: Query App Store Connect
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_TARGET_BUILD: ${{ inputs.build || '' }}
+        run: python3 .github/scripts/asc-build-status.py

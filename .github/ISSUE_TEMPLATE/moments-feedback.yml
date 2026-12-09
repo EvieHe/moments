@@ -1,0 +1,53 @@
+name: Moments Feedback
+description: Report a bug or product issue from a Moments build.
+title: "[Moments Feedback] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Share only diagnostics you are comfortable sending. Do not attach private journal pages or original photos unless strictly necessary and intentionally selected."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the observed behavior and where it happened.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open Moments\n2. Tap ...\n3. Observe ..."
+    validations:
+      required: false
+  - type: input
+    id: build
+    attributes:
+      label: App version / build
+      placeholder: "1.0.0 (8.1)"
+    validations:
+      required: false
+  - type: input
+    id: device
+    attributes:
+      label: Device and iOS version
+      placeholder: "iPhone model, iOS version"
+    validations:
+      required: false
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Impact
+      options:
+        - "P0 — app crash or data loss"
+        - "P1 — core feature blocked"
+        - "P2 — visual or minor interaction issue"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Optional redacted diagnostics
+      description: Remove names, email addresses, file paths and private journal content before attaching.
+    validations:
+      required: false
