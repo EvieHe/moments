@@ -243,6 +243,10 @@ final class StickerArtRendererTests: XCTestCase {
             let elapsed=ProcessInfo.processInfo.systemUptime-start
             XCTAssertTrue(StickerArtRenderer.isCompleteArtPNG(output),"V6 preview must return a complete PNG for \(style.rawValue)")
             XCTAssertLessThan(elapsed,15,"\(style.rawValue) preview exceeded the 15s interactive safety budget: \(elapsed)s")
+            let attachment=XCTAttachment(data:output,uniformTypeIdentifier:"public.png")
+            attachment.name="V5-V6-preview-\(style.rawValue)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
             print("MOMENTS_ART_PREVIEW|\(style.rawValue)|\(String(format:"%.3f",elapsed))s")
         }
     }
