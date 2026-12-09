@@ -32,6 +32,77 @@ final class PersonalStoreTests: XCTestCase {
         return try XCTUnwrap(image.pngData())
     }
 
+    func testCompositionApplyUndoReloadAndPreserveManualEdits() async throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let red=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        var blue=try store.place(png(.blue),original:nil,day:day,at:LayerPoint(x:0.5,y:0.45)).layer
+        blue.locked=true
+        try store.update(blue,day:day)
+        try store.draft("Manual note",day:day)
+        try store.finish(day)
+        store.endHistory();store.beginHistory()
+        let source=store.displayPage(day),notebook=store.notebook
+        let metrics=try await JournalCompositionV3.prepare(source,store:store)
+        let proposal=try JournalCompositionV3.proposal(source:source,day:day,metrics:metrics,style:nil,
+            preset:.littleThings,paper:CompositionPaperStyle.preset(.littleThings))
+        XCTAssertEqual(store.notebook,notebook,"Preview must not write")
+        XCTAssertEqual(proposal.items.first(where:{$0.id==blue.id}),source.items.first(where:{$0.id==blue.id}))
+        XCTAssertEqual(proposal.items.filter(\.hasMedia).map(\.id),source.items.filter(\.hasMedia).map(\.id))
+        XCTAssertTrue(proposal.items.contains{$0.compositionGenerated==true})
+        XCTAssertEqual(proposal.items.first(where:{$0.id==red.id})?.sticker,red.sticker)
+        try store.applyComposition(proposal,source:source,day:day)
+        let applied=store.displayPage(day)
+        XCTAssertEqual(applied,proposal)
+        XCTAssertThrowsError(try store.applyComposition(proposal,source:source,day:day))
+        XCTAssertEqual(store.displayPage(day),applied)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),applied)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day),applied)
+        var generated=try XCTUnwrap(applied.items.first(where:{$0.compositionGenerated==true && $0.isText}))
+        generated.content="My title"
+        try store.update(generated,day:day)
+        let edited=store.displayPage(day)
+        XCTAssertNotEqual(edited.items.first(where:{$0.id==generated.id})?.compositionGenerated,true)
+        let next=try JournalCompositionV3.proposal(source:edited,day:day,metrics:metrics,style:nil,
+            preset:.foodDiary,paper:CompositionPaperStyle.preset(.foodDiary))
+        XCTAssertEqual(next.items.first(where:{$0.id==generated.id})?.content,"My title")
+        try store.applyComposition(next,source:edited,day:day)
+        XCTAssertEqual(store.displayPage(day),next)
+    }
+
+    func testCompositionAsyncPreviewAndBackupVersion() async throws {
+        let root=directory(),receiverRoot=directory()
+        defer {try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:receiverRoot)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        for color in [UIColor.red,.blue,.green,.orange] {
+            _=try store.place(png(color),original:nil,day:day,at:.center)
+        }
+        let source=store.displayPage(day),metrics=try await JournalCompositionV3.prepare(source,store:store)
+        let paper=CompositionPaperStyle.preset(.slowDays)
+        let synchronous=try JournalCompositionV3.proposal(source:source,day:day,metrics:metrics,style:nil,preset:.slowDays,paper:paper,decorations:false)
+        let asynchronous=try await JournalCompositionV3.previewProposal(source:source,day:day,metrics:metrics,style:nil,preset:.slowDays,paper:paper,decorations:false)
+        XCTAssertEqual(asynchronous,synchronous)
+        XCTAssertEqual(store.displayPage(day),source)
+        try store.applyComposition(asynchronous,source:source,day:day)
+        let data=try store.backup(),backup=try JSONDecoder().decode(PersonalBackup.self,from:data)
+        XCTAssertEqual(backup.version,5)
+        XCTAssertEqual(PersonalArchive.compositionMagic,Data("MOMENTS6\n".utf8))
+        let receiver=PersonalStore(root:receiverRoot)
+        let unsupported=try JSONEncoder().encode(PersonalBackup(version:4,notebook:backup.notebook,media:backup.media))
+        XCTAssertThrowsError(try receiver.restore(unsupported),"Composition fields must not be accepted under a v4 envelope")
+        try receiver.restore(data)
+        XCTAssertEqual(receiver.displayPage(day),asynchronous)
+        let selection=try store.workSelection(pageKeys:[day])
+        XCTAssertEqual(selection.manifest.version,2)
+        XCTAssertEqual(selection.manifest.minimumReader,2)
+    }
+
     func testLibraryOnlyBatchDoesNotWriteJournalAndPreservesExistingMetadata() async throws {
         let root=directory(),workspace=directory()
         defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:workspace) }
@@ -125,7 +196,10 @@ final class PersonalStoreTests: XCTestCase {
         try store.setDailyPlace(record.id,name:"Shenzhen")
         XCTAssertEqual(store.dailyRecords(day).first?.metadata.place,"Shenzhen")
         XCTAssertNil(store.dailyRecords(previous).first?.metadata.place)
+        let captureBackup=try store.backup()
+        XCTAssertEqual(try JSONDecoder().decode(PersonalBackup.self,from:captureBackup).version,4)
         try store.createDailyJournal(day, ids: [record.id])
+        XCTAssertEqual(try JSONDecoder().decode(PersonalBackup.self,from:store.backup()).version,5)
         XCTAssertEqual(store.page(day).paperRatio,.portrait)
         try store.setDailyPlace(record.id,name:"",removeLocation:true)
         XCTAssertNil(store.dailyRecords(day).first?.metadata.place)

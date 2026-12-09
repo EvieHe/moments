@@ -98,6 +98,46 @@ final class PersonalNavigationTests: XCTestCase {
     /// The CI harness seeds a real image into the isolated simulator Photos
     /// library. No app-side route or picker result is injected.
     @MainActor
+    func testCompositionCurrentPagePreviewCancelApplyUndo() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        tapEditorTool(app,"Templates")
+        app.buttons["compose-current-page"].tap()
+        let choice=app.buttons["compose-little-things"],apply=app.buttons["apply-auto-layout"]
+        XCTAssertTrue(choice.waitForExistence(timeout:8))
+        choice.tap()
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:15),.completed)
+        let food=app.buttons["compose-food-diary"]
+        XCTAssertTrue(food.waitForExistence(timeout:8))
+        food.tap()
+        XCTAssertTrue(app.scrollViews["auto-layout-preview"].exists)
+        choice.tap()
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)],timeout:15),.completed)
+        XCTAssertTrue(choice.isSelected)
+        captureScreenshot(app,name:"Composition-V3-LittleThings-preview")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        tapEditorTool(app,"Templates")
+        app.buttons["compose-current-page"].tap()
+        XCTAssertTrue(choice.waitForExistence(timeout:8))
+        choice.tap()
+        let readyAgain=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
+        XCTAssertEqual(XCTWaiter.wait(for:[readyAgain],timeout:15),.completed)
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        captureScreenshot(app,name:"Composition-V3-LittleThings-editable")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+
+    @MainActor
     func testGlobalCapturePickerSelectionUsesExistingTodayJournal() throws {
         let fixture=try mixedJournalBackup()
         let run=UUID().uuidString
