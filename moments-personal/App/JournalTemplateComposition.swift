@@ -20,9 +20,9 @@ struct JournalTemplateRequest: Identifiable {
         guard Array(page.items.prefix(source.items.count))==source.items else {throw PersonalStorageError.invalid}
         var result=page
         let indices=result.items.indices.dropFirst(source.items.count).filter{result.items[$0].isSticker}
-        guard indices.map({result.items[$0].sticker})==keys,Set(keys).count==keys.count else {throw PersonalStorageError.invalid}
+        guard indices.map({result.items[$0].collectionStickerID ?? result.items[$0].sticker})==keys,Set(keys).count==keys.count else {throw PersonalStorageError.invalid}
         for i in indices {
-            guard let id=placementIDs[result.items[i].sticker] else {throw PersonalStorageError.invalid}
+            guard let id=placementIDs[result.items[i].collectionStickerID ?? result.items[i].sticker] else {throw PersonalStorageError.invalid}
             result.items[i].id=id
         }
         guard Set(result.items.map(\.id)).count==result.items.count else {throw PersonalStorageError.invalid}
@@ -107,12 +107,12 @@ enum JournalTemplateComposition {
             for placement in section.stickers {
                 let record=records[placement.selectionIndex]
                 let ratio=aspects[placement.selectionIndex]
-                var layer=PersonalLayer(sticker:record.id,at:.center,sourcePhoto:record.sourcePhoto)
+                var layer=record.snapshotLayer(source:record.sourcePhoto,at:.center)
                 layer.stickerAspect=ratio
-                layer.artOriginal=record.artOrigin?.original
                 layer.templateStickerTrim=trims[placement.selectionIndex]
                 layer.whiteEdge=atlas;layer.edge=atlas ? .white:.original;layer.shadow=false
                 if atlas { layer.edgeWidth=1 }
+                record.receivedAppearance?.apply(to:&layer)
                 let sizing=try placement.editorSizing()
                 layer.templateStickerBaseEdge=sizing.baseEdge; layer.scale=sizing.scale
                 layer.angle=placement.rotation

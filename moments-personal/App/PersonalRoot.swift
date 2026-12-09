@@ -505,7 +505,7 @@ struct PersonalRoot: View {
                 saveDrop(image, original, key, day, logical, selectAfter: true)
             }
             capture.onLeave = { selection = nil; editing = false; store.endHistory() }
-            capture.materialImage = { store.image($0) }
+            capture.materialImage = { store.collectionImage($0) }
             capture.onMaterialLift = { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { palette = false } }
             capture.onMaterialCancel = { palette = true }
             capture.canTargetPage = { store.canOpen($0) }
@@ -2319,9 +2319,7 @@ struct PersonalRoot: View {
                 if !samples.isEmpty {
                     HStack(spacing: -9) {
                         ForEach(samples) { item in
-                            JournalThumbnail(store: store, key: item.id, tier: .small, showProgress: false) { image in
-                                PersonalCutout(image: image, edge: .white, width: 1, hasShadow: false)
-                            }.frame(width: 28, height: 31)
+                            CollectionStickerArtwork(store:store,id:item.id,tier:.small,widthScale:0.15).frame(width:28,height:31)
                         }
                     }.accessibilityHidden(true)
                 }
@@ -4896,12 +4894,11 @@ struct PersonalRoot: View {
                                 } else {
                                     // Fixed raster geometry/tier while pinching: avoid
                                     // rebuilding the alpha contour at every fractional size.
-                                    JournalThumbnail(store:store,key:key,tier:.small,showProgress:false) { image in
-                                        PersonalCutout(image:image,edge:.white,width:1.4,hasShadow:false)
-                                            .padding(5).frame(width:100,height:100)
-                                            .scaleEffect(max(0.01,frame.width/100))
-                                            .frame(width:frame.width,height:frame.height)
-                                    }.overlay(alignment:.topTrailing) {
+                                    CollectionStickerArtwork(store:store,id:key,tier:.small)
+                                        .padding(5).frame(width:100,height:100)
+                                        .scaleEffect(max(0.01,frame.width/100))
+                                        .frame(width:frame.width,height:frame.height)
+                                        .overlay(alignment:.topTrailing) {
                                         if librarySelection.contains(key) { MomentIcon("checkmark.circle.fill",size:19).padding(3) }
                                     }
                                 }
@@ -5015,12 +5012,10 @@ struct PersonalRoot: View {
             VStack(spacing: 6) {
                 Color.clear.aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        JournalThumbnail(store:store,key:item.id,tier:tier) { image in
-                            PersonalCutout(image:image,edge:.white,width:1.4,hasShadow:false).padding(5)
-                                .journalReveal(reveal,style:.tile,order:revealOrder)
-                                .journalScrollReveal(enabled:!reduceMotion && reveal == .reveal)
-                                .id(collectionID)
-                        }
+                        CollectionStickerArtwork(store:store,id:item.id,tier:tier).padding(5)
+                            .journalReveal(reveal,style:.tile,order:revealOrder)
+                            .journalScrollReveal(enabled:!reduceMotion && reveal == .reveal)
+                            .id(collectionID)
                     }
                     .overlay(alignment: .topTrailing) {
                         if librarySelection.contains(item.id) { MomentIcon("checkmark.circle.fill", size: 19).padding(3) }
@@ -5047,13 +5042,13 @@ struct PersonalRoot: View {
     private func stickerDetail(_ sticker: PersonalSticker) -> some View {
         let current = store.notebook.stickers[sticker.id] ?? sticker
         return StickerPreviewModal(
-            image: store.image(sticker.id),
+            image: store.image(current.displayAsset),
             original: sticker.sourcePhoto.flatMap { store.image($0) },
-            loadStickerBytes: { store.bytes(sticker.id) },
+            loadStickerBytes: {store.bytes(store.notebook.stickers[sticker.id]?.displayAsset ?? current.displayAsset)},
             loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
-            loadArtBytes: {store.bytes(current.artOrigin?.original ?? current.id)},
+            loadArtBytes: {store.bytes(current.originalAsset)},
             renderArt: {recipe,edge in
-                try await store.renderStickerArt(origin:current.artOrigin?.original ?? current.id,recipe:recipe,maxEdge:edge)
+                try await store.renderStickerArt(origin:current.originalAsset,recipe:recipe,maxEdge:edge)
             },
             saveArt: { data, recipe in
                 guard let sourceRecord=store.notebook.stickers[sticker.id],sourceRecord==current else {throw PersonalStorageError.invalid}
@@ -5061,10 +5056,15 @@ struct PersonalRoot: View {
                 defer {try? FileManager.default.removeItem(at:url)}
                 try data.write(to:url,options:.atomic)
                 try Task.checkCancellation()
-                _=try store.collectArtVariants([sourceRecord],recipe:recipe,
-                    rendered:[sourceRecord.artOrigin?.original ?? sourceRecord.id:url])
+                try store.setCollectionArt([sourceRecord],recipe:recipe,rendered:[sourceRecord.originalAsset:url])
             },
+            restoreArt:{
+                guard let record=store.notebook.stickers[sticker.id] else {throw PersonalStorageError.invalid}
+                try store.setCollectionArt([record],recipe:nil)
+            },
+            initialArt:current.currentRecipe,
             receivedAppearance:current.receivedAppearance,
+            saveOutline:{try store.saveCollectionOutline(sticker.id,appearance:$0)},
             sendWork: { appearance in
                 detail=nil;closeLibraryMenu()
                 workSend=WorkSendRequest(stickerIDs:[sticker.id],appearances:[sticker.id:appearance])
@@ -5095,13 +5095,13 @@ struct PersonalRoot: View {
                     renameOpen = true
                 }
                 Button("Place in today") {
-                    guard let image = store.image(sticker.id) else { return }
+                    guard let image = store.collectionImage(sticker.id) else { return }
                     detail = nil
                     open(PersonalDay.today, edit: true)
                     saveDrop(image, nil, sticker.id, PersonalDay.today, freeStickerPoint(PersonalDay.today), selectAfter: true)
                 }
                 Button("Place in a journal") {
-                    guard let image = store.image(sticker.id) else { return }
+                    guard let image = store.collectionImage(sticker.id) else { return }
                     detail = nil
                     editing = true
                     capture.useSticker(image, key: sticker.id, day: nil)
@@ -5163,7 +5163,7 @@ struct PersonalRoot: View {
     private var stickerPalette: some View {
         NavigationStack {
             collection(inTray: true) { sticker in
-                guard case .paper(let day) = capture.route, let image = store.image(sticker.id) else { return }
+                guard case .paper(let day) = capture.route, let image = store.collectionImage(sticker.id) else { return }
                 palette = false
                 saveDrop(image, nil, sticker.id, day, freeStickerPoint(day), selectAfter: true)
             }

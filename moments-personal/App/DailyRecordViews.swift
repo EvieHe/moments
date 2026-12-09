@@ -163,9 +163,7 @@ struct DailyStickerImage: View {
     let store: PersonalStore
     let record: DailyStickerRecord
     var body: some View {
-        JournalThumbnail(store: store, key: record.asset, tier: .small, showProgress: false) { image in
-            PersonalCutout(image: image, edge: .white, width: 1.4, hasShadow: false)
-        }
+        CollectionStickerArtwork(store:store,id:record.asset,tier:.small)
     }
 }
 

@@ -19,7 +19,10 @@ struct StickerPreviewModal<Options: View>: View {
     let loadArtBytes: () -> Data?
     let renderArt: (StickerArtRecipe,Int) async throws -> Data
     let saveArt: (Data, StickerArtRecipe) async throws -> Void
+    let restoreArt: () throws -> Void
+    let initialArt: StickerArtRecipe?
     let receivedAppearance: WorkStickerAppearance?
+    let saveOutline: (WorkStickerAppearance) throws -> Void
     let sendWork: (WorkStickerAppearance) -> Void
     let name: String?
     let created: Date
@@ -55,12 +58,26 @@ struct StickerPreviewModal<Options: View>: View {
 
     private func appearance(_ choice: StickerExportFormat) -> StickerShareStyle {
         if let style=appearances[choice] { return style }
-        if choice == .transparent { return .transparent }
         if let receivedAppearance {
             return StickerShareStyle(pattern:receivedAppearance.pattern,color:receivedAppearance.color.color,
                 thickness:receivedAppearance.thickness,gap:receivedAppearance.gap)
         }
-        return StickerShareStyle()
+        return choice == .transparent ? .transparent : StickerShareStyle()
+    }
+    private func persistOutline(_ style:StickerShareStyle) {
+        let value=WorkStickerAppearance(pattern:style.pattern ?? .solid,
+            color:JournalRGB(color:style.color) ?? JournalRGB(r:1,g:1,b:1),
+            thickness:style.thickness,gap:style.gap)
+        do {
+            try saveOutline(value)
+            // Background is format-local, but outline is shared across formats.
+            for format in formats {
+                var next=appearance(format)
+                next.pattern=value.pattern;next.color=value.color.color
+                next.thickness=value.thickness;next.gap=value.gap
+                appearances[format]=next
+            }
+        } catch {feedback=MomentL10n.text("Could not save framing.")}
     }
     private func appearanceBinding<T>(_ key: WritableKeyPath<StickerShareStyle, T>) -> Binding<T> {
         let choice = currentFormat
@@ -184,10 +201,11 @@ struct StickerPreviewModal<Options: View>: View {
                     if style.pattern == nil { style.pattern = .solid }
                 }
                 appearances[request.format]=style
+                if !request.background {persistOutline(style)}
             }
         }
         .sheet(isPresented:$artOpen) {
-            StickerArtSheet(source:loadArtBytes(),ink:ink,paper:paper,render:renderArt,save:saveArt)
+            StickerArtSheet(source:loadArtBytes(),currentImage:image,initialRecipe:initialArt,ink:ink,paper:paper,render:renderArt,save:saveArt,restore:restoreArt)
         }
         .sheet(isPresented: $originalOpen) {
             if let original {
@@ -338,6 +356,7 @@ struct StickerPreviewModal<Options: View>: View {
                         Button {
                             var style = appearance(currentFormat); style.pattern = pattern
                             appearances[currentFormat] = style
+                            persistOutline(style)
                         } label: {
                             Text(MomentL10n.text(pattern.rawValue)).font(.caption.weight(.medium))
                                 .frame(maxWidth:.infinity,minHeight:36)
@@ -353,12 +372,12 @@ struct StickerPreviewModal<Options: View>: View {
                     .accessibilityIdentifier("sticker-outline-color")
                 HStack {
                     Text("Width").font(.caption)
-                    Slider(value:appearanceBinding(\.thickness),in:1...6,step:0.25)
+                    Slider(value:appearanceBinding(\.thickness),in:1...6,step:0.25,onEditingChanged:{active in if !active {persistOutline(appearance(currentFormat))}})
                         .accessibilityIdentifier("sticker-outline-width")
                 }.frame(minHeight:32)
                 HStack {
                     Text("Gap").font(.caption)
-                    Slider(value:appearanceBinding(\.gap),in:0...6,step:0.5)
+                    Slider(value:appearanceBinding(\.gap),in:0...6,step:0.5,onEditingChanged:{active in if !active {persistOutline(appearance(currentFormat))}})
                         .accessibilityIdentifier("sticker-outline-gap")
                 }.frame(minHeight:32)
                 .onChange(of: appearance(currentFormat).gap) { _, _ in enableExplicitOutline() }

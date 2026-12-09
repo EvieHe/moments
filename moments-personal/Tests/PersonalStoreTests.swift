@@ -2110,6 +2110,41 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNotNil(restored.bytes(first.sticker))
     }
 
+    func testCollectionArtPreservesIdentityAndHistoricalLayers() async throws {
+        let root=directory(),temp=directory(),destination=directory()
+        defer {for url in [root,temp,destination] {try? FileManager.default.removeItem(at:url)}}
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let layer=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        store.endHistory()
+        let record=try XCTUnwrap(store.notebook.stickers[layer.sticker])
+        let recipe=StickerArtRecipe(),url=temp.appendingPathComponent("rendered.png")
+        let data=try await store.renderStickerArt(origin:record.id,recipe:recipe,maxEdge:StickerArtRenderer.saveEdge)
+        try data.write(to:url)
+        try store.setCollectionArt([record],recipe:recipe,rendered:[record.id:url])
+        XCTAssertEqual(store.notebook.stickers.count,1)
+        let styled=try XCTUnwrap(store.notebook.stickers[record.id])
+        XCTAssertEqual(styled.currentRecipe,recipe)
+        XCTAssertEqual(store.bytes(styled.displayAsset),data)
+        XCTAssertEqual(store.page(day).items.first,layer)
+        let appearance=WorkStickerAppearance(pattern:.dash,color:JournalRGB(r:0.3,g:0.5,b:0.4),thickness:4,gap:2)
+        try store.saveCollectionOutline(record.id,appearance:appearance)
+        let reused=try store.reuse(record.id,day:day,at:.center).layer
+        XCTAssertEqual(reused.collectionStickerID,record.id)
+        XCTAssertEqual(reused.sticker,styled.displayAsset)
+        XCTAssertEqual(reused.outlinePattern,.dash)
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        let saved=try XCTUnwrap(restored.notebook.stickers[record.id])
+        XCTAssertEqual(saved.receivedAppearance,appearance)
+        try restored.setCollectionArt([saved],recipe:nil)
+        XCTAssertEqual(restored.notebook.stickers[record.id]?.displayAsset,record.id)
+        XCTAssertNil(restored.notebook.stickers[record.id]?.currentRecipe)
+        XCTAssertEqual(restored.page(day).items.first(where:{$0.id==reused.id}),reused)
+        XCTAssertEqual(restored.bytes(styled.displayAsset),data)
+        XCTAssertEqual(restored.notebook.stickers.count,1)
+    }
+
     func testArtCorruptSourceAndDestinationNeverCommitOrOverwrite() async throws {
         let root=directory(),temp=directory()
         defer {for folder in [root,temp] {try? FileManager.default.removeItem(at:folder)}}
