@@ -356,17 +356,9 @@ enum ArtStudioNativeAnalysis {
         guard valid.contains(true) else{throw ArtStudioPencilStage.Failure.invalid}
         let (near,_)=try nearest(valid,w,h),(_,distance)=try nearest(valid.map{!$0},w,h)
         let input=(0..<n).map{let i=near[$0]*4;return RGB(Float(rgba[i]),Float(rgba[i+1]),Float(rgba[i+2]))}
-        // The analysis canvas is 1/4 of logical resolution. Keep the mean-shift
-        // radius in source-space equivalent (14px at 1/2 scale becomes 7px at
-        // 1/4 scale). The old 224x224 × 29x29 × 5 scan made each V5/V6 preview
-        // perform ~210M neighborhood visits, appearing as a permanent spinner.
-        let sw=max(1,w/4),sh=max(1,h/4)
-        let low=resize(input,w,h,sw,sh),shift=try meanShift(low,sw,sh,7,29),sm=try bilateral(shift,sw,sh,4,30,9),smooth=resize(sm,sw,sh,w,h)
-        let features=smooth.map(lab)
-        // Deterministic palette fitting needs broad coverage, not every third
-        // full-resolution pixel. Reduce k-means input while retaining all
-        // full-resolution labels and output detail.
-        let samples=features.indices.filter{valid[$0]}.enumerated().compactMap{$0.offset%8==0 ? features[$0.element]:nil},k=min(count,samples.count)
+        let sw=max(1,w/2),sh=max(1,h/2)
+        let low=resize(input,w,h,sw,sh),shift=try meanShift(low,sw,sh,14,29),sm=try bilateral(shift,sw,sh,4,30,9),smooth=resize(sm,sw,sh,w,h)
+        let features=smooth.map(lab),samples=features.indices.filter{valid[$0]}.enumerated().compactMap{$0.offset%3==0 ? features[$0.element]:nil},k=min(count,samples.count)
         let centers=try kmeans(samples,k)
         var labels=try median(features.map{UInt8(closest($0,centers).0)},w,h,k)
         for i in labels.indices where !valid[i]{labels[i]=255}
