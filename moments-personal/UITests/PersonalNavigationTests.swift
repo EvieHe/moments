@@ -1944,6 +1944,37 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testStickerArtV6ColorOnlyAdjustmentAndReset() throws {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        openLibrary(app,section:"Stickers")
+        let stickers=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
+        stickers.firstMatch.tap()
+        let open=app.buttons["sticker-art-open"]
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        let color=app.buttons["sticker-art-Color only"]
+        XCTAssertTrue(color.waitForExistence(timeout:8));color.tap()
+        XCTAssertTrue(color.isSelected)
+        let adjust=app.buttons["sticker-art-adjust-color"]
+        XCTAssertTrue(adjust.waitForExistence(timeout:5));adjust.tap()
+        let slider=app.sliders["sticker-art-grade-Brightness"]
+        XCTAssertTrue(slider.waitForExistence(timeout:5))
+        slider.adjust(toNormalizedSliderPosition:0.75)
+        let reset=app.buttons["sticker-art-reset-color"]
+        XCTAssertTrue(reset.waitForExistence(timeout:5))
+        let save=app.buttons["sticker-art-save"]
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)],timeout:30),.completed)
+        reset.tap()
+        XCTAssertFalse(reset.exists)
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)],timeout:30),.completed)
+        captureScreenshot(app,name:"Art-V6-color-only")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout:8))
+        XCTAssertFalse(save.exists)
+    }
+
+    @MainActor
     func testBlankSecondaryTextDoesNotCreateAStoredObject() {
         let run = UUID().uuidString
         let first = app(run: run)
