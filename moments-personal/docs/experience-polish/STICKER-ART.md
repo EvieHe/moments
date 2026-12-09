@@ -82,3 +82,7 @@ ac224b6 / 48014421375: dual SDK and Linux passed, UI-2 passed; UI-1 executed 16 
 
 ## Remote picker frame repair
 5a18882 / 48053546934 cancelled overall after priority assertion failure (182/183); Linux and both SDK builds passed. AX dump proves seeded photo exists as first Image in photosView_content_scroll_view, frame (0,343,129.9,130), with aggregate grid label and no hittable matching node. Scope to individual grid images, validate finite visible center, use real screen tap at that center when AX activation unavailable, require enabled confirmation before tapping. All import/preservation/restart assertions unchanged. No production change; native validation pending. Cancellation does not justify infrastructure rerun because actual assertion failed.
+
+
+## Art Studio 扩展（独立分支，内核预研，未交付）
+详见 [ART-STUDIO-EXPANSION.md](ART-STUDIO-EXPANSION.md)，AS01–06 继承 SA01–07。四种绘画内核、六项独立调色和 portable checks 已实际编译执行；尚未连接现有 Art recipe/render/三处面板、混合底稿保存与备份，未开放新入口，原有行为和门禁不变。不得以此候选声明可体验或合入主线。

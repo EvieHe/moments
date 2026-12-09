@@ -697,3 +697,7 @@ User confirms registered com.eviehe.moments.ios, new App Store Connect record an
 
 ### REL12/REL13 — external-test build request (2026-12-09)
 Internal 1.0.0 (5.4) source 29dda11 [48107866612](https://github.com/EvieHe/moments/actions/runs/48107866612) attempt 4: Archive, upload and export succeeded. User reports phone installation unavailable; ASC processing/distribution and physical acceptance remain open. 174/174 native unit + 1/1 smoke at 29dda11; full UI gate remains open. Latest design-only commits preserved. Explicit user-authorized external-eligible upload request, internal default retained; no automatic Beta Review, group/public invitation or formal release. Native upload validation pending for new candidate. No product code/data changes. See TESTFLIGHT.md.
+
+
+## Art Studio 扩展（独立分支，内核预研，未交付）
+详见 [ART-STUDIO-EXPANSION.md](ART-STUDIO-EXPANSION.md)，AS01–06 继承 SA01–07。四种绘画内核、六项独立调色和 portable checks 已实际编译执行；尚未连接现有 Art recipe/render/三处面板、混合底稿保存与备份，未开放新入口，原有行为和门禁不变。不得以此候选声明可体验或合入主线。
