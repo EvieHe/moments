@@ -38,3 +38,10 @@ V5 工作画布 448×448；demo 预处理 subject longest edge=406（含手工�
 
 ## 当前证据
 产品文档已按实际 V5/V6-C 源码冻结；新分支尚未实现这些新算法或 UI；已存在的原始主线能力不能计作本专项完成。当前无 iOS 编译或本专项 CI 通过证据，不发布，不合主线。
+
+
+## 2026-12-09 原型冻结与本地原生验证证据
+- 参考目录 `art-studio-v6-reference/` 中三份 Python 源码已通过 Git blob 摘要与原附件逐字节核对：V5 ee30325843e5feb61e6e70d543677ab8631a8810，V6 axis e9cc719f32986d099692c9ca4486ce571b53d5ef，V6-C 55824c8982bee8ef8dd5846e420a43326cdb2373。仅为离线 reference，不进入 iOS App target。
+- 在本地环境重新运行已确认参考：OpenCV 4.13.0、NumPy 2.3.5、SciPy 1.17.0、scikit-image 0.26.0、Pillow 12.3.0。Coffee/Cat ×5，10/10 与批准 PNG 解码 RGBA 完全一致。输出资产清单见 reference-manifest.json。素材是已有授权示例和手工遮罩；用户参考图未上传。
+- 本地 Swift 原生候选实现 V5 四画风 + V6-C 彩铅（结构分析、色域、连通区、Canny/细化/路径、统一笔宽、分区直线排线、颜料积色、高清目标像素笔触、六参数独立调色）。实际 Linux Swift -O 通过五种 preview 的重复/差异、五种 1600×960 合成样本、1×1 半透明、24 参数和异常/取消检查；两个真实样本的原生完整入口五种画风 10/10 重复一致。视觉对照与 Python 非逐像素相等；Swift 随机数、mean shift、Lab/kmeans、抗锯齿等独立实现有差异，猫五官/边缘仍需真实设备及用户验收。1600×960 测试为合成图，不是实际真机性能；本地 HD 单次约0.69–0.82s，不外推 iPhone。
+- 已编译的本地 Swift 源文件 Git blob 1351671a291344e0954387ba23d0bfd47c7794a9（ArtStudioNative.swift）和 f1ba2797ea378f5470335b64586ce6f3f65262d3（ArtStudioNativeCheck.swift）。本会话的可下载源码及离线恢复脚本保留确切字节；当前连接器未取得这些新生成文件的内容引用，不能声称已上传源文件。产品 Art 配方、UI、持久事务、模板、缓存及双 SDK/CI 尚未集成验证；为遵守一次完整代码提交要求，不提交半成品 App 修改或触发全量 CI。

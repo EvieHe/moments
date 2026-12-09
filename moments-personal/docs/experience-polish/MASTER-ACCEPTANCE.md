@@ -697,3 +697,7 @@ User confirms registered com.eviehe.moments.ios, new App Store Connect record an
 
 ### REL12/REL13 — external-test build request (2026-12-09)
 Internal 1.0.0 (5.4) source 29dda11 [48107866612](https://github.com/EvieHe/moments/actions/runs/48107866612) attempt 4: Archive, upload and export succeeded. User reports phone installation unavailable; ASC processing/distribution and physical acceptance remain open. 174/174 native unit + 1/1 smoke at 29dda11; full UI gate remains open. Latest design-only commits preserved. Explicit user-authorized external-eligible upload request, internal default retained; no automatic Beta Review, group/public invitation or formal release. Native upload validation pending for new candidate. No product code/data changes. See TESTFLIGHT.md.
+
+
+### AV01–05 Art Studio V5 + V6-C 冻结
+[ART-STUDIO-V6.md](ART-STUDIO-V6.md) 固定用户已确认五种风格、参数与原型源码、golden SHA256。10/10 离线参考 RGBA 复现；本地 Swift portable 全五画风及高清合成样本验证通过，但尚未提交 App 代码、未执行原生双 SDK/CI/设备验收，不关闭既有 SA01–07 门禁。独立分支，主线不变。
