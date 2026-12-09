@@ -72,7 +72,12 @@
 
 | CF-03-P03 | CF-03/04/11 | 相机拍摄回调固定真实时刻及拍摄时已知时区/当地钟面时间，重试保留；严格验证日历日期与合法 offset | I | 待 | 待 | 新增明确 UTC+8/-8、闰日、非法时间/offset、编码及标签测试；原生相机/导入真机待验 |
 
-增量统计（21 项）：代码实现 21/21；运行自测通过 0/21；完整产品符合 0/21。仅源码走查，不代表全产品实现率。全范围分母待逐项审计 CF-01–12 及全部保留旧项后冻结，不从 P 状态推算百分比。
+增量统计（21 项）：已提交实现 21/21（非完整功能宣称）；完整项运行自测与产品运行符合待逐项闭环。另行记录已审查和独立逻辑实测，不能等同整项 UI/视觉验收。
+
+### 独立自测与需求静态核对（2026-12-09）
+- 当前累计代码 `1f59c8e`（前一几何/窗口源码 `262d6ae` 未改动）。独立 Linux Swift 编译运行从仓库源代码摘录的纯 Swift 方法，测试 harness 以 en_US_POSIX 代替 app locale 依赖；不是整工程原生测试。5 组逻辑通过：DailyPreviewWindow 5252/5252、DailyPageWindow 18/18（含跨午夜/双向）、DailyFlightGeometry 3/3、JournalManualContour 6/6、DailyBoardPlanner 69004/69004（0–100 项，280/320/390/430/700pt，模拟测量标签，检查数量/边界/重叠/比例/回退）。共 74283/74283 断言。
+- 新增相机当地时区与日期校验的纯 Swift 方法在 Linux 编译并运行 230/230 断言（东/西时区、闰日、非法日期、offset、105 个 15 分钟间隔时区的编码回读）。两批合计 74513/74513，失败 0。仅证明六项的可移植逻辑层（CF-05-P01、CF-02-P03、CF-10-P01、CF-04-P02、CF-06-P01、CF-03-P03），其他调用链/媒体/交互/视觉验证未覆盖，不把断言数等同测试方法数。
+- 需求代码核对：检查 DailyRecordViews / PersonalRoot / PersonalStore / StickerArtSheet / PageStylePanel / StickerPreviewDrawer / JournalPaperPreview 及测试。明确匹配项：缓存窗口、Content 入口去重、同日同源地点/清除、读取失败保护、相机时间与时区、Art 固定预览、相邻本页预取与完整预览、Style 混合滑杆/颜色与文字层级、单图预识别/透明手动轮廓、mask 噪声过滤、前后台会话、日集合空态/计数/双向日期窗口。待补或不能静态证明：真实 alpha/描边阴影外扩与构图质量及 ID seed、原生扫选与边缘返回连续手感、可见落点跨过渡的稳定性、分享及 Art 20 次工具切换、翻页/网格锚点、旧库全量运行兼容。产品文档核对本身不依赖 CI；未证实的运行行为保持待验。全范围分母尚未冻结。仅源码走查，不代表全产品实现率。全范围分母待逐项审计 CF-01–12 及全部保留旧项后冻结，不从 P 状态推算百分比。
 
 最新真实基线 [CI 48217733233](https://github.com/EvieHe/moments/actions/runs/48217733233)，SHA `c6b2c7af078aa11ca6f5f8e1ce2b5b3beb678b3c`：Linux 和 unsigned arm64 成功；模拟器编译及原生 unit 182/182；优先 UI 8/9；余量未执行、最终门禁失败。唯一失败 `testThemePersistsAndCancelPhotoSourceKeepsEditorOpen`（PersonalNavigationTests.swift:882，Take photo 可命中断言）。已定位普通 Content dock 与空收藏 fallback 重复暴露同名操作的源代码问题并移除重复路径；是否为该失败的完整根因仍须原生复验。原有 PNG、日历导航和指定本生成用例在该基线通过。不把旧 SHA 成功计为新增代码验证。未合并、未签名、未发布。
 
