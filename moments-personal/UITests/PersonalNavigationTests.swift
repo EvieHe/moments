@@ -468,8 +468,20 @@ final class PersonalNavigationTests: XCTestCase {
             }
             return
         }
+        // The selected-object dock replaces the page dock asynchronously.
+        // Prefer the actual selected-sticker tool; never tap a departing
+        // page-level Style node merely because its AX identifier still exists.
+        if label=="Art" {
+            let local=app.buttons["editor-sticker-art"]
+            if local.waitForExistence(timeout:2) {
+                let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == true AND hittable == true"),object:local)
+                XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:5),.completed)
+                local.tap();return
+            }
+        }
         let style=app.buttons["editor-page-style"]
         if ["Paper finish","Art"].contains(label),style.exists {
+            XCTAssertTrue(style.isHittable)
             style.tap()
             let category=app.buttons[label=="Paper finish" ? "page-style-Paper":"page-style-Stickers"]
             XCTAssertTrue(category.waitForExistence(timeout:5));category.tap()
@@ -1794,6 +1806,8 @@ final class PersonalNavigationTests: XCTestCase {
         // Re-select via stable placement accessibility label, not a coordinate.
         let placed=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).firstMatch
         XCTAssertTrue(placed.waitForExistence(timeout:5));placed.tap()
+        // Confirm selection actually completed before accessing its dock.
+        XCTAssertTrue(app.buttons["editor-sticker-art"].waitForExistence(timeout:5))
         tapEditorTool(app,"Art")
         app.buttons["canvas-art-Original"].tap()
         waitReady()
