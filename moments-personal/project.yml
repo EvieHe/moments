@@ -54,6 +54,11 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
       configs:
+        Debug:
+          # Real-device development builds must run the same optimized
+          # procedural image math as Release. Keep debug assertions active.
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          OTHER_SWIFT_FLAGS: "$(inherited) -assert-config Debug"
         Release:
           MARKETING_VERSION: 1.0.0
     scheme:

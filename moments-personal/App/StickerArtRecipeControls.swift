@@ -26,7 +26,7 @@ struct StickerArtRecipeControls: View {
             }
             ScrollView(.horizontal) {
                 HStack(spacing:5) {
-                    if allowsRestore {chip("Original",selected:recipe==nil){change(nil)}}
+                    if allowsRestore {chip("Original",selected:recipe==nil){emit(nil)}}
                     ForEach(StickerArtStyle.drawingCases,id:\.self) {style in
                         chip(style.rawValue,selected:recipe?.style==style){choose(style)}
                     }
@@ -39,7 +39,7 @@ struct StickerArtRecipeControls: View {
                         ForEach(tones,id:\.self) {tone in
                             chip(tone.rawValue,selected:recipe?.tone==tone) {
                                 guard var next=recipe else{return}
-                                next.tone=tone;change(next)
+                                next.tone=tone;emit(next)
                             }
                         }
                     }
@@ -53,7 +53,7 @@ struct StickerArtRecipeControls: View {
                     if recipe?.customGrade != nil {
                         Button(MomentL10n.text("Reset adjustments")) {
                             guard var next=recipe else{return}
-                            next.customGrade=nil;change(next)
+                            next.customGrade=nil;emit(next)
                         }.font(.caption).accessibilityIdentifier(prefix+"reset-color")
                     }
                 }
@@ -77,6 +77,10 @@ struct StickerArtRecipeControls: View {
         guard let recipe,!StickerArtStyle.legacyCases.contains(recipe.style) else{return StickerArtTone.allCases}
         return [.natural]+StickerArtTone.allCases.filter{$0 != .natural}
     }
+    private func emit(_ next:StickerArtRecipe?) {
+        guard next != recipe else {return}
+        change(next)
+    }
     private func choose(_ style:StickerArtStyle) {
         var next=recipe ?? StickerArtRecipe()
         if next.style != style {
@@ -85,7 +89,7 @@ struct StickerArtRecipeControls: View {
             }
             next.style=style
         }
-        change(next)
+        emit(next)
     }
     private func chip(_ title:String,selected:Bool,action:@escaping()->Void)->some View {
         Button(action:action) {
@@ -105,7 +109,7 @@ struct StickerArtRecipeControls: View {
                 var grade=next.customGrade ?? .init()
                 grade[keyPath:key]=Int(v.rounded())
                 next.customGrade=grade.isNeutral ? nil:grade
-                change(next)
+                emit(next)
             }),in:range,step:1).tint(ink)
                 .accessibilityLabel(MomentL10n.text(label))
                 .accessibilityIdentifier(prefix+"grade-"+label)

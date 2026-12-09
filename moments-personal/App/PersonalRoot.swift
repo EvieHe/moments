@@ -70,8 +70,6 @@ struct PersonalRoot: View {
     @AppStorage("moments.daily.banner.place") private var dailyBannerPlace = true
     @AppStorage("moments.daily.collection.time") private var dailyCollectionTime = true
     @AppStorage("moments.daily.collection.place") private var dailyCollectionPlace = true
-    @State private var libraryGallery=false
-    @State private var libraryPicker:[PhotosPickerItem]=[]
     @State private var libraryImportTarget:LibraryImportTarget?
     @State private var bookTouches=InteractionTouchGate()
     @State private var paperTouches=InteractionTouchGate()
@@ -326,6 +324,13 @@ struct PersonalRoot: View {
                 .background(ivory.ignoresSafeArea())
                 .tint(theme.ink)
             } else { AnyView(stickerModalHost) }
+        }
+        // One photo picker on the persistent root: route changes and the
+        // camera's cover must not replace its presentation coordinator.
+        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 12 : 1, matching: .images)
+        .onChange(of: picker) { _, _ in consumePickerSelection() }
+        .onChange(of: gallery) { _, shown in
+            if !shown {consumePickerSelection()}
         }
         .disabled(archiveBusy)
         .overlay {
@@ -717,11 +722,7 @@ struct PersonalRoot: View {
             Button("Take photo") { takePhoto() }
             Button("Keep writing") { confirmingSource = false }
         }
-        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 12 : 1, matching: .images)
-        .onChange(of: picker) { _, _ in consumePickerSelection() }
-        .onChange(of: gallery) { _, shown in
-            if !shown {consumePickerSelection()}
-        }
+
         .overlay {
             if let draft=dailyDraft {
                 DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
@@ -1185,16 +1186,7 @@ struct PersonalRoot: View {
         AnyView(collection { sticker in
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) { detail = sticker }
         })
-        .photosPicker(isPresented:$libraryGallery,selection:$libraryPicker,maxSelectionCount:12,matching:.images)
-        .onChange(of:libraryPicker) { _, items in
-            guard !items.isEmpty,let target=libraryImportTarget else { return }
-            libraryPicker=[]
-            libraryImportTarget=nil
-            startBatch(day:PersonalDay.today,sourceID:nil,count:items.count,libraryTarget:target) { index in
-                guard let data=try await items[index].loadTransferable(type:Data.self) else { throw PersonalStorageError.invalid }
-                return data
-            }
-        }
+
     }
 
     private var navigation: some View {
@@ -2752,7 +2744,7 @@ struct PersonalRoot: View {
 
     private func beginTrayCapture(camera: Bool) {
         guard case .paper(let day) = capture.route else { return }
-        replacementID=nil;pickerDay=day
+        libraryImportTarget=nil;picker=[];replacementID=nil;pickerDay=day
         palette = false
         confirmingSource = false
         if camera { takePhoto() } else { gallery = true }
@@ -2819,7 +2811,7 @@ struct PersonalRoot: View {
         .padding()
     }
 
-    private func paper(_ day: String) -> some View {
+    private func paper(_ day: String) -> AnyView {
         var page=pageStyleDraft?.previewPage ?? store.displayPage(day)
         if let original = inlineText {
             let draft = original.reflowingText(inlineDraft)
@@ -2839,7 +2831,68 @@ struct PersonalRoot: View {
             page.items[index] = proposal
         }
         let activePaper = capture.route == .paper(day)
-        return VStack(spacing: 0) {
+        return AnyView(VStack(spacing: 0) {
+            paperHeader(day,page:page,activePaper:activePaper)
+            paperViewport(day,page:page,activePaper:activePaper)
+            paperFooter(day,page:page,activePaper:activePaper)
+        }
+        .background { if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)} }
+        .onChange(of: selection) { previous, next in
+            if let proposal = editorSession.inspectorProposal, proposal.id != next {
+                if !commitEditorProposal(day) {
+                    selection = previous
+                    return
+                }
+            }
+            if previous != next,let draft=pageStyleDraft {
+                if draft.hasChanges || pageStyleSaveTask != nil {selection=previous;return}
+                cancelPageStyle()
+            }
+            if editorSession.editorInspector != .layers || next == nil {editorSession.editorInspector=nil}
+        }
+        .onChange(of: editing) { _, active in
+            if !active {
+                paperMultiSelection=nil;paperMultiPrevious=nil
+                cancelPageStyle()
+                editorSession.reset()
+                boardFitting = true
+                boardScroll.cancelRebase()
+                boardReserve = nil
+                paperZoom = 1
+                fitRequest = UUID()
+            }
+        }
+        .offset(x: reduceMotion ? 0 : edgeBackProgress)
+        .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .named("personalCapture"))
+            .updating($edgeBackProgress) { value, state, transaction in
+                guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, readingPhoto == nil else { return }
+                transaction.animation = nil
+                state = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation,
+                                                   width: capture.frames[.viewport]?.width ?? 340)
+            }
+            .onEnded { value in
+                guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, readingPhoto == nil else { return }
+                let width = capture.frames[.viewport]?.width ?? 340
+                let edge = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation, width: width)
+                if value.startLocation.x <= 28 && value.translation.width > 0 {
+                    if JournalMotion.shouldCompleteBack(progress: edge, projected: value.predictedEndTranslation.width, width: width) {
+                        leavePaper(day)
+                    }
+                    return
+                }
+                let pages = store.pageKeys(store.bookRef(day))
+                guard abs(value.translation.width) > 75, abs(value.translation.width) > abs(value.translation.height) * 1.5,
+                      let index = pages.firstIndex(of: day) else { return }
+                routeMotionDirection = value.translation.width < 0 ? 1 : -1
+                let next = index + routeMotionDirection
+                if pages.indices.contains(next) { open(pages[next], edit: false) }
+            }, including: editing ? .none : .all))
+    }
+
+    // Keep large editor branches out of the root's generic value and stack
+    // frame. Layout order, gestures, bindings and accessibility remain unchanged.
+    private func paperHeader(_ day:String,page:PersonalPage,activePaper:Bool)->AnyView {
+        AnyView(
             Group {
             if activePaper {
             bar(capture.held != nil && !capture.selectingPlacement
@@ -2902,6 +2955,11 @@ struct PersonalRoot: View {
             }
             .transaction { if !activePaper { $0.animation = nil } }
             .personalRegion(.top)
+        )
+    }
+
+    private func paperViewport(_ day:String,page:PersonalPage,activePaper:Bool)->AnyView {
+        AnyView(
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
                     let width = max(100, geometry.size.width - (page.paperRatio == nil ? 50 : 20))
@@ -2983,10 +3041,14 @@ struct PersonalRoot: View {
                     }.background(.regularMaterial, in: Capsule()).padding(8)
                 }
             }
+        )
+    }
+
+    @ViewBuilder private func paperFooter(_ day:String,page:PersonalPage,activePaper:Bool)->some View {
             if editing {
                 Group {
                     if activePaper {
-                        paperToolbar(day, page: page)
+                        AnyView(paperToolbar(day, page: page))
                     } else {
                         // Keep the paper's viewport height and the source
                         // anchor, but not any invisible buttons or menus.
@@ -3006,58 +3068,6 @@ struct PersonalRoot: View {
                     }
                 }.transaction { if !activePaper { $0.animation = nil } }
             }
-        }
-        .background { if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)} }
-        .onChange(of: selection) { previous, next in
-            if let proposal = editorSession.inspectorProposal, proposal.id != next {
-                if !commitEditorProposal(day) {
-                    selection = previous
-                    return
-                }
-            }
-            if previous != next,let draft=pageStyleDraft {
-                if draft.hasChanges || pageStyleSaveTask != nil {selection=previous;return}
-                cancelPageStyle()
-            }
-            if editorSession.editorInspector != .layers || next == nil {editorSession.editorInspector=nil}
-        }
-        .onChange(of: editing) { _, active in
-            if !active {
-                paperMultiSelection=nil;paperMultiPrevious=nil
-                cancelPageStyle()
-                editorSession.reset()
-                boardFitting = true
-                boardScroll.cancelRebase()
-                boardReserve = nil
-                paperZoom = 1
-                fitRequest = UUID()
-            }
-        }
-        .offset(x: reduceMotion ? 0 : edgeBackProgress)
-        .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .named("personalCapture"))
-            .updating($edgeBackProgress) { value, state, transaction in
-                guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, readingPhoto == nil else { return }
-                transaction.animation = nil
-                state = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation,
-                                                   width: capture.frames[.viewport]?.width ?? 340)
-            }
-            .onEnded { value in
-                guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, readingPhoto == nil else { return }
-                let width = capture.frames[.viewport]?.width ?? 340
-                let edge = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation, width: width)
-                if value.startLocation.x <= 28 && value.translation.width > 0 {
-                    if JournalMotion.shouldCompleteBack(progress: edge, projected: value.predictedEndTranslation.width, width: width) {
-                        leavePaper(day)
-                    }
-                    return
-                }
-                let pages = store.pageKeys(store.bookRef(day))
-                guard abs(value.translation.width) > 75, abs(value.translation.width) > abs(value.translation.height) * 1.5,
-                      let index = pages.firstIndex(of: day) else { return }
-                routeMotionDirection = value.translation.width < 0 ? 1 : -1
-                let next = index + routeMotionDirection
-                if pages.indices.contains(next) { open(pages[next], edit: false) }
-            }, including: editing ? .none : .all)
     }
 
     private func startVectorTemplate(_ id:String,day:String) {
@@ -5220,9 +5230,10 @@ struct PersonalRoot: View {
         Button {
             guard libraryImportEnabled,!libraryTouches.blocked else { return }
             librarySearchFocused=false
-            libraryPicker=[]
+            guard !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto else { return }
+            picker=[];pickerDay=nil;replacementID=nil;globalCaptureDay=nil
             libraryImportTarget=LibraryImportTarget(scope:validCollectionScope(collectionID))
-            libraryGallery=true
+            gallery=true
         } label: {
             Color.clear.aspectRatio(1,contentMode:.fit).overlay {
                 MomentIcon("plus",size:24).foregroundStyle(browseInk.opacity(0.72))
@@ -5974,7 +5985,7 @@ struct PersonalRoot: View {
 
     private func open(_ day: String, edit: Bool = true) {
         guard store.canOpen(day) else { show(MomentL10n.text("This page is unavailable.")); return }
-        globalCaptureDay = nil
+        libraryImportTarget=nil;globalCaptureDay = nil
         if capture.route == .home && tab == .time && activeBook == nil { calendarScrollMemory.remember() }
         if !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
             activeBook = store.bookRef(day); currentCover = day
@@ -6055,7 +6066,7 @@ struct PersonalRoot: View {
               !cameraPermissionInFlight, !loadingPhoto, batchTask == nil, dailyDraft == nil,
               PersonalDay.date(day) != nil, day <= PersonalDay.today else { return }
         closeLibraryMenu(); librarySearchFocused=false
-        replacementID=nil; picker=[]; pickerDay=day; globalCaptureDay=day
+        libraryImportTarget=nil;replacementID=nil; picker=[]; pickerDay=day; globalCaptureDay=day
         batchImportMessage=nil
         takePhoto()
     }
@@ -6136,8 +6147,18 @@ struct PersonalRoot: View {
     /// Both picker callbacks converge after the remote sheet is dismissed.
     /// Keep the capture-first daily route distinct from explicit paper import.
     private func consumePickerSelection() {
-        guard !gallery,!picker.isEmpty,let day=pickerDay,!loadingPhoto,batchTask==nil else{return}
+        guard !gallery,!picker.isEmpty,!loadingPhoto,batchTask==nil else{return}
         let items=picker;picker=[]
+        if let target=libraryImportTarget {
+            libraryImportTarget=nil
+            guard capture.route == .home,tab == .library else {return}
+            startBatch(day:PersonalDay.today,sourceID:nil,count:items.count,libraryTarget:target) { index in
+                guard let data=try await items[index].loadTransferable(type:Data.self) else {throw PersonalStorageError.invalid}
+                return data
+            }
+            return
+        }
+        guard let day=pickerDay else {return}
         if capture.route == .home,globalCaptureDay==day {
             guard store.canOpen(day) else {globalCaptureDay=nil;replacementID=nil;return}
             dailyPhotoIndex=0;dailySourceFrames=[:]

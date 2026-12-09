@@ -179,7 +179,8 @@ struct CanvasStickerArtReview:View {
                 }.padding(.horizontal,20)
             }.scrollIndicators(.hidden).disabled(saving)
             StickerArtRecipeControls(recipe:recipe,ink:theme.ink,prefix:"canvas-art-",allowsRestore:true,disabled:saving) {next in
-                invalidate();recipe=next
+                guard next != recipe else {return}
+                invalidate();recipe=next;attempt+=1
             }.padding(.horizontal,20)
             HStack {
                 if busy || saving {ProgressView();Text("\(done) / \(total)").monospacedDigit()}
@@ -204,6 +205,7 @@ struct CanvasStickerArtReview:View {
         let sources=Set(eligible.filter{ids.contains($0.id)}.map{$0.artInput(for:current)}).sorted()
         total=sources.count
         do {
+            try await Task.sleep(for:.milliseconds(100))
             var variants:[String:String]=[:],bitmaps:[String:UIImage]=[:]
             var page=request.source
             for key in sources {
@@ -231,7 +233,7 @@ struct CanvasStickerArtReview:View {
             withAnimation(reduced ? nil:.easeInOut(duration:0.20)) {images=bitmaps;preview=page}
             readyRevision=token;busy=false
         } catch {
-            guard !Task.isCancelled,token==revision else {return}
+            guard token==revision else {return}
             busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
         }
     }
