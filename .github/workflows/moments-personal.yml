@@ -7,6 +7,14 @@ on:
       - '!moments-personal/docs/**'
       - '!moments-personal/ACCEPTANCE.md'
       - '.github/workflows/moments-personal.yml'
+  pull_request:
+    branches: ['feat/moments-personal']
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'moments-personal/**'
+      - '!moments-personal/docs/**'
+      - '!moments-personal/ACCEPTANCE.md'
+      - '.github/workflows/moments-personal.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -76,6 +84,8 @@ jobs:
           if [[ "$EVENT_KIND" == workflow_dispatch ]]; then
             MODE="$REQUEST_MODE"
             FOCUS="$REQUEST_TESTS"
+          elif [[ "$EVENT_KIND" == pull_request ]]; then
+            MODE=full
           elif [[ "$COMMIT_MESSAGE" == *"[ci:focus]"* && ( "$COMMIT_MESSAGE" == *"[ci:build]"* || "$COMMIT_MESSAGE" == *"[ci:full]"* ) ]] || [[ "$COMMIT_MESSAGE" == *"[ci:build]"* && "$COMMIT_MESSAGE" == *"[ci:full]"* ]]; then
             echo "Conflicting CI modes"; exit 2
           elif [[ "$COMMIT_MESSAGE" == *"[ci:repair]"* ]]; then
