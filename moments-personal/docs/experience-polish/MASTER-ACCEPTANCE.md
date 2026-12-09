@@ -812,3 +812,7 @@ Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/
 
 ### CI repair follow-up 2 — SwiftUI optional shadowing
 - Run 48247014195: both iOS device and simulator build reached JournalCompositionReview.swift:141 and failed because `if let error` shadows the @State error property; Retry then attempts to assign nil to the immutable String binding. Renamed the local optional binding to `message`, leaving Retry's `error=nil` bound to the state property. No UI behavior change. Portable checks pass; Xcode compiler still required for native confirmation.
+
+### Final V1.0 experience review — 2026-12-09
+- Added consolidated product/interaction/visual/data/performance acceptance and single end-to-end Demo journey in `FINAL-V1-EXPERIENCE-REVIEW.md`. It distinguishes source-code paths, simulator evidence and real-device-only evidence; no unsupported completion claims.
+- Current candidate d4f8932: native build, unsigned device SDK, Linux fast feedback and UI shard 2 passed; other UI shards still running at review time. Global capture picker cancellation test passed; camera-internal gallery physical path remains unverified on simulator.
