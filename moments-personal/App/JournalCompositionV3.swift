@@ -234,7 +234,10 @@ enum JournalCompositionV3 {
             let sectionRect=CGRect(x:0,y:section.top,width:340,height:section.height)
             let placements=plan.placements.filter{$0.section==sectionIndex}
             var occupied=placements.map(\.bounds)+fixed.map{PaperBoardGeometry.occupied([$0])}
-            func point(_ x:Double,_ y:Double)->LayerPoint {LayerPoint(x:x,y:(section.top+section.height*y)/340)}
+            func point(_ x:Double,_ y:Double)->LayerPoint {
+                let sectionY = section.top + section.height * CGFloat(y)
+                return LayerPoint(x:x,y:Double(sectionY / 340.0))
+            }
             func text(_ value:String,_ x:Double,_ y:Double,_ width:Double,_ size:Double,_ ink:UInt32,
                       font:String?=nil,typeface:NoteTypeface = .system,bold:Bool=false,italic:Bool=false,curve:Double?=nil,angle:Double=0) -> PersonalLayer {
                 var l=PersonalLayer(sticker:"",at:point(x,y),kind:.text)
