@@ -96,6 +96,7 @@ struct JournalCoverPreview: View {
     let theme: PaperTheme
     let store: PersonalStore
     var overview = false
+    var fullPage = false
     var revealPhase:JournalRevealPhase = .immediate
     @Environment(\.displayScale) private var displayScale
 
@@ -104,7 +105,7 @@ struct JournalCoverPreview: View {
             let scale = geometry.size.width / 390
             let visibleHeight = geometry.size.height / max(0.01, scale)
             let available = CGSize(width: 340, height: max(1, visibleHeight - (overview ? 40 : 80)))
-            let board = overview ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
+            let board = overview || fullPage ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
                                     store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase)

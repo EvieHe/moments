@@ -2050,6 +2050,10 @@ struct PersonalRoot: View {
                 }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
             }.foregroundStyle(browseInk).padding(.horizontal, 20).padding(.bottom, 8)
         }.background(ivory)
+        .task(id:currentCover) {
+            guard let key=currentCover else {return}
+            await store.prefetchBookCovers(bookKeys,around:key)
+        }
         .task(id: currentCover) {
             guard let key = currentCover, bookKeys.contains(key) else { return }
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
@@ -2312,8 +2316,10 @@ struct PersonalRoot: View {
             guard !bookTouches.blocked else { return }
             openCover(day)
         } label: {
+            // Adjacent real pages must be visible *during* native paging,
+            // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                revealPhase:bookMorphing || bookTouches.blocked ? .immediate:(currentCover == day ? .reveal:.concealed))
+                fullPage:true,revealPhase:.immediate)
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)

@@ -1812,9 +1812,22 @@ final class PersonalNavigationTests: XCTestCase {
         let save=app.buttons["sticker-art-save"]
         XCTAssertTrue(save.waitForExistence(timeout:8))
         let style=app.buttons["sticker-art-Retro Gouache"]
+        let preview=app.descendants(matching:.any)["sticker-art-preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout:5))
+        let frame=preview.frame
+        XCTAssertGreaterThan(frame.height,60)
+        func checkArtFrame() {
+            let current=preview.frame
+            XCTAssertEqual(current.minX,frame.minX,accuracy:1)
+            XCTAssertEqual(current.minY,frame.minY,accuracy:1)
+            XCTAssertEqual(current.width,frame.width,accuracy:1)
+            XCTAssertEqual(current.height,frame.height,accuracy:1)
+        }
         XCTAssertTrue(style.waitForExistence(timeout:5));style.tap()
+        checkArtFrame()
         let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)
         XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:25),.completed)
+        checkArtFrame()
         captureScreenshot(app,name:"StickerArt-preview")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()

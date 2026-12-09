@@ -2264,6 +2264,23 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(next,try JournalAutoLayout.preview(source,template:.everyday,variant:1))
     }
 
+    func testPageStyleMixedValueOnlyExaminesApplicableUnlockedSelection() {
+        var page=PersonalPage()
+        var a=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center)
+        var b=PersonalLayer(sticker:String(repeating:"b",count:64),at:.center)
+        var c=PersonalLayer(sticker:String(repeating:"c",count:64),at:.center)
+        a.edgeWidth=1;b.edgeWidth=5;c.edgeWidth=6;c.locked=true
+        page.items=[a,b,c]
+        var draft=PageStyleDraft(source:page,selected:[a.id,b.id,c.id])
+        XCTAssertTrue(draft.mixed(.stickers){$0.displayEdgeWidth})
+        draft.edit(.stickers){$0.edgeWidth=2}
+        XCTAssertFalse(draft.mixed(.stickers){$0.displayEdgeWidth})
+        XCTAssertEqual(draft.page.items[2],c)
+        XCTAssertEqual(draft.page.items.map(\.id),page.items.map(\.id))
+        let single=PageStyleDraft(source:page,selected:[a.id])
+        XCTAssertFalse(single.mixed(.stickers){$0.displayEdgeWidth})
+    }
+
     func testDailyExactVisibleGeometryKeepsSourceAndCachesByDigest() async throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}

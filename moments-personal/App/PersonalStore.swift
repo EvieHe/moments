@@ -1285,6 +1285,21 @@ final class PersonalStore: ObservableObject {
         return image
     }
 
+    // Same preview tier used by JournalStaticCanvas in the single-page
+    // browser. Deduplicate and bound the work; the existing thumbnail cache
+    // coalesces any in-flight loads from mounted neighbouring pages.
+    func prefetchBookCovers(_ keys:[String],around current:String) async {
+        guard let index=keys.firstIndex(of:current) else {return}
+        let neighbours=[index,index+1,index-1].filter{keys.indices.contains($0)}
+        var seen=Set<String>()
+        for i in neighbours {
+            for layer in displayPage(keys[i]).items where layer.hasMedia {
+                guard !Task.isCancelled,seen.count<48 else {return}
+                if seen.insert(layer.sticker).inserted {_=await thumbnail(layer.sticker,tier:.medium)}
+            }
+        }
+    }
+
     func prefetchPaperNeighbours(_ day: String) async {
         let days = visibleDays
         guard let index = days.firstIndex(of: day) else { return }

@@ -24,11 +24,11 @@ struct StickerArtSheet: View {
     @State private var attempt=0
     @State private var originalSelected=false
     @State private var initialized=false
-    private var ready:Bool { !busy && !saving && (originalSelected ? source != nil : previewRecipe == recipe && preview != nil) }
+    private var ready:Bool { !busy && !saving && (originalSelected ? source != nil && failure == nil : previewRecipe == recipe && preview != nil) }
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment:.leading,spacing:18) {
+            GeometryReader {geometry in
+                VStack(alignment:.leading,spacing:12) {
                     ZStack {
                         RoundedRectangle(cornerRadius:16).fill(paper)
                         if let preview {
@@ -44,15 +44,25 @@ struct StickerArtSheet: View {
                             VStack { HStack { Spacer(); ProgressView().tint(ink) }; Spacer() }
                                 .padding(10).allowsHitTesting(false)
                         }
-                    }.frame(height:250).accessibilityIdentifier("sticker-art-preview")
-                    Text(MomentL10n.text("Art style")).font(.caption.weight(.medium))
-                    Button(MomentL10n.text("Original")) {originalSelected=true}
-                        .frame(minHeight:44).accessibilityIdentifier("sticker-art-Original")
-                        .accessibilityAddTraits(originalSelected ? .isSelected : []).disabled(saving)
-                    choices(StickerArtStyle.allCases,selected:recipe.style) {recipe.style=$0;originalSelected=false}
-                    Text(MomentL10n.text("Color tone")).font(.caption.weight(.medium))
-                    choices(StickerArtTone.allCases,selected:recipe.tone) {recipe.tone=$0;originalSelected=false}
-                    
+                    }
+                    .frame(height:min(250,max(76,geometry.size.height*0.42)))
+                    .accessibilityElement(children:.ignore)
+                    .accessibilityLabel(MomentL10n.text("Art"))
+                    .accessibilityIdentifier("sticker-art-preview")
+                    // Only parameters scroll, not the preview. On a compact
+                    // device the status and save action keep the same budget.
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:12) {
+                            Text(MomentL10n.text("Art style")).font(.caption.weight(.medium))
+                            Button(MomentL10n.text("Original")) {originalSelected=true}
+                                .frame(minHeight:44).accessibilityIdentifier("sticker-art-Original")
+                                .accessibilityAddTraits(originalSelected ? .isSelected : []).disabled(saving)
+                            choices(StickerArtStyle.allCases,selected:recipe.style) {recipe.style=$0;originalSelected=false}
+                            Text(MomentL10n.text("Color tone")).font(.caption.weight(.medium))
+                            choices(StickerArtTone.allCases,selected:recipe.tone) {recipe.tone=$0;originalSelected=false}
+                        }.frame(maxWidth:.infinity,alignment:.leading)
+                    }.scrollIndicators(.hidden).frame(maxHeight:.infinity)
+                    .accessibilityIdentifier("sticker-art-controls")
                     HStack(spacing: 8) {
                         if let failure {
                             Text(failure).font(.caption).lineLimit(2)
@@ -68,7 +78,7 @@ struct StickerArtSheet: View {
                             .foregroundStyle(paper).background(ink,in:RoundedRectangle(cornerRadius:12))
                     }.buttonStyle(.plain).disabled(!ready)
                         .opacity(ready ? 1:0.45).accessibilityIdentifier("sticker-art-save")
-                }.padding(20)
+                }.padding(.horizontal,20).padding(.vertical,12)
             }
             .foregroundStyle(ink).background(paper)
             .navigationTitle(MomentL10n.text("Art"))
@@ -87,8 +97,8 @@ struct StickerArtSheet: View {
                 Button { choose(value) } label: {
                     Text(MomentL10n.text(value.rawValue)).font(.system(size:11,weight:.medium))
                         .multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:46)
-                        .background(ink.opacity(value==selected ? 0.14:0.035),in:RoundedRectangle(cornerRadius:9))
-                }.buttonStyle(.plain).accessibilityAddTraits(value==selected ? .isSelected:[])
+                        .background(ink.opacity(!originalSelected && value==selected ? 0.14:0.035),in:RoundedRectangle(cornerRadius:9))
+                }.buttonStyle(.plain).accessibilityAddTraits(!originalSelected && value==selected ? .isSelected:[])
                     .accessibilityIdentifier("sticker-art-"+value.rawValue)
             }
         }.disabled(saving)
@@ -96,7 +106,11 @@ struct StickerArtSheet: View {
     private func refresh() async {
         let current=recipe,revision=attempt
         busy=true;failure=nil;previewRecipe=nil
-        if originalSelected { if let source,let image=UIImage(data:source) {preview=image};busy=false;return }
+        if originalSelected {
+            if let source,let image=UIImage(data:source) {preview=image}
+            else {failure=MomentL10n.text("Unable to render this sticker. Try again.")}
+            busy=false;return
+        }
         do {
             guard source != nil else { throw StickerArtError.invalid }
             let bytes=try await render(current,StickerArtRenderer.previewEdge)

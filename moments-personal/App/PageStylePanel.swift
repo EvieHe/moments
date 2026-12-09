@@ -28,6 +28,12 @@ struct PageStyleDraft {
     func targets(_ category:PageStyleCategory)->[PersonalLayer] {
         page.items.filter { $0.locked != true && (selected.isEmpty || selected.contains($0.id)) && category.accepts($0) }
     }
+    func mixed<T:Equatable>(_ category:PageStyleCategory,_ read:(PersonalLayer)->T)->Bool {
+        let layers=targets(category)
+        guard let first=layers.first else {return false}
+        let value=read(first)
+        return layers.dropFirst().contains{read($0) != value}
+    }
     mutating func edit(_ category:PageStyleCategory,_ change:(inout PersonalLayer)->Void) {
         let ids=Set(targets(category).map(\.id))
         for i in page.items.indices where ids.contains(page.items[i].id) {change(&page.items[i])}
@@ -75,23 +81,33 @@ struct PageStylePanel: View {
                 .background(ink.opacity(0.065),in:Capsule())
         }.buttonStyle(.plain)
     }
-    private func knob(_ title:String,value:Double,range:ClosedRange<Double>,action:@escaping(Double)->Void)->some View {
+    private func knob(_ title:String,value:Double,range:ClosedRange<Double>,mixed:Bool=false,action:@escaping(Double)->Void)->some View {
         HStack {
-            Text(MomentL10n.text(title)).font(.caption2).frame(minWidth:52,alignment:.leading)
-            Slider(value:Binding(get:{value},set:action),in:range).tint(ink).accessibilityLabel(MomentL10n.text(title))
-        }.frame(height:34)
+            VStack(alignment:.leading,spacing:1) {
+                Text(MomentL10n.text(title)).font(.caption2)
+                if mixed {Text(MomentL10n.text("Mixed")).font(.caption2).foregroundStyle(.secondary)}
+            }.frame(minWidth:52,alignment:.leading)
+            Slider(value:Binding(get:{value},set:action),in:range).tint(ink)
+                .accessibilityLabel(MomentL10n.text(title))
+                .accessibilityValue(mixed ? MomentL10n.text("Mixed"):String(format:"%.2f",value))
+        }.frame(minHeight:44)
     }
-    private func colors(_ title:String,current:JournalRGB?,apply:@escaping(JournalRGB?)->Void)->some View {
+    private func colors(_ title:String,current:JournalRGB?,mixed:Bool=false,apply:@escaping(JournalRGB?)->Void)->some View {
+        ScrollView(.horizontal) {
         HStack(spacing:4) {
-            Text(MomentL10n.text(title)).font(.caption2)
+            VStack(alignment:.leading,spacing:1) {
+                Text(MomentL10n.text(title)).font(.caption2)
+                if mixed {Text(MomentL10n.text("Mixed")).font(.caption2).foregroundStyle(.secondary)}
+            }
             ForEach(Array([JournalRGB(r:1,g:1,b:1),JournalRGB(r:0.18,g:0.18,b:0.18),JournalRGB(r:0.96,g:0.91,b:0.84),JournalRGB(r:0.74,g:0.82,b:0.74),JournalRGB(r:0.67,g:0.47,b:0.37)].enumerated()),id:\.offset) {_,color in
                 Button {apply(color)} label:{
-                    Circle().fill(color.color).overlay {Circle().strokeBorder(ink.opacity(current==color ? 0.8:0.15),lineWidth:current==color ? 2:1)}
-                        .frame(width:22,height:22).frame(minWidth:32,minHeight:32)
+                    Circle().fill(color.color).overlay {Circle().strokeBorder(ink.opacity(!mixed && current==color ? 0.8:0.15),lineWidth:!mixed && current==color ? 2:1)}
+                        .frame(width:22,height:22).frame(minWidth:44,minHeight:44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
             choice("None"){apply(nil)}
         }
+        }.scrollIndicators(.hidden)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:4) {
@@ -144,29 +160,29 @@ struct PageStylePanel: View {
                     choice(name){edit(.stickers){$0.shadow=i>0;$0.raisedShadow=i==2}}
                 }
             }
-            colors("Edge color",current:layer?.customEdge){v in edit(.stickers){$0.customEdge=v}}
-            knob("Width",value:layer?.displayEdgeWidth ?? 3,range:1...6){v in edit(.stickers){$0.edgeWidth=v}}
-            knob("Gap",value:layer?.outlineGap ?? 0,range:0...12){v in edit(.stickers){$0.outlineGap=v}}
-            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1){v in edit(.stickers){$0.objectOpacity=v}}
-            colors("Paper backing",current:layer?.backing){v in edit(.stickers){$0.backing=v}}
+            colors("Edge color",current:layer?.customEdge,mixed:draft.mixed(.stickers){$0.customEdge}){v in edit(.stickers){$0.customEdge=v}}
+            knob("Width",value:layer?.displayEdgeWidth ?? 3,range:1...6,mixed:draft.mixed(.stickers){$0.displayEdgeWidth}){v in edit(.stickers){$0.edgeWidth=v}}
+            knob("Gap",value:layer?.outlineGap ?? 0,range:0...12,mixed:draft.mixed(.stickers){$0.outlineGap ?? 0}){v in edit(.stickers){$0.outlineGap=v}}
+            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(category){$0.displayOpacity}){v in edit(.stickers){$0.objectOpacity=v}}
+            colors("Paper backing",current:layer?.backing,mixed:draft.mixed(.stickers){$0.backing}){v in edit(.stickers){$0.backing=v}}
         case .text:
             ScrollView(.horizontal) {
                 HStack {ForEach(NoteTypeface.allCases,id:\.self){face in choice(face.rawValue){edit(.text){$0.typeface=face;$0.fontPostScriptName=nil}}}}
             }.scrollIndicators(.hidden)
             HStack {
-                choice("Bold"){edit(.text){$0.bold=true}}
-                choice("Italic"){edit(.text){$0.italic=true}}
-                choice("Underline"){edit(.text){$0.underlined=true}}
+                choice("Bold"){let value = !draft.targets(.text).allSatisfy{$0.bold==true};edit(.text){$0.bold=value}}
+                choice("Italic"){let value = !draft.targets(.text).allSatisfy{$0.italic==true};edit(.text){$0.italic=value}}
+                choice("Underline"){let value = !draft.targets(.text).allSatisfy{$0.underlined==true};edit(.text){$0.underlined=value}}
                 choice("Original"){edit(.text){$0.bold=false;$0.italic=false;$0.underlined=false}}
                 choice("+"){edit(.text){$0.fontSize=min(36,$0.noteSize+1)}}
                 choice("−"){edit(.text){$0.fontSize=max(11,$0.noteSize-1)}}
             }
-            colors("Color",current:layer?.customInk){v in edit(.text){$0.customInk=v}}
-            colors("Background",current:layer?.textBackground){v in edit(.text){$0.textBackground=v}}
-            colors("Highlight",current:layer?.highlight){v in edit(.text){$0.highlight=v}}
+            colors("Color",current:layer?.customInk,mixed:draft.mixed(.text){$0.customInk}){v in edit(.text){$0.customInk=v}}
+            colors("Background",current:layer?.textBackground,mixed:draft.mixed(.text){$0.textBackground}){v in edit(.text){$0.textBackground=v}}
+            colors("Highlight",current:layer?.highlight,mixed:draft.mixed(.text){$0.highlight}){v in edit(.text){$0.highlight=v}}
             HStack {ForEach(NoteAlignment.allCases,id:\.self){a in choice(a.rawValue){edit(.text){$0.alignment=a}}}}
-            knob("Letters",value:layer?.letterSpacing ?? 0,range:0...5){v in edit(.text){$0.letterSpacing=v}}
-            knob("Lines",value:layer?.lineSpacing ?? 0,range:0...12){v in edit(.text){$0.lineSpacing=v}}
+            knob("Letters",value:layer?.letterSpacing ?? 0,range:0...5,mixed:draft.mixed(.text){$0.letterSpacing ?? 0}){v in edit(.text){$0.letterSpacing=v}}
+            knob("Lines",value:layer?.lineSpacing ?? 0,range:0...12,mixed:draft.mixed(.text){$0.lineSpacing ?? 0}){v in edit(.text){$0.lineSpacing=v}}
         case .photos:
             ScrollView(.horizontal) {
                 HStack {ForEach(JournalPhotoShape.allCases,id:\.self){shape in choice(shape.rawValue){edit(.photos){$0.photoShape=shape;if !shape.isRectangular && $0.photoFrame?.requiresRectangle==true {$0.photoFrame = .white}}}}}
@@ -174,12 +190,12 @@ struct PageStylePanel: View {
             ScrollView(.horizontal) {
                 HStack {ForEach(PhotoFrameStyle.selectable,id:\.self){frame in choice(frame.rawValue){edit(.photos){if !frame.requiresRectangle || $0.displayPhotoShape.isRectangular {$0.photoFrame=frame}}}}}
             }.scrollIndicators(.hidden)
-            knob("Corners",value:layer?.cornerFraction ?? 0,range:0...0.5){v in edit(.photos){if $0.displayPhotoShape.isRectangular {$0.cornerFraction=v}}}
-            knob("Light",value:layer?.photoBrightness ?? 0,range:-0.25...0.25){v in edit(.photos){$0.photoBrightness=v}}
-            knob("Color",value:layer?.photoSaturation ?? 1,range:0...2){v in edit(.photos){$0.photoSaturation=v}}
-            knob("Border",value:layer?.photoBorderWidth ?? 0,range:0...12){v in edit(.photos){$0.photoBorderWidth=v}}
-            colors("Border color",current:layer?.photoBorderColor){v in edit(.photos){$0.photoBorderColor=v}}
-            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1){v in edit(.photos){$0.objectOpacity=v}}
+            knob("Corners",value:layer?.cornerFraction ?? 0,range:0...0.5,mixed:draft.mixed(.photos){$0.cornerFraction ?? 0}){v in edit(.photos){if $0.displayPhotoShape.isRectangular {$0.cornerFraction=v}}}
+            knob("Light",value:layer?.photoBrightness ?? 0,range:-0.25...0.25,mixed:draft.mixed(.photos){$0.photoBrightness ?? 0}){v in edit(.photos){$0.photoBrightness=v}}
+            knob("Color",value:layer?.photoSaturation ?? 1,range:0...2,mixed:draft.mixed(.photos){$0.photoSaturation ?? 1}){v in edit(.photos){$0.photoSaturation=v}}
+            knob("Border",value:layer?.photoBorderWidth ?? 0,range:0...12,mixed:draft.mixed(.photos){$0.photoBorderWidth ?? 0}){v in edit(.photos){$0.photoBorderWidth=v}}
+            colors("Border color",current:layer?.photoBorderColor,mixed:draft.mixed(.photos){$0.photoBorderColor}){v in edit(.photos){$0.photoBorderColor=v}}
+            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(category){$0.displayOpacity}){v in edit(.photos){$0.objectOpacity=v}}
             HStack {
                 ForEach([("Original",0.0,1.0),("Soft",0.08,0.75),("Vivid",0.02,1.35),("Mono",0.0,0.0)],id:\.0) {preset in
                     choice(preset.0){edit(.photos){$0.photoBrightness=preset.1;$0.photoSaturation=preset.2}}
@@ -200,7 +216,7 @@ struct PageStylePanel: View {
                 if $0.decoration?.canTintKit==true {$0.decoration?.kitTint=v}
                 else if $0.decoration?.isKitVector != true && $0.decoration?.isKitComponentFixedColor != true,let v {$0.decoration?.color=v}
             }}
-            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1){v in edit(.decor){$0.objectOpacity=v}}
+            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(category){$0.displayOpacity}){v in edit(.decor){$0.objectOpacity=v}}
             HStack {ForEach(JournalStrokePattern.allCases.filter{$0 != .none},id:\.self){p in choice(p.rawValue){edit(.decor){if $0.decoration?.isKitArtwork != true {$0.decoration?.pattern=p}}}}}
         }
     }
