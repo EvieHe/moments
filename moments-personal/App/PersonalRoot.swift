@@ -2928,7 +2928,7 @@ struct PersonalRoot: View {
                             if !layer.hasMedia {
                                 paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index).zIndex(Double(index))
                             } else {
-                                JournalPaperMedia(store: store, key: layer.sticker) { image in
+                                JournalPaperMedia(store: store, key: layer.sticker, tier: editing && selection != layer.id ? .medium : .detail) { image in
                                     paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index)
                                 }.zIndex(Double(index))
                             }

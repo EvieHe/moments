@@ -1122,11 +1122,15 @@ final class PersonalStore: ObservableObject {
         cache.setObject(image, forKey: key as NSString, cost: cost)
     }
 
-    func paperImage(_ key: String) async -> UIImage? {
-        if let cached = cachedPaperImage(key) { return cached }
-        guard let image = await thumbnail(key, tier: .detail), !Task.isCancelled else { return nil }
-        cachePaperImage(image, key: key)
-        return image
+    func paperImage(_ key: String, tier: JournalPreviewTier = .detail) async -> UIImage? {
+        if tier == .detail {
+            if let cached = cachedPaperImage(key) { return cached }
+            guard let image = await thumbnail(key, tier: .detail), !Task.isCancelled else { return nil }
+            cachePaperImage(image, key: key)
+            return image
+        }
+        if let cached = cachedThumbnail(key, tier: tier) { return cached }
+        return await thumbnail(key, tier: tier)
     }
 
     func prefetchPaperNeighbours(_ day: String) async {
