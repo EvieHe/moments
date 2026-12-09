@@ -1634,7 +1634,7 @@ final class PersonalStore: ObservableObject {
               proposal.records.map(\.id)==request.keys,
               proposal.records.allSatisfy({ $0==notebook.stickers[$0.id] }),
               Array(proposal.page.items.prefix(request.source.items.count))==request.source.items,
-              proposal.page.finish==request.source.finish,proposal.page.representative==request.source.representative else {
+              proposal.page.finish==request.source.finish,proposal.page.representative==request.source.representative,proposal.page.compositionPaper==request.source.compositionPaper else {
             throw PersonalStorageError.invalid
         }
         let appended=Array(proposal.page.items.dropFirst(request.source.items.count))
@@ -2213,7 +2213,7 @@ final class PersonalStore: ObservableObject {
             guard let data = bytes(key) else { throw PersonalStorageError.invalid }
             return (key, data)
         })
-        let backup = try JSONEncoder().encode(PersonalBackup(version:notebook.requiresCompositionReader ? 4 : (notebook.requiresV31Reader ? 3 : 2), notebook:notebook, media:media))
+        let backup = try JSONEncoder().encode(PersonalBackup(version:notebook.requiresCompositionReader ? 5 : (notebook.requiresV31Reader ? 3 : 2), notebook:notebook, media:media))
         guard backup.count <= Self.backupLimit else { throw PersonalStorageError.backupTooLarge }
         return backup
     }
@@ -2429,7 +2429,7 @@ final class PersonalStore: ObservableObject {
     func restore(_ data: Data) throws {
         guard data.count <= Self.backupLimit, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
-        guard (1...4).contains(backup.version), !backup.notebook.requiresCompositionReader || backup.version==4,
+        guard ([1,2,3,5]).contains(backup.version), !backup.notebook.requiresCompositionReader || backup.version==5,
               Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
         try Self.validateNotebook(backup.notebook)
         for (key, bytes) in backup.media {

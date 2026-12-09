@@ -19,6 +19,7 @@ struct JournalLayoutReview:View {
     let applyArt:(PersonalPage,Set<UUID>,StickerArtRecipe?,[String:URL])throws->Void
     let applyComposition:(PersonalPage,Set<UUID>,StickerArtRecipe?,[String:URL])throws->Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab:JournalCompositionTab
     @State private var legacy:JournalLayoutTemplate?
     @State private var style:Style?
@@ -32,6 +33,10 @@ struct JournalLayoutReview:View {
     @State private var thumbnails:[String:PersonalPage]=[:]
     @State private var proposed:PersonalPage?
     @State private var generation=0
+    @State private var scanAttempt=0
+    @State private var readyGeneration:Int?
+    private var previewReady:Bool {readyGeneration == generation && proposed != nil && error == nil}
+    private var hasChoice:Bool {legacy != nil || style != nil || preset != nil || paperDraft != nil || artDraft != nil}
     @State private var error:String?
     @State private var artRequest:CanvasStickerArtRequest?
     @State private var artDraft:CanvasStickerArtDraft?
@@ -44,6 +49,7 @@ struct JournalLayoutReview:View {
          applyComposition:@escaping(PersonalPage,Set<UUID>,StickerArtRecipe?,[String:URL])throws->Void) {
         self.request=request;self.store=store;self.theme=theme;self.apply=apply;self.applyArt=applyArt;self.applyComposition=applyComposition
         _tab=State(initialValue:request.initialTab)
+        _proposed=State(initialValue:request.source)
         _legacy=State(initialValue:request.initialTab == .layouts ? .everyday:nil)
         _paperDraft=State(initialValue:request.initialTab == .paper ? request.source.compositionPaper ?? CompositionPaperStyle():nil)
     }
@@ -76,7 +82,7 @@ struct JournalLayoutReview:View {
             HStack {
                 Button("Cancel"){if saving{saveTask?.cancel()}else{dismiss()}}.frame(minHeight:44)
                 Spacer();Text(MomentL10n.text("Compose")).font(.headline);Spacer()
-                Button("Apply",action:confirm).frame(minHeight:44).disabled(proposed==nil || saving)
+                Button("Apply",action:confirm).frame(minHeight:44).disabled(!previewReady || !hasChoice || saving)
                     .accessibilityIdentifier("apply-auto-layout")
             }.padding(.horizontal,20)
             if let proposed {
@@ -89,6 +95,13 @@ struct JournalLayoutReview:View {
                         .frame(maxWidth:.infinity)
                         .padding(.vertical,6)
                 }.scrollIndicators(.hidden).accessibilityIdentifier("auto-layout-preview")
+                .overlay(alignment:.topTrailing) {
+                    if !previewReady && error == nil {
+                        HStack(spacing:6) {ProgressView().controlSize(.small);Text(MomentL10n.text("Preparing layout…")).font(.caption2)}
+                            .padding(8).background(.regularMaterial,in:Capsule()).padding(8)
+                            .allowsHitTesting(false).accessibilityIdentifier("compose-preview-updating")
+                    }
+                }
             } else if error==nil {
                 Spacer();ProgressView(MomentL10n.text("Preparing layout…"));Spacer()
             } else {Spacer()}
@@ -111,7 +124,7 @@ struct JournalLayoutReview:View {
                     } label:{Label(MomentL10n.text("Art"),systemImage:"paintbrush.pointed").frame(minHeight:44)}
                         .buttonStyle(.plain).accessibilityIdentifier("layout-art-open")
                 }
-            }.padding(.horizontal,20).disabled(saving || proposed==nil)
+            }.padding(.horizontal,20).disabled(saving || !previewReady)
             Picker("Compose mode",selection:$tab){ForEach(JournalCompositionTab.allCases){Text(MomentL10n.text($0.rawValue)).tag($0)}}
                 .pickerStyle(.segmented).padding(.horizontal,20).accessibilityIdentifier("compose-mode").disabled(saving)
             if tab == .paper {
@@ -122,37 +135,58 @@ struct JournalLayoutReview:View {
                     HStack {Text(MomentL10n.text("Spacing")).font(.caption);Slider(value:Binding(get:{density},set:{density=$0;invalidate()}),in:0...1)
                             .accessibilityIdentifier("compose-density")}.padding(.horizontal,20)
                 }
-                if temporal && tab == .layouts {Text(MomentL10n.text("Time templates keep their chronological layout.")).font(.caption2).foregroundStyle(.secondary)}
+                if temporal && tab == .layouts {Text(MomentL10n.text("Choose a layout to leave the time template.")).font(.caption2).foregroundStyle(.secondary)}
             }
             if saving {HStack{ProgressView();Text("\(progress) / \(renderTotal)").monospacedDigit()}.font(.caption).accessibilityIdentifier("layout-art-saving")}
-            if let error {Text(error).font(.caption).foregroundStyle(.secondary).padding(.horizontal)}
+            if let error {HStack {Text(error).font(.caption).foregroundStyle(.secondary);Button("Retry"){if metrics==nil {error=nil;scanAttempt &+= 1}else{invalidate()}}.font(.caption).disabled(saving)}.padding(.horizontal)}
             if request.source.items.contains(where:{$0.locked==true}) {Text(MomentL10n.text("Locked objects stay in place.")).font(.caption2).foregroundStyle(.secondary)}
         }
         .foregroundStyle(theme.ink).padding(.vertical,10)
         .background(Color(red:0.997,green:0.991,blue:0.979).ignoresSafeArea())
         .sheet(item:$artRequest){art in CanvasStickerArtReview(request:art,store:store,theme:theme,configure:{artDraft=$0}){_,_,_ in throw PersonalStorageError.invalid}}
         .interactiveDismissDisabled(saving).onDisappear{saveTask?.cancel()}
-        .task {
+        .task(id:scanAttempt) {
             do {
                 let result=try await JournalCompositionV3.prepare(request.source,store:store)
                 try Task.checkCancellation();metrics=result;invalidate()
                 // Actual source thumbnails, not icon stand-ins or unrelated images.
                 for choice in layouts+templates {
                     try Task.checkCancellation()
-                    if let p=try? thumbnail(choice,metrics:result){thumbnails[choice.id]=p}
+                    // Let the selected full-size preview settle before computing
+                    // the next thumbnail; avoid queueing multiple main-thread layouts.
+                    try await Task.sleep(for:.milliseconds(35))
+                    if let p=try? await thumbnail(choice,metrics:result){try Task.checkCancellation();thumbnails[choice.id]=p}
                     await Task.yield()
                 }
             } catch is CancellationError {} catch {self.error=error.localizedDescription}
         }
         .task(id:generation){
             guard let metrics else{return}
+            let revision=generation
             do {
-                let result=try makeProposal(metrics)
-                try Task.checkCancellation();proposed=result;error=nil
-            } catch is CancellationError {} catch {proposed=nil;self.error=error.localizedDescription}
+                // Coalesce rapid slider/selection changes. Keep the last
+                // completed preview visible, but never allow stale Apply.
+                try await Task.sleep(for:.milliseconds(75))
+                try Task.checkCancellation()
+                let result=try await makeProposal(metrics)
+                try Task.checkCancellation()
+                guard revision==generation else{return}
+                withAnimation(JournalMotion.local(reduced:reduceMotion)) {
+                    proposed=result;readyGeneration=revision;error=nil
+                }
+            } catch is CancellationError {} catch {
+                guard revision==generation else{return}
+                readyGeneration=nil;self.error=error.localizedDescription
+            }
         }
     }
-    private func invalidate(){proposed=nil;error=nil;generation &+= 1}
+    private func invalidate(){readyGeneration=nil;error=nil;generation &+= 1}
+    private func choiceTitle(_ c:Choice)->String {
+        guard c.style != nil else{return MomentL10n.text(c.title)}
+        let key="Composition layout "+c.title
+        let translated=MomentL10n.text(key)
+        return translated==key ? c.title:translated
+    }
     private func selected(_ c:Choice)->Bool {
         if let p=c.preset{return preset==p && (p != .paperJourney || forest==c.forest)}
         if let l=c.legacy{return legacy==l}
@@ -185,7 +219,7 @@ struct JournalLayoutReview:View {
                                 .frame(width:66,height:88,alignment:.top).clipped()
                                 .background{PersonalPaper(theme:theme,finish:p.finish)}.allowsHitTesting(false)
                         } else {ProgressView().frame(width:66,height:88)}
-                        Text(MomentL10n.text(choice.title)).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(choiceTitle(choice)).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
                     }.frame(width:88).frame(minHeight:111).padding(.vertical,3)
                         .background(theme.tint.opacity(selected(choice) ? 0.85:0.13),in:RoundedRectangle(cornerRadius:10))
                 }.buttonStyle(.plain).accessibilityIdentifier(choice.id).accessibilityAddTraits(selected(choice) ? .isSelected:[])
@@ -193,14 +227,14 @@ struct JournalLayoutReview:View {
             }}.padding(.horizontal,20)
         }.scrollIndicators(.hidden)
     }
-    private func thumbnail(_ choice:Choice,metrics:[UUID:JournalCompositionV3.Metrics])throws->PersonalPage {
+    private func thumbnail(_ choice:Choice,metrics:[UUID:JournalCompositionV3.Metrics])async throws->PersonalPage {
         if let l=choice.legacy{return try JournalAutoLayout.preview(request.source,template:l)}
-        return try JournalCompositionV3.proposal(source:request.source,day:request.day,metrics:metrics,style:choice.style,preset:choice.preset,
+        return try await JournalCompositionV3.previewProposal(source:request.source,day:request.day,metrics:metrics,style:choice.style,preset:choice.preset,
             paper:choice.preset.map{CompositionPaperStyle.preset($0,forest:choice.forest)})
     }
-    private func makeProposal(_ metrics:[UUID:JournalCompositionV3.Metrics])throws->PersonalPage {
+    private func makeProposal(_ metrics:[UUID:JournalCompositionV3.Metrics])async throws->PersonalPage {
         if let legacy,isLegacy{return try JournalAutoLayout.preview(request.source,template:legacy)}
-        return try JournalCompositionV3.proposal(source:request.source,day:request.day,metrics:metrics,style:style,preset:preset,paper:paperDraft,
+        return try await JournalCompositionV3.previewProposal(source:request.source,day:request.day,metrics:metrics,style:style,preset:preset,paper:paperDraft,
             decorations:decorations,density:density,variant:variant)
     }
     private var currentPaper:CompositionPaperStyle {paperDraft ?? proposed?.compositionPaper ?? request.source.compositionPaper ?? CompositionPaperStyle()}
@@ -222,7 +256,7 @@ struct JournalLayoutReview:View {
                     Text(MomentL10n.text("Background")).font(.caption)
                     Spacer()
                     Picker("Background",selection:Binding(get:{currentPaper.background},set:{v in editPaper{$0.background=v;if v == .ocean{$0.color=CompositionPaperStyle.rgb(0x216A92)}else if v == .forest{$0.color=CompositionPaperStyle.rgb(0x4C5830)}}})){
-                        ForEach(CompositionPaperStyle.Background.allCases){Text($0.rawValue).tag($0)}
+                        ForEach(CompositionPaperStyle.Background.allCases){Text(MomentL10n.text($0.rawValue)).tag($0)}
                     }.pickerStyle(.menu).accessibilityIdentifier("compose-background")
                 }
                 if currentPaper.background == .color {
@@ -236,10 +270,10 @@ struct JournalLayoutReview:View {
                     HStack{Text(MomentL10n.text("Texture")).font(.caption);Slider(value:Binding(get:{currentPaper.grain},set:{v in editPaper{$0.grain=v}}),in:0...8).accessibilityIdentifier("compose-paper-grain")}
                 }
                 HStack{Text(MomentL10n.text("Ratio")).font(.caption);Spacer();Picker("Ratio",selection:Binding(get:{currentPaper.ratio},set:{v in editPaper{$0.ratio=v}})){
-                    ForEach(CompositionPaperStyle.Ratio.allCases){Text($0.rawValue).tag($0)}
+                    ForEach(CompositionPaperStyle.Ratio.allCases){Text(MomentL10n.text($0.rawValue)).tag($0)}
                 }.pickerStyle(.menu).disabled(currentPaper.background != .color).accessibilityIdentifier("compose-ratio")}
                 HStack{Text(MomentL10n.text("Border")).font(.caption);Spacer();Picker("Border",selection:Binding(get:{currentPaper.border},set:{v in editPaper{$0.border=v}})){
-                    ForEach(CompositionPaperStyle.Border.allCases){Text($0.rawValue).tag($0)}
+                    ForEach(CompositionPaperStyle.Border.allCases){Text(MomentL10n.text($0.rawValue)).tag($0)}
                 }.pickerStyle(.menu).accessibilityIdentifier("compose-border")}
                 if currentPaper.border != .none {
                     HStack{Text(MomentL10n.text("Width")).font(.caption);Slider(value:Binding(get:{currentPaper.borderWidth},set:{v in editPaper{$0.borderWidth=v}}),in:0.5...4)}
@@ -250,7 +284,7 @@ struct JournalLayoutReview:View {
         }.frame(maxHeight:180).scrollIndicators(.hidden)
     }
     private func confirm(){
-        guard let proposed,!saving else{return}
+        guard let proposed,previewReady,hasChoice,!saving else{return}
         if let artDraft {
             saving=true;error=nil;progress=0
             renderTotal=artDraft.recipe==nil ? 0:Set(proposed.items.filter{artDraft.selected.contains($0.id)}.map{$0.artOriginal ?? $0.sticker}).count

@@ -7,7 +7,7 @@ import ImageIO
 enum PersonalArchive {
     static let magic = Data("MOMENTS3\n".utf8)
     static let v31Magic = Data("MOMENTS4\n".utf8)
-    static let compositionMagic = Data("MOMENTS5\n".utf8)
+    static let compositionMagic = Data("MOMENTS6\n".utf8)
     private static let maxManifest = 64_000_000
     private static let maxAsset = 40_000_000
     private static let maxCount = 500_000

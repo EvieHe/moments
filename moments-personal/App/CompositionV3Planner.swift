@@ -3,10 +3,10 @@ import Foundation
 /// Portable, deterministic composition geometry. No I/O, persistence or UIKit.
 /// Rectangles are conservative collision bounds; alpha overlap is a later adapter.
 enum CompositionV3Planner {
-    enum Style: String, CaseIterable {
+    enum Style: String, CaseIterable, Sendable {
         case collection, editorial, scatter, collage, flow, focus
     }
-    enum Preset: String, CaseIterable {
+    enum Preset: String, CaseIterable, Sendable {
         case littleThings = "little-things", foodDiary = "food-diary", slowDays = "slow-days"
         case objectStory = "object-story", moodboard, dayByDay = "day-by-day", paperJourney = "paper-journey"
         var capacity: Int {

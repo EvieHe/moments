@@ -536,3 +536,35 @@
 "Apply layout and art" = "应用排版与绘画";
 
 "Switch camera" = "切换摄像头";
+
+/* Composition V3 UI */
+"Compose" = "排版";
+"Compose current page" = "排版当前页";
+"Page appearance" = "纸面样式";
+"Preparing layout…" = "正在生成排版…";
+"Template decorations" = "模板装饰";
+"Choose a layout to leave the time template." = "选择其他排版将退出时间轴模板。";
+"Composition layout Collection" = "整齐排列";
+"Composition layout Editorial" = "杂志排版";
+"Composition layout Scatter" = "自由散落";
+"Composition layout Collage" = "拼贴";
+"Composition layout Flow" = "流线排版";
+"Composition layout Focus" = "主体聚焦";
+"Little Things" = "生活小物";
+"Food Diary" = "美食日记";
+"Slow Days" = "慢生活";
+"Object Story" = "日常拾趣";
+"Moodboard" = "灵感拼贴";
+"Day by Day" = "一天的足迹";
+"Paper Voyage" = "纸上漫游";
+"Forest Path" = "林间小径";
+"Export template sections" = "按模板分版导出";
+"Compose mode" = "排版模式";
+"Ocean" = "海洋";
+"Forest" = "森林";
+"Long" = "长页";
+"Hand-drawn" = "手绘";
+"Dashed" = "虚线";
+"Paper color" = "纸面颜色";
+"Texture" = "纹理";
+"Inset" = "内边距";

@@ -659,16 +659,11 @@ struct PersonalRoot: View {
             Button("Keep writing") { confirmingSource = false }
         }
         .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 12 : 1, matching: .images)
-        .onChange(of: picker) { _, items in
-            guard !items.isEmpty, let day = pickerDay else { return }
-            if capture.route == .home, globalCaptureDay == day {
-                guard store.canOpen(day) else { picker=[];globalCaptureDay=nil;return }
-                open(day, edit:true)
-            }
-            importPhotos(items, day: day)
+        .onChange(of: picker) { _, _ in
+            consumePickerSelection()
         }
         .onChange(of: gallery) { _, shown in
-            if !shown && picker.isEmpty && !loadingPhoto { replacementID = nil }
+            if !shown { consumePickerSelection() }
         }
         .overlay {
             if batchTask != nil {
@@ -2438,7 +2433,7 @@ struct PersonalRoot: View {
 
     private func beginTrayCapture(camera: Bool) {
         guard case .paper(let day) = capture.route else { return }
-        pickerDay = day
+        replacementID=nil;pickerDay = day
         palette = false
         confirmingSource = false
         if camera { takePhoto() } else { gallery = true }
@@ -2693,7 +2688,7 @@ struct PersonalRoot: View {
                 }.transaction { if !activePaper { $0.animation = nil } }
             }
         }
-        .background { if let style=page.compositionPaper {style.color.color} else {PersonalPaper(theme: theme, finish: paperPreview ?? page.finish)} }
+        .background { PersonalPaper(theme: theme, finish: paperPreview ?? page.finish) }
         .onChange(of: selection) { previous, next in
             if let proposal = editorSession.inspectorProposal, proposal.id != next {
                 if !commitEditorProposal(day) {
@@ -2788,7 +2783,7 @@ struct PersonalRoot: View {
             }
             let image=try JournalExport.render(day:day,page:page,theme:theme,images:images,
                 pageTitle:PageRef.isCustom(day) ? store.pageLabel(day):nil,trimmedImages:trimmedImages)
-            journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image: image, pdf: pdf, workPageKey:day)
+            journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image: image, pdf: pdf, workPageKey:day,sectionRects:JournalExport.sectionRects(page:page,image:image))
         }
     }
 
@@ -3695,8 +3690,8 @@ struct PersonalRoot: View {
                                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
                             } else {
                                 editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
-                                editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
-                                editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
+                                editorDockButton("photo", "Photos", "Add photo") { typing = false; replacementID=nil; pickerDay = day; gallery = true }
+                                editorDockButton("camera", "Camera", "Take photo") { typing = false; replacementID=nil; pickerDay = day; takePhoto() }
                                 editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
                                 if page.items.contains(where: { $0.isSticker && $0.locked != true }) {
                                     editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:nil) }
@@ -4337,12 +4332,12 @@ struct PersonalRoot: View {
                 }
                 tool("camera", "Take photo") {
                     typing = false
-                    pickerDay = day
+                    replacementID=nil;pickerDay = day
                     takePhoto()
                 }
                 tool("photo", "Add photo") {
                     typing = false
-                    pickerDay = day
+                    replacementID=nil;pickerDay = day
                     gallery = true
                 }
                 tool("square.grid.2x2", "Choose from stickers") { typing = false; palette = true }
@@ -5584,6 +5579,21 @@ struct PersonalRoot: View {
             if allowed { camera = true }
             else { show(MomentL10n.text("Camera access is off. Choose a photo instead.")); gallery = true }
         }
+    }
+
+    /// PhotosPicker can publish its binding before or after dismissing its
+    /// remote sheet. Never switch the host route until the sheet is closed.
+    /// Both callbacks converge here and clear the selection before import.
+    private func consumePickerSelection() {
+        guard !gallery,!picker.isEmpty,let day=pickerDay,!loadingPhoto,batchTask==nil else{return}
+        let items=picker
+        picker=[]
+        if capture.route == .home,globalCaptureDay==day {
+            guard store.canOpen(day) else{globalCaptureDay=nil;replacementID=nil;return}
+            open(day,edit:true)
+        }
+        guard capture.route == .paper(day) else{replacementID=nil;return}
+        importPhotos(items,day:day)
     }
 
     private func importPhotos(_ items: [PhotosPickerItem], day: String, keepRaw: Bool = false) {

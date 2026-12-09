@@ -108,7 +108,9 @@ final class PersonalNavigationTests: XCTestCase {
         let selected=NSPredicate { _,_ in add.exists && add.isEnabled }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:selected,object:nil)],timeout:8),.completed,"Confirm actual picker selection: "+app.debugDescription)
         add.tap()
-        XCTAssertTrue(app.buttons["photo-back"].waitForExistence(timeout:12),"Single selected photo must open the shared source preview")
+        let opened=app.buttons["photo-back"].waitForExistence(timeout:12)
+        if !opened {captureScreenshot(app,name:"Global-picker-source-not-opened")}
+        XCTAssertTrue(opened,"Single selected photo must open the shared source preview: "+app.debugDescription)
         XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["photo-add-all"].exists)
         app.buttons["photo-keep"].tap()
@@ -965,6 +967,13 @@ final class PersonalNavigationTests: XCTestCase {
         choice.tap()
         let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
         XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:15),.completed)
+        let food=app.buttons["compose-food-diary"]
+        XCTAssertTrue(food.waitForExistence(timeout:8))
+        food.tap()
+        XCTAssertTrue(app.scrollViews["auto-layout-preview"].exists)
+        choice.tap()
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)],timeout:15),.completed)
+        XCTAssertTrue(choice.isSelected)
         captureScreenshot(app,name:"Composition-V3-LittleThings-preview")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))

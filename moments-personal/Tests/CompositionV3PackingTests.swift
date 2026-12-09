@@ -30,6 +30,26 @@ final class CompositionV3PackingTests: XCTestCase {
             }
         }
     }
+    func testExactSectionPixelBoundsAndSafeFallback() throws {
+        let a=CGRect(x:0,y:0,width:340,height:340)
+        let b=CGRect(x:0,y:356,width:340,height:340)
+        let extent=a.union(b)
+        let artwork=[CGRect(x:10,y:10,width:40,height:40),CGRect(x:10,y:366,width:40,height:40)]
+        for scale in [0.1,0.5,1,2,3,6] {
+            let w=Int((340*scale).rounded()),h=Int((696*scale).rounded())
+            let result=try XCTUnwrap(CompositionSectionExport.pixelRects(sections:[a,b],extent:extent,artwork:artwork,pixelWidth:w,pixelHeight:h))
+            XCTAssertEqual(result.count,2)
+            XCTAssertEqual(result[0].minY,0)
+            XCTAssertEqual(result[1].maxY,CGFloat(h))
+            XCTAssertLessThanOrEqual(result[0].maxY,result[1].minY)
+        }
+        for invalid in [CGRect(x:3,y:330,width:10,height:40),CGRect(x:-1,y:10,width:40,height:40),CGRect(x:0,y:700,width:30,height:30)] {
+            XCTAssertNil(CompositionSectionExport.pixelRects(sections:[a,b],extent:extent,artwork:[invalid],pixelWidth:340,pixelHeight:696))
+        }
+        XCTAssertNil(CompositionSectionExport.pixelRects(sections:[b,a],extent:extent,artwork:[],pixelWidth:340,pixelHeight:696))
+        XCTAssertNil(CompositionSectionExport.pixelRects(sections:[a,b],extent:extent,artwork:[],pixelWidth:340,pixelHeight:1))
+    }
+
     func testPaperRoundTripAndLegacyDefaults() throws {
         for preset in CompositionV3Planner.Preset.allCases {
             let style=CompositionPaperStyle.preset(preset)

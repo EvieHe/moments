@@ -82,12 +82,55 @@ enum JournalCompositionV3 {
         for (id,event) in events {if var m=result[id]{m.event=event;result[id]=m}}
         return result
     }
+    // A detached worker sees only immutable, Sendable geometry; native text
+    // measurements, user layer models and UIImage access stay on MainActor.
+    private struct PackingRequest: Sendable {
+        let inputs:[CompositionV3Packing.Input]
+        let style:Style
+        let preset:Preset?
+        let height:CGFloat
+        let avoiding:[CGRect]
+        let variant:Int
+        let density:Double
+        let layoutOverride:Style?
+        let decorations:Bool
+        nonisolated func run() throws -> CompositionV3Packing.Plan {
+            try CompositionV3Packing.plan(inputs,style:style,preset:preset,height:height,avoiding:avoiding,
+                variant:variant,density:density,layoutOverride:layoutOverride,decorations:decorations)
+        }
+    }
+    private struct Draft {
+        var result:PersonalPage
+        var original:[PersonalLayer]=[]
+        var media:[PersonalLayer]=[]
+        var fixed:[PersonalLayer]=[]
+        var packing:PackingRequest?=nil
+    }
     static func proposal(source:PersonalPage,day:String,metrics:[UUID:Metrics],style:Style?,preset:Preset?,
                          paper:CompositionPaperStyle?,decorations:Bool=true,density:Double=0.5,variant:Int=0) throws -> PersonalPage {
+        let draft=try prepareDraft(source:source,metrics:metrics,style:style,preset:preset,paper:paper,
+            decorations:decorations,density:density,variant:variant)
+        guard let packing=draft.packing else{return draft.result}
+        return try finish(draft,plan:packing.run(),day:day,metrics:metrics,preset:preset,decorations:decorations)
+    }
+
+    static func previewProposal(source:PersonalPage,day:String,metrics:[UUID:Metrics],style:Style?,preset:Preset?,
+                                paper:CompositionPaperStyle?,decorations:Bool=true,density:Double=0.5,variant:Int=0) async throws -> PersonalPage {
+        let draft=try prepareDraft(source:source,metrics:metrics,style:style,preset:preset,paper:paper,
+            decorations:decorations,density:density,variant:variant)
+        guard let packing=draft.packing else{return draft.result}
+        let worker=Task.detached(priority:.userInitiated){try packing.run()}
+        let plan=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+        try Task.checkCancellation()
+        return try finish(draft,plan:plan,day:day,metrics:metrics,preset:preset,decorations:decorations)
+    }
+
+    private static func prepareDraft(source:PersonalPage,metrics:[UUID:Metrics],style:Style?,preset:Preset?,
+                                     paper:CompositionPaperStyle?,decorations:Bool,density:Double,variant:Int) throws -> Draft {
         var result=source
         if let paper {guard paper.valid else{throw PersonalStorageError.invalid};result.compositionPaper=paper}
         if let name=result.compositionPaper?.background.asset,UIImage(named:name)==nil {throw PersonalStorageError.unavailable}
-        guard style != nil || preset != nil else{return result}
+        guard style != nil || preset != nil else{return Draft(result:result)}
         let original=source.items.filter{preset == nil || $0.compositionGenerated != true || $0.locked == true}
         var media=original.filter{$0.hasMedia && $0.locked != true}
         let fixed=original.filter{!$0.hasMedia || $0.locked == true}
@@ -102,7 +145,7 @@ enum JournalCompositionV3 {
         }
         guard !media.isEmpty else {
             // Preserve locked/user art; a blank composition does not invent placeholders.
-            result.items=original;return result
+            result.items=original;return Draft(result:result)
         }
         for i in media.indices {
             if media[i].isSticker && media[i].stickerAspect==nil {media[i].stickerAspect=metrics[media[i].id]?.aspect}
@@ -121,9 +164,15 @@ enum JournalCompositionV3 {
         let effective=preset?.style ?? style ?? .collection
         let height=result.compositionPaper?.ratio.height ?? CompositionV3Planner.height
         let temporal=preset == .dayByDay || preset == .paperJourney
-        let plan=try CompositionV3Packing.plan(inputs,style:effective,preset:preset,height:height,
+        let packing=PackingRequest(inputs:inputs,style:effective,preset:preset,height:height,
             avoiding:fixed.map{PaperBoardGeometry.occupied([$0])},variant:variant,density:density,
             layoutOverride:temporal ? nil:style,decorations:decorations)
+        return Draft(result:result,original:original,media:media,fixed:fixed,packing:packing)
+    }
+
+    private static func finish(_ draft:Draft,plan:CompositionV3Packing.Plan,day:String,metrics:[UUID:Metrics],preset:Preset?,decorations:Bool) throws -> PersonalPage {
+        var result=draft.result
+        let original=draft.original,media=draft.media,fixed=draft.fixed
         var moved:[UUID:PersonalLayer]=[:]
         for p in plan.placements {
             var item=media[p.index];item.at=LayerPoint(x:p.center.x/340,y:p.center.y/340);item.scale=Double(p.scale);item.angle=p.angle

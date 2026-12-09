@@ -60,6 +60,33 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),next)
     }
 
+    func testCompositionAsyncPreviewAndBackupVersion() async throws {
+        let root=directory(),receiverRoot=directory()
+        defer {try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:receiverRoot)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        for color in [UIColor.red,.blue,.green,.orange] {
+            _=try store.place(png(color),original:nil,day:day,at:.center)
+        }
+        let source=store.displayPage(day),metrics=try await JournalCompositionV3.prepare(source,store:store)
+        let paper=CompositionPaperStyle.preset(.slowDays)
+        let synchronous=try JournalCompositionV3.proposal(source:source,day:day,metrics:metrics,style:nil,preset:.slowDays,paper:paper,decorations:false)
+        let asynchronous=try await JournalCompositionV3.previewProposal(source:source,day:day,metrics:metrics,style:nil,preset:.slowDays,paper:paper,decorations:false)
+        XCTAssertEqual(asynchronous,synchronous)
+        XCTAssertEqual(store.displayPage(day),source)
+        try store.applyComposition(asynchronous,source:source,day:day)
+        let data=try store.backup(),backup=try JSONDecoder().decode(PersonalBackup.self,from:data)
+        XCTAssertEqual(backup.version,5)
+        XCTAssertEqual(PersonalArchive.compositionMagic,Data("MOMENTS6\n".utf8))
+        let receiver=PersonalStore(root:receiverRoot)
+        let unsupported=try JSONEncoder().encode(PersonalBackup(version:4,notebook:backup.notebook,media:backup.media))
+        XCTAssertThrowsError(try receiver.restore(unsupported),"Capture-first reader version is reserved until integration")
+        try receiver.restore(data)
+        XCTAssertEqual(receiver.displayPage(day),asynchronous)
+        let selection=try store.workSelection(pageKeys:[day])
+        XCTAssertEqual(selection.manifest.version,2)
+        XCTAssertEqual(selection.manifest.minimumReader,2)
+    }
+
     func testLibraryOnlyBatchDoesNotWriteJournalAndPreservesExistingMetadata() async throws {
         let root=directory(),workspace=directory()
         defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:workspace) }

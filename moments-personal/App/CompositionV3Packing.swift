@@ -60,10 +60,12 @@ enum CompositionV3Packing {
         // Rebalance all sections (rather than a last orphan page) on each attempt.
         let candidates=Array(Set((1...cap).map{1+(inputs.count-1)/$0})).sorted()
         for pageCount in candidates {
+            try Task.checkCancellation()
             let counts=(0..<pageCount).map{inputs.count/pageCount+($0<inputs.count%pageCount ? 1:0)}
             var output:[Placement]=[],sections:[Section]=[]
             var offset=0, top:CGFloat=0, failed=false
             for (section,n) in counts.enumerated() {
+                try Task.checkCancellation()
                 let chunk=Array(inputs[offset..<offset+n])
                 var local:[Placement]?
                 // Try current paper first. If a protected object prevents this
