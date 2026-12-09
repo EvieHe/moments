@@ -113,6 +113,9 @@ struct DailyCapturePreview: View {
     let ink: Color
     let paper: Color
     let message: String?
+    @Binding var selectedIndex:Int
+    let busy:Bool
+    let progress:String
     let cancel: () -> Void
     let add: () -> Void
     @State private var previews: [Int: UIImage] = [:]
@@ -125,24 +128,30 @@ struct DailyCapturePreview: View {
                 Spacer()
                 Text("\(draft.count)").font(.caption.monospacedDigit())
             }
-            TabView {
+            TabView(selection:$selectedIndex) {
                 ForEach(0..<draft.count, id: \.self) { i in
                     GeometryReader { g in
                         if let image = previews[i] {
+                            let rect=DailyFlightGeometry.fit(image.size,in:g.frame(in:.global))
                             Image(uiImage: image).resizable().scaledToFit()
-                                .frame(width: g.size.width, height: g.size.height)
+                                .frame(width:g.size.width,height:g.size.height)
+                                .preference(key:DailyPhotoFrames.self,value:[i:rect])
                         } else {
                             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                    }
+                    }.tag(i)
                 }
             }.tabViewStyle(.page(indexDisplayMode: draft.count > 1 ? .automatic : .never))
-            if let message { Text(message).font(.caption).multilineTextAlignment(.center) }
+            .allowsHitTesting(!busy)
+            HStack {
+                if busy {ProgressView().tint(ink);Text(progress).font(.caption)}
+                else if let message {Text(message).font(.caption).multilineTextAlignment(.center)}
+            }.frame(height:36)
             Button(action: add) {
                 Text(MomentL10n.text("Add all stickers"))
                     .font(.callout.weight(.medium)).frame(maxWidth:.infinity,minHeight:48)
                     .foregroundStyle(paper).background(ink,in:RoundedRectangle(cornerRadius:16))
-            }.buttonStyle(.plain).disabled(!attempted || previews.isEmpty)
+            }.buttonStyle(.plain).disabled(busy || !attempted || previews.isEmpty)
                 .accessibilityIdentifier("daily-capture-add")
         }.padding(20).background(paper).foregroundStyle(ink)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -178,6 +187,7 @@ struct DailyStickerTile: View {
         let caption = record.metadata.label(recorded: record.recorded, day: record.day, time: showTime, location: showPlace)
         VStack(spacing: 3) {
             DailyStickerImage(store: store, record: record).frame(height: height)
+                .background { GeometryReader {g in Color.clear.preference(key:DailyTargetFrames.self,value:[record.id:g.frame(in:.global)])} }
             if !caption.isEmpty {
                 Text(caption).font(.custom("AvenirNext-Regular", size: 10, relativeTo: .caption2))
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2)
@@ -194,6 +204,7 @@ struct DailyCollectionBrowser: View {
     @Binding var showTime: Bool
     @Binding var showPlace: Bool
     @Binding var smart: Bool
+    let landingIDs:Set<UUID>
     let ink: Color
     let paper: Color
     let close: () -> Void
@@ -235,12 +246,13 @@ struct DailyCollectionBrowser: View {
         } label:{
             DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:height)
                 .frame(maxWidth:.infinity)
+                .opacity(landingIDs.contains(record.id) ? 0:1)
                 .overlay(alignment:.topTrailing) {
                     if selecting {
                         Image(systemName:selected.contains(record.id) ? "checkmark.circle.fill":"circle").padding(8)
                     }
                 }
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).id(record.id)
             .accessibilityIdentifier("daily-record-"+record.id.uuidString)
             .accessibilityAddTraits(selected.contains(record.id) ? .isSelected : [])
             .onLongPressGesture {selecting=true;selected.insert(record.id)}
@@ -299,6 +311,7 @@ struct DailyCollectionBrowser: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing:0) {
                     ForEach(days,id:\.self) { key in
+                        ScrollViewReader {proxy in
                         ScrollView {
                             let records = store.dailyRecords(key)
                             if records.isEmpty {
@@ -323,6 +336,15 @@ struct DailyCollectionBrowser: View {
                                     }
                                 }.padding(16).animation(reduced ? nil:.easeInOut(duration:0.24),value:useSmart)
                             }
+                        }.onAppear {
+                            if key==day,let first=store.dailyRecords(key).first(where:{landingIDs.contains($0.id)}) {
+                                proxy.scrollTo(first.id,anchor:.top)
+                            }
+                        }.onChange(of:landingIDs) {_,ids in
+                            if key==day,let first=store.dailyRecords(key).first(where:{ids.contains($0.id)}) {
+                                proxy.scrollTo(first.id,anchor:.top)
+                            }
+                        }
                         }.containerRelativeFrame(.horizontal).id(key)
                     }
                 }.scrollTargetLayout()
@@ -367,5 +389,28 @@ enum DailySafeRows {
             index+=count
         }
         return output
+    }
+}
+
+// Preference values are presentation-only; no screen coordinate is saved.
+struct DailyPhotoFrames:PreferenceKey {
+    static var defaultValue:[Int:CGRect] {[:]}
+    static func reduce(value:inout [Int:CGRect],nextValue:()->[Int:CGRect]) {value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
+}
+struct DailyTargetFrames:PreferenceKey {
+    static var defaultValue:[UUID:CGRect] {[:]}
+    static func reduce(value:inout [UUID:CGRect],nextValue:()->[UUID:CGRect]) {value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
+}
+struct DailySubjectFlight:Identifiable {
+    let id:UUID
+    let image:UIImage
+    let source:CGRect
+}
+enum DailyFlightGeometry {
+    static func fit(_ size:CGSize,in rect:CGRect)->CGRect {
+        guard size.width>0,size.height>0,rect.width>0,rect.height>0 else {return .zero}
+        let scale=min(rect.width/size.width,rect.height/size.height)
+        let w=size.width*scale,h=size.height*scale
+        return CGRect(x:rect.midX-w/2,y:rect.midY-h/2,width:w,height:h)
     }
 }

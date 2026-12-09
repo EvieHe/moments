@@ -132,6 +132,8 @@ struct JournalBatchSource: Sendable {
     let original: URL
     let cutouts: [URL]
     var metadata: DailyPhotoMetadata? = nil
+    var sourceBounds: [CGRect] = []
+    var photoIndex: Int? = nil
 }
 
 extension JournalSubjectLiftService {
@@ -142,6 +144,33 @@ extension JournalSubjectLiftService {
         return try await withTaskCancellationHandler(operation: {
             try await worker.value
         }, onCancel: { worker.cancel() })
+    }
+
+    /// Top-left normalized mask coordinates, the same convention as the
+    /// interactive lift. Failure only disables the decorative flight.
+    private static func normalizedInstanceBounds(_ mask:CVPixelBuffer)->[Int:CGRect] {
+        let width=CVPixelBufferGetWidth(mask),height=CVPixelBufferGetHeight(mask)
+        guard width>0,height>0,width<=4096,height<=4096,
+              CVPixelBufferGetPixelFormatType(mask)==kCVPixelFormatType_OneComponent8,
+              CVPixelBufferLockBaseAddress(mask,.readOnly)==kCVReturnSuccess else {return [:]}
+        defer {CVPixelBufferUnlockBaseAddress(mask,.readOnly)}
+        guard let base=CVPixelBufferGetBaseAddress(mask) else {return [:]}
+        let stride=CVPixelBufferGetBytesPerRow(mask)
+        guard stride>=width else {return [:]}
+        struct Bounds {var left:Int;var top:Int;var right:Int;var bottom:Int}
+        var bounds:[Int:Bounds]=[:]
+        for row in 0..<height {
+            let bytes=base.advanced(by:row*stride).assumingMemoryBound(to:UInt8.self)
+            for col in 0..<width {
+                let id=Int(bytes[col]);guard id>0 else {continue}
+                if var b=bounds[id] {
+                    b.left=min(b.left,col);b.top=min(b.top,row);b.right=max(b.right,col);b.bottom=max(b.bottom,row)
+                    bounds[id]=b
+                } else {bounds[id]=Bounds(left:col,top:row,right:col,bottom:row)}
+            }
+        }
+        return bounds.mapValues {b in CGRect(x:CGFloat(b.left)/CGFloat(width),y:CGFloat(b.top)/CGFloat(height),
+            width:CGFloat(b.right-b.left+1)/CGFloat(width),height:CGFloat(b.bottom-b.top+1)/CGFloat(height))}
     }
 
     private static func renderAll(_ data: Data, into directory: URL) throws -> JournalBatchSource? {
@@ -163,6 +192,8 @@ extension JournalSubjectLiftService {
         try data.write(to: original, options: .atomic)
         let context = CIContext(options: [.cacheIntermediates: false])
         var urls: [URL] = []
+        let instanceBounds=normalizedInstanceBounds(observation.instanceMask)
+        var sourceBounds:[CGRect]=[]
         for index in observation.allInstances {
             try Task.checkCancellation()
             let url = directory.appendingPathComponent("subject-\(index).png")
@@ -184,8 +215,9 @@ extension JournalSubjectLiftService {
                 guard CGImageDestinationFinalize(encoder) else { throw JournalLiftError.invalidMask }
             }
             urls.append(url)
+            sourceBounds.append(instanceBounds[index] ?? .null)
         }
         try Task.checkCancellation()
-        return JournalBatchSource(original: original, cutouts: urls)
+        return JournalBatchSource(original:original,cutouts:urls,sourceBounds:sourceBounds)
     }
 }

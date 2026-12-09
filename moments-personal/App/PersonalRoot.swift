@@ -47,6 +47,12 @@ struct PersonalRoot: View {
     @State private var dailyDay = PersonalDay.today
     @State private var dailyExpanded = false
     @State private var dailyDraft: DailyCaptureDraft?
+    @State private var dailyPhotoIndex=0
+    @State private var dailySourceFrames:[Int:CGRect]=[:]
+    @State private var dailyTargetFrames:[UUID:CGRect]=[:]
+    @State private var dailyFlights:[DailySubjectFlight]=[]
+    @State private var dailyLandingIDs=Set<UUID>()
+    @State private var dailyLandingProgress=false
     @State private var dailySelection = Set<UUID>()
     @State private var dailyAppendConfirm = false
     @State private var dailyRemoveConfirm = false
@@ -69,6 +75,7 @@ struct PersonalRoot: View {
     @State private var landingScale: CGFloat = 1
     @State private var routeMotionDirection = 1
     @Namespace private var photoMotion
+    @Namespace private var dailyMotion
     @FocusState private var typing: Bool
     @FocusState private var inlineFocused: Bool
     @State private var inlineText: PersonalLayer?
@@ -677,6 +684,7 @@ struct PersonalRoot: View {
         .onChange(of: picker) { _, items in
             guard !items.isEmpty, let day = pickerDay else { return }
             if capture.route == .home, globalCaptureDay == day {
+                dailyPhotoIndex=0;dailySourceFrames=[:]
                 dailyDraft = DailyCaptureDraft(day: day, items: items)
                 picker = []
                 return
@@ -687,7 +695,13 @@ struct PersonalRoot: View {
             if !shown && picker.isEmpty && !loadingPhoto { replacementID = nil }
         }
         .overlay {
-            if batchTask != nil {
+            if let draft=dailyDraft {
+                DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
+                    selectedIndex:$dailyPhotoIndex,busy:batchTask != nil,progress:batchProgress,
+                    cancel:{ if batchTask != nil {batchTask?.cancel()} else {dailyDraft=nil;globalCaptureDay=nil;batchImportMessage=nil}},
+                    add:{recordDailyDraft(draft)})
+                    .transition(.opacity)
+            } else if batchTask != nil && dailyFlights.isEmpty && dailyLandingIDs.isEmpty {
                 batchImportProgress
             } else if let choice = batchSelection {
                 JournalPhotoBatchChooser(selection: choice, ink: theme.ink, paper: ivory,
@@ -703,13 +717,28 @@ struct PersonalRoot: View {
                         batchSelection = nil; batchImportMessage = nil
                         importPhotos(choice.items, day: choice.day, keepRaw: true)
                     })
-            } else if let draft = dailyDraft {
-                DailyCapturePreview(draft: draft, ink: theme.ink, paper: ivory, message: batchImportMessage,
-                    cancel: { dailyDraft = nil; globalCaptureDay = nil; batchImportMessage = nil },
-                    add: { recordDailyDraft(draft) })
             } else if loadingPhoto {
                 ProgressView("Opening photos…").padding(22)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+        .onPreferenceChange(DailyPhotoFrames.self) {dailySourceFrames=$0}
+        .onPreferenceChange(DailyTargetFrames.self) {dailyTargetFrames=$0}
+        .overlay {
+            if !dailyFlights.isEmpty {
+                GeometryReader {g in
+                    let origin=g.frame(in:.global).origin
+                    ForEach(Array(dailyFlights.enumerated()),id:\.element.id) {index,flight in
+                        let target=dailyTargetFrames[flight.id].map{DailyFlightGeometry.fit(flight.image.size,in:$0)}
+                        let destination=target ?? flight.source
+                        let rect=dailyLandingProgress ? destination:flight.source
+                        Image(uiImage:flight.image).resizable().scaledToFit()
+                            .frame(width:rect.width,height:rect.height)
+                            .position(x:rect.midX-origin.x,y:rect.midY-origin.y)
+                            .opacity(dailyLandingProgress && target==nil ? 0:1)
+                            .animation(.easeInOut(duration:0.56).delay(Double(index)*0.045),value:dailyLandingProgress)
+                    }
+                }.allowsHitTesting(false).accessibilityHidden(true)
             }
         }
         .fullScreenCover(isPresented: $camera, onDismiss: finishCameraPresentation) {
@@ -1441,6 +1470,7 @@ struct PersonalRoot: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("daily-open-collection")
             }.foregroundStyle(browseInk.opacity(0.76))
         }.padding(.horizontal, 4)
+        .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
 
     }
 
@@ -1452,7 +1482,7 @@ struct PersonalRoot: View {
 
     private var dailyCollectionView: some View {
         DailyCollectionBrowser(store: store, day: $dailyDay, selected: $dailySelection,
-            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, ink: browseInk, paper: ivory,
+            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, ink: browseInk, paper: ivory,
             close: {
                 dailySelection.removeAll()
                 month = PersonalDay.date(dailyDay) ?? .now
@@ -1468,6 +1498,7 @@ struct PersonalRoot: View {
             open: { record in
                 if let sticker = store.notebook.stickers[record.asset] { detail = sticker }
             })
+            .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:dailyExpanded)
             .confirmationDialog(MomentL10n.text("This journal already has content"), isPresented: $dailyAppendConfirm) {
                 Button(MomentL10n.text("Append stickers")) { generateDailyJournal(append: true) }
                 Button(MomentL10n.text("Cancel"), role: .cancel) {}
@@ -4788,6 +4819,7 @@ struct PersonalRoot: View {
                         try Task.checkCancellation()
                         if var source = try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)")) {
                             source.metadata = metadata?(index)
+                            source.photoIndex=index
                             sources.append(source)
                         }
                     } catch is CancellationError {throw CancellationError()}
@@ -4813,13 +4845,34 @@ struct PersonalRoot: View {
                 }
                 batchProgress = MomentL10n.text("Adding stickers…")
                 if let dailyDraftID {
+                    let existing=Set(store.dailyRecords(day).map(\.id))
+                    let photoFrame=dailySourceFrames[dailyPhotoIndex]
+                    let index=dailyPhotoIndex
                     let result = try await store.collectExtractedBatch(sources, day: day, workspace: workspace,
                         collection: nil, recordDaily: true)
                     guard dailyDraft?.id == dailyDraftID else { return }
+                    if !reduceMotion,let photoFrame,photoFrame.width>0,photoFrame.height>0 {
+                        dailyFlights=makeDailyFlights(sources:sources,photoIndex:index,sourceFrame:photoFrame,
+                            records:store.dailyRecords(day).filter{!existing.contains($0.id)})
+                        dailyLandingIDs=Set(dailyFlights.map(\.id))
+                        dailyLandingProgress=false
+                    }
                     withAnimation(JournalMotion.route(reduced: reduceMotion)) {
                         dailyDraft = nil; globalCaptureDay = nil; dailyDay = day
                         dailyExpanded = true; tab = .time; dailySelection.removeAll()
                         month = PersonalDay.date(day) ?? .now
+                    }
+                    if !dailyFlights.isEmpty {
+                        // Destination views report their real global geometry.
+                        // A bounded wait is presentation-only after durable save.
+                        for _ in 0..<8 {
+                            if dailyFlights.allSatisfy({dailyTargetFrames[$0.id] != nil}) {break}
+                            if Task.isCancelled {break}
+                            try? await Task.sleep(for:.milliseconds(25))
+                        }
+                        dailyLandingProgress=true
+                        try? await Task.sleep(for:.milliseconds(750))
+                        dailyFlights=[];dailyLandingIDs=[];dailyLandingProgress=false
                     }
                     batchImportMessage = nil
                     let skipped = count - sources.count - failedPhotos
@@ -4859,6 +4912,26 @@ struct PersonalRoot: View {
                 reportBatchMessage("Could not add stickers. Try again.")
             }
         }
+    }
+
+    private func makeDailyFlights(sources:[JournalBatchSource],photoIndex:Int,sourceFrame:CGRect,
+                                  records:[DailyStickerRecord])->[DailySubjectFlight] {
+        guard let source=sources.first(where:{$0.photoIndex==photoIndex}),
+              let original=try? Data(contentsOf:source.original,options:.mappedIfSafe) else {return []}
+        let sourceKey=PersonalStore.digest(original)
+        var flights:[DailySubjectFlight]=[],seen=Set<UUID>()
+        for (url,bounds) in zip(source.cutouts,source.sourceBounds) {
+            guard flights.count<4,!bounds.isNull,!bounds.isEmpty,
+                  let bytes=try? Data(contentsOf:url,options:.mappedIfSafe),
+                  let record=records.first(where:{$0.source==sourceKey && $0.asset==PersonalStore.digest(bytes)}),
+                  seen.insert(record.id).inserted,
+                  let image=PersonalStore.previewImage(bytes) else {continue}
+            let rect=CGRect(x:sourceFrame.minX+bounds.minX*sourceFrame.width,
+                y:sourceFrame.minY+bounds.minY*sourceFrame.height,
+                width:bounds.width*sourceFrame.width,height:bounds.height*sourceFrame.height)
+            flights.append(DailySubjectFlight(id:record.id,image:image,source:rect))
+        }
+        return flights
     }
 
     private func reportBatchMessage(_ message: String) {
@@ -5836,6 +5909,7 @@ struct PersonalRoot: View {
         case .photo(let data):
             guard let day=pickerDay else { globalCaptureDay=nil;return }
             if capture.route == .home,globalCaptureDay == day {
+                dailyPhotoIndex=0;dailySourceFrames=[:]
                 dailyDraft = DailyCaptureDraft(day: day, cameraData: data, capturedAt: .now)
                 return
             }
