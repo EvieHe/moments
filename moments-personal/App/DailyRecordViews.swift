@@ -183,16 +183,25 @@ struct DailyStickerTile: View {
     let showTime: Bool
     let showPlace: Bool
     let height: CGFloat
+    var smartAspect:CGFloat?=nil
     var body: some View {
-        let caption = record.metadata.label(recorded: record.recorded, day: record.day, time: showTime, location: showPlace)
-        VStack(spacing: 3) {
-            DailyStickerImage(store: store, record: record).frame(height: height)
-                .background { GeometryReader {g in Color.clear.preference(key:DailyTargetFrames.self,value:[record.id:g.frame(in:.global)])} }
+        let caption=record.metadata.label(recorded:record.recorded,day:record.day,time:showTime,location:showPlace)
+        VStack(spacing:5) {
+            Group {
+                if let aspect=smartAspect {
+                    Color.clear.aspectRatio(aspect,contentMode:.fit)
+                        .overlay {DailyStickerImage(store:store,record:record).padding(5)}
+                } else {
+                    DailyStickerImage(store:store,record:record).padding(5).frame(height:height)
+                }
+            }.background {GeometryReader {g in Color.clear.preference(key:DailyTargetFrames.self,value:[record.id:g.frame(in:.global)])}}
             if !caption.isEmpty {
-                Text(caption).font(.custom("AvenirNext-Regular", size: 10, relativeTo: .caption2))
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2)
+                Text(caption).font(.custom("AvenirNext-Regular",size:10,relativeTo:.caption2))
+                    .monospacedDigit().foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .lineLimit(2).fixedSize(horizontal:false,vertical:true)
+                    .accessibilityLabel(caption)
             }
-        }.padding(.horizontal, 6)
+        }.padding(.horizontal,6)
     }
 }
 
@@ -238,24 +247,24 @@ struct DailyCollectionBrowser: View {
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start).map(PersonalDay.key) }
     }
     private func updateRange() {
-        guard !days.contains(day) else { return }
+        if let index=days.firstIndex(of:day),index>=7 {return}
         let date = PersonalDay.date(day) ?? .now
         let newDays = (-180...180).compactMap { PersonalDay.calendar.date(byAdding: .day, value: $0, to: date).map(PersonalDay.key) }
             .filter { $0 <= PersonalDay.today }
         days = Array(Set(days + newDays)).sorted()
     }
     private func change(_ next: String) {
-        guard next <= PersonalDay.today, next != day else { return }
+        guard !selecting,next <= PersonalDay.today, next != day else { return }
         day = next; selected.removeAll(); updateRange()
         withAnimation(reduced ? nil : .easeOut(duration:0.26)) { position = next }
     }
-    private func recordButton(_ record:DailyStickerRecord,height:CGFloat)->some View {
+    private func recordButton(_ record:DailyStickerRecord,height:CGFloat,smartAspect:CGFloat?=nil)->some View {
         Button {
             if selecting {
                 if selected.contains(record.id) {selected.remove(record.id)} else {selected.insert(record.id)}
             } else {open(record)}
         } label:{
-            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:height)
+            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:height,smartAspect:smartAspect)
                 .frame(maxWidth:.infinity)
                 .opacity(landingIDs.contains(record.id) ? 0:1)
                 .overlay(alignment:.topTrailing) {
@@ -351,13 +360,13 @@ struct DailyCollectionBrowser: View {
                                 let useSmart=smart && !dynamicType.isAccessibilitySize
                                 LazyVStack(spacing:18) {
                                     if useSmart {
-                                        ForEach(Array(DailySafeRows.groups(records).enumerated()),id:\.offset) {_,row in
-                                            HStack(alignment:.top,spacing:12) {
-                                                ForEach(row) {record in
-                                                    recordButton(record,height:row.count==1 ? 176:132)
-                                                        .frame(maxWidth:.infinity)
+                                        ForEach(Array(DailyBoardPlanner.boards(records).enumerated()),id:\.offset) {_,board in
+                                            let aspects=board.map{DailyBoardPlanner.safeAspect(store.collectionAspect($0.asset))}
+                                            DailyBoardLayout(aspects:aspects) {
+                                                ForEach(Array(board.enumerated()),id:\.element.id) {index,record in
+                                                    recordButton(record,height:190,smartAspect:aspects[index])
                                                 }
-                                            }
+                                            }.frame(maxWidth:.infinity)
                                         }
                                     } else {
                                         ForEach(records){record in recordButton(record,height:190)}
@@ -382,7 +391,10 @@ struct DailyCollectionBrowser: View {
             // IDs selected on the previous day.
             .onAppear { updateRange();position=day }
             .onChange(of:position) { _, value in
-                if let value, value != day { day=value; selected.removeAll(); selecting=false }
+                if let value,value != day {
+                    if selecting {position=day;return}
+                    day=value;selected.removeAll()
+                }
             }
             .onChange(of:day) { _, value in
                 updateRange()
@@ -425,19 +437,118 @@ struct DailyCollectionBrowser: View {
     }
 }
 
-// Conservative optional composition. SwiftUI measures the caption in the
-// same vertical stack as its cutout; rows are laid out from their measured
-// max height, so no text or neighboring sticker can overlap. A11y uses list.
-enum DailySafeRows {
-    static func groups<T>(_ items:[T])->[[T]] {
-        var output:[[T]]=[],index=0
-        while index<items.count {
-            let remaining=items.count-index
-            let count=(remaining==1 || (index==0 && remaining>=3)) ? 1:2
-            output.append(Array(items[index..<index+count]))
-            index+=count
+// SwiftUI measures each real caption/artwork stack at its candidate width.
+// Geometry is a pure, bounded calculation, never persisted or allowed to
+// rewrite the user's daily records.
+struct DailyBoardPlan {
+    let frames:[CGRect]
+    let height:CGFloat
+    let fixed:Bool
+}
+enum DailyBoardPlanner {
+    static func safeAspect(_ aspect:Double)->CGFloat {
+        CGFloat(aspect.isFinite ? min(1.65,max(0.68,aspect)):1)
+    }
+    static func boards<T>(_ items:[T])->[[T]] {
+        guard !items.isEmpty else {return []}
+        let count=(items.count+5)/6
+        let size=items.count/count,extra=items.count%count
+        var cursor=0
+        return (0..<count).map {i in
+            let end=cursor+size+(i<extra ? 1:0)
+            defer {cursor=end}
+            return Array(items[cursor..<end])
         }
-        return output
+    }
+    private static func partitions(_ count:Int)->[[Int]] {
+        if count==0 {return [[]]}
+        return (1...min(3,count)).flatMap {n in partitions(count-n).map{[n]+$0}}
+    }
+    static func plan(aspects:[CGFloat],width:CGFloat,
+                     measure:(Int,CGFloat)->CGSize)->DailyBoardPlan {
+        let width=max(1,width),target=width*1.5,gap:CGFloat=14
+        guard !aspects.isEmpty else {return DailyBoardPlan(frames:[],height:0,fixed:true)}
+        var best:(plan:DailyBoardPlan,score:CGFloat)?
+        // Memoize measured sizes for repeated candidate widths within a pass.
+        var measurements:[Int:[Int:CGSize]]=[:]
+        func size(_ index:Int,_ w:CGFloat)->CGSize {
+            let bucket=max(1,Int(w.rounded(.down)))
+            if let cached=measurements[index]?[bucket] {return cached}
+            let measured=measure(index,CGFloat(bucket))
+            measurements[index,default:[:]][bucket]=measured
+            return measured
+        }
+        func candidate(_ rows:[Int],fraction:CGFloat,fixed:Bool)->DailyBoardPlan? {
+            var frames:[CGRect]=[],top:CGFloat=8,index=0
+            for count in rows {
+                let weights=aspects[index..<index+count].map{sqrt(max(0.1,$0))}
+                let total=weights.reduce(0,+)
+                let available=width*fraction-gap*CGFloat(count-1)
+                guard available>0 else {return nil}
+                let widths=weights.map{floor(available*$0/total)}
+                let rowWidth=widths.reduce(0,+)+CGFloat(count-1)*gap
+                let heights=widths.enumerated().map{size(index+$0.offset,$0.element).height}
+                guard widths.allSatisfy({$0>=min(70,width*0.55)}),
+                      heights.allSatisfy({$0.isFinite && $0>0}),
+                      let rowHeight=heights.max() else {return nil}
+                var left=(width-rowWidth)/2
+                for j in 0..<count {
+                    frames.append(CGRect(x:left,y:top+(rowHeight-heights[j])/2,width:widths[j],height:heights[j]))
+                    left+=widths[j]+gap
+                }
+                top+=rowHeight+gap;index+=count
+            }
+            let height=top-gap+8
+            guard !fixed || height<=target else {return nil}
+            let offset=fixed ? (target-height)/2:0
+            return DailyBoardPlan(frames:frames.map{$0.offsetBy(dx:0,dy:offset)},height:fixed ? target:height,fixed:fixed)
+        }
+        if aspects.count<=6 {
+            for rows in partitions(aspects.count) {
+                for fraction in [CGFloat(1),0.88,0.76] {
+                    guard let value=candidate(rows,fraction:fraction,fixed:true) else {continue}
+                    let occupied=value.frames.reduce(CGRect.null){$0.union($1)}
+                    let area=value.frames.reduce(CGFloat(0)){$0+$1.width*$1.height}/max(1,width*target)
+                    let height=occupied.height/target
+                    let variety=Set(rows).count>1 ? CGFloat(0.04):0
+                    let balance=abs(occupied.midX-width/2)/width
+                    let score=area+height*0.15+variety-balance
+                    if best==nil || score>best!.score {best=(value,score)}
+                }
+            }
+        }
+        if let best {return best.plan}
+        // A caption or an extreme aspect may make 2:3 inappropriate.
+        // Return measured, unconstrained one-item rows rather than crop.
+        if let safe=candidate(Array(repeating:1,count:aspects.count),fraction:0.88,fixed:false) {return safe}
+        var y:CGFloat=0
+        let frames=aspects.indices.map {index in
+            let measured=measure(index,width)
+            let height=measured.height.isFinite ? max(1,measured.height):width
+            defer {y+=height+gap}
+            return CGRect(x:0,y:y,width:width,height:height)
+        }
+        return DailyBoardPlan(frames:frames,height:max(0,y-gap),fixed:false)
+    }
+}
+struct DailyBoardLayout:Layout {
+    let aspects:[CGFloat]
+    private func plan(width:CGFloat,subviews:Subviews)->DailyBoardPlan {
+        DailyBoardPlanner.plan(aspects:aspects,width:width) {i,w in
+            guard i<subviews.count else {return .zero}
+            return subviews[i].sizeThatFits(ProposedViewSize(width:w,height:nil))
+        }
+    }
+    func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize {
+        let width=max(1,proposal.width ?? 320)
+        return CGSize(width:width,height:plan(width:width,subviews:subviews).height)
+    }
+    func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) {
+        let value=plan(width:bounds.width,subviews:subviews)
+        for (i,frame) in value.frames.enumerated() where i<subviews.count {
+            subviews[i].place(at:CGPoint(x:bounds.minX+frame.minX,y:bounds.minY+frame.minY),
+                anchor:.topLeading,proposal:ProposedViewSize(width:frame.width,height:frame.height))
+        }
     }
 }
 

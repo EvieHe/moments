@@ -2154,6 +2154,34 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(store.canUndoEdit)
     }
 
+    func testDailySmartBoardKeepsMeasuredCaptionsAndArtInsideBounds() throws {
+        for count in 1...100 {
+            let ids=Array(0..<count)
+            let boards=DailyBoardPlanner.boards(ids)
+            XCTAssertEqual(boards.flatMap{$0},ids)
+            XCTAssertTrue(boards.allSatisfy{(1...6).contains($0.count)})
+            for board in boards {
+                let aspects=board.map{DailyBoardPlanner.safeAspect(Double(($0%7)+1)/3)}
+                let result=DailyBoardPlanner.plan(aspects:aspects,width:320) {i,w in
+                    CGSize(width:w,height:w/aspects[i]+(i%2==0 ? 32:16))
+                }
+                XCTAssertEqual(result.frames.count,board.count)
+                let bounds=CGRect(x:0,y:0,width:320,height:result.height).insetBy(dx:-0.01,dy:-0.01)
+                XCTAssertTrue(result.frames.allSatisfy{bounds.contains($0)})
+                for i in result.frames.indices {
+                    for j in result.frames.indices where j>i {
+                        XCTAssertFalse(result.frames[i].intersects(result.frames[j]))
+                    }
+                }
+                if result.fixed {XCTAssertEqual(result.height,480,accuracy:0.01)}
+            }
+        }
+        let fallback=DailyBoardPlanner.plan(aspects:[1,1,1],width:320) {_,w in CGSize(width:w,height:900)}
+        XCTAssertFalse(fallback.fixed)
+        XCTAssertEqual(fallback.frames.count,3)
+        XCTAssertGreaterThan(fallback.height,2700)
+    }
+
     func testFixedJournalGeometryAndLegacyFreePages() throws {
         var page=PersonalPage()
         page.items=(0..<8).map { _ in PersonalLayer(sticker:String(repeating:"a",count:64),at:.center) }
