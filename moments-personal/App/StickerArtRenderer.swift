@@ -13,10 +13,13 @@ struct StickerArtOrigin: Codable, Equatable, Sendable {
 }
 
 extension PersonalSticker {
-    func artInput(for recipe:StickerArtRecipe)->String {
-        guard recipe.style == .colorOnly else {return artOrigin?.original ?? id}
+    func artInput(for recipe:StickerArtRecipe?)->String {
+        guard recipe?.style == .colorOnly else {return originalAsset}
+        if let collectionArt {
+            return collectionArt.recipe?.style == .colorOnly ? (collectionArt.input ?? originalAsset):displayAsset
+        }
         if let artOrigin,artOrigin.recipe.style == .colorOnly {return artOrigin.renderInput}
-        return id
+        return displayAsset
     }
 }
 

@@ -115,7 +115,7 @@ enum WorkPackageCodec {
                 guard page.representative.map({ id in page.items.contains { $0.id == id && $0.isSticker } }) ?? true,
                       page.items.allSatisfy({ item in
                           (item.content?.utf8.count ?? 0) <= 100_000 &&
-                          item.artOriginal == nil && item.dailyPlacementEvent==nil && item.collectionStickerID==nil && (item.hasMedia || (item.sticker.isEmpty && item.sourcePhoto == nil)) &&
+                          item.artOriginal == nil && item.artColorBase == nil && item.dailyPlacementEvent==nil && item.collectionStickerID==nil && (item.hasMedia || (item.sticker.isEmpty && item.sourcePhoto == nil)) &&
                           (item.photoAspect.map { $0 <= 100 } ?? true)
                       }) else { throw PersonalStorageError.invalid }
                 scratch.pages[PageRef.notebook(bookID:book.id,pageID:record.id).key] = page
