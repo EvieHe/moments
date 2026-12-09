@@ -5,12 +5,35 @@ enum JournalLayoutTemplate: String, CaseIterable, Identifiable {
     case everyday = "Everyday"
     case photos = "Photo story"
     case collage = "Free collage"
+    case collection = "Collection"
+    case editorial = "Editorial"
+    case scatter = "Scatter"
+    case layered = "Collage"
+    case flow = "Flow"
+    case focus = "Focus"
+    var compositionStyle: CompositionV3Planner.Style? {
+        switch self {
+        case .collection: return .collection
+        case .editorial: return .editorial
+        case .scatter: return .scatter
+        case .layered: return .collage
+        case .flow: return .flow
+        case .focus: return .focus
+        default: return nil
+        }
+    }
     var id: String { rawValue }
     var icon: String {
         switch self {
         case .everyday: "doc.plaintext"
         case .photos: "photo.on.rectangle"
         case .collage: "square.grid.2x2"
+        case .collection: "square.grid.3x3"
+        case .editorial: "rectangle.split.2x2"
+        case .scatter: "sparkles"
+        case .layered: "square.on.square"
+        case .flow: "point.topleft.down.curvedto.point.bottomright.up"
+        case .focus: "viewfinder"
         }
     }
 }
@@ -19,6 +42,9 @@ enum JournalLayoutTemplate: String, CaseIterable, Identifiable {
 /// PersonalPage, with the original object IDs and stacking order.
 enum JournalAutoLayout {
     static func preview(_ page: PersonalPage, template: JournalLayoutTemplate) throws -> PersonalPage {
+        if let style = template.compositionStyle {
+            return try compositionPreview(page, style: style)
+        }
         let movable = page.items.filter { $0.locked != true }
         guard !movable.isEmpty else { return page }
         let fixed = page.items.filter { $0.locked == true }
@@ -84,6 +110,8 @@ enum JournalAutoLayout {
             try arrange(notes, columns: 1)
             try arrange(stickers, columns: 3)
             try arrange(decoration, columns: 2)
+        case .collection, .editorial, .scatter, .layered, .flow, .focus:
+            throw PersonalStorageError.invalid
         case .collage:
             // Keep the author's content sequence, not a hard slot template.
             var group: [PersonalLayer] = []
@@ -102,6 +130,29 @@ enum JournalAutoLayout {
         guard placements.count == movable.count else { throw PersonalStorageError.invalid }
         var result = page
         result.items = page.items.map { placements[$0.id] ?? $0 }
+        return result
+    }
+
+    /// Reuse the existing store's strict position/scale-only transaction.
+    /// Never delete or recreate a media instance or modify its appearance.
+    private static func compositionPreview(_ page: PersonalPage, style: CompositionV3Planner.Style) throws -> PersonalPage {
+        let media = page.items.filter { $0.hasMedia && $0.locked != true }
+        let fixed = page.items.filter { !$0.hasMedia || $0.locked == true }
+        let bounds = fixed.map { PaperBoardGeometry.occupied([$0]) }
+        let sizes = media.map { item -> CGSize in
+            let current = item.rotatedSize(item.logicalSize())
+            return CGSize(width: current.width/item.displayScale, height: current.height/item.displayScale)
+        }
+        let plan = try CompositionV3Planner.plan(sizes,style:style,avoiding:bounds)
+        var changed: [UUID: PersonalLayer] = [:]
+        for placement in plan {
+            var item = media[placement.index]
+            item.scale = Double(placement.scale)
+            item.at = LayerPoint(x: placement.frame.midX/340,y: placement.frame.midY/340)
+            changed[item.id] = item
+        }
+        var result = page
+        result.items = page.items.map { changed[$0.id] ?? $0 }
         return result
     }
 }
@@ -159,20 +210,33 @@ struct JournalLayoutReview: View {
                 }.frame(minHeight: 44).disabled(proposed == nil || saving)
                     .accessibilityIdentifier("apply-auto-layout")
             }.padding(.horizontal, 20)
-            HStack(spacing: 8) {
-                ForEach(JournalLayoutTemplate.allCases) { choice in
-                    Button { template = choice } label: {
-                        VStack(spacing: 5) {
-                            MomentIcon(choice.icon, size: 23)
-                            Text(MomentL10n.text(choice.rawValue)).font(.caption)
-                        }.frame(maxWidth: .infinity, minHeight: 58)
-                            .background(theme.tint.opacity(template == choice ? 0.8 : 0.15),
-                                        in: RoundedRectangle(cornerRadius: 14))
-                    }.buttonStyle(.plain)
-                        .accessibilityAddTraits(template == choice ? .isSelected : [])
-                        .accessibilityIdentifier("layout-template-" + choice.rawValue)
-                }
-            }.padding(.horizontal, 20).disabled(saving)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 10) {
+                    ForEach(JournalLayoutTemplate.allCases) { choice in
+                        Button { template = choice } label: {
+                            VStack(spacing: 5) {
+                                if let preview = try? JournalAutoLayout.preview(request.source, template: choice) {
+                                    let extent = PaperBoardGeometry.extent(preview.items)
+                                    let board = PaperBoardGeometry(extent: extent, unit: 64 / max(1,extent.width))
+                                    JournalStaticCanvas(page:preview,board:board,
+                                        visibleHeight:min(86,board.size.height),images:[:],store:store)
+                                        .frame(width:64,height:86,alignment:.top)
+                                        .clipped()
+                                        .background { PersonalPaper(theme:theme,finish:preview.finish) }
+                                        .allowsHitTesting(false)
+                                } else {
+                                    MomentIcon(choice.icon,size:23).frame(width:64,height:86)
+                                }
+                                Text(MomentL10n.text(choice.rawValue)).font(.caption).lineLimit(1)
+                            }.frame(width:88,minHeight:112)
+                                .background(theme.tint.opacity(template == choice ? 0.8 : 0.15),
+                                            in: RoundedRectangle(cornerRadius:12))
+                        }.buttonStyle(.plain)
+                            .accessibilityAddTraits(template == choice ? .isSelected : [])
+                            .accessibilityIdentifier("layout-template-" + choice.rawValue)
+                    }
+                }.padding(.horizontal,20)
+            }.scrollIndicators(.hidden).disabled(saving)
             if let proposed {
                 if proposed.items.contains(where:{$0.isSticker && $0.locked != true}) {
                     Button {

@@ -697,3 +697,6 @@ User confirms registered com.eviehe.moments.ios, new App Store Connect record an
 
 ### REL12/REL13 — external-test build request (2026-12-09)
 Internal 1.0.0 (5.4) source 29dda11 [48107866612](https://github.com/EvieHe/moments/actions/runs/48107866612) attempt 4: Archive, upload and export succeeded. User reports phone installation unavailable; ASC processing/distribution and physical acceptance remain open. 174/174 native unit + 1/1 smoke at 29dda11; full UI gate remains open. Latest design-only commits preserved. Explicit user-authorized external-eligible upload request, internal default retained; no automatic Beta Review, group/public invitation or formal release. Native upload validation pending for new candidate. No product code/data changes. See TESTFLIGHT.md.
+
+### E-20261209-TEMPLATE-V3 — isolated composition checkpoint
+- F02/F04/F09/F10/F13/F18/C13/Q06, VK04–08. [Approved V3 specification and remaining acceptance](TEMPLATE-COMPOSITION-V3.md), TV301–07. New portable planner and six pure-layout source options; 91 Linux Swift geometry cases passed for exact planner blob d39744e4348f3cb421103045937e19de24d10fce. Native, actual UI and visual checks pending. Decorated presets, alpha overlap, generated layer provenance, background, persistence and time adapter remain open. No master row closed; no release.
