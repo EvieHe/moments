@@ -66,7 +66,7 @@ struct PageStyleDraft {
     mutating func paperArtwork(_ value:CompositionPaperStyle.Background) {
         guard selected.isEmpty,page.paperRatio == .portrait else {return}
         var style=CompositionPaperStyle()
-        style.background=value;style.ratio = .portrait;style.sectionTops=[0];style.grain=0
+        style.background=value;style.ratio = CompositionPaperStyle.Ratio(rawValue:page.paperRatio?.rawValue ?? "3:4") ?? .portrait;style.sectionTops=[0];style.grain=0
         style.color=CompositionPaperStyle.rgb(value == .ocean ? 0x216A92:0x4C5830)
         page.compositionPaper=style;page.paperColor=nil
     }
