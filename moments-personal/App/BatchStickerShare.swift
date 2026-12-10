@@ -8,6 +8,7 @@ struct BatchStickerShareRequest:Identifiable {
 }
 
 enum BatchStickerImageFormat:String,CaseIterable,Identifiable {
+    case current="Current appearance"
     case original="PNG"
     case outline="Outlined"
     var id:String { rawValue }
@@ -23,7 +24,7 @@ enum BatchStickerImageExport {
                      root:URL,progress:(Double)->Void = {_ in}) async throws ->JournalSharedFile {
         let records=selection.manifest.stickers
         guard selection.manifest.pages.isEmpty,(1...maxItems).contains(records.count),
-              Set(records.map(\.asset)).count==records.count else { throw PersonalStorageError.invalid }
+              Set(records.map(\.id)).count==records.count else { throw PersonalStorageError.invalid }
         let folder=root.appendingPathComponent("MomentsExport-"+UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false)
         var urls:[URL]=[],total=0,complete=false
@@ -39,11 +40,11 @@ enum BatchStickerImageExport {
                 let bytes=try Data(contentsOf:path,options:.mappedIfSafe)
                 guard PersonalStore.digest(bytes)==record.asset else { throw PersonalStorageError.invalid }
                 let data:Data
-                if format == .original {
+                if format == .original || (format == .current && record.appearance.pattern == .none) {
                     data=try StickerShareExport.rawPNG(bytes)
                 } else {
                     let a=record.appearance
-                    let style=StickerShareStyle(pattern:a.pattern == .none ? .solid : a.pattern,
+                    let style=StickerShareStyle(pattern:format == .outline && a.pattern == .none ? .solid : a.pattern,
                         color:a.color.color,thickness:a.thickness,gap:a.gap)
                     data=try StickerShareExport.styledPNG(image:StickerShareExport.decode(bytes),style:style)
                 }
@@ -68,7 +69,7 @@ struct BatchStickerShareSheet:View {
     let request:BatchStickerShareRequest
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
-    @State private var format:BatchStickerImageFormat = .original
+    @State private var format:BatchStickerImageFormat = .current
     @State private var task:Task<Void,Never>?
     @State private var progress=0.0
     @State private var message:String?
@@ -81,11 +82,11 @@ struct BatchStickerShareSheet:View {
                 VStack(alignment:.leading,spacing:20) {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:4),spacing:12) {
                         ForEach(Array(request.keys.prefix(20)),id:\.self) { key in
-                            if let image=store.image(key) {
-                                let a=store.notebook.stickers[key]?.receivedAppearance ?? WorkStickerAppearance()
+                            if let image=store.collectionImage(key) {
+                                let a=store.dailySticker(key)?.receivedAppearance ?? WorkStickerAppearance(pattern:.solid)
                                 PersonalCutout(image:image,edge:.original,width:a.thickness,hasShadow:false,
                                     customTint:a.color.color,
-                                    outlinePattern:format == .original ? JournalStrokePattern.none : (a.pattern == .none ? .solid : a.pattern),
+                                    outlinePattern:format == .original ? JournalStrokePattern.none : (format == .outline && a.pattern == .none ? .solid : a.pattern),
                                     outlineGap:a.gap,outlineUnit:0.25).frame(height:68)
                             }
                         }

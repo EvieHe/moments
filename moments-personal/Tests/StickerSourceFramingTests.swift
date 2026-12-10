@@ -6,6 +6,18 @@ import SwiftUI
 @MainActor
 final class StickerSourceFramingTests: XCTestCase {
     func testStickerPagerTracksDragAndSnapsOnePageOnly() {
+        // Geometry is a function of the viewport and whether the panel is
+        // open, never the active format, tool, progress or feedback string.
+        for size in [CGSize(width:320,height:568),CGSize(width:375,height:667),
+                     CGSize(width:390,height:844),CGSize(width:430,height:932)] {
+            let open=StickerShareLayout.previewWidth(viewport:size,expanded:true)
+            let closed=StickerShareLayout.previewWidth(viewport:size,expanded:false)
+            XCTAssertGreaterThan(open,100)
+            XCTAssertLessThanOrEqual(open,closed)
+            XCTAssertLessThanOrEqual(closed,size.width*StickerShareLayout.widthFraction)
+            XCTAssertTrue(open.isFinite)
+            XCTAssertLessThanOrEqual(StickerShareLayout.studioHeight(viewportHeight:size.height),156)
+        }
         let width: CGFloat = 320
         let left = CGSize(width: -90, height: 4)
         XCTAssertEqual(StickerPagerMotion.offset(translation: left, index: 0, count: 3, width: width), -90)
@@ -100,9 +112,30 @@ final class StickerSourceFramingTests: XCTestCase {
             UIColor.red.setFill(); ctx.cgContext.fillEllipse(in:CGRect(x:40,y:40,width:1720,height:920))
         }
         let bytes = try XCTUnwrap(sticker.pngData())
-        XCTAssertEqual(try StickerShareExport.rawPNG(bytes),bytes)
-        let full = try StickerShareExport.decode(bytes)
+        let raw=try StickerShareExport.rawPNG(bytes)
+        // Raw export preserves every allowed pixel/color chunk, while private
+        // and encoder-only ancillary chunks must not leave the device.
+        XCTAssertEqual(raw,try WorkPackageCodec.canonicalEncodedPNG(bytes))
+        XCTAssertTrue(WorkPackageCodec.pixelOnlyPNG(raw))
+        if WorkPackageCodec.pixelOnlyPNG(bytes) {XCTAssertEqual(raw,bytes)}
+        let full=try StickerShareExport.decode(raw)
+        let original=try StickerShareExport.decode(bytes)
         XCTAssertEqual(full.cgImage?.width,1800)
+        XCTAssertEqual(full.cgImage?.height,1000)
+        func pixels(_ image:UIImage)throws->Data {
+            let source=try XCTUnwrap(image.cgImage)
+            var data=Data(count:source.width*source.height*4)
+            let ok=data.withUnsafeMutableBytes{(buffer:UnsafeMutableRawBufferPointer)->Bool in
+                guard let ctx=CGContext(data:buffer.baseAddress,width:source.width,height:source.height,
+                    bitsPerComponent:8,bytesPerRow:source.width*4,space:CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return false}
+                ctx.draw(source,in:CGRect(x:0,y:0,width:source.width,height:source.height))
+                return true
+            }
+            XCTAssertTrue(ok)
+            return data
+        }
+        XCTAssertEqual(try pixels(full),try pixels(original))
         let png = try StickerShareExport.card(image:full,original:nil,caption:"",framing:.initial,
             placement:.initial,style:StickerShareStyle(),pixelWidth:1080)
         let cg = try XCTUnwrap(UIImage(data:png)?.cgImage)

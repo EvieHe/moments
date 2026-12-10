@@ -33,10 +33,14 @@ enum StickerShareExport {
         if data.starts(with: [137,80,78,71,13,10,26,10]),
            let source = CGImageSourceCreateWithData(data as CFData,nil),
            CGImageSourceGetCount(source) == 1,
-           CGImageSourceGetStatus(source) == .statusComplete { return data }
+           CGImageSourceGetStatus(source) == .statusComplete {
+            // Preserve lossless pixel chunks and dimensions, not private
+            // textual/EXIF chunks a user-supplied PNG may contain.
+            return try WorkPackageCodec.canonicalEncodedPNG(data)
+        }
         let image = try decode(data)
         guard let png = image.pngData() else { throw PersonalStorageError.invalid }
-        return png
+        return try WorkPackageCodec.canonicalEncodedPNG(png)
     }
 
     static func card(image: UIImage, original: UIImage?, caption: String,
@@ -61,7 +65,7 @@ enum StickerShareExport {
             raster.draw(in: rect)
         }
         guard let png = masked.pngData() else { throw PersonalStorageError.invalid }
-        return png
+        return try WorkPackageCodec.canonicalEncodedPNG(png)
     }
 
     static func styledPNG(image: UIImage, style: StickerShareStyle) throws -> Data {
@@ -80,6 +84,6 @@ enum StickerShareExport {
         renderer.scale = scale
         renderer.isOpaque = false
         guard let png = renderer.uiImage?.pngData() else { throw PersonalStorageError.invalid }
-        return png
+        return try WorkPackageCodec.canonicalEncodedPNG(png)
     }
 }

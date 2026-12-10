@@ -67,6 +67,7 @@ struct JournalStaticCanvas: View {
             }
         }
         .frame(width: board.size.width, height: visibleHeight)
+        .background {if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight)}}
         .clipped()
     }
 
@@ -96,15 +97,24 @@ struct JournalCoverPreview: View {
     let theme: PaperTheme
     let store: PersonalStore
     var overview = false
+    var fullPage = false
     var revealPhase:JournalRevealPhase = .immediate
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         GeometryReader { geometry in
+            if page.paperRatio != nil {
+                let extent=page.boardExtent()
+                let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
+                let board=PaperBoardGeometry(extent:extent,unit:unit)
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase)
+                    .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
+            } else {
             let scale = geometry.size.width / 390
             let visibleHeight = geometry.size.height / max(0.01, scale)
             let available = CGSize(width: 340, height: max(1, visibleHeight - (overview ? 40 : 80)))
-            let board = overview ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
+            let board = overview || fullPage ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
                                     store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase)
@@ -120,12 +130,14 @@ struct JournalCoverPreview: View {
             .padding(.horizontal, 25).padding(.top, 20).padding(.bottom, 20)
             .frame(width: 390, height: visibleHeight, alignment: .topLeading)
             .background {
-                if page.finish == .fine { Color.white }
+                if let color=page.paperColor {color.color}
+                else if page.compositionPaper != nil || page.finish == .fine { Color.white }
                 else { PersonalPaper(theme: theme, finish: page.finish) }
             }
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
+            }
         }
         .accessibilityHidden(true)
     }
@@ -154,7 +166,7 @@ struct JournalCoverFlight: View, Animatable {
         let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: progress)
         let radius: CGFloat = 22 * (1 - min(1, max(0, progress)))
         let opacity = min(1.0, max(0.0, (1.0 - Double(progress)) * 4.0))
-        JournalCoverPreview(day: day, page: page, theme: theme, store: store)
+        JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true)
             .frame(width: rect.width, height: rect.height)
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .position(x: rect.midX, y: rect.midY)

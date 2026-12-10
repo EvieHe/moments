@@ -16,6 +16,7 @@ struct LibraryStickerArtSheet:View {
     let completed:()->Void
     @Environment(\.dismiss) private var dismiss
     @State private var recipe=StickerArtRecipe()
+    @State private var originalSelected=false
     @State private var images:[String:UIImage]=[:]
     @State private var readyRecipe:StickerArtRecipe?
     @State private var busy=false
@@ -24,8 +25,9 @@ struct LibraryStickerArtSheet:View {
     @State private var attempt=0
     @State private var failure:String?
     @State private var job:Task<Void,Never>?
-    private var origins:[String] {Set(request.records.map{$0.artOrigin?.original ?? $0.id}).sorted()}
-    private var ready:Bool {readyRecipe==recipe && !busy && !saving && failure==nil}
+    @State private var activePreview:UUID?
+    private var origins:[String] {Set(request.records.map{$0.artInput(for:originalSelected ? nil:recipe)}).sorted()}
+    private var ready:Bool {(originalSelected || readyRecipe==recipe) && !busy && !saving && failure==nil}
     var body:some View {
         NavigationStack {
             VStack(spacing:12) {
@@ -35,31 +37,32 @@ struct LibraryStickerArtSheet:View {
                         ForEach(request.records) {record in
                             ZStack {
                                 RoundedRectangle(cornerRadius:12).fill(theme.ink.opacity(0.035))
-                                if let image=images[record.artOrigin?.original ?? record.id] {
+                                if let image=images[record.artInput(for:originalSelected ? nil:recipe)] {
                                     Image(uiImage:image).resizable().scaledToFit().padding(8)
                                 } else {
-                                    JournalThumbnail(store:store,key:record.id,tier:.small,showProgress:false) {image in
-                                        Image(uiImage:image).resizable().scaledToFit().opacity(0.3).padding(8)
+                                    JournalThumbnail(store:store,key:record.displayAsset,tier:.small,showProgress:false) {image in
+                                        Image(uiImage:image).resizable().scaledToFit().padding(8)
                                     }
                                 }
                             }.aspectRatio(1,contentMode:.fit)
                         }
                     }.padding(.horizontal,16)
                 }
-                Text(MomentL10n.text("Art style")).font(.caption)
-                HStack {ForEach(StickerArtStyle.allCases,id:\.self) {v in
-                    choice(v.rawValue,active:recipe.style==v) {recipe.style=v;readyRecipe=nil}
-                }}.padding(.horizontal,16).disabled(saving)
-                Text(MomentL10n.text("Color tone")).font(.caption)
-                HStack {ForEach(StickerArtTone.allCases,id:\.self) {v in
-                    choice(v.rawValue,active:recipe.tone==v) {recipe.tone=v;readyRecipe=nil}
-                }}.padding(.horizontal,16).disabled(saving)
-                if busy || saving {HStack {ProgressView();Text("\(count) / \(origins.count)").monospacedDigit()}.font(.caption)}
-                if let failure {
-                    Text(failure).font(.caption)
-                    Button(MomentL10n.text("Try again")) {attempt+=1;self.failure=nil}
-                }
-                Text(MomentL10n.text("The original sticker stays in your collection.")).font(.footnote)
+                StickerArtRecipeControls(recipe:originalSelected ? nil:recipe,ink:theme.ink,prefix:"library-art-",allowsRestore:true,disabled:saving) {next in
+                    guard next != (originalSelected ? nil:recipe) else {return}
+                    readyRecipe=nil;failure=nil;attempt+=1
+                    if let next {recipe=next;originalSelected=false} else {originalSelected=true}
+                }.padding(.horizontal,16)
+                HStack(spacing: 8) {
+                    if busy || saving {
+                        ProgressView()
+                        Text("\(count) / \(origins.count)").monospacedDigit().font(.caption)
+                    }
+                    if let failure {
+                        Text(failure).font(.caption).lineLimit(2)
+                        Button(MomentL10n.text("Try again")) {attempt+=1;self.failure=nil}.font(.caption)
+                    }
+                }.frame(height: 36)
                 Button {save()} label:{
                     Text(MomentL10n.text("Save art stickers"))
                         .font(.system(size:15,weight:.semibold)).frame(maxWidth:.infinity,minHeight:48)
@@ -72,35 +75,42 @@ struct LibraryStickerArtSheet:View {
                     Button(MomentL10n.text("Cancel")) {if saving {job?.cancel()} else {dismiss()}}
                 }}
         }.interactiveDismissDisabled(saving)
-            .task(id:"\(recipe.style.rawValue)|\(recipe.tone.rawValue)|\(attempt)") {await refresh()}
+            .task(id:"\(recipe.cacheKey)|\(attempt)|\(originalSelected)") {await refresh()}
             .onDisappear {job?.cancel()}
     }
-    private func choice(_ label:String,active:Bool,action:@escaping()->Void)->some View {
-        Button(action:action) {
-            Text(MomentL10n.text(label)).font(.caption2.weight(.medium)).multilineTextAlignment(.center)
-                .frame(maxWidth:.infinity,minHeight:44)
-                .background(theme.ink.opacity(active ? 0.14:0.04),in:RoundedRectangle(cornerRadius:9))
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
-    }
     private func refresh() async {
-        let current=recipe
-        busy=true;failure=nil;readyRecipe=nil;count=0;images=[:]
+        let current=recipe, revision=attempt,token=UUID()
+        activePreview=token
+        busy=true;failure=nil;readyRecipe=nil;count=0
+        if originalSelected {
+            var next:[String:UIImage]=[:]
+            for key in origins {guard let image=store.image(key) else {busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.");return};next[key]=image}
+            images=next;busy=false;return
+        }
         do {
+            try await Task.sleep(for:.milliseconds(100))
+            var next:[String:UIImage]=[:]
             for key in origins {
                 let data=try await store.renderStickerArt(origin:key,recipe:current,maxEdge:StickerArtRenderer.previewEdge)
                 try Task.checkCancellation()
-                guard recipe==current,let image=UIImage(data:data) else {throw StickerArtError.invalid}
-                images[key]=image;count+=1
+                guard activePreview==token,!originalSelected,recipe==current,attempt==revision,let image=UIImage(data:data) else {throw StickerArtError.invalid}
+                next[key]=image;count+=1
             }
-            guard !Task.isCancelled,recipe==current else {return}
-            readyRecipe=current;busy=false
+            guard !Task.isCancelled,activePreview==token,!originalSelected,recipe==current,attempt==revision else {return}
+            images=next;readyRecipe=current;busy=false
         } catch {
-            guard !Task.isCancelled,recipe==current else {return}
-            busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
+            guard activePreview==token,!originalSelected,recipe==current,attempt==revision else {return}
+            busy=false
+            failure=MomentL10n.text("Unable to render this sticker. Try again.")
         }
     }
     private func save() {
         guard ready else {return}
+        if originalSelected {
+            do {try store.setCollectionArt(request.records,recipe:nil);completed();dismiss()}
+            catch {failure=MomentL10n.text("Unable to save art sticker. Try again.")}
+            return
+        }
         let current=recipe
         saving=true;count=0
         job=Task {
@@ -116,7 +126,7 @@ struct LibraryStickerArtSheet:View {
                     try data.write(to:url,options:.atomic);files[key]=url;count+=1
                 }
                 try Task.checkCancellation()
-                _=try store.collectArtVariants(request.records,recipe:current,rendered:files)
+                try store.setCollectionArt(request.records,recipe:current,rendered:files)
                 saving=false;completed();dismiss()
             } catch {
                 saving=false

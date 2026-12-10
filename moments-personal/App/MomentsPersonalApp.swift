@@ -19,9 +19,17 @@ struct MomentsPersonalApp: App {
             root = files.temporaryDirectory.appendingPathComponent("MomentsUITest-" + id.uuidString)
             let needsFixture = !files.fileExists(atPath: root.appendingPathComponent("Notebook.json").path)
             let testStore = PersonalStore(root: root)
-            if needsFixture, let encoded = environment["MOMENTS_UI_BACKUP"],
-               let backup = Data(base64Encoded: encoded) {
-                try? testStore.restore(backup)
+            if needsFixture {
+                if environment["MOMENTS_UI_DENSE_PHOTOS"] == "1" {
+                    // Never transport multi-megabyte JPEG fixtures through a
+                    // launch environment. Seed the isolated test store using
+                    // the production import transaction instead.
+                    do { try Self.seedDensePhotos(testStore) }
+                    catch { preconditionFailure("Dense photo fixture failed: \(error)") }
+                } else if let encoded = environment["MOMENTS_UI_BACKUP"],
+                          let backup = Data(base64Encoded: encoded) {
+                    try? testStore.restore(backup)
+                }
             }
             _store = StateObject(wrappedValue: testStore)
             return
@@ -29,6 +37,36 @@ struct MomentsPersonalApp: App {
         #endif
         _store = StateObject(wrappedValue: PersonalStore(root: root))
     }
+
+    #if DEBUG
+    private static func seedDensePhotos(_ store:PersonalStore)throws {
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1;format.opaque=true
+        var photos:[Data]=[]
+        for index in 0..<12 {
+            let bytes = try autoreleasepool { () -> Data in
+                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 1200), format: format)
+                let image = renderer.image { context in
+                    let hue = CGFloat(index) / 12
+                    UIColor(hue: hue, saturation: 0.42, brightness: 0.88, alpha: 1).setFill()
+                    context.cgContext.fill(CGRect(x: 0, y: 0, width: 1600, height: 1200))
+                    UIColor.white.withAlphaComponent(0.7).setFill()
+                    context.cgContext.fillEllipse(in: CGRect(x: 180 + CGFloat(index) * 35, y: 160, width: 520, height: 520))
+                    UIColor.black.withAlphaComponent(0.18).setStroke()
+                    context.cgContext.setLineWidth(18)
+                    context.cgContext.move(to: CGPoint(x: 80, y: 900))
+                    context.cgContext.addLine(to: CGPoint(x: 1500, y: 300 + CGFloat(index) * 20))
+                    context.cgContext.strokePath()
+                }
+                guard let data=image.jpegData(compressionQuality:0.72) else {throw PersonalStorageError.invalid}
+                return data
+            }
+            photos.append(bytes)
+        }
+        let inserted=try store.keepPhotos(photos,day:PersonalDay.today)
+        guard inserted.count==12,store.page(PersonalDay.today).photos.count==12 else {throw PersonalStorageError.invalid}
+    }
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -74,6 +112,7 @@ struct PersonalCamera: UIViewControllerRepresentable {
         let overlay=CaptureControls(frame:picker.view.bounds)
         overlay.backgroundColor = .clear
         overlay.autoresizingMask=[.flexibleWidth,.flexibleHeight]
+        overlay.picker=picker
         func control(_ symbol:String,_ label:String,_ id:String,action:@escaping ()->Void)->UIButton {
             let button=UIButton(type:.system)
             button.setImage(UIImage(systemName:symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:23,weight:.medium)),for:.normal)
@@ -115,7 +154,7 @@ struct PersonalCamera: UIViewControllerRepresentable {
             close.leadingAnchor.constraint(equalTo:safe.leadingAnchor,constant:16),
             close.topAnchor.constraint(equalTo:safe.topAnchor,constant:14),
             shutter.centerXAnchor.constraint(equalTo:safe.centerXAnchor),
-            shutter.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-18),
+            shutter.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-24),
             shutter.widthAnchor.constraint(equalToConstant:64),shutter.heightAnchor.constraint(equalToConstant:64),
             gallery.leadingAnchor.constraint(equalTo:safe.leadingAnchor,constant:26),
             gallery.centerYAnchor.constraint(equalTo:shutter.centerYAnchor),
@@ -127,6 +166,19 @@ struct PersonalCamera: UIViewControllerRepresentable {
 
     // Transparent preview space must not swallow native focus/exposure taps.
     private final class CaptureControls:UIView {
+        weak var picker:UIImagePickerController?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // The native 4:3 image is still delivered unmodified. Enlarge only
+            // the preview, bounded so framing is not excessively cropped.
+            let portrait = bounds.height >= bounds.width
+            let naturalHeight = portrait ? bounds.width*4/3 : bounds.width*3/4
+            guard naturalHeight>1, bounds.height>1 else{return}
+            let available=max(1,bounds.height-safeAreaInsets.bottom-96)
+            let scale=min(1.18,max(1,available/naturalHeight))
+            let transform=CGAffineTransform(scaleX:scale,y:scale)
+            if picker?.cameraViewTransform != transform {picker?.cameraViewTransform=transform}
+        }
         override func hitTest(_ point:CGPoint,with event:UIEvent?)->UIView? {
             let hit=super.hitTest(point,with:event)
             return hit === self ? nil : hit

@@ -43,10 +43,7 @@ struct WorkSendSheet: View {
                 VStack(alignment:.leading,spacing:20) {
                     HStack(spacing:12) {
                         ForEach(Array(request.stickerIDs.prefix(4)),id:\.self) { id in
-                            if let image=store.image(id) {
-                                PersonalCutout(image:image,edge:.white,hasShadow:false)
-                                    .frame(width:60,height:70)
-                            }
+                            CollectionStickerArtwork(store:store,id:id,tier:.small).frame(width:60,height:70)
                         }
                         if let key=request.pageKeys.first {
                             VStack(alignment:.leading,spacing:6) {

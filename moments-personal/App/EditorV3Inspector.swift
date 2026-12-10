@@ -3,6 +3,7 @@ import UIKit
 
 enum EditorV3Section: String, Hashable {
     case font = "Font", color = "Color", style = "Style", layout = "Layout"
+    case pageStyle = "Page style", pageLayout = "Page layout"
     case outline = "Outline", effect = "Effect", flip = "Flip"
     case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper", layers = "Layers"
     case decorLibrary = "Decor", decorStyle = "Decoration style", decorStroke = "Stroke", decorSize = "Size"
@@ -100,9 +101,15 @@ struct EditorV3Panel<Content: View>: View {
     let title: String
     let surface: EditorV3Surface
     let close: () -> Void
+    var compactContent:Bool=false
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
+            if compactContent {
+                // Do not attach an identifier to the container: SwiftUI
+                // propagates it to descendant controls, shadowing Apply/Cancel.
+                content().frame(height:165)
+            } else {
             HStack {
                 Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))
                     .accessibilityIdentifier("editor-inspector-" + title)
@@ -113,7 +120,19 @@ struct EditorV3Panel<Content: View>: View {
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Close " + title)
             }
-            content()
+            // All ordinary inspectors keep the same height. Only controls
+            // scroll, so the paper viewport does not reflow with subtab content.
+            if title == "Decor" {
+                content()
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) { content() }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollIndicators(.hidden)
+                .frame(height: 118)
+            }
+            }
         }
         .padding(.horizontal, 12).padding(.bottom, 8)
         .foregroundStyle(surface.theme.ink)
@@ -516,7 +535,7 @@ struct EditorV3Inspector: View {
                         chip("Equal sides",selected:abs(decor.width-decor.height)<1) { set { $0.decoration?.height=decor.width } }
                     }
                 }
-            case .paper, .layers, .decorLibrary: EmptyView()
+            case .paper, .layers, .decorLibrary, .pageStyle, .pageLayout: EmptyView()
             }
         }
         .sheet(isPresented:$showDeviceFonts) { deviceFontPicker }

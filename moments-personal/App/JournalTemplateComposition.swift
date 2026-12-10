@@ -20,9 +20,9 @@ struct JournalTemplateRequest: Identifiable {
         guard Array(page.items.prefix(source.items.count))==source.items else {throw PersonalStorageError.invalid}
         var result=page
         let indices=result.items.indices.dropFirst(source.items.count).filter{result.items[$0].isSticker}
-        guard indices.map({result.items[$0].sticker})==keys,Set(keys).count==keys.count else {throw PersonalStorageError.invalid}
+        guard indices.map({result.items[$0].collectionStickerID ?? result.items[$0].sticker})==keys,Set(keys).count==keys.count else {throw PersonalStorageError.invalid}
         for i in indices {
-            guard let id=placementIDs[result.items[i].sticker] else {throw PersonalStorageError.invalid}
+            guard let id=placementIDs[result.items[i].collectionStickerID ?? result.items[i].sticker] else {throw PersonalStorageError.invalid}
             result.items[i].id=id
         }
         guard Set(result.items.map(\.id)).count==result.items.count else {throw PersonalStorageError.invalid}
@@ -107,18 +107,40 @@ enum JournalTemplateComposition {
             for placement in section.stickers {
                 let record=records[placement.selectionIndex]
                 let ratio=aspects[placement.selectionIndex]
-                var layer=PersonalLayer(sticker:record.id,at:.center,sourcePhoto:record.sourcePhoto)
+                var layer=record.snapshotLayer(source:record.sourcePhoto,at:.center)
                 layer.stickerAspect=ratio
-                layer.artOriginal=record.artOrigin?.original
                 layer.templateStickerTrim=trims[placement.selectionIndex]
                 layer.whiteEdge=atlas;layer.edge=atlas ? .white:.original;layer.shadow=false
                 if atlas { layer.edgeWidth=1 }
+                record.receivedAppearance?.apply(to:&layer)
                 let sizing=try placement.editorSizing()
                 layer.templateStickerBaseEdge=sizing.baseEdge; layer.scale=sizing.scale
                 layer.angle=placement.rotation
                 layer.at=LayerPoint(x:placement.center.x/340,y:(placement.center.y+top)/340)
                 result.items.append(layer)
             }
+        }
+        // On a fixed page, fit the newly generated Atlas section into the
+        // remaining paper without moving or resizing authored objects.
+        if atlas, let board=source.fixedBounds, !result.fitsPaper {
+            let indices=result.items.indices.dropFirst(source.items.count)
+            let bounds=PaperBoardGeometry.occupied(Array(result.items.dropFirst(source.items.count)))
+            let top=max(board.minY+8,firstTop)
+            let target=CGRect(x:board.minX+8,y:top,width:board.width-16,height:board.maxY-top-8)
+            guard !bounds.isNull,bounds.width>0,bounds.height>0,target.width>0,target.height>0 else {
+                throw PersonalStorageError.paperOverflow
+            }
+            let factor=min(1,target.width/bounds.width,target.height/bounds.height)
+            for i in indices {
+                let item=result.items[i]
+                let scale=item.displayScale*Double(factor)
+                guard scale>=0.25,scale<=2.5 else {throw PersonalStorageError.paperOverflow}
+                result.items[i].scale=scale
+                let x=target.midX+(CGFloat(item.at.x)*340-bounds.midX)*factor
+                let y=target.midY+(CGFloat(item.at.y)*340-bounds.midY)*factor
+                result.items[i].at=LayerPoint(x:Double(x/340),y:Double(y/340))
+            }
+            guard result.fitsPaper else {throw PersonalStorageError.paperOverflow}
         }
         guard result.items.allSatisfy({ PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y) }) else { throw VectorKitError.invalidTemplate }
         return result

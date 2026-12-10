@@ -4,6 +4,41 @@ import UIKit
 
 @MainActor
 final class JournalMediaTests: XCTestCase {
+    func testDailyForegroundNoiseFloorUsesMaskPixels() {
+        XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:3,totalPixels:10000))
+        XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:4,totalPixels:10000))
+        XCTAssertTrue(JournalSubjectLiftService.isReliableDailySubject(pixelCount:5,totalPixels:10000))
+        XCTAssertTrue(JournalSubjectLiftService.isReliableDailySubject(pixelCount:400,totalPixels:100000))
+        XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:1,totalPixels:0))
+    }
+
+    func testManualContourPreservesOriginalAndProducesTransparentCutout() async throws {
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:folder)}
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:100,height:100),format:format).image {ctx in
+            UIColor.red.setFill();ctx.fill(CGRect(x:0,y:0,width:100,height:100))
+        }.pngData())
+        let points=[CGPoint(x:0.2,y:0.2),CGPoint(x:0.8,y:0.2),CGPoint(x:0.5,y:0.8)]
+        XCTAssertNil(JournalManualContour.bounds([.zero,CGPoint(x:1,y:0),CGPoint(x:1,y:1),CGPoint(x:0,y:1)]))
+        XCTAssertNil(JournalManualContour.bounds([.zero,CGPoint(x:0.01,y:0.01),CGPoint(x:0.02,y:0.02)]))
+        let source=try await JournalSubjectLiftService.extractManual(data,points:points,into:folder)
+        XCTAssertEqual(try Data(contentsOf:source.original),data)
+        XCTAssertEqual(source.cutouts.count,1)
+        let image=try XCTUnwrap(UIImage(contentsOfFile:source.cutouts[0].path)?.cgImage)
+        XCTAssertEqual(image.width,60);XCTAssertEqual(image.height,60)
+        var bytes=[UInt8](repeating:0,count:60*60*4)
+        let ok=bytes.withUnsafeMutableBytes {buffer -> Bool in
+            guard let ctx=CGContext(data:buffer.baseAddress,width:60,height:60,bitsPerComponent:8,bytesPerRow:240,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return false}
+            ctx.draw(image,in:CGRect(x:0,y:0,width:60,height:60));return true
+        }
+        XCTAssertTrue(ok)
+        XCTAssertLessThan(bytes.filter{$0==255}.count,60*60*2)
+        XCTAssertGreaterThan(bytes[(30*60+30)*4+3],200)
+        XCTAssertTrue([bytes[3],bytes[(59*60)*4+3]].contains{ $0<10 })
+    }
+
     func testThumbnailTierCoalescesAndRetainsOriginal() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

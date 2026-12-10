@@ -131,19 +131,62 @@ final class JournalSubjectLiftService {
 struct JournalBatchSource: Sendable {
     let original: URL
     let cutouts: [URL]
+    var metadata: DailyPhotoMetadata? = nil
+    var sourceBounds: [CGRect] = []
+    var photoIndex: Int? = nil
 }
 
 extension JournalSubjectLiftService {
-    static func extractAll(_ data: Data, into directory: URL) async throws -> JournalBatchSource? {
+    static func extractAll(_ data: Data, into directory: URL, filterFragments:Bool=false) async throws -> JournalBatchSource? {
         let worker = Task.detached(priority: .userInitiated) {
-            try Self.renderAll(data, into: directory)
+            try Self.renderAll(data, into: directory,filterFragments:filterFragments)
         }
         return try await withTaskCancellationHandler(operation: {
             try await worker.value
         }, onCancel: { worker.cancel() })
     }
 
-    private static func renderAll(_ data: Data, into directory: URL) throws -> JournalBatchSource? {
+    /// Top-left normalized mask coordinates, the same convention as the
+    /// interactive lift. Failure only disables the decorative flight.
+    static func isReliableDailySubject(pixelCount:Int,totalPixels:Int)->Bool {
+        guard totalPixels>0,pixelCount<=totalPixels else {return false}
+        // Conservative initial noise floor. Do not filter a subject merely
+        // because it has a thin bounding box; count actual foreground pixels.
+        return pixelCount>=max(4,Int(ceil(Double(totalPixels)*0.0005)))
+    }
+
+    private struct InstanceGeometry {
+        let bounds:CGRect
+        let pixels:Int
+        let total:Int
+    }
+    private static func normalizedInstanceBounds(_ mask:CVPixelBuffer)->[Int:InstanceGeometry] {
+        let width=CVPixelBufferGetWidth(mask),height=CVPixelBufferGetHeight(mask)
+        guard width>0,height>0,width<=4096,height<=4096,
+              CVPixelBufferGetPixelFormatType(mask)==kCVPixelFormatType_OneComponent8,
+              CVPixelBufferLockBaseAddress(mask,.readOnly)==kCVReturnSuccess else {return [:]}
+        defer {CVPixelBufferUnlockBaseAddress(mask,.readOnly)}
+        guard let base=CVPixelBufferGetBaseAddress(mask) else {return [:]}
+        let stride=CVPixelBufferGetBytesPerRow(mask)
+        guard stride>=width else {return [:]}
+        struct Bounds {var left:Int;var top:Int;var right:Int;var bottom:Int;var count:Int}
+        var bounds:[Int:Bounds]=[:]
+        for row in 0..<height {
+            let bytes=base.advanced(by:row*stride).assumingMemoryBound(to:UInt8.self)
+            for col in 0..<width {
+                let id=Int(bytes[col]);guard id>0 else {continue}
+                if var b=bounds[id] {
+                    b.left=min(b.left,col);b.top=min(b.top,row);b.right=max(b.right,col);b.bottom=max(b.bottom,row)
+                    b.count+=1;bounds[id]=b
+                } else {bounds[id]=Bounds(left:col,top:row,right:col,bottom:row,count:1)}
+            }
+        }
+        return bounds.mapValues {b in InstanceGeometry(bounds:CGRect(x:CGFloat(b.left)/CGFloat(width),y:CGFloat(b.top)/CGFloat(height),
+            width:CGFloat(b.right-b.left+1)/CGFloat(width),height:CGFloat(b.bottom-b.top+1)/CGFloat(height)),
+            pixels:b.count,total:width*height)}
+    }
+
+    private static func renderAll(_ data: Data, into directory: URL,filterFragments:Bool) throws -> JournalBatchSource? {
         try Task.checkCancellation()
         guard data.count <= 40_000_000,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -162,8 +205,13 @@ extension JournalSubjectLiftService {
         try data.write(to: original, options: .atomic)
         let context = CIContext(options: [.cacheIntermediates: false])
         var urls: [URL] = []
+        let instanceBounds=normalizedInstanceBounds(observation.instanceMask)
+        var sourceBounds:[CGRect]=[]
         for index in observation.allInstances {
             try Task.checkCancellation()
+            if filterFragments {
+                guard let geometry=instanceBounds[index],Self.isReliableDailySubject(pixelCount:geometry.pixels,totalPixels:geometry.total) else {continue}
+            }
             let url = directory.appendingPathComponent("subject-\(index).png")
             try autoreleasepool {
                 let buffer = try observation.generateMaskedImage(ofInstances: IndexSet(integer: index),
@@ -183,8 +231,77 @@ extension JournalSubjectLiftService {
                 guard CGImageDestinationFinalize(encoder) else { throw JournalLiftError.invalidMask }
             }
             urls.append(url)
+            sourceBounds.append(instanceBounds[index]?.bounds ?? .null)
         }
         try Task.checkCancellation()
-        return JournalBatchSource(original: original, cutouts: urls)
+        return urls.isEmpty ? nil:JournalBatchSource(original:original,cutouts:urls,sourceBounds:sourceBounds)
+    }
+}
+
+
+/// Explicit user-drawn subject contour, using the same top-left normalized
+/// source coordinates as Vision. No automatic full-photo fallback.
+enum JournalManualContour {
+    static func bounds(_ points:[CGPoint])->CGRect? {
+        guard (3...1024).contains(points.count),points.allSatisfy({
+            $0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y)
+        }),let first=points.first else {return nil}
+        var left=first.x,right=first.x,top=first.y,bottom=first.y
+        var signedArea:CGFloat=0
+        for i in points.indices {
+            let p=points[i],q=points[(i+1)%points.count]
+            left=min(left,p.x);right=max(right,p.x);top=min(top,p.y);bottom=max(bottom,p.y)
+            signedArea += p.x*q.y-q.x*p.y
+        }
+        let area=abs(signedArea)/2
+        let rect=CGRect(x:left,y:top,width:right-left,height:bottom-top)
+        guard area>=0.001,area<0.92,rect.width>=0.02,rect.height>=0.02,
+              !(rect.width>=0.98 && rect.height>=0.98) else {return nil}
+        return rect
+    }
+}
+
+extension JournalSubjectLiftService {
+    static func extractManual(_ data:Data,points:[CGPoint],into directory:URL) async throws -> JournalBatchSource {
+        let worker=Task.detached(priority:.userInitiated) {
+            try Task.checkCancellation()
+            guard let bounds=JournalManualContour.bounds(points),data.count<=40_000_000,
+                  let source=CGImageSourceCreateWithData(data as CFData,nil),
+                  let image=CGImageSourceCreateThumbnailAtIndex(source,0,[
+                    kCGImageSourceCreateThumbnailFromImageAlways:true,
+                    kCGImageSourceCreateThumbnailWithTransform:true,
+                    kCGImageSourceThumbnailMaxPixelSize:1600
+                  ] as CFDictionary) else {throw JournalLiftError.invalidMask}
+            let width=CGFloat(image.width),height=CGFloat(image.height)
+            // Avoid expanding an exact pixel edge because of normalized
+            // floating-point round-off (e.g. 0.8 * 100).
+            let left=floor(bounds.minX*width+0.000001),top=floor(bounds.minY*height+0.000001)
+            let right=min(width,ceil(bounds.maxX*width-0.000001)),bottom=min(height,ceil(bounds.maxY*height-0.000001))
+            let crop=CGRect(x:left,y:top,width:max(1,right-left),height:max(1,bottom-top))
+            let scale=min(1,1024/max(crop.width,crop.height))
+            let size=CGSize(width:max(1,ceil(crop.width*scale)),height:max(1,ceil(crop.height*scale)))
+            let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+            let output=UIGraphicsImageRenderer(size:size,format:format).image {context in
+                let path=CGMutablePath()
+                for (index,point) in points.enumerated() {
+                    let p=CGPoint(x:(point.x*width-crop.minX)*scale,y:(point.y*height-crop.minY)*scale)
+                    if index==0 {path.move(to:p)} else {path.addLine(to:p)}
+                }
+                path.closeSubpath()
+                context.cgContext.addPath(path)
+                context.cgContext.clip(using:.evenOdd)
+                UIImage(cgImage:image).draw(in:CGRect(x:-crop.minX*scale,y:-crop.minY*scale,width:width*scale,height:height*scale))
+            }
+            guard let png=output.pngData() else {throw JournalLiftError.invalidMask}
+            try Task.checkCancellation()
+            try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+            let original=directory.appendingPathComponent("original")
+            let subject=directory.appendingPathComponent("manual.png")
+            try data.write(to:original,options:.atomic)
+            try png.write(to:subject,options:.atomic)
+            try Task.checkCancellation()
+            return JournalBatchSource(original:original,cutouts:[subject],sourceBounds:[bounds])
+        }
+        return try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
     }
 }

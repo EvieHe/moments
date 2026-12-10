@@ -120,6 +120,7 @@ struct StickerSweepProbe:UIViewRepresentable {
     let controller:StickerSweepController
     @Binding var selection:Set<String>
     var enabled:Bool
+    var reservedLeadingEdge:CGFloat=0
 
     final class Probe:UIView {
         weak var coordinator:Coordinator?
@@ -165,7 +166,7 @@ struct StickerSweepProbe:UIViewRepresentable {
         }
         func startKey(_ p:CGPoint)->String? {
             owner.controller.freshTouch()
-            return owner.enabled ? owner.controller.key(at:p) : nil
+            return owner.enabled && p.x>=owner.reservedLeadingEdge ? owner.controller.key(at:p) : nil
         }
         func begin(_ p:CGPoint,key:String)->Bool {
             guard owner.enabled,let selected=owner.controller.begin(p,selected:owner.selection,startKey:key) else { return false }

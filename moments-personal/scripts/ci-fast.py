@@ -13,7 +13,12 @@ WORKFLOW = ".github/workflows/moments-personal.yml"
 SUITES = {
     "art-stroke-bounds": ("verify-art-stroke-bounds.sh", {
         "App/StickerArtStrokeBounds.swift", "App/StickerArtRenderer.swift", "App/StickerArtKernel.swift",
+        "App/ArtStudioNative.swift",
         "scripts/art-stroke-bounds-check.swift", "scripts/art-kernel-check.swift", "scripts/verify-art-stroke-bounds.sh",
+    }),
+    "art-studio-native": ("verify-art-studio-native.sh", {
+        "App/ArtStudioNative.swift", "App/StickerArtKernel.swift", "App/StickerArtRenderer.swift",
+        "scripts/art-studio-native-check.swift", "scripts/verify-art-studio-native.sh",
     }),
     "vector-kit": ("verify-vector-kit-contract.sh", {
         "App/EditorV3Geometry.swift", "App/VectorKitPlanner.swift", "App/VectorKitBundle.swift",
@@ -76,8 +81,10 @@ def self_check():
     assert selection({P+"UITests/PersonalNavigationTests.swift"}) == []
     assert selection({WORKFLOW}) == sorted(SUITES)
     assert selection(set(), full=True) == sorted(SUITES)
-    assert selection({P+"App/StickerArtRenderer.swift"}) == ["art-stroke-bounds"]
-    print("Selection policy: 12 contract checks passed.", flush=True)
+    assert selection({P+"App/StickerArtRenderer.swift"}) == ["art-stroke-bounds","art-studio-native"]
+    assert selection({P+"App/ArtStudioNative.swift"}) == ["art-stroke-bounds","art-studio-native"]
+    assert selection({P+"scripts/art-studio-native-check.swift"}) == ["art-studio-native"]
+    print("Selection policy: 14 contract checks passed.", flush=True)
 
 def all_paths():
     return set(run(["git","ls-files","-z","--",P,WORKFLOW],
@@ -132,7 +139,7 @@ def main():
         list(pool.map(check_file,files))
     def suite(name):
         print("Running "+name,flush=True)
-        run(["bash",P+"scripts/"+SUITES[name][0]], timeout=55)
+        run(["bash",P+"scripts/"+SUITES[name][0]], timeout=90 if name == "art-studio-native" else 55)
     with ThreadPoolExecutor(max_workers=3) as pool:
         list(pool.map(suite,selected))
     # Native discovery is not native execution; verify inventory shape on test or CI edits.
@@ -149,6 +156,14 @@ def main():
             def ids(name):
                 return [t for group in json.loads(Path(tmp+"/"+name+".json").read_text()) for t in group]
             full_ids, iteration_ids, checkpoint_ids = ids("ui"), ids("iteration"), ids("checkpoint")
+            # Repair-only must select exactly the failed UI methods, no smoke or unit plan.
+            repair_only_names = ["testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal", "testGlobalCapturePickerSelectionUsesExistingTodayJournal"]
+            run(["python3",planner,"plan-focus",ui,tmp+"/repair-only.json",",".join(repair_only_names)])
+            assert set(ids("repair-only")) == {t for t in full_ids if t.rsplit("/",1)[-1] in repair_only_names}
+            assert len(ids("repair-only")) == len(repair_only_names)
+            for bad in ("", "not-a-test", repair_only_names[0]+","+repair_only_names[0]):
+                rejected = subprocess.run(["python3",planner,"plan-focus",ui,tmp+"/bad-focus.json",bad],cwd=ROOT)
+                assert rejected.returncode != 0
             assert len(full_ids) == len(set(full_ids))
             assert len(iteration_ids) == 1 and len(checkpoint_ids) == 2
             assert set(iteration_ids) < set(checkpoint_ids) < set(full_ids)

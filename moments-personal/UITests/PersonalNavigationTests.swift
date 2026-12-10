@@ -17,7 +17,33 @@ final class PersonalNavigationTests: XCTestCase {
         return app
     }
 
-    // Text-only creation belongs to the existing date entry, not global +.
+    @MainActor
+    private func revealDailyAction(_ app:XCUIApplication,_ identifier:String) {
+        let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
+        let button=app.buttons[identifier]
+        XCTAssertTrue(browse.waitForExistence(timeout:5))
+        XCTAssertTrue(button.waitForExistence(timeout:5))
+        func visible()->Bool {
+            let nav=app.buttons["write-today"]
+            return button.exists && button.isHittable && !button.frame.isEmpty &&
+                browse.frame.insetBy(dx:-1,dy:-1).contains(button.frame) &&
+                (!nav.exists || button.frame.maxY<=nav.frame.minY+1)
+        }
+        for _ in 0..<5 where !visible() {
+            let start=browse.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.8))
+            start.press(forDuration:0.05,thenDragTo:browse.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.25)))
+        }
+        XCTAssertTrue(visible(),"Daily action must not be covered by tab bar: "+identifier)
+        if visible() {button.tap()}
+    }
+
+    @MainActor
+    private func openSelectedDailyJournal(_ app:XCUIApplication) {
+        XCTAssertFalse(app.buttons["journal-done"].exists,"Selecting a date must not open or create a journal")
+        revealDailyAction(app,"daily-open-journal")
+    }
+
+    // Text-only creation uses the explicit journal action, not global +.
     @MainActor
     private func tapWriteToday(_ app:XCUIApplication) {
         let tab=app.buttons["tab-Journal"]
@@ -39,7 +65,25 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(day.waitForExistence(timeout:5))
         XCTAssertTrue(day.isHittable)
         day.tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10),"Today did not open the editable journal: "+app.debugDescription)
+    }
+
+    @MainActor
+    func testNewFixedPaperCanvasShowsPortraitBounds() {
+        let app = app(run: UUID().uuidString)
+        tapWriteToday(app)
+        let paper = app.descendants(matching: .any)["fixed-paper-canvas"].firstMatch
+        let viewport = app.scrollViews["paper-viewport"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout: 5))
+        XCTAssertTrue(viewport.waitForExistence(timeout: 5))
+        let frame = paper.frame
+        XCTAssertGreaterThan(frame.width, 0)
+        XCTAssertGreaterThan(frame.height, 0)
+        XCTAssertEqual(frame.width / max(1, frame.height), 3.0 / 4.0, accuracy: 0.02)
+        XCTAssertTrue(viewport.frame.insetBy(dx: -2, dy: -2).contains(frame),
+                      "Initial fixed paper must fit inside its viewport")
+        XCTAssertFalse(app.descendants(matching: .any)["free-paper-canvas"].firstMatch.exists)
     }
 
     @MainActor
@@ -70,6 +114,72 @@ final class PersonalNavigationTests: XCTestCase {
 
     /// The CI harness seeds a real image into the isolated simulator Photos
     /// library. No app-side route or picker result is injected.
+    // r4 replaces independent generation sheets with live fixed-paper Layout,
+    // Paper assets and Content. IDs, no-write cancellation and undo remain gates.
+    @MainActor
+    private func r4MediaIDs(_ app: XCUIApplication, label: String = "Placed sticker") -> Set<String> {
+        Set(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label))
+            .allElementsBoundByIndex.map(\.identifier).filter { $0.hasPrefix("paper-object-") })
+    }
+
+    @MainActor
+    private func r4OpenLayout(_ app: XCUIApplication) {
+        let layout = app.buttons["editor-layout-menu"]
+        XCTAssertTrue(layout.waitForExistence(timeout: 8)); layout.tap()
+    }
+
+    @MainActor
+    private func r4ConfirmStickers(_ app: XCUIApplication, count: Int) {
+        let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-"))
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertGreaterThanOrEqual(tiles.count, count)
+        let ids = (0..<count).map { tiles.element(boundBy: $0).identifier }
+        for id in ids { app.buttons[id].tap() }
+        let add = app.buttons["tray-add-selected"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertEqual(add.label, "Add selected (\(count))")
+        XCTAssertTrue(add.isEnabled); add.tap()
+    }
+
+    @MainActor
+    private func r4ApplyLayout(_ app: XCUIApplication, variant: Int = 0) {
+        let tile = app.buttons["fixed-layout-variant-\(variant)"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 8)); tile.tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        XCTAssertFalse(app.buttons["apply-auto-layout"].exists)
+    }
+
+    @MainActor
+    private func r4OpenPaper(_ app: XCUIApplication) {
+        tapEditorTool(app, "Paper finish")
+        XCTAssertTrue(app.buttons["page-style-Paper"].isSelected)
+        XCTAssertFalse(app.buttons["page-style-Look"].exists)
+    }
+
+    @MainActor
+    func testCompositionCurrentPagePreviewCancelApplyUndo() throws {
+
+        let fixture = try mixedJournalBackup()
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["day-\(fixture.day)"].tap(); openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 8))
+        let stickers = r4MediaIDs(app), photos = r4MediaIDs(app, label: "Placed photo")
+        XCTAssertEqual(stickers.count, 2); XCTAssertEqual(photos.count, 1)
+        let undoBefore = app.buttons["Undo edit"].isEnabled
+        r4OpenLayout(app)
+        XCTAssertTrue(app.buttons["fixed-layout-variant-0"].waitForExistence(timeout: 8))
+        app.buttons["Close Layout"].tap()
+        XCTAssertEqual(r4MediaIDs(app), stickers); XCTAssertEqual(r4MediaIDs(app, label: "Placed photo"), photos)
+        XCTAssertEqual(app.buttons["Undo edit"].isEnabled, undoBefore, "Opening and closing Layout without choosing must not write")
+        r4OpenLayout(app); r4ApplyLayout(app)
+        XCTAssertEqual(r4MediaIDs(app), stickers); XCTAssertEqual(r4MediaIDs(app, label: "Placed photo"), photos)
+        captureScreenshot(app, name: "Composition-fixed-paper-editable")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        XCTAssertEqual(r4MediaIDs(app), stickers)
+    }
+
+
     @MainActor
     func testGlobalCapturePickerSelectionUsesExistingTodayJournal() throws {
         let fixture=try mixedJournalBackup()
@@ -108,21 +218,153 @@ final class PersonalNavigationTests: XCTestCase {
         let selected=NSPredicate { _,_ in add.exists && add.isEnabled }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:selected,object:nil)],timeout:8),.completed,"Confirm actual picker selection: "+app.debugDescription)
         add.tap()
-        XCTAssertTrue(app.buttons["photo-back"].waitForExistence(timeout:12),"Single selected photo must open the shared source preview")
-        XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout:5))
-        XCTAssertTrue(app.buttons["photo-add-all"].exists)
-        app.buttons["photo-keep"].tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10))
-        let photos=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo"))
-        let stickers=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker"))
-        XCTAssertEqual(photos.count,2,"Today's existing photo and newly selected photo must coexist")
-        XCTAssertEqual(stickers.count,2,"Existing stickers must survive the global capture entry")
+        XCTAssertTrue(app.buttons["daily-capture-cancel"].waitForExistence(timeout:12),"Single selected photo must open the daily source preview")
+        XCTAssertTrue(app.buttons["daily-capture-add"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        app.buttons["daily-capture-cancel"].tap()
+        XCTAssertTrue(plus.waitForExistence(timeout:5))
         app.terminate()
         let restored=self.app(run:run)
         restored.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(restored)
         XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout:10))
-        XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,2)
+        XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,1)
         XCTAssertEqual(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,2)
+    }
+
+    @MainActor
+    func testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal() {
+        let run=UUID().uuidString
+        let app=app(run:run)
+        revealDailyAction(app,"daily-open-collection")
+        let back=app.buttons["daily-back"]
+        let count=app.staticTexts["daily-record-count"]
+        XCTAssertTrue(back.waitForExistence(timeout:5))
+        XCTAssertTrue(count.waitForExistence(timeout:5))
+        XCTAssertTrue(count.label.hasSuffix("· 0"))
+        XCTAssertFalse(app.buttons["daily-generate"].exists)
+        let initial=count.label
+        let previous=app.buttons["Previous week"]
+        XCTAssertTrue(previous.isHittable);previous.tap()
+        let changed=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in count.label != initial && count.label.hasSuffix("· 0")},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:8),.completed)
+        let previousCount=count.label
+        let pagerStart=app.coordinate(withNormalizedOffset:CGVector(dx:0.72,dy:0.52))
+        pagerStart.press(forDuration:0.05,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.24,dy:0.52)))
+        let nextDate=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in count.label != previousCount && count.label.hasSuffix("· 0")},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[nextDate],timeout:6),.completed)
+        let reverse=app.coordinate(withNormalizedOffset:CGVector(dx:0.24,dy:0.52))
+        reverse.press(forDuration:0.05,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.72,dy:0.52)))
+        let restoredDate=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in count.label == previousCount},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[restoredDate],timeout:6),.completed)
+        let frame=app.frame
+        let start=app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:2,dy:frame.height*0.5))
+        start.press(forDuration:0.05,thenDragTo:start.withOffset(CGVector(dx:frame.width*0.72,dy:0)))
+        XCTAssertTrue(app.buttons["daily-open-collection"].waitForExistence(timeout:8))
+        XCTAssertFalse(back.exists)
+        revealDailyAction(app,"daily-open-collection")
+        XCTAssertTrue(count.waitForExistence(timeout:5))
+        XCTAssertEqual(count.label,previousCount)
+        app.terminate()
+        let restored=self.app(run:run)
+        openLibrary(restored,section:"Journals")
+        XCTAssertTrue(restored.staticTexts["No pages yet"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testDailyOnlyStickerDetailStyleAndExplicitRestore() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        let pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        let diary=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let items=try XCTUnwrap(diary["items"] as? [[String:Any]])
+        let sticker=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
+        let photo=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="photo"})?["sticker"] as? String)
+        var library=try XCTUnwrap(notebook["stickers"] as? [String:[String:Any]])
+        var retained=try XCTUnwrap(library.removeValue(forKey:sticker))
+        retained["sourcePhoto"]=photo
+        let record=UUID()
+        notebook["stickers"]=library
+        notebook["retainedDailyStickers"]=[sticker:retained]
+        notebook["dailyStickers"]=[["id":record.uuidString,"day":fixture.day,"asset":sticker,
+                                    "source":photo,"recorded":1000,"metadata":[:]]]
+        root["notebook"]=notebook;root["version"]=4
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
+        app.buttons["day-"+fixture.day].tap()
+        revealDailyAction(app,"daily-open-collection")
+        let tile=app.buttons["daily-record-"+record.uuidString]
+        XCTAssertTrue(tile.waitForExistence(timeout:8));tile.tap()
+        let outline=app.buttons["sticker-studio-Outline"]
+        XCTAssertTrue(outline.waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["sticker-art-open"].exists)
+        outline.tap()
+        let dash=app.buttons["sticker-outline-Dashed"]
+        XCTAssertTrue(dash.waitForExistence(timeout:5));dash.tap()
+        app.buttons["sticker-actions"].tap()
+        app.buttons["Restore default"].tap()
+        XCTAssertTrue(tile.waitForExistence(timeout:5));tile.tap()
+        XCTAssertTrue(outline.waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["sticker-art-open"].exists,"Style edits must not restore a daily-only asset")
+        app.buttons["sticker-actions"].tap()
+        app.buttons["Restore to collection"].tap()
+        XCTAssertTrue(app.buttons["sticker-art-open"].waitForExistence(timeout:5),"Art is available after explicit restoration")
+    }
+
+    @MainActor
+    func testDailyGenerateInNotebookPreservesDiaryAndCancelDoesNotCreatePage() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        var pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        let diary=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let objects=try XCTUnwrap(diary["items"] as? [[String:Any]])
+        let sticker=try XCTUnwrap(objects.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
+        let photo=try XCTUnwrap(objects.first(where:{$0["kind"] as? String=="photo"})?["sticker"] as? String)
+        let book=UUID(),first=UUID(),record=UUID()
+        let key="book:"+book.uuidString.lowercased()+":"+first.uuidString.lowercased()
+        pages[key]=["items":[],"finish":"Fine paper"]
+        notebook["pages"]=pages
+        notebook["books"]=[["id":book.uuidString,"name":"Daily works","finish":"Fine paper",
+                            "pageOrder":[first.uuidString],"lastPage":first.uuidString,"updated":1000,"archived":false]]
+        notebook["dailyStickers"]=[["id":record.uuidString,"day":fixture.day,"asset":sticker,
+                                   "source":photo,"recorded":1000,"metadata":[:]]]
+        root["notebook"]=notebook;root["version"]=4
+        let run=UUID().uuidString
+        let app=app(run:run,backup:try JSONSerialization.data(withJSONObject:root))
+        app.buttons["day-"+fixture.day].tap()
+        revealDailyAction(app,"daily-open-collection")
+        let tile=app.buttons["daily-record-"+record.uuidString]
+        XCTAssertTrue(tile.waitForExistence(timeout:8))
+        let generate=app.buttons["daily-generate"]
+        XCTAssertTrue(generate.isEnabled)
+        generate.tap()
+        let destination=app.buttons["daily-destination-"+book.uuidString]
+        XCTAssertTrue(destination.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["daily-destination-diary"].exists)
+        app.navigationBars["Choose notebook"].buttons["Cancel"].tap()
+        XCTAssertTrue(generate.waitForExistence(timeout:5))
+        XCTAssertTrue(tile.exists)
+        generate.tap()
+        XCTAssertTrue(destination.waitForExistence(timeout:5));destination.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:12))
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)
+        captureScreenshot(app,name:"Daily-generated-custom-notebook")
+        app.buttons["journal-done"].tap()
+        let count=app.buttons["notebook-page-jump"]
+        XCTAssertTrue(count.waitForExistence(timeout:8))
+        XCTAssertEqual(count.label,"2 / 2","Cancelled chooser must not allocate an empty page")
+        app.buttons["Back to journal"].tap()
+        app.buttons["day-"+fixture.day].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,2)
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,1)
+        app.buttons["journal-back"].tap()
+        revealDailyAction(app,"daily-open-collection")
+        XCTAssertTrue(tile.waitForExistence(timeout:8))
     }
 
     @MainActor
@@ -240,16 +482,15 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(add.waitForExistence(timeout:5))
         tapWriteToday(app)
-        app.buttons["Choose from stickers"].tap()
+        tapEditorTool(app,"Choose from stickers")
         let traySelect=app.buttons["tray-select-stickers"]
         XCTAssertTrue(traySelect.waitForExistence(timeout:5))
         XCTAssertTrue(traySelect.isHittable,"Selection must not be hidden in the navigation overflow menu")
-        XCTAssertEqual(traySelect.label,"Select stickers")
+        XCTAssertEqual(traySelect.label,"Cancel selection","Approved default multi-select")
+        XCTAssertTrue(traySelect.isSelected)
         let trayOptions=app.descendants(matching:.any).matching(NSPredicate(format:"identifier == %@","library-options")).firstMatch
         XCTAssertTrue(trayOptions.exists)
         XCTAssertTrue(trayOptions.isHittable,"Search, time and recent filters remain directly reachable")
-        traySelect.tap()
-        XCTAssertTrue(traySelect.isSelected)
         let trayAll=app.buttons["sticker-select-all"]
         XCTAssertTrue(trayAll.waitForExistence(timeout:5))
         let tray=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
@@ -336,6 +577,50 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     private func tapEditorTool(_ app: XCUIApplication, _ label: String) {
+        let content=app.buttons["editor-content-drawer"]
+        if ["Write text","Add photo","Take photo","Decor","Choose from stickers"].contains(label),content.exists {
+            XCTAssertTrue(content.isHittable);content.tap()
+            if label != "Choose from stickers" {
+                let item=app.buttons[label].firstMatch
+                XCTAssertTrue(item.waitForExistence(timeout:5));XCTAssertTrue(item.isHittable);item.tap()
+            }
+            return
+        }
+        let layout=app.buttons["editor-layout-menu"]
+        if ["Auto layout","Templates","Photo layouts"].contains(label),layout.exists {
+            if !app.buttons["layout-category-Ratio"].exists {layout.tap()}
+            let category=label=="Templates" ? "Template":label=="Auto layout" ? "Auto":"Photo"
+            let tab=app.buttons["layout-category-"+category]
+            XCTAssertTrue(tab.waitForExistence(timeout:5));tab.tap()
+            if label != "Templates" {
+                let action=app.buttons[label=="Auto layout" ? "layout-open-auto":"layout-open-photo"]
+                XCTAssertTrue(action.waitForExistence(timeout:5));action.tap()
+            }
+            return
+        }
+        // The selected-object dock replaces the page dock asynchronously.
+        // Prefer the actual selected-sticker tool; never tap a departing
+        // page-level Style node merely because its AX identifier still exists.
+        if label=="Art" {
+            let local=app.buttons["editor-sticker-art"]
+            if local.waitForExistence(timeout:2) {
+                let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == true AND hittable == true"),object:local)
+                XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:5),.completed)
+                local.tap();return
+            }
+        }
+        let style=app.buttons["editor-page-style"]
+        if ["Paper finish","Art"].contains(label),style.exists {
+            XCTAssertTrue(style.isHittable)
+            style.tap()
+            let category=app.buttons[label=="Paper finish" ? "page-style-Paper":"page-style-Stickers"]
+            XCTAssertTrue(category.waitForExistence(timeout:5));category.tap()
+            if label=="Art" {
+                let art=app.buttons["page-style-art"]
+                XCTAssertTrue(art.waitForExistence(timeout:5));art.tap()
+            }
+            return
+        }
         let button = app.buttons[label].firstMatch
         let dock = app.scrollViews["editor-scroll-dock"].firstMatch
         XCTAssertTrue(dock.waitForExistence(timeout: 5))
@@ -418,6 +703,7 @@ final class PersonalNavigationTests: XCTestCase {
             app.buttons["journal-back"].tap()
         }
         day.tap()
+        openSelectedDailyJournal(app)
         verifyEditor()
         XCTAssertFalse(app.buttons["Timeline"].exists)
         let tabs = ["Journal", "Stickers"].map { app.buttons["tab-\($0)"].frame }
@@ -485,6 +771,47 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testReaderPageTurnsReturnToExactPageAndCancelShortDrag() throws {
+        let fixture=try mixedJournalBackup()
+        var backup=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(backup["notebook"] as? [String:Any])
+        var pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        var other=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX")
+        formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.dateFormat="yyyy-MM-dd"
+        let previous=formatter.string(from:Calendar.current.date(byAdding:.day,value:-1,to:.now)!)
+        var objects=try XCTUnwrap(other["items"] as? [[String:Any]])
+        objects=objects.filter{$0["kind"] as? String != "photo"}
+        for i in objects.indices {objects[i]["id"]=UUID().uuidString}
+        other["items"]=objects;other.removeValue(forKey:"representative")
+        pages[previous]=other
+        notebook["pages"]=pages;backup["notebook"]=notebook
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:backup))
+        openLibrary(app,section:"Journals")
+        let first=app.buttons["cover-"+fixture.day]
+        XCTAssertTrue(first.waitForExistence(timeout:5));first.tap()
+        let done=app.buttons["journal-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:5));done.tap()
+        let photo=app.buttons["View original photo"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:8))
+        let viewport=app.scrollViews["paper-viewport"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:5))
+        let center=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.72,dy:0.45))
+        center.press(forDuration:0.05,thenDragTo:center.withOffset(CGVector(dx:-15,dy:0)))
+        XCTAssertTrue(photo.exists,"Short drag must not change reader page")
+        viewport.swipeLeft()
+        let noPhoto=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in !photo.exists},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[noPhoto],timeout:6),.completed)
+        XCTAssertFalse(done.exists,"Paging must remain in reader mode")
+        let reverse=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.45))
+        reverse.press(forDuration:0.05,thenDragTo:viewport.coordinate(withNormalizedOffset:CGVector(dx:0.82,dy:0.45)))
+        XCTAssertTrue(photo.waitForExistence(timeout:8),"Reverse turn must restore the exact original page")
+        XCTAssertFalse(done.exists)
+    }
+
+    @MainActor
     func testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor() throws {
         continueAfterFailure = false
         let app = app(run: UUID().uuidString, backup: try photoBackup())
@@ -533,7 +860,6 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
         let banner = app.buttons["notebook-diary"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 5))
         let browse = app.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 5))
         func fullyVisible() -> Bool {
@@ -545,6 +871,7 @@ final class PersonalNavigationTests: XCTestCase {
             let start = browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
             start.press(forDuration: 0.05, thenDragTo: browse.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
         }
+        XCTAssertTrue(banner.waitForExistence(timeout:5))
         XCTAssertTrue(fullyVisible(), "Diary must be fully visible before testing a tap")
         guard fullyVisible() else { return }
         // The banner now opens the Diary browser, not a duplicate date route.
@@ -590,6 +917,7 @@ final class PersonalNavigationTests: XCTestCase {
             XCTFail("No tappable date"); return
         }
         date.tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
     }
 
@@ -671,6 +999,7 @@ final class PersonalNavigationTests: XCTestCase {
             "day-", ", journal")).firstMatch
         XCTAssertTrue(calendarEntry.waitForExistence(timeout: 5))
         calendarEntry.tap()
+        openSelectedDailyJournal(reopened)
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A quiet afternoon")
         reopened.buttons["Back"].tap()
@@ -738,6 +1067,16 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Write here"].exists)
         captureScreenshot(app, name: "Editor-empty")
         app.buttons["journal-done"].tap()
+        // Repeat the real empty editor route without introducing any media,
+        // without relaunching. A crash must not be masked by a relaunch.
+        for cycle in 0..<3 {
+            tapWriteToday(app)
+            XCTAssertEqual(app.state, .runningForeground, "blank editor cycle \(cycle)")
+            XCTAssertTrue(app.descendants(matching: .any)["journal-text"].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["editor-layout-menu"].exists)
+            app.buttons["journal-done"].tap()
+            XCTAssertEqual(app.state, .runningForeground)
+        }
         openLibrary(app, section: "Journals")
         XCTAssertTrue(app.staticTexts["No pages yet"].exists)
     }
@@ -761,9 +1100,16 @@ final class PersonalNavigationTests: XCTestCase {
         captureScreenshot(reopened, name: "Settings-moss")
         reopened.navigationBars["Settings"].buttons["Done"].tap()
         tapWriteToday(reopened)
-        XCTAssertTrue(reopened.buttons["Add photo"].isHittable)
-        XCTAssertTrue(reopened.buttons["Take photo"].isHittable)
-        XCTAssertTrue(reopened.buttons["Choose from stickers"].isHittable)
+        let content=reopened.buttons["editor-content-drawer"]
+        XCTAssertTrue(content.isHittable);content.tap()
+        let photo = reopened.buttons["tray-add-photo"]
+        let camera = reopened.buttons["tray-take-photo"]
+        let stickers = reopened.buttons["tray-stickers-tab"]
+        for item in [photo, camera, stickers] {
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            XCTAssertTrue(item.isHittable)
+        }
+        reopened.buttons["Cancel"].tap()
         XCTAssertTrue(reopened.buttons["journal-done"].isHittable)
     }
 
@@ -774,6 +1120,7 @@ final class PersonalNavigationTests: XCTestCase {
         let run=UUID().uuidString
         let app=app(run:run,backup:fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10))
         let stickers=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker"))
         XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
@@ -817,6 +1164,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.terminate()
         let restored=self.app(run:run)
         restored.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(restored)
         XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout:10))
         let restoredObject=restored.descendants(matching:.any)[id].firstMatch
         let restoredPeer=restored.descendants(matching:.any)[peerID].firstMatch
@@ -879,16 +1227,17 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup(twoPhotos: true)
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         let source = app.buttons["Reopen original photo"]
         XCTAssertTrue(source.waitForExistence(timeout: 5))
         source.tap()
         XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["photo-choose-subject"].exists)
         XCTAssertTrue(app.buttons["photo-add-all"].exists)
-        XCTAssertFalse(app.buttons["Add photo"].exists)
+        XCTAssertFalse(app.buttons["editor-content-drawer"].exists)
         captureScreenshot(app, name: "Source-photo-v21-dock")
         app.buttons["photo-back"].tap()
-        XCTAssertTrue(app.buttons["Add photo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["editor-content-drawer"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Placed photo")).count, 2)
     }
 
@@ -897,6 +1246,7 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup(twoPhotos: true)
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         app.buttons["Reopen original photo"].tap()
         let sources = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "photo-source-"))
@@ -932,83 +1282,80 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
-        tapEditorTool(app, "Auto layout")
-        let apply = app.buttons["apply-auto-layout"]
-        XCTAssertTrue(apply.waitForExistence(timeout: 5))
-        app.buttons["layout-template-Photo story"].tap()
-        XCTAssertTrue(app.buttons["layout-template-Photo story"].isSelected)
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
-        tapEditorTool(app, "Auto layout")
-        XCTAssertTrue(apply.waitForExistence(timeout: 5))
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: apply)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
-        apply.tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        app.buttons["editor-layout-menu"].tap()
+        let first=app.buttons["fixed-layout-variant-0"]
+        XCTAssertTrue(first.waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["layout-category-Ratio"].exists)
+        XCTAssertFalse(app.buttons["layout-category-Template"].exists)
+        XCTAssertFalse(app.buttons["layout-category-Photo"].exists)
+        first.tap()
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        XCTAssertTrue(app.buttons["layout-rearrange"].exists)
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
     }
 
     @MainActor
     func testVectorKitTemplateNormalTrayPreviewAndApply() throws {
-        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+
+        let run = UUID().uuidString
+        let app = app(run: run, backup: try stickerBackup())
         tapWriteToday(app)
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
-        tapEditorTool(app,"Templates")
-        app.buttons["choose-vector-template-compression"].tap()
-        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
-        XCTAssertTrue(sticker.waitForExistence(timeout:5))
-        sticker.tap()
-        let generate=app.buttons["generate-vector-template"]
-        XCTAssertTrue(generate.isEnabled)
-        generate.tap()
-        let apply=app.buttons["apply-vector-template"]
-        XCTAssertTrue(apply.waitForExistence(timeout:5))
-        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
-        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
-        captureScreenshot(app,name:"VectorKit-COMPRESSION-preview")
-        apply.tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
-        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
-        captureScreenshot(app,name:"VectorKit-COMPRESSION-editable")
+        tapEditorTool(app, "Choose from stickers")
+        r4ConfirmStickers(app, count: 1)
+        XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout: 8))
+        let ids = r4MediaIDs(app); XCTAssertEqual(ids.count, 1)
+        tapEditorTool(app, "Deselect")
+        r4OpenPaper(app)
+        let ocean = app.buttons["paper-background-Ocean"], forest = app.buttons["paper-background-Forest"]
+        XCTAssertTrue(ocean.waitForExistence(timeout: 8)); ocean.tap()
+        XCTAssertTrue(ocean.isSelected); XCTAssertFalse(forest.isSelected)
+        XCTAssertEqual(r4MediaIDs(app), ids, "Paper asset must not replace placed stickers")
+        XCTAssertFalse(app.buttons["page-style-apply"].exists)
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        r4OpenPaper(app)
+        XCTAssertFalse(ocean.isSelected)
+        forest.tap(); XCTAssertTrue(forest.isSelected)
+        captureScreenshot(app, name: "VectorKit-reused-paper-artwork")
+        app.buttons["journal-done"].tap()
+        app.terminate()
+        let reopened = self.app(run: run)
+        tapWriteToday(reopened); r4OpenPaper(reopened)
+        XCTAssertTrue(reopened.buttons["paper-background-Forest"].isSelected)
+        XCTAssertEqual(r4MediaIDs(reopened), ids)
     }
 
     @MainActor
     func testVectorAtlasArtRecipeSurvivesSwitchAndUndo() throws {
-        continueAfterFailure=false
-        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+
+        let app = app(run: UUID().uuidString, backup: try stickerBackup())
         tapWriteToday(app)
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
-        tapEditorTool(app,"Templates")
-        app.buttons["choose-vector-template-compression"].tap()
-        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
-        XCTAssertTrue(sticker.waitForExistence(timeout:5));sticker.tap()
-        app.buttons["generate-vector-template"].tap()
-        let art=app.buttons["vector-template-art"],apply=app.buttons["canvas-art-apply"]
-        XCTAssertTrue(art.waitForExistence(timeout:15));art.tap()
-        XCTAssertTrue(apply.waitForExistence(timeout:8))
-        let style=app.buttons["canvas-art-Retro Gouache"]
-        style.tap()
-        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)],timeout:25),.completed)
-        let count=app.staticTexts["canvas-art-count"].label
+        tapEditorTool(app, "Choose from stickers")
+        r4ConfirmStickers(app, count: 1)
+        XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout: 8))
+        let ids = r4MediaIDs(app); XCTAssertEqual(ids.count, 1)
+        tapEditorTool(app, "Art")
+        let apply = app.buttons["canvas-art-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        app.buttons["canvas-art-Retro Gouache"].tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: apply)], timeout: 25), .completed)
+        XCTAssertEqual(app.staticTexts["canvas-art-count"].label, "1 / 1")
         apply.tap()
-        XCTAssertTrue(art.waitForExistence(timeout:8))
-        let atlas=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","vector-template-")).matching(NSPredicate(format:"label == %@","Object Atlas")).firstMatch
-        XCTAssertTrue(atlas.waitForExistence(timeout:8));atlas.tap()
-        XCTAssertTrue(art.waitForExistence(timeout:15));art.tap()
-        XCTAssertTrue(style.waitForExistence(timeout:8));XCTAssertTrue(style.isSelected)
-        XCTAssertEqual(app.staticTexts["canvas-art-count"].label,count)
-        app.buttons["canvas-art-cancel"].tap()
-        let finish=app.buttons["apply-vector-template"]
-        XCTAssertTrue(finish.waitForExistence(timeout:8));finish.tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        if app.buttons["Outline"].exists { tapEditorTool(app, "Deselect") }
+        r4OpenPaper(app)
+        let ocean = app.buttons["paper-background-Ocean"], forest = app.buttons["paper-background-Forest"]
+        XCTAssertTrue(ocean.waitForExistence(timeout: 8)); ocean.tap(); forest.tap()
+        XCTAssertTrue(forest.isSelected)
+        XCTAssertEqual(r4MediaIDs(app), ids)
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        r4OpenPaper(app); XCTAssertTrue(ocean.isSelected)
+        XCTAssertEqual(r4MediaIDs(app), ids, "Changing and undoing Paper must preserve art placement identity")
     }
 
     @MainActor
@@ -1040,32 +1387,26 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testKitPhotoLayoutSeparateFromStickerTemplates() throws {
-        let app=app(run:UUID().uuidString)
-        tapWriteToday(app)
-        tapEditorTool(app,"Photo layouts")
-        let first=app.buttons["photo-layout-d-01"]
-        XCTAssertTrue(first.waitForExistence(timeout:5));XCTAssertTrue(first.isSelected)
-        XCTAssertFalse(app.buttons["apply-kit-photo-layout"].isEnabled)
-        XCTAssertTrue(app.buttons["kit-layout-pick-photos"].exists)
-        let last=app.buttons["photo-layout-d-10"]
-        let row=app.scrollViews["kit-photo-layout-row"]
-        XCTAssertTrue(row.waitForExistence(timeout:5))
-        // An eager HStack exposes offscreen AX nodes. Asking for isHittable
-        // before the target is inside the viewport can itself fail XCTest.
-        func visible() -> Bool {
-            guard last.exists else { return false }
-            let frame=last.frame
-            return !frame.isEmpty && !frame.isNull && !frame.isInfinite
-                && row.frame.insetBy(dx:-1,dy:-1).contains(frame)
-                && last.isHittable
-        }
-        for _ in 0..<8 where !visible() { row.swipeLeft() }
-        XCTAssertTrue(visible(),"Last photo layout must be fully visible and tappable")
-        last.tap()
-        XCTAssertTrue(last.isSelected)
-        captureScreenshot(app,name:"VectorKit-optional-photo-layouts")
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+
+        let fixture = try mixedJournalBackup(twoPhotos: true)
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["day-\(fixture.day)"].tap(); openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 8))
+        let stickers = r4MediaIDs(app), photos = r4MediaIDs(app, label: "Placed photo")
+        XCTAssertEqual(stickers.count, 2); XCTAssertEqual(photos.count, 2)
+        r4OpenLayout(app)
+        XCTAssertTrue(app.buttons["fixed-layout-variant-0"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["layout-category-Photo"].exists)
+        XCTAssertFalse(app.buttons["layout-category-Template"].exists)
+        XCTAssertTrue(app.sliders["compose-density"].exists)
+        XCTAssertTrue(app.sliders["fixed-layout-margin"].exists)
+        XCTAssertTrue(app.switches["fixed-layout-overlap"].exists)
+        r4ApplyLayout(app)
+        XCTAssertEqual(r4MediaIDs(app), stickers); XCTAssertEqual(r4MediaIDs(app, label: "Placed photo"), photos)
+        captureScreenshot(app, name: "Unified-photo-and-sticker-layout")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        XCTAssertEqual(r4MediaIDs(app, label: "Placed photo"), photos)
     }
 
     @MainActor
@@ -1106,38 +1447,29 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce() throws {
-        continueAfterFailure=false
-        let fixture=try mixedJournalBackup()
-        let app=app(run:UUID().uuidString,backup:fixture.data)
-        app.buttons["day-\(fixture.day)"].tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
-        tapEditorTool(app,"Auto layout")
-        let open=app.buttons["layout-art-open"],apply=app.buttons["canvas-art-apply"]
-        XCTAssertTrue(open.waitForExistence(timeout:8));open.tap()
-        XCTAssertTrue(apply.waitForExistence(timeout:8))
-        let style=app.buttons["canvas-art-Retro Gouache"]
-        style.tap()
-        let enabled=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
-        XCTAssertEqual(XCTWaiter.wait(for:[enabled],timeout:25),.completed)
-        let count=app.staticTexts["canvas-art-count"].label
+
+        let fixture = try mixedJournalBackup()
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["day-\(fixture.day)"].tap(); openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 8))
+        let ids = r4MediaIDs(app); XCTAssertEqual(ids.count, 2)
+        tapEditorTool(app, "Art")
+        let apply = app.buttons["canvas-art-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        app.buttons["canvas-art-Retro Gouache"].tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: apply)], timeout: 25), .completed)
+        XCTAssertEqual(app.staticTexts["canvas-art-count"].label, "2 / 2")
         apply.tap()
-        XCTAssertTrue(open.waitForExistence(timeout:8))
-        app.buttons["layout-template-Photo story"].tap()
-        XCTAssertTrue(open.waitForExistence(timeout:8));open.tap()
-        XCTAssertTrue(style.waitForExistence(timeout:8))
-        XCTAssertTrue(style.isSelected)
-        XCTAssertEqual(app.staticTexts["canvas-art-count"].label,count)
-        app.buttons["canvas-art-cancel"].tap()
-        let finish=app.buttons["apply-auto-layout"]
-        XCTAssertTrue(finish.waitForExistence(timeout:8))
-        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
-            !app.buttons["canvas-art-cancel"].exists && finish.isEnabled && finish.isHittable
-        },object:finish)],timeout:15),.completed)
-        finish.tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        // Art and Layout are now two independent transactions. Layout may not
+        // replace either Art layer; the store regression also checks exact bytes.
+        r4OpenLayout(app); r4ApplyLayout(app)
+        XCTAssertEqual(r4MediaIDs(app), ids)
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        XCTAssertEqual(r4MediaIDs(app), ids)
+        captureScreenshot(app, name: "Art-survives-layout-undo")
     }
 
     @MainActor
@@ -1166,6 +1498,7 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         app.buttons["journal-done"].tap()
         app.buttons["journal-share-direct"].tap()
@@ -1184,6 +1517,7 @@ final class PersonalNavigationTests: XCTestCase {
         let fixture=try mixedJournalBackup()
         let app=app(run:UUID().uuidString,backup:fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
         app.buttons["journal-done"].tap()
         app.buttons["journal-share-direct"].tap()
@@ -1220,9 +1554,17 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(count.waitForExistence(timeout:5))
         XCTAssertEqual(count.label,"1 stickers")
         let formats=app.segmentedControls["batch-share-format"]
+        // CF-07: default preserves the current appearance. Explicit PNG
+        // removes the outline; Outlined forces an outline if none was saved.
+        let current=formats.buttons["Current appearance"]
+        XCTAssertTrue(current.waitForExistence(timeout:5))
+        XCTAssertTrue(current.isSelected)
+        formats.buttons["PNG"].tap()
         XCTAssertTrue(formats.buttons["PNG"].isSelected)
         formats.buttons["Outlined"].tap()
         XCTAssertTrue(formats.buttons["Outlined"].isSelected)
+        current.tap()
+        XCTAssertTrue(current.isSelected)
         XCTAssertTrue(app.buttons["batch-share-images"].exists)
         XCTAssertTrue(app.buttons["batch-save-images"].exists)
         XCTAssertFalse(app.switches["work-include-sources"].exists)
@@ -1284,7 +1626,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:7),.completed)
         XCTAssertFalse(app.buttons["Undo edit"].isEnabled,"Viewport pinch must not write an object edit")
         XCTAssertFalse(app.buttons["Shape"].exists,"Viewport pinch must not select a photo")
-        XCTAssertTrue(app.buttons["Add photo"].exists)
+        XCTAssertTrue(app.buttons["editor-content-drawer"].exists)
     }
 
     @MainActor
@@ -1404,13 +1746,37 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(outline.waitForExistence(timeout:5)); outline.tap()
         let dot=app.buttons["sticker-outline-Dot"]
         XCTAssertTrue(dot.waitForExistence(timeout:5)); dot.tap(); XCTAssertTrue(dot.isSelected)
+        let viewport=app.descendants(matching:.any)["sticker-format-swipe-area"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:5))
+        let stable=viewport.frame
+        XCTAssertGreaterThan(stable.width,100)
+        func checkViewport(_ message:String) {
+            let current=viewport.frame
+            XCTAssertEqual(current.minX,stable.minX,accuracy:1,message)
+            XCTAssertEqual(current.minY,stable.minY,accuracy:1,message)
+            XCTAssertEqual(current.width,stable.width,accuracy:1,message)
+            XCTAssertEqual(current.height,stable.height,accuracy:1,message)
+        }
+        // Keep the existing behavioral assertions; additionally check the real
+        // on-screen geometry after repeated parameter/inspector changes.
+        for _ in 0..<7 {
+            app.buttons["sticker-studio-Size"].tap()
+            checkViewport("Size")
+            app.buttons["sticker-studio-Background"].tap()
+            checkViewport("Background")
+            outline.tap()
+            checkViewport("Outline")
+        }
         app.buttons["sticker-studio-Size"].tap()
         let slider=app.sliders["sticker-size-slider"]
         XCTAssertTrue(slider.waitForExistence(timeout:5)); slider.adjust(toNormalizedSliderPosition:0.15)
+        checkViewport("Size slider")
         XCTAssertTrue(composite.isSelected)
         app.buttons["sticker-format-PNG"].tap()
         XCTAssertTrue(app.buttons["sticker-format-PNG"].isSelected)
+        checkViewport("PNG")
         app.buttons["sticker-format-Original + Sticker"].tap()
+        checkViewport("Composite")
         app.buttons["sticker-studio-Outline"].tap()
         XCTAssertTrue(dot.waitForExistence(timeout:5)); XCTAssertTrue(dot.isSelected)
     }
@@ -1521,7 +1887,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Recently used"].tap()
         XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout: 5))
         tapWriteToday(app)
-        app.buttons["Choose from stickers"].tap()
+        tapEditorTool(app,"Choose from stickers")
         let category = app.buttons["tray-category-\(id.uuidString)"]
         XCTAssertTrue(category.waitForExistence(timeout: 5))
         category.tap()
@@ -1540,11 +1906,16 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
         XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 5))
         tapWriteToday(app)
-        app.buttons["Choose from stickers"].tap()
+        tapEditorTool(app,"Choose from stickers")
         let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Material-tray")
         sticker.tap()
+        XCTAssertFalse(app.buttons["Outline"].exists,"Selection alone must not insert")
+        let add = app.buttons["tray-add-selected"]
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertEqual(add.label,"Add selected (1)")
+        add.tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch.exists)
         tapEditorTool(app, "Precise transform and advanced style")
@@ -1559,7 +1930,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Apply"].tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout: 5))
         tapEditorTool(app, "Deselect")
-        XCTAssertTrue(app.buttons["Choose from stickers"].isHittable)
+        XCTAssertTrue(app.buttons["editor-content-drawer"].isHittable)
     }
 
     @MainActor
@@ -1568,12 +1939,16 @@ final class PersonalNavigationTests: XCTestCase {
         let run=UUID().uuidString
         var app=self.app(run:run,backup:try stickerBackup())
         tapWriteToday(app)
-        let choose=app.buttons["Choose from stickers"]
+        let choose=app.buttons["editor-content-drawer"]
         XCTAssertTrue(choose.waitForExistence(timeout:8))
         choose.tap()
         let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout:5))
         sticker.tap()
+        let add = app.buttons["tray-add-selected"]
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertEqual(add.label,"Add selected (1)")
+        add.tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
         tapEditorTool(app,"Art")
         let apply=app.buttons["canvas-art-apply"]
@@ -1613,6 +1988,8 @@ final class PersonalNavigationTests: XCTestCase {
         // Re-select via stable placement accessibility label, not a coordinate.
         let placed=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).firstMatch
         XCTAssertTrue(placed.waitForExistence(timeout:5));placed.tap()
+        // Confirm selection actually completed before accessing its dock.
+        XCTAssertTrue(app.buttons["editor-sticker-art"].waitForExistence(timeout:5))
         tapEditorTool(app,"Art")
         app.buttons["canvas-art-Original"].tap()
         waitReady()
@@ -1626,10 +2003,14 @@ final class PersonalNavigationTests: XCTestCase {
         continueAfterFailure=false
         let app=app(run:UUID().uuidString,backup:try stickerBackup())
         tapWriteToday(app)
-        let choose=app.buttons["Choose from stickers"]
+        let choose=app.buttons["editor-content-drawer"]
         XCTAssertTrue(choose.waitForExistence(timeout:8))
         choose.tap()
         app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch.tap()
+        let add = app.buttons["tray-add-selected"]
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertEqual(add.label,"Add selected (1)")
+        add.tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
         let multi=app.buttons["paper-multi-open"]
         XCTAssertTrue(multi.waitForExistence(timeout:5));multi.tap()
@@ -1661,16 +2042,76 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
         let save=app.buttons["sticker-art-save"]
         XCTAssertTrue(save.waitForExistence(timeout:8))
+        let style=app.buttons["sticker-art-Retro Gouache"]
+        let preview=app.descendants(matching:.any)["sticker-art-preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout:5))
+        let frame=preview.frame
+        XCTAssertGreaterThan(frame.height,60)
+        func checkArtFrame() {
+            let current=preview.frame
+            XCTAssertEqual(current.minX,frame.minX,accuracy:1)
+            XCTAssertEqual(current.minY,frame.minY,accuracy:1)
+            XCTAssertEqual(current.width,frame.width,accuracy:1)
+            XCTAssertEqual(current.height,frame.height,accuracy:1)
+        }
+        XCTAssertTrue(style.waitForExistence(timeout:5));style.tap()
+        checkArtFrame()
         let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)
         XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:25),.completed)
+        checkArtFrame()
         captureScreenshot(app,name:"StickerArt-preview")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
-        XCTAssertTrue(save.waitForExistence(timeout:8))
+        XCTAssertTrue(save.waitForExistence(timeout:8));style.tap()
         let second=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)
         XCTAssertEqual(XCTWaiter.wait(for:[second],timeout:25),.completed)
         save.tap()
         XCTAssertTrue(open.waitForExistence(timeout:30))
+        XCTAssertFalse(save.exists)
+        dismissStickerDetail(app)
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
+        XCTAssertEqual(stickers.count,1,"Applying Art must not create a new sticker")
+        stickers.firstMatch.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        XCTAssertTrue(style.waitForExistence(timeout:5));XCTAssertTrue(style.isSelected)
+        let original=app.buttons["sticker-art-Original"]
+        XCTAssertTrue(original.waitForExistence(timeout:5));original.tap()
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)],timeout:15),.completed)
+        save.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:20))
+    }
+
+    @MainActor
+    func testStickerArtV6ColorOnlyAdjustmentAndReset() throws {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        openLibrary(app,section:"Stickers")
+        let stickers=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
+        stickers.firstMatch.tap()
+        let open=app.buttons["sticker-art-open"]
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        let color=app.buttons["sticker-art-Color only"]
+        XCTAssertTrue(color.waitForExistence(timeout:8));color.tap()
+        XCTAssertTrue(color.isSelected)
+        let adjust=app.buttons["sticker-art-adjust-color"]
+        XCTAssertTrue(adjust.waitForExistence(timeout:5));adjust.tap()
+        let slider=app.sliders["sticker-art-grade-Brightness"]
+        XCTAssertTrue(slider.waitForExistence(timeout:5))
+        slider.adjust(toNormalizedSliderPosition:0.75)
+        let reset=app.buttons["sticker-art-reset-color"]
+        XCTAssertTrue(reset.waitForExistence(timeout:5))
+        let save=app.buttons["sticker-art-save"]
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)],timeout:30),.completed)
+        reset.tap()
+        XCTAssertFalse(reset.exists)
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:save)],timeout:30),.completed)
+        color.tap()
+        XCTAssertTrue(color.isSelected)
+        XCTAssertTrue(save.isEnabled,"Re-selecting the current recipe must not invalidate a completed preview")
+        captureScreenshot(app,name:"Art-V6-color-only")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout:8))
         XCTAssertFalse(save.exists)
     }
 
@@ -1684,7 +2125,7 @@ final class PersonalNavigationTests: XCTestCase {
         field.tap(); field.typeText("Only note")
         first.buttons["journal-done"].tap()
         first.buttons["Edit journal"].tap()
-        first.buttons["Write text"].tap()
+        tapEditorTool(first,"Write text")
         let extra = first.descendants(matching: .any)["inline-object-text"].firstMatch
         XCTAssertTrue(extra.waitForExistence(timeout: 5))
         first.buttons["Done editing text"].tap()
@@ -1712,7 +2153,7 @@ final class PersonalNavigationTests: XCTestCase {
         first.buttons["journal-done"].tap()
         XCTAssertTrue(first.staticTexts["First line of the day"].waitForExistence(timeout: 5))
         first.buttons["Edit journal"].tap()
-        first.buttons["Write text"].tap()
+        tapEditorTool(first,"Write text")
         let extra = first.descendants(matching: .any)["inline-object-text"].firstMatch
         XCTAssertTrue(extra.waitForExistence(timeout: 5))
         extra.tap(); extra.typeText("Second note")
@@ -1752,7 +2193,7 @@ final class PersonalNavigationTests: XCTestCase {
         primary.tap(); primary.typeText("First line")
         app.buttons["journal-done"].tap()
         app.buttons["Edit journal"].tap()
-        app.buttons["Write text"].tap()
+        tapEditorTool(app,"Write text")
         let extra = app.descendants(matching: .any)["inline-object-text"].firstMatch
         XCTAssertTrue(extra.waitForExistence(timeout: 5))
         extra.tap(); extra.typeText("Second")
@@ -1862,18 +2303,19 @@ final class PersonalNavigationTests: XCTestCase {
         tapEditorTool(app, "Paper finish")
         let rough = app.buttons["paper-Rough paper"]
         let fine = app.buttons["paper-Fine paper"]
-        XCTAssertTrue(app.staticTexts["editor-inspector-Paper"].waitForExistence(timeout: 5), "Paper inspector must open")
+        XCTAssertTrue(app.staticTexts["editor-inspector-Style"].waitForExistence(timeout:5),"Paper category must open in Style")
         XCTAssertTrue(rough.waitForExistence(timeout: 5))
         XCTAssertTrue(fine.isSelected)
         rough.tap()
         XCTAssertTrue(rough.isSelected)
-        captureScreenshot(app, name: "Paper-live-preview")
-        app.buttons["Close Paper"].tap()
+        captureScreenshot(app, name:"Paper-live-preview")
+        XCTAssertFalse(app.buttons["page-style-apply"].exists,"Approved ordinary style applies directly")
+        XCTAssertFalse(app.buttons["page-style-cancel"].exists)
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
         tapEditorTool(app, "Paper finish")
         XCTAssertTrue(fine.waitForExistence(timeout:5))
         XCTAssertTrue(fine.isSelected)
-        app.buttons["Close Paper"].tap()
         app.buttons["Redo edit"].tap()
         app.buttons["journal-done"].tap()
         app.terminate()
@@ -1894,7 +2336,7 @@ final class PersonalNavigationTests: XCTestCase {
         captureScreenshot(app, name: "Actual-paper-cover")
         cover.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Add photo"].exists)
+        XCTAssertTrue(app.buttons["editor-content-drawer"].exists)
         let fit = app.buttons["Fit all content"]
         XCTAssertTrue(fit.waitForExistence(timeout: 5))
         app.buttons["Zoom out canvas"].tap()
@@ -1907,7 +2349,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["journal-back"].exists, "Hidden paper navigation must not be exposed")
         XCTAssertFalse(app.buttons["journal-done"].exists)
-        XCTAssertFalse(app.buttons["Add photo"].exists)
+        XCTAssertFalse(app.buttons["editor-content-drawer"].exists)
         XCTAssertTrue(app.buttons["photo-back"].isHittable)
         app.buttons["photo-back"].tap()
         XCTAssertTrue(fit.waitForExistence(timeout: 5))
@@ -1918,7 +2360,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["photo-keep"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["journal-back"].exists, "Hidden paper navigation must not be exposed")
         XCTAssertFalse(app.buttons["journal-done"].exists)
-        XCTAssertFalse(app.buttons["Add photo"].exists)
+        XCTAssertFalse(app.buttons["editor-content-drawer"].exists)
         XCTAssertTrue(app.buttons["photo-back"].isHittable)
         app.buttons["photo-back"].tap()
         XCTAssertTrue(fit.waitForExistence(timeout: 5))
@@ -1927,15 +2369,30 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testDensePhotoJournalOpensEditorWithBoundedPreviewResolution() throws {
-        let fixture = try densePhotoJournalBackup()
-        let app = app(run: UUID().uuidString, backup: fixture)
+        let app=XCUIApplication()
+        app.launchEnvironment["MOMENTS_UI_RUN"]=UUID().uuidString
+        app.launchEnvironment["MOMENTS_UI_DENSE_PHOTOS"]="1"
+        app.launch()
         tapWriteToday(app)
-        let photos = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed photo"))
-        let first = photos.firstMatch
-        XCTAssertTrue(first.waitForExistence(timeout: 8), "The seeded dense page must retain its photo objects: " + app.debugDescription)
-        XCTAssertEqual(photos.count, 12, "All distinct photo layers must remain visible in the editor")
-        first.tap()
-        XCTAssertTrue(app.buttons["Shape"].waitForExistence(timeout: 5), "Selecting a photo must open its editor inspector")
+        let photos=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo"))
+        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout:8),"The real seeded page must retain its photo objects: "+app.debugDescription)
+        let viewport=app.scrollViews["paper-viewport"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:5))
+        var seen=Set<String>()
+        for _ in 0..<12 {
+            seen.formUnion(photos.allElementsBoundByIndex.map(\.identifier).filter{$0.hasPrefix("paper-object-")})
+            if seen.count>=12 {break}
+            viewport.swipeUp()
+        }
+        XCTAssertEqual(seen.count,12,"All 12 distinct persisted photo layers must be reachable on the canvas")
+        for _ in 0..<12 {
+            if let visible=photos.allElementsBoundByIndex.first(where:{$0.isHittable}) {
+                visible.tap()
+                break
+            }
+            viewport.swipeDown()
+        }
+        XCTAssertTrue(app.buttons["Shape"].waitForExistence(timeout:5),"Selecting a photo must open its editor inspector")
         captureScreenshot(app, name: "Dense-journal-editor-open")
     }
 
@@ -2234,57 +2691,6 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func densePhotoJournalBackup() throws -> Data {
-        let date = DateFormatter()
-        date.locale = Locale(identifier: "en_US_POSIX")
-        date.calendar = Calendar(identifier: .gregorian)
-        date.dateFormat = "yyyy-MM-dd"
-        let day = date.string(from: .now)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        var objects: [[String: Any]] = []
-        var media: [String: String] = [:]
-        for index in 0..<12 {
-            let bytes = try autoreleasepool { () -> Data in
-                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 1200), format: format)
-                let image = renderer.image { context in
-                    let hue = CGFloat(index) / 12
-                    UIColor(hue: hue, saturation: 0.42, brightness: 0.88, alpha: 1).setFill()
-                    context.cgContext.fill(CGRect(x: 0, y: 0, width: 1600, height: 1200))
-                    UIColor.white.withAlphaComponent(0.7).setFill()
-                    context.cgContext.fillEllipse(in: CGRect(x: 180 + CGFloat(index) * 35, y: 160, width: 520, height: 520))
-                    UIColor.black.withAlphaComponent(0.18).setStroke()
-                    context.cgContext.setLineWidth(18)
-                    context.cgContext.move(to: CGPoint(x: 80, y: 900))
-                    context.cgContext.addLine(to: CGPoint(x: 1500, y: 300 + CGFloat(index) * 20))
-                    context.cgContext.strokePath()
-                }
-                return try XCTUnwrap(image.jpegData(compressionQuality: 0.72))
-            }
-            let key = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-            media[key] = bytes.base64EncodedString()
-            objects.append([
-                "id": UUID().uuidString, "sticker": key,
-                "at": ["x": 0.12 + Double(index % 4) * 0.25, "y": 0.22 + Double(index / 4) * 0.72],
-                "kind": "photo", "photoAspect": 1600.0 / 1200.0, "angle": Double(index % 5 - 2)
-            ])
-        }
-        let note: [String: Any] = [
-            "id": UUID().uuidString, "sticker": "", "at": ["x": 0.5, "y": 0.08],
-            "kind": "text", "content": "A full day in pictures", "primaryNote": true
-        ]
-        objects.insert(note, at: 0)
-        let notebook: [String: Any] = [
-            "pages": [day: ["items": objects, "finish": "Fine paper"]],
-            "drafts": [:], "theme": "Coffee", "stickers": [:]
-        ]
-        return try JSONSerialization.data(withJSONObject: [
-            "version": 2, "notebook": notebook, "media": media
-        ])
-    }
-
-    @MainActor
     private func photoBackup() throws -> Data {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 60)).image { context in
             UIColor.brown.setFill()
@@ -2339,60 +2745,45 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testObjectAtlasNormalTrayPreviewApplyUndo() throws {
-        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+
+        let app = app(run: UUID().uuidString, backup: try stickerBackup())
         tapWriteToday(app)
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
-        tapEditorTool(app,"Templates")
-        app.buttons["choose-vector-template-object-atlas"].tap()
-        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
-        XCTAssertTrue(sticker.waitForExistence(timeout:5))
-        sticker.tap()
-        let generate=app.buttons["generate-vector-template"]
-        XCTAssertTrue(generate.isEnabled)
-        generate.tap()
-        let apply=app.buttons["apply-vector-template"]
-        XCTAssertTrue(apply.waitForExistence(timeout:5))
-        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:apply)
-        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:12),.completed)
-        captureScreenshot(app,name:"ObjectAtlas-preview")
-        apply.tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        r4OpenLayout(app)
+        XCTAssertTrue(app.buttons["tray-add-selected"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["tray-add-selected"].isEnabled)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertTrue(r4MediaIDs(app).isEmpty)
+        r4OpenLayout(app); r4ConfirmStickers(app, count: 1)
+        XCTAssertTrue(app.buttons["fixed-layout-variant-0"].waitForExistence(timeout: 8))
+        XCTAssertEqual(r4MediaIDs(app).count, 1)
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
-        captureScreenshot(app,name:"ObjectAtlas-editable")
+        captureScreenshot(app, name: "Layout-empty-page-confirmed")
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        XCTAssertTrue(r4MediaIDs(app).isEmpty, "One undo must remove the confirmed batch")
     }
 
     @MainActor
     func testObjectAtlasAlternativePreviewThenApply() throws {
-        let app=app(run:UUID().uuidString,backup:try objectAtlasBackup())
+
+        let app = app(run: UUID().uuidString, backup: try objectAtlasBackup())
         tapWriteToday(app)
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
-        tapEditorTool(app,"Templates")
-        app.buttons["choose-vector-template-object-atlas"].tap()
-        let stickers=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
-        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
-        XCTAssertGreaterThanOrEqual(stickers.count,3)
-        let identifiers=(0..<3).map { stickers.element(boundBy:$0).identifier }
-        for id in identifiers { app.buttons[id].tap() }
-        app.buttons["generate-vector-template"].tap()
-        let next=app.buttons["atlas-next-layout"]
-        let apply=app.buttons["apply-vector-template"]
-        XCTAssertTrue(next.waitForExistence(timeout:8))
-        let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:next)
-        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:12),.completed)
-        XCTAssertEqual(next.value as? String,"1")
-        captureScreenshot(app,name:"ObjectAtlas-layout-1")
-        next.tap()
-        let changed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true AND value == %@","2"),object:next)
-        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:12),.completed)
-        captureScreenshot(app,name:"ObjectAtlas-layout-2")
-        XCTAssertTrue(apply.isEnabled)
-        apply.tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        r4OpenLayout(app); r4ConfirmStickers(app, count: 3)
+        let first = app.buttons["fixed-layout-variant-0"], second = app.buttons["fixed-layout-variant-1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        let ids = r4MediaIDs(app); XCTAssertEqual(ids.count, 3)
+        first.tap(); XCTAssertTrue(first.isSelected)
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        second.tap(); XCTAssertTrue(second.isSelected)
+        XCTAssertEqual(r4MediaIDs(app), ids)
+        XCTAssertTrue(app.buttons["layout-rearrange"].isHittable)
+        captureScreenshot(app, name: "Fixed-layout-alternative")
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        XCTAssertEqual(r4MediaIDs(app), ids, "Layout alternatives cannot remove or recreate stickers")
     }
 
     private func objectAtlasBackup() throws -> Data {

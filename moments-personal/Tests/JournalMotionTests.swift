@@ -25,6 +25,26 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertFalse(JournalMotion.shouldCompleteBack(progress: 8, projected: 210, width: 340))
     }
 
+    func testReaderTurnDirectionsAndBoundedFingerTracking() {
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:150,translation:CGSize(width:-90,height:3)),1)
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:150,translation:CGSize(width:90,height:3)),-1)
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:12,translation:CGSize(width:90,height:3)),0)
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:150,translation:CGSize(width:50,height:90)),0)
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:150,translation:CGSize(width:10,height:0)),0)
+        XCTAssertEqual(JournalMotion.readerPageOffset(-500,width:340),-340)
+        XCTAssertEqual(JournalMotion.readerPageOffset(500,width:340),340)
+        XCTAssertEqual(JournalMotion.readerPageOffset(-64,width:340),-64)
+    }
+
+    func testReaderTurnCommitRejectsShortAndVerticalOrReversedFlick() {
+        XCTAssertFalse(JournalMotion.readerPageCommit(translation:CGSize(width:20,height:0),projected:CGSize(width:400,height:0),width:340))
+        XCTAssertFalse(JournalMotion.readerPageCommit(translation:CGSize(width:45,height:0),projected:CGSize(width:-200,height:0),width:340))
+        XCTAssertFalse(JournalMotion.readerPageCommit(translation:CGSize(width:90,height:100),projected:CGSize(width:300,height:100),width:340))
+        XCTAssertTrue(JournalMotion.readerPageCommit(translation:CGSize(width:-90,height:5),projected:CGSize(width:-100,height:5),width:340))
+        XCTAssertTrue(JournalMotion.readerPageCommit(translation:CGSize(width:45,height:0),projected:CGSize(width:170,height:0),width:340))
+        XCTAssertFalse(JournalMotion.readerPageCommit(translation:CGSize(width:100,height:0),projected:CGSize(width:100,height:0),width:0))
+    }
+
     func testMonthDirectionIgnoresDiagonalAndSmallMotion() {
         XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: -120, height: 10)), 1)
         XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: 100, height: 10)), -1)
@@ -64,6 +84,53 @@ final class JournalMotionTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(style.initialScale,0.9)
             XCTAssertLessThanOrEqual(style.lift,5)
         }
+    }
+
+    func testDailyPageWindowRefreshesBothEndsWithoutFutureDates() {
+        let today="2026-12-09",day="2025-01-01"
+        let window=DailyPageWindow.keys(around:day,today:today)
+        XCTAssertEqual(window.count,361)
+        XCTAssertEqual(window[180],day)
+        XCTAssertFalse(DailyPageWindow.needsRefresh(window,day:day,today:today))
+        XCTAssertTrue(DailyPageWindow.needsRefresh(window,day:window[2],today:today))
+        XCTAssertTrue(DailyPageWindow.needsRefresh(window,day:window[358],today:today))
+        let newer=DailyPageWindow.keys(around:window[358],today:today)
+        XCTAssertTrue(newer.contains(window[358]))
+        XCTAssertGreaterThan(newer.last!,window.last!)
+        let end=DailyPageWindow.keys(around:today,today:today)
+        XCTAssertEqual(end.last,today)
+        XCTAssertFalse(DailyPageWindow.needsRefresh(end,day:today,today:today))
+        XCTAssertTrue(DailyPageWindow.needsRefresh(end,day:today,today:"2026-12-10"))
+    }
+
+    func testDailyFlightTargetsExcludeOffscreenPartialAndInvalidGeometry() {
+        let visible=UUID(),partial=UUID(),outside=UUID(),invalid=UUID(),missing=UUID()
+        let viewport=CGRect(x:0,y:100,width:320,height:500)
+        let valid=CGRect(x:20,y:130,width:200,height:180)
+        let frames:[UUID:CGRect]=[visible:valid,partial:CGRect(x:20,y:550,width:200,height:180),
+            outside:CGRect(x:340,y:130,width:200,height:180),invalid:.zero]
+        let targets=DailyFlightGeometry.visibleTargets(ids:[visible,partial,outside,invalid,missing],frames:frames,viewport:viewport)
+        XCTAssertEqual(targets,[visible:valid])
+        XCTAssertTrue(DailyFlightGeometry.visibleTargets(ids:[visible],frames:frames,viewport:.zero).isEmpty)
+        XCTAssertTrue(DailyFlightGeometry.visibleTargets(ids:[outside],frames:frames,viewport:viewport).isEmpty)
+    }
+
+    func testDailyDensityFocusPreservesVisibleStickerAndViewportFraction() {
+        let upper=UUID(),lower=UUID(),offscreen=UUID(),invalid=UUID()
+        let viewport=CGRect(x:0,y:100,width:320,height:400)
+        let frames:[UUID:CGRect]=[
+            upper:CGRect(x:20,y:120,width:80,height:80),
+            lower:CGRect(x:200,y:340,width:80,height:80),
+            offscreen:CGRect(x:200,y:510,width:80,height:80),
+            invalid:.zero
+        ]
+        let focus=DailyGridFocus.target(point:CGPoint(x:240,y:380),frames:frames,viewport:viewport)
+        XCTAssertEqual(focus?.id,lower)
+        XCTAssertEqual(focus?.fraction ?? -1,0.7,accuracy:0.001)
+        XCTAssertEqual(DailyGridFocus.target(point:CGPoint(x:60,y:160),frames:frames,viewport:viewport)?.id,upper)
+        XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:510),frames:frames,viewport:viewport))
+        XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:380),frames:[offscreen:frames[offscreen]!,invalid:.zero],viewport:viewport))
+        XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:380),frames:frames,viewport:.zero))
     }
 
     func testReduceMotionDisablesCustomTransitions() {

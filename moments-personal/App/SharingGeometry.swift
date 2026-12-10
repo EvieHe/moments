@@ -1,11 +1,12 @@
 import Foundation
 
 /// Normalized placement within a share hero's safe area. Source media is immutable.
-struct StickerSharePlacement: Equatable {
+struct StickerSharePlacement: Codable, Equatable {
     var zoom: Double = 1
     var x: Double = 0
     var y: Double = 0
     static let initial = Self()
+    var valid: Bool { zoom.isFinite && x.isFinite && y.isFinite && (0.4...1.25).contains(zoom) && (-1...1).contains(x) && (-1...1).contains(y) }
 
     func frame(in area: CGSize) -> CGRect {
         guard area.width.isFinite, area.height.isFinite, area.width > 0, area.height > 0,

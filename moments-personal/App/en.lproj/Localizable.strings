@@ -536,3 +536,105 @@
 "Apply layout and art" = "Apply layout and art";
 
 "Switch camera" = "Switch camera";
+
+"Open journal" = "Open journal";
+"Time stamp" = "Time stamp";
+"Place stamp" = "Place stamp";
+"This journal already has content" = "This journal already has content";
+"Append stickers" = "Append stickers";
+"Remove selected daily records?" = "Remove selected daily records?";
+"Recorded" = "Recorded";
+"Daily stickers" = "Daily stickers";
+"Generate journal" = "Generate journal";
+"Select" = "Select";
+"Previous week" = "Previous week";
+"Next week" = "Next week";
+"Smart layout" = "Smart layout";
+
+"%lld photos could not be read" = "%lld photos could not be read";
+
+"Rearrange" = "Rearrange";
+
+"Look" = "Look";
+
+"Studio" = "Studio";
+
+"Page style" = "Page style";
+
+"The stickers need more space" = "The stickers need more space";
+"Use a free page" = "Use a free page";
+"Keep every sticker without cropping or reducing it too far." = "Keep every sticker without cropping or reducing it too far.";
+"Edit place" = "Edit place";
+"Remove location" = "Remove location";
+"Content" = "Content";
+"Error" = "Error";
+"This sticker is no longer in your collection" = "This sticker is no longer in your collection";
+"Restore to collection" = "Restore to collection";
+"The daily record and original sticker are still saved." = "The daily record and original sticker are still saved.";
+"Current appearance" = "Current appearance";
+"Ratio" = "Ratio";
+"Auto" = "Auto";
+"Template" = "Template";
+"Not enough space. Choose Free in Layout to keep all content." = "Not enough space. Choose Free in Layout to keep all content.";
+"No other layout fits this content." = "No other layout fits this content.";
+"New page in a notebook" = "New page in a notebook";
+"Choose notebook" = "Choose notebook";
+"Could not open photo." = "Could not open photo.";
+"Return to the daily collection to retry." = "Return to the daily collection to retry.";
+"Mixed" = "Mixed";
+"Manual cutout" = "Manual cutout";
+"Trace around the subject." = "Trace around the subject.";
+"Trace a smaller closed contour and try again." = "Trace a smaller closed contour and try again.";
+"Redraw" = "Redraw";
+"Add selected sticker" = "Add selected sticker";
+"Compose" = "Compose";
+"Compose current page" = "Compose current page";
+"Page appearance" = "Page appearance";
+"Preparing layout…" = "Preparing layout…";
+"Template decorations" = "Template decorations";
+"Choose a layout to leave the time template." = "Choose a layout to leave the time template.";
+"Composition layout Collection" = "Composition layout Collection";
+"Composition layout Editorial" = "Composition layout Editorial";
+"Composition layout Scatter" = "Composition layout Scatter";
+"Composition layout Collage" = "Composition layout Collage";
+"Composition layout Flow" = "Composition layout Flow";
+"Composition layout Focus" = "Composition layout Focus";
+"Little Things" = "Little Things";
+"Food Diary" = "Food Diary";
+"Slow Days" = "Slow Days";
+"Object Story" = "Object Story";
+"Moodboard" = "Moodboard";
+"Day by Day" = "Day by Day";
+"Paper Voyage" = "Paper Voyage";
+"Forest Path" = "Forest Path";
+"Export template sections" = "Export template sections";
+"Compose mode" = "Compose mode";
+"Ocean" = "Ocean";
+"Forest" = "Forest";
+"Long" = "Long";
+"Hand-drawn" = "Hand-drawn";
+"Dashed" = "Dashed";
+"Paper color" = "Paper color";
+"Texture" = "Texture";
+"Inset" = "Inset";
+
+"Minimal Line" = "Minimal Line";
+"Hand Draw Ink" = "Hand Draw Ink";
+"Colored Pencil" = "Colored Pencil";
+"Watercolor" = "Watercolor";
+"Wax Crayon" = "Wax Crayon";
+"Color only" = "Color only";
+"Natural" = "Natural";
+"Cream Linen" = "Cream Linen";
+"Dusty Rose" = "Dusty Rose";
+"Olive Mist" = "Olive Mist";
+"Blue Hour" = "Blue Hour";
+"Monochrome" = "Monochrome";
+"Adjust color" = "Adjust color";
+"Reset adjustments" = "Reset adjustments";
+"Brightness" = "Brightness";
+"Contrast" = "Contrast";
+"Saturation" = "Saturation";
+"Temperature" = "Temperature";
+"Tint" = "Tint";
+"Fade" = "Fade";

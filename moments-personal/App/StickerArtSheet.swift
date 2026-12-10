@@ -6,10 +6,13 @@ import UIKit
 @MainActor
 struct StickerArtSheet: View {
     let source: Data?
+    let currentImage: UIImage?
+    let initialRecipe: StickerArtRecipe?
     let ink: Color
     let paper: Color
     let render: (StickerArtRecipe,Int) async throws -> Data
     let save: (Data, StickerArtRecipe) async throws -> Void
+    let restore: () throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var recipe=StickerArtRecipe()
     @State private var preview:UIImage?
@@ -19,29 +22,53 @@ struct StickerArtSheet: View {
     @State private var saving=false
     @State private var saveTask:Task<Void,Never>?
     @State private var attempt=0
-    private var ready:Bool { previewRecipe == recipe && preview != nil && !busy && !saving }
+    @State private var originalSelected=false
+    @State private var initialized=false
+    @State private var activePreview:UUID?
+    private var ready:Bool { !busy && !saving && (originalSelected ? source != nil && failure == nil : previewRecipe == recipe && preview != nil) }
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment:.leading,spacing:18) {
+            GeometryReader {geometry in
+                VStack(alignment:.leading,spacing:12) {
                     ZStack {
                         RoundedRectangle(cornerRadius:16).fill(paper)
-                        if let preview,previewRecipe==recipe {
+                        if let preview {
+                            // A previous valid result remains visible while a
+                            // newer recipe renders; readiness is checked separately.
                             Image(uiImage:preview).resizable().scaledToFit().padding(20)
+                        } else if let currentImage {
+                            Image(uiImage:currentImage).resizable().scaledToFit().padding(20)
                         } else if let source,let original=UIImage(data:source) {
-                            Image(uiImage:original).resizable().scaledToFit().padding(20).opacity(0.22)
+                            Image(uiImage:original).resizable().scaledToFit().padding(20)
                         }
-                        if busy || saving { ProgressView().tint(ink) }
-                    }.frame(height:250).accessibilityIdentifier("sticker-art-preview")
-                    Text(MomentL10n.text("Art style")).font(.caption.weight(.medium))
-                    choices(StickerArtStyle.allCases,selected:recipe.style) { recipe.style=$0 }
-                    Text(MomentL10n.text("Color tone")).font(.caption.weight(.medium))
-                    choices(StickerArtTone.allCases,selected:recipe.tone) { recipe.tone=$0 }
-                    Text(MomentL10n.text("The original sticker stays in your collection.")).font(.footnote).foregroundStyle(ink.opacity(0.65))
-                    if let failure {
-                        Text(failure).font(.footnote)
-                        Button(MomentL10n.text("Try again")) { attempt+=1 }
+                        if busy || saving {
+                            VStack { HStack { Spacer(); ProgressView().tint(ink) }; Spacer() }
+                                .padding(10).allowsHitTesting(false)
+                        }
                     }
+                    .frame(height:min(250,max(76,geometry.size.height*0.42)))
+                    .accessibilityElement(children:.ignore)
+                    .accessibilityLabel(MomentL10n.text("Art"))
+                    .accessibilityIdentifier("sticker-art-preview")
+                    // Only parameters scroll, not the preview. On a compact
+                    // device the status and save action keep the same budget.
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:12) {
+                            StickerArtRecipeControls(recipe:originalSelected ? nil:recipe,ink:ink,prefix:"sticker-art-",allowsRestore:true,disabled:saving) { next in
+                                guard next != (originalSelected ? nil:recipe) else {return}
+                                previewRecipe=nil;failure=nil;attempt+=1
+                                if let next {recipe=next;originalSelected=false} else {originalSelected=true}
+                            }
+                        }.frame(maxWidth:.infinity,alignment:.leading)
+                    }.scrollIndicators(.hidden).frame(maxHeight:.infinity)
+                    .accessibilityIdentifier("sticker-art-controls")
+                    HStack(spacing: 8) {
+                        if let failure {
+                            Text(failure).font(.caption).lineLimit(2)
+                            Button(MomentL10n.text("Try again")) { attempt+=1 }
+                                .font(.caption)
+                        }
+                    }.frame(height: 36)
                     Button {
                         saveCurrent()
                     } label: {
@@ -50,45 +77,53 @@ struct StickerArtSheet: View {
                             .foregroundStyle(paper).background(ink,in:RoundedRectangle(cornerRadius:12))
                     }.buttonStyle(.plain).disabled(!ready)
                         .opacity(ready ? 1:0.45).accessibilityIdentifier("sticker-art-save")
-                }.padding(20)
+                }.padding(.horizontal,20).padding(.vertical,12)
             }
             .foregroundStyle(ink).background(paper)
             .navigationTitle(MomentL10n.text("Art"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button(MomentL10n.text("Cancel")) { if saving {saveTask?.cancel()} else {dismiss()} } } }
         }.interactiveDismissDisabled(saving)
-            .task(id:"\(recipe.style.rawValue)-\(recipe.tone.rawValue)-\(attempt)") { await refresh() }
+            .onAppear {
+                if !initialized { recipe=initialRecipe ?? StickerArtRecipe();originalSelected=initialRecipe == nil;initialized=true;attempt+=1 }
+            }
+            .task(id:"\(recipe.cacheKey)|\(attempt)|\(originalSelected)") { await refresh() }
             .onDisappear { saveTask?.cancel() }
     }
-    private func choices<T:RawRepresentable & Hashable>(_ values:[T],selected:T,choose:@escaping(T)->Void)->some View where T.RawValue==String {
-        HStack(spacing:6) {
-            ForEach(values,id:\.self) { value in
-                Button { choose(value) } label: {
-                    Text(MomentL10n.text(value.rawValue)).font(.system(size:11,weight:.medium))
-                        .multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:46)
-                        .background(ink.opacity(value==selected ? 0.14:0.035),in:RoundedRectangle(cornerRadius:9))
-                }.buttonStyle(.plain).accessibilityAddTraits(value==selected ? .isSelected:[])
-                    .accessibilityIdentifier("sticker-art-"+value.rawValue)
-            }
-        }.disabled(saving)
-    }
     private func refresh() async {
-        let current=recipe,revision=attempt
-        busy=true;failure=nil;preview=nil;previewRecipe=nil
+        let current=recipe,revision=attempt,token=UUID()
+        activePreview=token
+        busy=true;failure=nil;previewRecipe=nil
+        if originalSelected {
+            if let source,let image=UIImage(data:source) {preview=image}
+            else {failure=MomentL10n.text("Unable to render this sticker. Try again.")}
+            busy=false;return
+        }
         do {
-            guard source != nil else { throw StickerArtError.invalid }
+            // Coalesce rapid slider changes; old work is cancelled before render.
+            try await Task.sleep(for:.milliseconds(100))
+            guard activePreview==token,attempt==revision,source != nil else { throw StickerArtError.invalid }
             let bytes=try await render(current,StickerArtRenderer.previewEdge)
             try Task.checkCancellation()
-            guard recipe==current,attempt==revision else {return}
+            guard activePreview==token,recipe==current,attempt==revision,!originalSelected else {return}
             guard let image=UIImage(data:bytes) else {throw StickerArtError.encoding}
             preview=image;previewRecipe=current;busy=false
         } catch {
-            guard !Task.isCancelled,recipe==current,attempt==revision else {return}
-            busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
+            // If the current task is canceled while the sheet remains visible,
+            // do not leave the preview in a permanent busy state. A recipe
+            // change owns a newer task and is intentionally ignored here.
+            guard activePreview==token,recipe==current,attempt==revision,!originalSelected else {return}
+            busy=false
+            failure=MomentL10n.text("Unable to render this sticker. Try again.")
         }
     }
     private func saveCurrent() {
         guard ready,source != nil else {return}
+        if originalSelected {
+            do {try restore();dismiss()}
+            catch {failure=MomentL10n.text("Unable to save art sticker. Try again.")}
+            return
+        }
         let current=recipe
         saving=true;failure=nil
         saveTask=Task {

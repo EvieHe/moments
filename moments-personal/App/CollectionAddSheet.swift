@@ -40,9 +40,7 @@ struct CollectionAddSheet: View {
                                     VStack(spacing: 4) {
                                         Color.clear.aspectRatio(1, contentMode: .fit)
                                             .overlay {
-                                                JournalThumbnail(store: store, key: item.id, tier: .small) { image in
-                                                    PersonalCutout(image: image, edge: .white, width: 1.4, hasShadow: false).padding(5)
-                                                }
+                                                CollectionStickerArtwork(store:store,id:item.id,tier:.small).padding(5)
                                             }
                                             .overlay(alignment: .topTrailing) {
                                                 if selected.contains(item.id) {
