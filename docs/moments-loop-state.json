@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "window": "2026-12-10T13:00:00+08:00",
-  "status": "active",
+  "status": "complete",
   "holder": "manual-consolidated-review",
   "lease_until": "2026-12-10T15:00:00+08:00",
   "candidate_sha": "c7c3e6020e71159d9270c7fb7002a6e9173bcfbb"
