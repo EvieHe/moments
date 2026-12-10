@@ -139,7 +139,7 @@ final class PersonalStoreTests: XCTestCase {
     }
 
     private func directory() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
     private func png(_ color: UIColor) throws -> Data {
@@ -2326,6 +2326,8 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(first.page.items.dropFirst(source.items.count).map(\.sticker),keys)
         XCTAssertEqual(store.notebook,before)
         XCTAssertEqual(proposal.page.items.first,old)
+        XCTAssertTrue(first.page.fitsPaper)
+        XCTAssertTrue(proposal.page.fitsPaper)
         let layers=Array(proposal.page.items.dropFirst(source.items.count))
         XCTAssertEqual(layers.map(\.sticker),keys)
         XCTAssertTrue(layers.allSatisfy { $0.isSticker && $0.displayEdge == .white && $0.displayEdgeWidth==1 && !$0.displayShadow })
