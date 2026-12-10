@@ -91,38 +91,59 @@ def release_evidence():
         print("::warning::CI evidence unavailable: "+type(exc).__name__)
         return "未通过 CI 测试", "无法核实 CI 证据", source_sha, "未核实", "未核实"
 
+def module_notes(request_text, expected_source):
+    """Read the frozen, source-bound owner acceptance notes; never invent changes."""
+    prefix = "MOMENTS_RELEASE_V1 "
+    rows = [line[len(prefix):] for line in request_text.splitlines() if line.startswith(prefix)]
+    fallback = "本版模块更新/验收清单尚未记录；研发 Agent 将按实际版本补发，不以旧版清单代替。"
+    try:
+        item = json.loads(rows[-1])
+        if item.get("source") != expected_source or not re.fullmatch(r"[0-9a-f]{40}", expected_source):
+            return fallback
+        modules = item.get("modules")
+        if not isinstance(modules, list) or not 1 <= len(modules) <= 8:
+            return fallback
+        result = []
+        seen = set()
+        for module in modules:
+            values = [module[k] for k in ("name", "change", "check")]
+            if any(not isinstance(v, str) or not v.strip() or len(v) > limit
+                   or any(ord(c) < 32 or ord(c) == 127 for c in v)
+                   for v, limit in zip(values, (30, 120, 160))):
+                return fallback
+            name, change, check = (v.strip() for v in values)
+            if name in seen:
+                return fallback
+            seen.add(name)
+            result.append(f"【{name}】更新：{change}\n验收：{check}")
+        return "\n\n".join(result)
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return fallback
+
+
 ci_label, ci_detail, integration_sha, batch, ci_link = release_evidence()
+try:
+    notes = module_notes(Path("TestFlightRequest.txt").read_text(encoding="utf-8"), integration_sha)
+except OSError:
+    notes = "本版验收清单缺失；研发 Agent 需按实际版本补发。"
 
 message = EmailMessage()
 message["From"] = sender
 message["To"] = recipient
 message["Subject"] = f"[Moments TestFlight] {version} ({build}) · {ci_label}"
 message.set_content(
-    f"""Moments TestFlight upload succeeded.
+    f"""墨漫 Moments {version} ({build}) 已上传 TestFlight（{distribution}）。
+CI：{ci_label} — {ci_detail}
+当前状态：上传成功，待 Apple 确认可测试；请收到可测试通知后安装。
 
-Version: {version} ({build})
-Distribution: {distribution}
-Batch: {batch}
-CI: {ci_label} — {ci_detail}
-Integration source: {integration_sha}
-CI evidence: {ci_link}
-Source branch: {source_branch}
-Source commit: {source_sha}
-GitHub Actions run: {run_url}
+本次更新与真机验收（按模块）
+{notes}
 
-Next step:
-1. Open App Store Connect: https://appstoreconnect.apple.com/apps
-2. Open Moments > TestFlight > iOS Builds and find {version} ({build}).
-3. If the build shows Missing Compliance / Export Compliance Required,
-   complete the export-compliance questions in App Store Connect.
-4. Wait for Apple's processing to finish, then confirm the build is available
-   to your internal tester group.
-
-Important: this email confirms that the upload step succeeded. It does not
-claim that Apple's processing is complete or that the build is already
-installable. No export-compliance declaration is made automatically.
-
-— Moments CI / TestFlight
+如遇出口合规提示，请在 App Store Connect 处理。
+批次：{batch} · 源码：{integration_sha}
+CI：{ci_link}
+发布：{run_url}
+— Moments
 """
 )
 
