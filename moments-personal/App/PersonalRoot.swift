@@ -278,6 +278,16 @@ struct PersonalRoot: View {
     @State private var cameraPermissionInFlight = false
     @State private var cameraChoice: CameraChoice?
     private enum CameraChoice { case gallery, photo(Data,DailyPhotoMetadata) }
+    private enum CameraContext:Equatable {
+        case daily(String),paper(String,UUID?),library(UUID?)
+    }
+    @State private var cameraContext:CameraContext?
+    private var activeCameraContext:CameraContext? {
+        if let target=libraryImportTarget,capture.route == .home,tab == .library {return .library(target.scope)}
+        if let day=pickerDay,globalCaptureDay==day,capture.route == .home {return .daily(day)}
+        if let day=pickerDay,capture.route == .paper(day) {return .paper(day,replacementID)}
+        return nil
+    }
     @State private var loadingPhoto = false
     @State private var batchSelection: JournalPhotoSelection?
     @State private var batchTask: Task<Void, Never>?
@@ -791,7 +801,7 @@ struct PersonalRoot: View {
             }
         }
         .fullScreenCover(isPresented: $camera, onDismiss: finishCameraPresentation) {
-            PersonalCamera(onGallery: globalCaptureDay == nil ? nil : {
+            PersonalCamera(onGallery: {
                 cameraChoice = .gallery
                 camera = false
             }) { image in
@@ -2362,6 +2372,12 @@ struct PersonalRoot: View {
         let groupID = validCollectionScope(requestedID)
         return Menu {
             if !inTray {
+                Button("Take photo") {
+                    guard !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto else {return}
+                    picker=[];pickerDay=nil;replacementID=nil;globalCaptureDay=nil
+                    libraryImportTarget=LibraryImportTarget(scope:validCollectionScope(collectionID))
+                    takePhoto()
+                }.accessibilityIdentifier("library-take-photo")
                 Button("Receive work") { workReceive = true }.accessibilityIdentifier("library-receive-work")
                 Button("New collection") { collectionEditID = nil; collectionName = ""; collectionNameOpen = true }
                     .accessibilityIdentifier("library-menu-new-collection")
@@ -6306,51 +6322,46 @@ struct PersonalRoot: View {
     /// or the source preview. The same preview/drag/commit pipeline is used
     /// for global capture and editor-local camera actions.
     private func finishCameraPresentation() {
-        let choice=cameraChoice
-        cameraChoice=nil
-        guard let choice else { globalCaptureDay=nil;return }
+        let choice=cameraChoice,context=cameraContext
+        cameraChoice=nil;cameraContext=nil
+        guard let context,context==activeCameraContext,let choice else {
+            globalCaptureDay=nil;libraryImportTarget=nil;replacementID=nil;return
+        }
         switch choice {
         case .gallery:
-            guard capture.route == .home, globalCaptureDay == pickerDay,
-                  let day=pickerDay else { globalCaptureDay=nil;return }
-            // Wait for UIImagePickerController's full-screen dismissal before
-            // presenting the remote PhotosPicker. Presenting both in the same
-            // update can consume the gallery binding and leave the action inert.
+            // The same dismiss-then-picker sequence applies to all destinations.
             Task { @MainActor in
                 await Task.yield()
-                guard capture.route == .home,globalCaptureDay == day,pickerDay == day,!camera else {
-                    globalCaptureDay=nil;return
-                }
+                guard activeCameraContext==context,!camera,!gallery else {return}
                 gallery=true
             }
         case .photo(let data,let metadata):
-            guard let day=pickerDay else { globalCaptureDay=nil;return }
-            if capture.route == .home,globalCaptureDay == day {
+            switch context {
+            case .daily(let day):
                 dailyPhotoIndex=0;dailySourceFrames=[:]
                 dailyDraft = DailyCaptureDraft(day: day, cameraData: data, capturedAt: metadata.capturedAt,cameraMetadata:metadata)
-                return
+            case .paper(let day,_):openPhoto(data,day:day)
+            case .library:
+                guard let target=libraryImportTarget else {return}
+                libraryImportTarget=nil
+                startBatch(day:PersonalDay.today,sourceID:nil,count:1,libraryTarget:target) { _ in data }
             }
-            guard capture.route == .paper(day) else { return }
-            openPhoto(data,day:day)
         }
     }
 
     private func takePhoto() {
-        guard !camera, !cameraPermissionInFlight else { return }
-        cameraChoice=nil
+        guard !camera,!gallery,!cameraPermissionInFlight,let context=activeCameraContext else {return}
+        cameraChoice=nil;cameraContext=context
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             show(MomentL10n.text("Camera unavailable. Choose a photo from your library."))
             gallery = true
             return
         }
         cameraPermissionInFlight=true
-        let requestedDay=pickerDay
-        let requestedGlobal=globalCaptureDay
         Task { @MainActor in
             defer { cameraPermissionInFlight=false }
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
-            guard pickerDay==requestedDay,globalCaptureDay==requestedGlobal,
-                  requestedGlobal == nil || capture.route == .home else { return }
+            guard cameraContext==context,activeCameraContext==context else {cameraContext=nil;return}
             if allowed { camera = true }
             else { show(MomentL10n.text("Camera access is off. Choose a photo instead.")); gallery = true }
         }
