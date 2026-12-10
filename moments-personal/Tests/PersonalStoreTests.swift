@@ -823,7 +823,8 @@ final class PersonalStoreTests: XCTestCase {
         let original = try png(.brown)
         try source.keepPhoto(original, day: day)
         var layer = try source.place(png(.green), original: original, day: day, at: .center).layer
-        layer.at = LayerPoint(x: 0.7, y: 0.2)
+        // Keep the rotated sticker fully inside the approved fixed 3:4 page.
+        layer.at = LayerPoint(x: 0.65, y: 0.45)
         layer.angle = 45
         layer.whiteEdge = false
         try source.update(layer, day: day)
@@ -897,7 +898,9 @@ final class PersonalStoreTests: XCTestCase {
         store.endHistory();store.beginHistory()
         let library=store.notebook.stickers
         var moved=first
-        moved.at=LayerPoint(x:-0.2,y:1.1)
+        // A selected-object edit remains inside the fixed page; off-paper
+        // gesture clamping is exercised by the pending-placement tests.
+        moved.at=LayerPoint(x:0.35,y:0.65)
         try store.update(moved,day:day)
         XCTAssertEqual(PersonalStore(root:root).page(day).layers,[moved,second])
         XCTAssertEqual(store.notebook.stickers,library)
@@ -1615,14 +1618,13 @@ final class PersonalStoreTests: XCTestCase {
         try store.update(locked, day: day)
         let source = store.displayPage(day)
         store.beginHistory()
-        for template in JournalLayoutTemplate.allCases {
-            let proposed = try JournalAutoLayout.preview(source, template: template)
-            XCTAssertEqual(proposed.items.map(\.id), source.items.map(\.id))
-            XCTAssertEqual(proposed.items.first(where: { $0.id == locked.id }), locked)
-            XCTAssertEqual(store.displayPage(day), source, "Preview must not mutate storage")
-            XCTAssertEqual(try JournalAutoLayout.preview(proposed, template: template), proposed)
-        }
-        let proposed = try JournalAutoLayout.preview(source, template: .everyday)
+        // The approved layout is the single fixed-page flow, not the retired
+        // independent template modes. Identity and locked content are strict.
+        let proposed = try JournalFixedLayout.generate(source, ratio: .portrait)
+        XCTAssertEqual(proposed.items.map(\.id), source.items.map(\.id))
+        XCTAssertEqual(proposed.items.first(where: { $0.id == locked.id }), locked)
+        XCTAssertTrue(proposed.fitsPaper)
+        XCTAssertEqual(store.displayPage(day), source, "Preview must not mutate storage")
         try store.applyAutoLayout(proposed, source: source, day: day)
         XCTAssertEqual(store.displayPage(day), proposed)
         XCTAssertEqual(PersonalStore(root: root).displayPage(day), proposed)
