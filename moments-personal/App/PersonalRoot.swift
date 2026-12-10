@@ -59,7 +59,6 @@ struct PersonalRoot: View {
     @State private var dailySelection = Set<UUID>()
     @State private var dailyAppendConfirm = false
     @State private var dailyOverflowConfirm=false
-    @State private var dailyRestoreID:String?
     @State private var dailyOverflowAppend=false
     @State private var dailyOverflowBook:UUID?
     @State private var dailyBookPicker=false
@@ -1549,8 +1548,7 @@ struct PersonalRoot: View {
             representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
             share:{ keys in if !keys.isEmpty {batchStickerShare=BatchStickerShareRequest(keys:keys)} },
             open: { record in
-                if let sticker=store.notebook.stickers[record.asset] {detail=sticker}
-                else {dailyRestoreID=record.asset}
+                if let sticker=store.dailySticker(record.asset) {detail=sticker}
             })
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:dailyExpanded)
             .confirmationDialog(MomentL10n.text("This journal already has content"), isPresented: $dailyAppendConfirm) {
@@ -1597,14 +1595,6 @@ struct PersonalRoot: View {
                     }
                 }.presentationDetents([.medium,.large])
             }
-            .confirmationDialog(MomentL10n.text("This sticker is no longer in your collection"),
-                isPresented:Binding(get:{dailyRestoreID != nil},set:{if !$0 {dailyRestoreID=nil}})) {
-                Button(MomentL10n.text("Restore to collection")) {
-                    if let id=dailyRestoreID {perform {detail=try store.restoreDailySticker(id)}}
-                    dailyRestoreID=nil
-                }
-                Button(MomentL10n.text("Cancel"),role:.cancel){dailyRestoreID=nil}
-            } message:{Text(MomentL10n.text("The daily record and original sticker are still saved."))}
             .confirmationDialog(MomentL10n.text("The stickers need more space"),isPresented:$dailyOverflowConfirm) {
                 Button(MomentL10n.text("OK"),role:.cancel) {}
             } message:{Text(MomentL10n.text("Select fewer stickers and create another page."))}
@@ -5483,11 +5473,12 @@ struct PersonalRoot: View {
     }
 
     private func stickerDetail(_ sticker: PersonalSticker) -> some View {
-        let current = store.notebook.stickers[sticker.id] ?? sticker
+        let current = store.dailySticker(sticker.id) ?? sticker
+        let inCollection = store.notebook.stickers[sticker.id] != nil
         return StickerPreviewModal(
             image: store.image(current.displayAsset),
             original: sticker.sourcePhoto.flatMap { store.image($0) },
-            loadStickerBytes: {store.bytes(store.notebook.stickers[sticker.id]?.displayAsset ?? current.displayAsset)},
+            loadStickerBytes: {store.bytes(store.dailySticker(sticker.id)?.displayAsset ?? current.displayAsset)},
             loadOriginalBytes: { sticker.sourcePhoto.flatMap { store.bytes($0) } },
             loadArtBytes: {store.bytes(current.originalAsset)},
             renderArt: {recipe,edge in
@@ -5518,6 +5509,7 @@ struct PersonalRoot: View {
             created: sticker.created,
             initialFraming: current.sourceFraming ?? .initial,
             ink: browseInk, paper: ivory, reduceTransparency: reduceTransparency,
+            allowsArt:inCollection,
             saveFraming: { try store.saveStickerSourceFraming(sticker.id, framing: $0) },
             close: {
                 var transaction = Transaction(animation: nil)
@@ -5529,10 +5521,16 @@ struct PersonalRoot: View {
             }
         ) {
             Menu {
-                Menu("Move to collection") {
-                    Button("Unfiled") { perform { try store.assignCollection([sticker.id], to: nil) } }
-                    ForEach(store.collections) { group in
-                        Button(group.name) { perform { try store.assignCollection([sticker.id], to: group.id) } }
+                if inCollection {
+                    Menu("Move to collection") {
+                        Button("Unfiled") { perform { try store.assignCollection([sticker.id], to: nil) } }
+                        ForEach(store.collections) { group in
+                            Button(group.name) { perform { try store.assignCollection([sticker.id], to: group.id) } }
+                        }
+                    }
+                } else {
+                    Button(MomentL10n.text("Restore to collection")) {
+                        perform {detail=try store.restoreDailySticker(sticker.id)}
                     }
                 }
                 Menu(MomentL10n.text("Background")) {
@@ -5544,10 +5542,11 @@ struct PersonalRoot: View {
                     perform {try store.resetCollectionListStyle(sticker.id)}
                     detail=nil
                 }
-                Button("Rename") {
-                    renameValue = store.notebook.stickers[sticker.id]?.name ?? ""
-                    renameOpen = true
-                }
+                if inCollection {
+                    Button("Rename") {
+                        renameValue = store.notebook.stickers[sticker.id]?.name ?? ""
+                        renameOpen = true
+                    }
                 Button("Place in today") {
                     guard let image = store.collectionImage(sticker.id) else { return }
                     detail = nil
@@ -5559,6 +5558,7 @@ struct PersonalRoot: View {
                     detail = nil
                     editing = true
                     capture.useSticker(image, key: sticker.id, day: nil)
+                }
                 }
                 if store.notebook.pages[sticker.day] != nil && store.canOpen(sticker.day) {
                     Button("View source journal") { detail = nil; open(sticker.day) }
@@ -5580,8 +5580,10 @@ struct PersonalRoot: View {
                         }
                     }
                 }
-                Button("Remove from collection", role: .destructive) {
-                    confirmRemoveSticker = true
+                if inCollection {
+                    Button("Remove from collection", role: .destructive) {
+                        confirmRemoveSticker = true
+                    }
                 }
 
             } label: {
