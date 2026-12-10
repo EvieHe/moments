@@ -24,33 +24,49 @@ struct PageLayoutPanel:View {
         catch {self.error=MomentL10n.text("The stickers need more space")}
     }
 
+    @ViewBuilder
+    private func thumbnail(_ id:Int) -> some View {
+        if let page=previews[id] {
+            let extent=page.boardExtent()
+            let widthUnit:CGFloat=64.0/max(CGFloat(1),extent.width)
+            let heightUnit:CGFloat=84.0/max(CGFloat(1),extent.height)
+            let unit:CGFloat=min(widthUnit,heightUnit)
+            let board=PaperBoardGeometry(extent:extent,unit:unit)
+            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store)
+                .background(page.paperColor?.color ?? Color.white)
+                .frame(width:64,height:84)
+                .allowsHitTesting(false)
+        } else {
+            RoundedRectangle(cornerRadius:4)
+                .fill(theme.ink.opacity(0.05)).frame(width:64,height:84)
+        }
+    }
+
+    private func variantButton(_ id:Int) -> some View {
+        let selected=options.variant==id
+        let label=MomentL10n.text("Layout")+" "+String(id+1)
+        return Button {commit(id)} label:{
+            thumbnail(id)
+                .padding(4)
+                .background(theme.ink.opacity(selected ? 0.14:0.04),in:RoundedRectangle(cornerRadius:9))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("fixed-layout-variant-"+String(id))
+        .accessibilityAddTraits(selected ? .isSelected:[])
+    }
+
+    private var variantStrip:some View {
+        ScrollView(.horizontal) {
+            HStack(spacing:8) {
+                ForEach(variantIDs,id:\.self) {id in variantButton(id)}
+            }
+        }.scrollIndicators(.hidden)
+    }
+
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
-            ScrollView(.horizontal) {
-                HStack(spacing:8) {
-                    ForEach(variantIDs,id:\.self) {id in
-                        Button {commit(id)} label:{
-                            VStack(spacing:3) {
-                                if let page=previews[id] {
-                                    let extent=page.boardExtent()
-                                    let unit=min(64/max(1,extent.width),84/max(1,extent.height))
-                                    let board=PaperBoardGeometry(extent:extent,unit:unit)
-                                    JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store)
-                                        .background(page.paperColor?.color ?? Color.white)
-                                        .frame(width:64,height:84)
-                                        .allowsHitTesting(false)
-                                } else {
-                                    RoundedRectangle(cornerRadius:4).fill(theme.ink.opacity(0.05)).frame(width:64,height:84)
-                                }
-                            }.padding(4)
-                                .background(theme.ink.opacity(options.variant==id ? 0.14:0.04),in:RoundedRectangle(cornerRadius:9))
-                        }.buttonStyle(.plain)
-                            .accessibilityLabel(MomentL10n.text("Layout")+" "+String(id+1))
-                            .accessibilityIdentifier("fixed-layout-variant-"+String(id))
-                            .accessibilityAddTraits(options.variant==id ? .isSelected:[])
-                    }
-                }
-            }.scrollIndicators(.hidden)
+            variantStrip
             HStack {
                 Button {commit((options.variant+1)%max(1,variantIDs.count))} label:{
                     Label(MomentL10n.text("Try another layout"),systemImage:"shuffle").font(.caption)
