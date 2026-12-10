@@ -249,6 +249,14 @@ final class PersonalNavigationTests: XCTestCase {
         let changed=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in count.label != initial && count.label.hasSuffix("· 0")},object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:8),.completed)
         let previousCount=count.label
+        let pagerStart=app.coordinate(withNormalizedOffset:CGVector(dx:0.72,dy:0.52))
+        pagerStart.press(forDuration:0.05,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.24,dy:0.52)))
+        let nextDate=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in count.label != previousCount && count.label.hasSuffix("· 0")},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[nextDate],timeout:6),.completed)
+        let reverse=app.coordinate(withNormalizedOffset:CGVector(dx:0.24,dy:0.52))
+        reverse.press(forDuration:0.05,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.72,dy:0.52)))
+        let restoredDate=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in count.label == previousCount},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[restoredDate],timeout:6),.completed)
         let frame=app.frame
         let start=app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:2,dy:frame.height*0.5))
         start.press(forDuration:0.05,thenDragTo:start.withOffset(CGVector(dx:frame.width*0.72,dy:0)))
@@ -760,6 +768,47 @@ final class PersonalNavigationTests: XCTestCase {
         }, object: second)
         XCTAssertEqual(XCTWaiter.wait(for: [centered], timeout: 5), .completed,
                        "Returning must settle on the same centered, tappable cover")
+    }
+
+    @MainActor
+    func testReaderPageTurnsReturnToExactPageAndCancelShortDrag() throws {
+        let fixture=try mixedJournalBackup()
+        var backup=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(backup["notebook"] as? [String:Any])
+        var pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        var other=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX")
+        formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.dateFormat="yyyy-MM-dd"
+        let previous=formatter.string(from:Calendar.current.date(byAdding:.day,value:-1,to:.now)!)
+        var objects=try XCTUnwrap(other["items"] as? [[String:Any]])
+        objects=objects.filter{$0["kind"] as? String != "photo"}
+        for i in objects.indices {objects[i]["id"]=UUID().uuidString}
+        other["items"]=objects;other.removeValue(forKey:"representative")
+        pages[previous]=other
+        notebook["pages"]=pages;backup["notebook"]=notebook
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:backup))
+        openLibrary(app,section:"Journals")
+        let first=app.buttons["cover-"+fixture.day]
+        XCTAssertTrue(first.waitForExistence(timeout:5));first.tap()
+        let done=app.buttons["journal-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:5));done.tap()
+        let photo=app.buttons["View original photo"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:8))
+        let viewport=app.scrollViews["paper-viewport"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:5))
+        let center=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.72,dy:0.45))
+        center.press(forDuration:0.05,thenDragTo:center.withOffset(CGVector(dx:-15,dy:0)))
+        XCTAssertTrue(photo.exists,"Short drag must not change reader page")
+        viewport.swipeLeft()
+        let noPhoto=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in !photo.exists},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[noPhoto],timeout:6),.completed)
+        XCTAssertFalse(done.exists,"Paging must remain in reader mode")
+        let reverse=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.45))
+        reverse.press(forDuration:0.05,thenDragTo:viewport.coordinate(withNormalizedOffset:CGVector(dx:0.82,dy:0.45)))
+        XCTAssertTrue(photo.waitForExistence(timeout:8),"Reverse turn must restore the exact original page")
+        XCTAssertFalse(done.exists)
     }
 
     @MainActor
