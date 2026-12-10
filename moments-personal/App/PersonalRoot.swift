@@ -2985,7 +2985,7 @@ struct PersonalRoot: View {
                     let extent = page.compositionExtent(items:extentItems,reserve:editing && paperViewDay == day ? boardReserve:nil)
                     let basisWidth = editing ? PaperBoardGeometry.basis : max(1, extent.width)
                     let board = PaperBoardGeometry(extent: extent, unit: width / basisWidth * paperZoom)
-                    paperContent(day, page: page, board: board, baseWidth: width)
+                    paperContent(day, page: page, board: board, baseWidth: page.paperRatio == nil ? width : availableWidth)
                         .onAppear { boardViewport = geometry.size }
                         .onChange(of: geometry.size) { _, value in boardViewport = value }
                         .onChange(of: fitRequest) { _, _ in
