@@ -5,3 +5,5 @@ Native verification of current candidate; preserve full unit and UI inventory.
 Two pre-existing daily UI failures remain explicit regression gates.
 
 2026-12-11 follow-up: run 48666120539 native and device jobs cancelled before runner steps (logs unavailable); Linux passed. New C01 editor replacement path and C02 vertical/horizontal gesture regression contract. Preserve old daily failures and full regression inventory.
+
+Device SDK job 149595554576, run 48670673666: native compiler line 59 BatchStickerOutlineSheet.swift rejected optional Double for outlineGap. Fix a82fa76 supplies 0 for default gap; check native build and preserve all requested regressions.
