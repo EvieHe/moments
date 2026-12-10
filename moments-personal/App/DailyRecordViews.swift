@@ -509,6 +509,34 @@ enum DailyPageWindow {
     }
 }
 
+/// Keep the visible sticker closest to the pinch midpoint when reflowing columns.
+enum DailyGridFocus {
+    static func target(point:CGPoint, frames:[UUID:CGRect], viewport:CGRect) -> (id:UUID, fraction:CGFloat)? {
+        guard viewport.width>0,viewport.height>0,viewport.contains(point) else {return nil}
+        let candidates=frames.filter { _,frame in
+            !frame.isEmpty && !frame.isInfinite && !frame.isNull &&
+            frame.intersects(viewport)
+        }
+        func distance(_ frame:CGRect)->CGFloat {
+            let dx=frame.midX-point.x,dy=frame.midY-point.y
+            return dx*dx+dy*dy
+        }
+        let nearest=candidates.min { lhs,rhs in
+            let l=distance(lhs.value),r=distance(rhs.value)
+            return l==r ? lhs.key.uuidString<rhs.key.uuidString : l<r
+        }
+        guard let nearest else {return nil}
+        return (nearest.key,min(1,max(0,(point.y-viewport.minY)/viewport.height)))
+    }
+}
+
+private struct DailyGridBounds:PreferenceKey {
+    static let defaultValue:[String:CGRect]=[:]
+    static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]) {
+        value.merge(nextValue(),uniquingKeysWith:{_,new in new})
+    }
+}
+
 @MainActor
 struct DailyCollectionBrowser: View {
     @ObservedObject var store: PersonalStore
@@ -535,6 +563,10 @@ struct DailyCollectionBrowser: View {
     @State private var selecting = false
     @AppStorage("moments.daily.grid.columns") private var gridColumns = 4
     @GestureState private var gridMagnification:CGFloat = 1
+    @GestureState private var gridAnchor:UnitPoint = .center
+    @State private var gridBounds:[String:CGRect]=[:]
+    @State private var densityFrames:[UUID:CGRect]=[:]
+    @State private var densityViewport:CGRect = .zero
     @State private var placeEditingID:UUID?
     @State private var placeName=""
     @State private var placeError:String?
@@ -682,15 +714,40 @@ struct DailyCollectionBrowser: View {
                                         recordButton(record,height:CGFloat(320 / columns))
                                     }
                                 }.padding(12)
-                                    .scaleEffect(gridMagnification,anchor:.top)
+                                    .background {
+                                        GeometryReader {geometry in
+                                            Color.clear.preference(key:DailyGridBounds.self,value:[key:geometry.frame(in:.global)])
+                                        }.allowsHitTesting(false)
+                                    }
+                                    .scaleEffect(key==day ? gridMagnification:1,anchor:gridAnchor)
                                     .simultaneousGesture(MagnifyGesture()
+                                        .updating($gridAnchor) { value,state,_ in
+                                            if !selecting && key==day {state=value.startAnchor}
+                                        }
                                         .updating($gridMagnification) { value,state,_ in
-                                            if !selecting {state=min(1.15,max(0.85,value.magnification))}
+                                            if !selecting && key==day {state=min(1.15,max(0.85,value.magnification))}
                                         }
                                         .onEnded {value in
-                                            guard !selecting else {return}
+                                            guard !selecting,key==day else {return}
                                             let next=min(6,max(2,Int((CGFloat(columns)/max(0.5,value.magnification)).rounded())))
-                                            withAnimation(reduced ? nil:.easeOut(duration:0.2)){gridColumns=next}
+                                            guard next != columns else {return}
+                                            let focus=gridBounds[key].flatMap { bounds in
+                                                let point=CGPoint(x:bounds.minX+bounds.width*value.startAnchor.x,
+                                                    y:bounds.minY+bounds.height*value.startAnchor.y)
+                                                let ids=Set(records.map(\.id))
+                                                return DailyGridFocus.target(point:point,frames:densityFrames.filter{ids.contains($0.key)},viewport:densityViewport)
+                                            }
+                                            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                                            withTransaction(transaction) {gridColumns=next}
+                                            if let focus {
+                                                Task { @MainActor in
+                                                    await Task.yield()
+                                                    guard key==day,gridColumns==next,!selecting else {return}
+                                                    withTransaction(transaction) {
+                                                        proxy.scrollTo(focus.id,anchor:UnitPoint(x:0.5,y:focus.fraction))
+                                                    }
+                                                }
+                                            }
                                         })
                                     .background {
                                         if selecting && key==day {
@@ -720,6 +777,9 @@ struct DailyCollectionBrowser: View {
                     Color.clear.preference(key:DailyCollectionViewport.self,value:g.frame(in:.global))
                 }.allowsHitTesting(false)
             }
+            .onPreferenceChange(DailyGridBounds.self) {gridBounds=$0}
+            .onPreferenceChange(DailyTargetFrames.self) {densityFrames=$0}
+            .onPreferenceChange(DailyCollectionViewport.self) {densityViewport=$0}
             // Preserve vertical access to long collections during selection.
             // Swiping days commits a new scope; it cannot silently retain
             // IDs selected on the previous day.
