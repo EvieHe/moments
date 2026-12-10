@@ -84,6 +84,7 @@ struct PersonalRoot: View {
     @State private var landingScale: CGFloat = 1
     @GestureState private var readerDragActive = false
     @State private var readerTurn: ReaderPageTurn?
+    @State private var readerPageIntent: Bool?
     @State private var readerTurnOffset: CGFloat = 0
     @State private var readerTurnSettling = false
     @State private var readerTurnToken = UUID()
@@ -2892,7 +2893,8 @@ struct PersonalRoot: View {
                 updateReaderTurn(day, value: value)
             }
             .onEnded { value in
-                guard canTurnReaderPage(day), !readerTurnSettling else { resetReaderTurn(); return }
+                guard !readerTurnSettling else {return}
+                guard canTurnReaderPage(day) else { resetReaderTurn(); return }
                 let width = capture.frames[.viewport]?.width ?? 340
                 let edge = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation, width: width)
                 if value.startLocation.x <= 28 && value.translation.width > 0 {
@@ -2909,7 +2911,9 @@ struct PersonalRoot: View {
             if !active {
                 Task { @MainActor in
                     await Task.yield()
-                    if !readerDragActive && !readerTurnSettling { settleReaderTurn(day, commit: false) }
+                    if !readerDragActive && !readerTurnSettling {
+                        if readerTurn == nil {resetReaderTurn()} else {settleReaderTurn(day, commit: false)}
+                    }
                 }
             }
         }
@@ -2938,6 +2942,10 @@ struct PersonalRoot: View {
     }
 
     private func updateReaderTurn(_ day:String,value:DragGesture.Value) {
+        if readerPageIntent == nil {
+            readerPageIntent=abs(value.translation.width)>abs(value.translation.height)*1.5 && !(value.startLocation.x<=28 && value.translation.width>0)
+        }
+        guard readerPageIntent == true else {return}
         let direction=JournalMotion.readerPageDirection(startX:value.startLocation.x,translation:value.translation)
         let width=max(1,boardViewport.width)
         let keys=store.pageKeys(store.bookRef(day))
@@ -2950,11 +2958,12 @@ struct PersonalRoot: View {
     }
 
     private func resetReaderTurn() {
-        readerTurnToken=UUID();readerTurn=nil;readerTurnOffset=0;readerTurnSettling=false
+        readerTurnToken=UUID();readerTurn=nil;readerTurnOffset=0;readerTurnSettling=false;readerPageIntent=nil
     }
 
     private func settleReaderTurn(_ day:String,commit:Bool) {
-        guard let turn=readerTurn,turn.source==day,!readerTurnSettling else {return}
+        guard !readerTurnSettling else {return}
+        guard let turn=readerTurn,turn.source==day else {resetReaderTurn();return}
         let advance=commit && canTurnReaderPage(day) && store.canOpen(turn.destination)
         if reduceMotion {resetReaderTurn();if advance {open(turn.destination,edit:false)};return}
         let token=UUID();readerTurnToken=token;readerTurnSettling=true
