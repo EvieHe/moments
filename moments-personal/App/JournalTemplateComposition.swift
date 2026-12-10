@@ -120,6 +120,28 @@ enum JournalTemplateComposition {
                 result.items.append(layer)
             }
         }
+        // On a fixed page, fit the newly generated Atlas section into the
+        // remaining paper without moving or resizing authored objects.
+        if atlas, let board=source.fixedBounds, !result.fitsPaper {
+            let indices=result.items.indices.dropFirst(source.items.count)
+            let bounds=PaperBoardGeometry.occupied(Array(result.items.dropFirst(source.items.count)))
+            let top=max(board.minY+8,firstTop)
+            let target=CGRect(x:board.minX+8,y:top,width:board.width-16,height:board.maxY-top-8)
+            guard !bounds.isNull,bounds.width>0,bounds.height>0,target.width>0,target.height>0 else {
+                throw PersonalStorageError.paperOverflow
+            }
+            let factor=min(1,target.width/bounds.width,target.height/bounds.height)
+            for i in indices {
+                let item=result.items[i]
+                let scale=item.displayScale*Double(factor)
+                guard scale>=0.25,scale<=2.5 else {throw PersonalStorageError.paperOverflow}
+                result.items[i].scale=scale
+                let x=target.midX+(CGFloat(item.at.x)*340-bounds.midX)*factor
+                let y=target.midY+(CGFloat(item.at.y)*340-bounds.midY)*factor
+                result.items[i].at=LayerPoint(x:Double(x/340),y:Double(y/340))
+            }
+            guard result.fitsPaper else {throw PersonalStorageError.paperOverflow}
+        }
         guard result.items.allSatisfy({ PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y) }) else { throw VectorKitError.invalidTemplate }
         return result
     }
