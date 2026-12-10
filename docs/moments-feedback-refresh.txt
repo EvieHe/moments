@@ -1,1 +1,1 @@
-2026-12-10 15:00–17:00 CST — manual delivery unit: refresh stale feedback intake.
+2026-12-10 19:14 CST — automatic Loop takeover: feedback intake is stale beyond 45 minutes; refresh TestFlight feedback and Apple build availability status.
