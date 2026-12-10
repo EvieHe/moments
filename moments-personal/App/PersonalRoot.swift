@@ -99,6 +99,10 @@ struct PersonalRoot: View {
     @State private var stylePreview: PersonalLayer?
     @State private var editorSession = EditorV3Session()
     @State private var pageStyleDraft:PageStyleDraft?
+    @State private var paperBackgroundImportOpen=false
+    @State private var paperBackgroundImportDay:String?
+    @State private var paperBackgroundImportTask:Task<Void,Never>?
+    @GestureState private var paperMotionPressed=false
     @State private var pageStyleArtRequest:CanvasStickerArtRequest?
     @State private var pageStyleSaveTask:Task<Void,Never>?
     @State private var pageStyleProgress:String?
@@ -659,6 +663,7 @@ struct PersonalRoot: View {
             }
             resetTransform()
             resetReaderTurn()
+            paperBackgroundImportTask?.cancel();paperBackgroundImportDay=nil
             paperPreview = nil
             paperPinchAnchor = nil
             paperPinching = false
@@ -905,6 +910,13 @@ struct PersonalRoot: View {
             }
         }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
+        .sheet(isPresented:$paperBackgroundImportOpen) {
+            PaperBackgroundPicker {provider in
+                let day=paperBackgroundImportDay
+                paperBackgroundImportOpen=false;paperBackgroundImportDay=nil
+                if let provider,let day {loadPaperBackground(provider,day:day)}
+            }
+        }
         .sheet(isPresented: $searchOpen) { searchView }
         .sheet(isPresented: $monthJump) {
             NavigationStack {
@@ -2356,7 +2368,7 @@ struct PersonalRoot: View {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.arrival)
+                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.arrival,playBackground:currentCover==day && !bookMorphing && capture.route == .home)
                 .id(day)
                 .frame(width:min(size.width,size.height*340/(store.displayPage(day).paperRatio ?? .portrait).height), height:min(size.height,size.width*(store.displayPage(day).paperRatio ?? .portrait).height/340))
                 .clipShape(RoundedRectangle(cornerRadius: 22))
@@ -3243,7 +3255,8 @@ struct PersonalRoot: View {
     private func exportJournal(_ day: String, pdf: Bool) {
         perform {
             let page = store.displayPage(day)
-            let keys=Set(page.items.filter { $0.hasMedia && $0.templateStickerTrim==nil }.map(\.sticker))
+            var keys=Set(page.items.filter { $0.hasMedia && $0.templateStickerTrim==nil }.map(\.sticker))
+            if let background=page.paperBackground {keys.insert(background.still)}
             let trimmed=page.items.filter { $0.isSticker && $0.templateStickerTrim != nil }
             struct CropKey:Hashable { let media:String;let trim:TemplateStickerTrim }
             var cropCache:[CropKey:UIImage]=[:]
@@ -3400,13 +3413,18 @@ struct PersonalRoot: View {
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
-                if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
+                if let asset=page.paperBackground {
+                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil)
+                        .zIndex(-1)
+                } else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
                         else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil;editorSession.editorInspector=nil }
                     }
+                    .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12)
+                        .updating($paperMotionPressed){active,state,_ in state=active && editing && page.paperBackground?.movie != nil && !paperTouches.blocked})
                     .accessibilityLabel("Paper canvas")
                     .accessibilityIdentifier(page.paperRatio == nil ? "free-paper-canvas" : "fixed-paper-canvas")
                     .accessibilityAction(named: Text("Zoom in")) {
@@ -4182,7 +4200,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
+                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)})
                 }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
@@ -4603,7 +4621,7 @@ struct PersonalRoot: View {
             if let draft=pageStyleDraft {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
+                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)})
                 }
             }
             // A second route to overlapping or offscreen objects. The same
@@ -4665,6 +4683,27 @@ struct PersonalRoot: View {
         pageStyleArtRequest=nil;pageStyleDraft=nil
         if editorSession.editorInspector == .pageStyle {
             withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector=nil}
+        }
+    }
+
+    private func beginPaperBackgroundImport(_ day:String) {
+        guard editing,capture.route == .paper(day),paperBackgroundImportTask==nil,
+              pageStyleDraft?.selected.isEmpty==true,!paperBackgroundImportOpen else {return}
+        paperBackgroundImportDay=day;paperBackgroundImportOpen=true
+    }
+
+    private func loadPaperBackground(_ provider:NSItemProvider,day:String) {
+        guard paperBackgroundImportTask==nil else {return}
+        paperBackgroundImportTask=Task { @MainActor in
+            defer {paperBackgroundImportTask=nil}
+            do {
+                let picked=try await PaperBackgroundLoader.load(provider)
+                try Task.checkCancellation()
+                guard editing,capture.route == .paper(day),pageStyleDraft?.selected.isEmpty==true else {return}
+                _=try store.importPaperBackground(picked,day:day)
+                pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:[])
+                show(MomentL10n.text("Background saved."))
+            } catch {if !Task.isCancelled {show(MomentL10n.text("Could not import background. Choose a locally available photo or Live Photo."))}}
         }
     }
 
