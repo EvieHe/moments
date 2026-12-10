@@ -2812,10 +2812,10 @@ struct PersonalRoot: View {
 
     private func beginTrayCapture(camera: Bool) {
         guard case .paper(let day) = capture.route else { return }
-        libraryImportTarget=nil;picker=[];replacementID=nil;pickerDay=day
         palette = false
         confirmingSource = false
-        if camera { takePhoto() } else { gallery = true }
+        if camera {beginPaperCapture(day)}
+        else {beginPaperCapture(day,fromLibrary:true)}
     }
 
     private var searchView: some View {
@@ -4302,7 +4302,7 @@ struct PersonalRoot: View {
                     editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
                     editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day)
                     editorDockButton("photo.badge.plus", "Replace", "Replace photo") {
-                        replacementID = layer.id; pickerDay = day; gallery = true
+                        beginPaperCapture(day,replacing:layer.id)
                     }
                 }
                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
@@ -4924,7 +4924,7 @@ struct PersonalRoot: View {
                     }
                     if layer.isPhoto {
                         tool("photo.on.rectangle", "Replace photo") {
-                            replacementID = layer.id; pickerDay = day; gallery = true
+                            beginPaperCapture(day,replacing:layer.id)
                         }
                     }
                 }
@@ -4989,14 +4989,10 @@ struct PersonalRoot: View {
                     addTextOnPaper(day)
                 }
                 tool("camera", "Take photo") {
-                    typing = false
-                    replacementID=nil;pickerDay = day
-                    takePhoto()
+                    beginPaperCapture(day)
                 }
                 tool("photo", "Add photo") {
-                    typing = false
-                    replacementID=nil;pickerDay = day
-                    gallery = true
+                    beginPaperCapture(day,fromLibrary:true)
                 }
                 tool("square.grid.2x2", "Choose from stickers") { typing = false; palette = true }
                 tool("doc.plaintext", "Paper finish") {
@@ -6380,7 +6376,11 @@ struct PersonalRoot: View {
             case .daily(let day):
                 dailyPhotoIndex=0;dailySourceFrames=[:]
                 dailyDraft = DailyCaptureDraft(day: day, cameraData: data, capturedAt: metadata.capturedAt,cameraMetadata:metadata)
-            case .paper(let day,_):openPhoto(data,day:day)
+            case .paper(let day,let replacement):
+                if let replacement {
+                    perform {try store.replacePhoto(data,objectID:replacement,day:day);selection=replacement}
+                    replacementID=nil
+                } else {openPhoto(data,day:day)}
             case .library:
                 guard let target=libraryImportTarget else {return}
                 libraryImportTarget=nil
@@ -6389,12 +6389,24 @@ struct PersonalRoot: View {
         }
     }
 
+    /// All editor entry points freeze the same destination before requesting
+    /// permission or opening the album. Replacements must never insert a layer.
+    private func beginPaperCapture(_ day:String,replacing:UUID?=nil,fromLibrary:Bool=false) {
+        guard capture.route == .paper(day),!camera,!gallery,!cameraPermissionInFlight,
+              !loadingPhoto,batchTask==nil,editorSession.cropOriginal==nil,
+              commitEditorProposal(day),finishInline(day) else {return}
+        if let replacing, !store.displayPage(day).items.contains(where:{$0.id==replacing && $0.isPhoto}) {return}
+        libraryImportTarget=nil;globalCaptureDay=nil;picker=[]
+        pickerDay=day;replacementID=replacing;typing=false
+        if fromLibrary {cameraContext=nil;gallery=true} else {takePhoto()}
+    }
+
     private func takePhoto() {
         guard !camera,!gallery,!cameraPermissionInFlight,let context=activeCameraContext else {return}
         cameraChoice=nil;cameraContext=context
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             show(MomentL10n.text("Camera unavailable. Choose a photo from your library."))
-            gallery = true
+            cameraContext=nil;gallery = true
             return
         }
         cameraPermissionInFlight=true
@@ -6403,7 +6415,7 @@ struct PersonalRoot: View {
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
             guard cameraContext==context,activeCameraContext==context else {cameraContext=nil;return}
             if allowed { camera = true }
-            else { show(MomentL10n.text("Camera access is off. Choose a photo instead.")); gallery = true }
+            else { cameraContext=nil;show(MomentL10n.text("Camera access is off. Choose a photo instead.")); gallery = true }
         }
     }
 

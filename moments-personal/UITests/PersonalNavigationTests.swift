@@ -419,8 +419,18 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove selected (0)"].waitForExistence(timeout:5))
         let column=visible.filter { abs($0.frame.midX-first.frame.midX)<3 }.sorted { $0.frame.minY<$1.frame.minY }
         XCTAssertGreaterThanOrEqual(column.count,2)
+        // C02: vertical-first movement belongs to native scrolling, not selection.
         first.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:column[1].coordinate(withNormalizedOffset:center))
-        XCTAssertTrue(app.buttons["Remove selected (2)"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Remove selected (0)"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["sticker-save"].exists)
+        // A horizontal-first diagonal crosses a row and then the next row.
+        let target=try XCTUnwrap(visible.filter {
+            $0.frame.midY>first.frame.midY+20 && abs($0.frame.midX-first.frame.midX)>1.25*abs($0.frame.midY-first.frame.midY)
+        }.max(by:{$0.frame.midX<$1.frame.midX}))
+        first.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:target.coordinate(withNormalizedOffset:center))
+        XCTAssertTrue(first.isSelected)
+        XCTAssertTrue(target.isSelected)
+        XCTAssertFalse(app.buttons["Remove selected (0)"].exists)
         app.buttons["sticker-select-all"].tap()
         XCTAssertTrue(app.buttons["Remove selected (11)"].waitForExistence(timeout:5))
         app.buttons["sticker-select-all"].tap()
@@ -539,11 +549,17 @@ final class PersonalNavigationTests: XCTestCase {
         let grid=app.scrollViews["sticker-library-grid"]
         XCTAssertTrue(grid.waitForExistence(timeout:5))
         let tiles=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
-        let first=tiles.firstMatch
-        XCTAssertTrue(first.waitForExistence(timeout:5));XCTAssertTrue(first.isHittable)
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout:5))
+        // Start near the bottom and move mostly horizontally into the edge
+        // band. Hold there to require sweep-driven scrolling, not native pan.
+        let visible=tiles.allElementsBoundByIndex.filter{$0.isHittable && grid.frame.contains(CGPoint(x:$0.frame.midX,y:$0.frame.midY))}
+        let edgeY=grid.frame.minY+grid.frame.height*0.97
+        let first=try XCTUnwrap(visible.filter {
+            $0.frame.midY<edgeY && $0.frame.midX<grid.frame.midX &&
+            grid.frame.maxX-24-$0.frame.midX>1.25*(edgeY-$0.frame.midY)
+        }.min(by:{$0.frame.midX<$1.frame.midX}))
         let startID=first.identifier,startY=first.frame.midY
-        let x=(first.frame.midX-grid.frame.minX)/max(1,grid.frame.width)
-        let edge=grid.coordinate(withNormalizedOffset:CGVector(dx:x,dy:0.97))
+        let edge=grid.coordinate(withNormalizedOffset:CGVector(dx:0.90,dy:0.97))
         first.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
             .press(forDuration:0.05,thenDragTo:edge,withVelocity:.slow,thenHoldForDuration:1.5)
         let moved=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
