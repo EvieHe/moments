@@ -1683,6 +1683,7 @@ final class PersonalStoreTests: XCTestCase {
         let store = PersonalStore(root: root), day = PersonalDay.today
         try store.draft("Existing note", day: day)
         try store.finish(day)
+        let before = store.notebook
         let existing = store.page(day).items
         func image(_ color: UIColor, _ size: CGSize) throws -> Data {
             let bitmap = UIGraphicsImageRenderer(size: size).image { context in
@@ -1694,27 +1695,30 @@ final class PersonalStoreTests: XCTestCase {
                           image(.blue, CGSize(width: 80, height: 110)),
                           image(.green, CGSize(width: 160, height: 90))]
         store.beginHistory()
-        let added = try store.keepPhotos(photos, day: day)
-        XCTAssertEqual(added.count, 3)
-        XCTAssertEqual(Array(store.page(day).items.prefix(existing.count)), existing)
-        XCTAssertLessThan(added[0].at.x, 0.5)
-        XCTAssertGreaterThan(added[1].at.x, 0.5)
-        XCTAssertEqual(added[2].at.x, 0.5)
-        func bounds(_ item: PersonalLayer) -> CGRect {
-            let size = item.logicalSize()
-            return CGRect(x: item.at.x * 340 - size.width / 2, y: item.at.y * 340 - size.height / 2,
-                          width: size.width, height: size.height)
+
+        // A fixed 3:4 page cannot silently grow to accept an oversized
+        // batch. The original note, order, library, and undo stack survive.
+        XCTAssertThrowsError(try store.keepPhotos(photos, day: day)) { error in
+            guard case PersonalStorageError.paperOverflow = error else {
+                return XCTFail("Expected a capacity error, received: \(error)")
+            }
         }
-        for i in added.indices {
-            for j in added.indices where j > i { XCTAssertFalse(bounds(added[i]).intersects(bounds(added[j]))) }
-            for prior in existing { XCTAssertFalse(bounds(added[i]).intersects(bounds(prior))) }
-            XCTAssertEqual(store.bytes(added[i].sticker), photos[i])
-        }
-        XCTAssertEqual(PersonalStore(root: root).page(day).items, existing + added)
-        try store.undoEdit()
+        XCTAssertEqual(store.notebook, before)
         XCTAssertEqual(store.page(day).items, existing)
-        try store.redoEdit()
-        XCTAssertEqual(store.page(day).items, existing + added)
+        XCTAssertFalse(store.canUndoEdit)
+
+        // Recovery is an independent Diary page, not moving/deleting the
+        // original content. All bytes remain available after a restart.
+        let next = try store.appendBookPage(.diary)
+        let placed = try store.keepPhotos([photos[0]], day: next)
+        XCTAssertEqual(placed.count, 1)
+        XCTAssertEqual(store.page(day).items, existing)
+        XCTAssertEqual(store.page(next).items, placed)
+        XCTAssertTrue(store.page(next).fitsPaper)
+        XCTAssertEqual(store.bytes(try XCTUnwrap(placed.first?.sticker)), photos[0])
+        let reopened = PersonalStore(root: root)
+        XCTAssertEqual(reopened.page(day).items, existing)
+        XCTAssertEqual(reopened.page(next).items, placed)
     }
 
     func testPaperChoiceIsIndependentFromThemeAndUndoable() throws {
