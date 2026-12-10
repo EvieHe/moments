@@ -176,3 +176,20 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DISTRIBUTION: ${{ github.ref == 'refs/heads/feat/moments-personal' && ((github.event_name == 'workflow_dispatch' && inputs.distribution == 'external') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:external]'))) && 'external' || 'internal' }}
         run: python3 scripts/send-testflight-notification.py
+      - name: Email owner after failed Archive or upload
+        if: failure()
+        continue-on-error: true
+        env:
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_USERNAME: hypapril@gmail.com
+          MOMENTS_NOTIFY_EMAIL: hypapril@gmail.com
+          APP_VERSION: 1.0.0
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+          CI_API_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DISTRIBUTION: internal
+          UPLOAD_STATUS: failed
+          FAILURE_STAGE: Archive / signing / validation / upload
+        run: python3 scripts/send-testflight-notification.py
