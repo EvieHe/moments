@@ -1370,7 +1370,12 @@ final class PersonalStoreTests: XCTestCase {
         let source = PersonalStore(root: sourceRoot), day = PersonalDay.today
         try source.draft("Original", day: day)
         let sticker = try source.place(png(.red), original: png(.brown), day: day, at: .center).layer
-        _ = try source.keepPhotos([png(.green), png(.blue)], day: day)
+        // Photos live on two recoverable fixed 3:4 Diary pages rather
+        // than silently extending the already occupied source paper.
+        let greenDay = try source.appendBookPage(.diary)
+        let blueDay = try source.appendBookPage(.diary)
+        let green = try XCTUnwrap(source.keepPhotos([png(.green)], day: greenDay).first)
+        let blue = try XCTUnwrap(source.keepPhotos([png(.blue)], day: blueDay).first)
         try source.deletePage(day)
         let (snapshot, media) = try source.archiveSnapshot()
         try PersonalArchive.export(snapshot, mediaDirectory: media, to: file)
@@ -1383,6 +1388,10 @@ final class PersonalStoreTests: XCTestCase {
         try dest.commitArchive(restored)
         XCTAssertEqual(dest.notebook, snapshot)
         XCTAssertNotNil(dest.bytes(sticker.sticker))
+        XCTAssertNotNil(dest.bytes(green.sticker))
+        XCTAssertNotNil(dest.bytes(blue.sticker))
+        XCTAssertEqual(dest.page(greenDay).photos, [green.sticker])
+        XCTAssertEqual(dest.page(blueDay).photos, [blue.sticker])
         let before = dest.notebook
         var corrupted = try Data(contentsOf: file)
         corrupted[corrupted.count-1] ^= 0xFF
