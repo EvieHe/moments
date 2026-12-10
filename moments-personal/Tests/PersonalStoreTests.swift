@@ -1010,24 +1010,30 @@ final class PersonalStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: dest) }
         let store = PersonalStore(root: root), day = PersonalDay.today
         try store.draft("First memory", day: day)
-        let added = try store.keepPhotos([png(.blue), png(.green)], day: day)
+        // Preserve objects across independent fixed pages; a Diary page is
+        // never silently expanded into the retired infinite paper.
+        let photoDay = try store.appendBookPage(.diary)
+        let added = try store.keepPhotos([png(.blue), png(.green)], day: photoDay)
         XCTAssertEqual(added.count, 2)
         let note = try store.addText("另一条回忆", day: day)
-        let sticker = try store.place(png(.red), original: nil, day: day, at: LayerPoint(x: 0.5, y: 1.4)).layer
+        let sticker = try store.place(png(.red), original: nil, day: day, at: .center).layer
         let before = store.page(day)
-        XCTAssertEqual(before.items.count, 5)
-        XCTAssertGreaterThan(before.paperHeight, 340)
+        XCTAssertEqual(before.items.count, 3)
+        XCTAssertEqual(before.paperRatio, .portrait)
+        XCTAssertEqual(store.page(photoDay).paperRatio, .portrait)
         XCTAssertEqual(before.layers, [sticker])
-        XCTAssertEqual(before.photos.count, 2)
+        XCTAssertEqual(before.photos.count, 0)
+        XCTAssertEqual(store.page(photoDay).photos.count, 2)
         var photo = added[0]
         photo.crop = PhotoCrop(x: 0.1, y: 0.2, width: 0.7, height: 0.7)
         photo.photoFrame = .polaroid
         photo.angle = 23; photo.scale = 1.2
-        try store.update(photo, day: day)
+        try store.update(photo, day: photoDay)
         try store.arrangeLayer(note.id, day: day, offset: 5)
         let restored = PersonalStore(root: dest)
         try restored.restore(store.backup())
         XCTAssertEqual(restored.page(day), store.page(day))
+        XCTAssertEqual(restored.page(photoDay), store.page(photoDay))
         XCTAssertEqual(restored.bytes(photo.sticker), store.bytes(photo.sticker))
         XCTAssertEqual(restored.page(day).items.first(where: { $0.id == sticker.id })?.at, sticker.at)
         XCTAssertEqual(restored.page(day).items.last?.id, note.id)
