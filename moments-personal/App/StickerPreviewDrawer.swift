@@ -32,6 +32,7 @@ struct StickerPreviewModal<Options: View>: View {
     let ink: Color
     let paper: Color
     let reduceTransparency: Bool
+    var allowsArt:Bool = true
     let saveFraming: (StickerSourceFraming) throws -> Void
     let close: () -> Void
     @ViewBuilder let options: () -> Options
@@ -324,12 +325,14 @@ struct StickerPreviewModal<Options: View>: View {
         HStack(spacing: 6) {
             if currentFormat != .transparent { toolButton(.size, icon: "arrow.up.left.and.arrow.down.right") }
             toolButton(.outline, icon: "scribble")
-            Button { artOpen=true } label: {
-                VStack(spacing:3) {
-                    Image(systemName:"paintbrush.pointed").font(.system(size:16))
-                    Text(MomentL10n.text("Art")).font(.caption2)
-                }.frame(minWidth:44,minHeight:44).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("sticker-art-open")
+            if allowsArt {
+                Button { artOpen=true } label: {
+                    VStack(spacing:3) {
+                        Image(systemName:"paintbrush.pointed").font(.system(size:16))
+                        Text(MomentL10n.text("Art")).font(.caption2)
+                    }.frame(minWidth:44,minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("sticker-art-open")
+            }
             if currentFormat != .transparent { toolButton(.background, icon: "paintpalette") }
             Button {
                 let style=appearance(currentFormat)
