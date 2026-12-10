@@ -82,7 +82,11 @@ struct PersonalRoot: View {
     @State private var trayAnchor: String?
     @State private var landingID: UUID?
     @State private var landingScale: CGFloat = 1
-    @State private var routeMotionDirection = 1
+    @GestureState private var readerDragActive = false
+    @State private var readerTurn: ReaderPageTurn?
+    @State private var readerTurnOffset: CGFloat = 0
+    @State private var readerTurnSettling = false
+    @State private var readerTurnToken = UUID()
     @Namespace private var photoMotion
     @Namespace private var dailyMotion
     @FocusState private var typing: Bool
@@ -641,6 +645,7 @@ struct PersonalRoot: View {
                 selection = nil
             }
             resetTransform()
+            resetReaderTurn()
             paperPreview = nil
             paperPinchAnchor = nil
             paperPinching = false
@@ -2103,6 +2108,7 @@ struct PersonalRoot: View {
                                     }
                                         .background { notebookFrame(key) }
                                         .frame(width: geometry.size.width)
+                                        .journalPageScrollMotion(enabled: !reduceMotion && !bookMorphing)
                                         .id(key)
                                 }
                             }.scrollTargetLayout().padding(.vertical, 8)
@@ -2317,8 +2323,8 @@ struct PersonalRoot: View {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.reveal)
-                .id(day+"-"+(currentCover == day ? "active":"adjacent"))
+                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.arrival)
+                .id(day)
                 .frame(width: min(size.width,size.height*0.75), height: min(size.height,size.width/0.75))
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
@@ -2875,28 +2881,93 @@ struct PersonalRoot: View {
         .offset(x: reduceMotion ? 0 : edgeBackProgress)
         .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .named("personalCapture"))
             .updating($edgeBackProgress) { value, state, transaction in
-                guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, readingPhoto == nil else { return }
+                guard canTurnReaderPage(day) else { return }
                 transaction.animation = nil
                 state = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation,
                                                    width: capture.frames[.viewport]?.width ?? 340)
             }
+            .updating($readerDragActive) { _, state, _ in state = true }
+            .onChanged { value in
+                guard canTurnReaderPage(day), !readerTurnSettling else { return }
+                updateReaderTurn(day, value: value)
+            }
             .onEnded { value in
-                guard !editing, capture.held == nil, displayedPaperZoom <= 1.001, readingPhoto == nil else { return }
+                guard canTurnReaderPage(day), !readerTurnSettling else { resetReaderTurn(); return }
                 let width = capture.frames[.viewport]?.width ?? 340
                 let edge = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation, width: width)
                 if value.startLocation.x <= 28 && value.translation.width > 0 {
                     if JournalMotion.shouldCompleteBack(progress: edge, projected: value.predictedEndTranslation.width, width: width) {
                         leavePaper(day)
                     }
+                    resetReaderTurn()
                     return
                 }
-                let pages = store.pageKeys(store.bookRef(day))
-                guard abs(value.translation.width) > 75, abs(value.translation.width) > abs(value.translation.height) * 1.5,
-                      let index = pages.firstIndex(of: day) else { return }
-                routeMotionDirection = value.translation.width < 0 ? 1 : -1
-                let next = index + routeMotionDirection
-                if pages.indices.contains(next) { open(pages[next], edit: false) }
+                updateReaderTurn(day, value: value)
+                settleReaderTurn(day, commit: JournalMotion.readerPageCommit(translation: value.translation, projected: value.predictedEndTranslation, width: max(1,boardViewport.width)))
             }, including: editing ? .none : .all))
+        .onChange(of: readerDragActive) { _, active in
+            if !active {
+                Task { @MainActor in
+                    await Task.yield()
+                    if !readerDragActive && !readerTurnSettling { settleReaderTurn(day, commit: false) }
+                }
+            }
+        }
+    }
+
+    private func canTurnReaderPage(_ day: String) -> Bool {
+        capture.route == .paper(day) && !editing && capture.held == nil && displayedPaperZoom <= 1.001 && readingPhoto == nil && !paperPinching && !paperTouches.blocked
+    }
+
+    private func readerPaperWidth(_ page: PersonalPage, viewport: CGSize) -> CGFloat {
+        let available = max(1, viewport.width - (page.paperRatio == nil ? 50 : 20))
+        return page.paperRatio.map { min(available, max(1,viewport.height-60)*340/$0.height) } ?? max(100,available)
+    }
+
+    private func readerAdjacentPaper(_ key: String, viewport: CGSize) -> some View {
+        let page = store.displayPage(key)
+        let extent = page.compositionExtent()
+        let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:viewport)/max(1,extent.width))
+        return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate)
+            .background { if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)} }
+            .frame(maxWidth:.infinity,alignment:.top)
+            .padding(.top,16)
+            .frame(width:viewport.width,height:viewport.height,alignment:.top)
+            .background { if page.paperRatio != nil {browseTile} else if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)} }
+            .clipped()
+    }
+
+    private func updateReaderTurn(_ day:String,value:DragGesture.Value) {
+        let direction=JournalMotion.readerPageDirection(startX:value.startLocation.x,translation:value.translation)
+        let width=max(1,boardViewport.width)
+        let keys=store.pageKeys(store.bookRef(day))
+        guard direction != 0, let index=keys.firstIndex(of:day),keys.indices.contains(index+direction) else {
+            readerTurn=nil;readerTurnOffset=0;return
+        }
+        let turn=ReaderPageTurn(source:day,destination:keys[index+direction],direction:direction,width:width)
+        readerTurn=turn
+        readerTurnOffset=reduceMotion ? 0 : JournalMotion.readerPageOffset(value.translation.width,width:width)
+    }
+
+    private func resetReaderTurn() {
+        readerTurnToken=UUID();readerTurn=nil;readerTurnOffset=0;readerTurnSettling=false
+    }
+
+    private func settleReaderTurn(_ day:String,commit:Bool) {
+        guard let turn=readerTurn,turn.source==day,!readerTurnSettling else {return}
+        let advance=commit && canTurnReaderPage(day) && store.canOpen(turn.destination)
+        if reduceMotion {resetReaderTurn();if advance {open(turn.destination,edit:false)};return}
+        let token=UUID();readerTurnToken=token;readerTurnSettling=true
+        withAnimation(.easeOut(duration:0.22),completionCriteria:.logicallyComplete) {
+            readerTurnOffset=advance ? -CGFloat(turn.direction)*turn.width : 0
+        } completion: {
+            guard readerTurnToken==token else {return}
+            var tx=Transaction(animation:nil);tx.disablesAnimations=true
+            withTransaction(tx) {
+                resetReaderTurn()
+                if advance && canTurnReaderPage(day) {open(turn.destination,edit:false)}
+            }
+        }
     }
 
     // Keep large editor branches out of the root's generic value and stack
@@ -2979,16 +3050,24 @@ struct PersonalRoot: View {
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
                     let availableWidth = max(1, geometry.size.width - (page.paperRatio == nil ? 50 : 20))
-                    let width = page.paperRatio.map { ratio in
-                        min(availableWidth, max(1, geometry.size.height - 60) * 340 / ratio.height)
-                    } ?? max(100, availableWidth)
+                    let width = readerPaperWidth(page, viewport: geometry.size)
                     let extentItems = page.items.map { item in
                         editorSession.cropOriginal?.id == item.id ? (editorSession.cropOriginal ?? item) : item
                     }
                     let extent = page.compositionExtent(items:extentItems,reserve:editing && paperViewDay == day ? boardReserve:nil)
                     let basisWidth = editing ? PaperBoardGeometry.basis : max(1, extent.width)
                     let board = PaperBoardGeometry(extent: extent, unit: width / basisWidth * paperZoom)
-                    paperContent(day, page: page, board: board, baseWidth: page.paperRatio == nil ? width : availableWidth)
+                    ZStack(alignment: .topLeading) {
+                        paperContent(day, page: page, board: board, baseWidth: page.paperRatio == nil ? width : availableWidth)
+                            .offset(x: readerTurn?.source == day ? readerTurnOffset : 0)
+                        if let turn = readerTurn, turn.source == day {
+                            readerAdjacentPaper(turn.destination, viewport: geometry.size)
+                                .offset(x: CGFloat(turn.direction)*turn.width+readerTurnOffset)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .frame(width: geometry.size.width,height:geometry.size.height)
+                    .clipped()
                         .onAppear { boardViewport = geometry.size }
                         .onChange(of: geometry.size) { _, value in boardViewport = value }
                         .onChange(of: fitRequest) { _, _ in
