@@ -377,8 +377,12 @@ struct PersonalPage: Codable, Equatable {
                 item.content = newValue
                 item.autoTextWidth = true
                 let size = item.logicalSize()
-                item.at = nextPosition(size: size, topIfEmpty: true)
-                item.at.x = (30 + size.width/2)/340
+                let requested = nextPosition(size: size, topIfEmpty: true)
+                let leftAligned = LayerPoint(x: (30 + size.width/2)/340, y: requested.y)
+                // On fixed paper, look for real free space instead of always
+                // extending below the last element. If there is none, the
+                // existing fixed-paper validation rejects the draft atomically.
+                item.at = fixedBounds == nil ? leftAligned : (fixedFreePosition(for: item, near: leftAligned) ?? leftAligned)
                 items.append(item)
             }
         }
@@ -1508,7 +1512,13 @@ final class PersonalStore: ObservableObject {
         object.decoration = value
         try write {
             var page = Self.openPage(day,in:$0)
-            object.at = page.nextPosition(size:object.logicalSize(),topIfEmpty:true)
+            let requested = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
+            if page.fixedBounds != nil {
+                guard let free = page.fixedFreePosition(for: object, near: requested) else {
+                    throw PersonalStorageError.paperOverflow
+                }
+                object.at = free
+            } else { object.at = requested }
             page.items.append(object)
             try Self.save(page,day:day,in:&$0)
         }
@@ -1532,7 +1542,13 @@ final class PersonalStore: ObservableObject {
         object.primaryNote = false
         try write {
             var page = Self.openPage(day, in: $0)
-            object.at = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
+            let requested = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
+            if page.fixedBounds != nil {
+                guard let free = page.fixedFreePosition(for: object, near: requested) else {
+                    throw PersonalStorageError.paperOverflow
+                }
+                object.at = free
+            } else { object.at = requested }
             page.items.append(object)
             try Self.save(page, day: day, in: &$0)
         }
