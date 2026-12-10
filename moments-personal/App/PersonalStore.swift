@@ -916,7 +916,8 @@ final class PersonalStore: ObservableObject {
     func closeDraftGroup() { lastDraftDay = nil }
 
     func undoEdit() throws {
-        guard historyActive, let previous = undoHistory.last else { return }
+        guard historyActive, var previous = undoHistory.last else { return }
+        if let assets=notebook.paperBackgrounds {previous.paperBackgrounds=assets}
         let current = notebook
         try persist(previous)
         undoHistory.removeLast()
@@ -927,7 +928,8 @@ final class PersonalStore: ObservableObject {
     }
 
     func redoEdit() throws {
-        guard historyActive, let next = redoHistory.last else { return }
+        guard historyActive, var next = redoHistory.last else { return }
+        if let assets=notebook.paperBackgrounds {next.paperBackgrounds=assets}
         let current = notebook
         try persist(next)
         redoHistory.removeLast()
@@ -2970,6 +2972,10 @@ final class PersonalStore: ObservableObject {
         var imageKeys=Set(backgroundAssets.map(\.still));imageKeys.formUnion(value.stickers.keys)
         for page in pages {imageKeys.formUnion(page.items.filter(\.hasMedia).map(\.sticker));imageKeys.formUnion(page.items.compactMap(\.sourcePhoto));imageKeys.formUnion(page.items.compactMap(\.artOriginal));imageKeys.formUnion(page.items.compactMap(\.artColorBase))}
         imageKeys.formUnion(records.map(\.asset));imageKeys.formUnion(records.map(\.source))
+        for sticker in Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values) {
+            imageKeys.formUnion([sticker.sourcePhoto,sticker.artOrigin?.original,sticker.artOrigin?.input,sticker.collectionArt?.input,sticker.collectionArt?.asset].compactMap{$0})
+        }
+        for page in pages {imageKeys.formUnion(page.items.compactMap(\.collectionStickerID))}
         guard backgroundAssets.allSatisfy(\.valid),Set((value.paperBackgrounds ?? []).map(\.id)).count==(value.paperBackgrounds ?? []).count,movies.isDisjoint(with:imageKeys) else {throw PersonalStorageError.invalid}
         guard (value.retainedDailyStickers ?? [:]).allSatisfy({key,record in
                   key==record.id && records.contains(where:{$0.asset==key}) &&
