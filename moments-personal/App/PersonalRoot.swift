@@ -2662,7 +2662,7 @@ struct PersonalRoot: View {
                 }
             } else {
                 if inTray {
-                    stickerGrid(items, columns: 4, inTray: true, pick: pick)
+                    stickerGrid(items, columns: StickerCollectionDensity.clamp(libraryColumns), inTray: true, pick: pick)
                         .scrollPosition(id: $trayAnchor)
                         .modifier(ConditionalRegion(region: .trayViewport))
                 } else {
@@ -5468,7 +5468,7 @@ struct PersonalRoot: View {
                                 try? await Task.sleep(for:.milliseconds(16))
                                 guard !Task.isCancelled,libraryFocus==request else { return }
                                 if let frame=libraryFrameCache.values[request.key],
-                                   abs(frame.width-(geometry.size.width-36-CGFloat(columns-1)*9)/CGFloat(columns))<4 {
+                                   abs(frame.width-StickerGridMetrics.tileWidth(viewport:geometry.size.width,columns:columns))<4 {
                                     libraryDensityScroll.align(frame:frame,fraction:fraction,at:y)
                                     break
                                 }
@@ -5540,7 +5540,7 @@ struct PersonalRoot: View {
     private func stickerGrid(_ items: [PersonalSticker], columns: Int, inTray: Bool,target:Bool=false,
                              pick: @escaping (PersonalSticker) -> Void) -> some View {
         ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: columns), spacing: 16) {
+            LazyVGrid(columns: StickerGridMetrics.columns(columns), spacing: StickerGridMetrics.rowGap) {
                 if !inTray && !target {
                     libraryImportTile().id(StickerLibraryScope.importKey)
                         .background {
@@ -5568,7 +5568,7 @@ struct PersonalRoot: View {
                             }
                         }
                 }
-            }.scrollTargetLayout().padding(.horizontal,18).padding(.vertical,13)
+            }.scrollTargetLayout().padding(.horizontal,StickerGridMetrics.inset).padding(.vertical,13)
                 .background {
                     if target { CaptureScrollProbe(tracksLayout:true) { targetListScroll.connect($0) } }
                     else {
@@ -5603,16 +5603,9 @@ struct PersonalRoot: View {
             } else { pick(item) }
         } label: {
             VStack(spacing: 6) {
-                Color.clear.aspectRatio(1, contentMode: .fit)
-                    .overlay {
-                        CollectionStickerArtwork(store:store,id:item.id,tier:tier).padding(5)
-                            .journalReveal(reveal,style:.tile,order:revealOrder)
-                            .journalScrollReveal(enabled:!reduceMotion && reveal == .reveal)
-                            .id(collectionID)
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        if librarySelection.contains(item.id) { MomentIcon("checkmark.circle.fill", size: 19).padding(3) }
-                    }
+                StickerGridArtwork(store:store,asset:item.id,tier:tier,selected:librarySelection.contains(item.id),reveal:reveal,revealOrder:revealOrder)
+                    .journalScrollReveal(enabled:!reduceMotion && reveal == .reveal)
+                    .id(collectionID)
                 if inTray {
                     Text(item.created.formatted(.dateTime.month(.abbreviated).day().locale(PersonalDay.displayLocale)))
                         .font(.system(size: 10)).foregroundStyle(.secondary)
