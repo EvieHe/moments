@@ -22,12 +22,17 @@ def add_summary(message: str) -> None:
             summary.write(message + "\n")
 
 
+upload_status = os.environ.get("UPLOAD_STATUS", "success").strip().lower()
+if upload_status not in ("success", "failed"):
+    raise ValueError("UPLOAD_STATUS must be success or failed")
+
 password = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "")
 if not password:
+    outcome = "upload succeeded" if upload_status == "success" else "upload failed"
     warning = (
-        "GMAIL_APP_PASSWORD is not configured; the upload succeeded, "
-        "but the owner email notification was skipped. Add the repository "
-        "Actions secret GMAIL_APP_PASSWORD to enable automatic email."
+        "GMAIL_APP_PASSWORD is not configured; the " + outcome +
+        " notification was skipped. Add the repository Actions secret "
+        "GMAIL_APP_PASSWORD to enable automatic email."
     )
     print(f"::warning::{warning}")
     add_summary(f"### Email notification skipped\n{warning}")
@@ -122,9 +127,6 @@ def module_notes(request_text, expected_source):
 
 
 ci_label, ci_detail, integration_sha, batch, ci_link = release_evidence()
-upload_status = os.environ.get("UPLOAD_STATUS", "success").strip().lower()
-if upload_status not in ("success", "failed"):
-    raise ValueError("UPLOAD_STATUS must be success or failed")
 failure_stage = os.environ.get("FAILURE_STAGE", "Archive / signing / upload")
 if upload_status == "success":
     try:
@@ -169,10 +171,16 @@ try:
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context, timeout=30) as smtp:
         smtp.login(sender, password)
         smtp.send_message(message)
-except Exception as exc:  # Do not fail or invalidate a successful app upload.
+except Exception as exc:  # Never mask the actual upload outcome.
     safe_error = type(exc).__name__
-    print(f"::warning::TestFlight upload succeeded, but Gmail notification failed: {safe_error}")
-    add_summary(f"### Email notification failed\nUpload succeeded; Gmail notification failed: {safe_error}")
+    if upload_status == "failed":
+        warning = f"TestFlight upload failed; failure email notification also failed: {safe_error}"
+        summary = f"### Failure notification failed\nUpload failed; Gmail notification failed: {safe_error}"
+    else:
+        warning = f"TestFlight upload succeeded, but Gmail notification failed: {safe_error}"
+        summary = f"### Email notification failed\nUpload succeeded; Gmail notification failed: {safe_error}"
+    print(f"::warning::{warning}")
+    add_summary(summary)
     sys.exit(0)
 
 print(f"Owner notification sent to {recipient}.")
