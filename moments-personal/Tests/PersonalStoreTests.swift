@@ -1139,7 +1139,12 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.pendingPlacement, pending)
         let receipt = try reopened.commitPending(pending)
         XCTAssertEqual(receipt.layer.id, id)
-        XCTAssertEqual(receipt.layer.at, point)
+        // A pending gesture retains the requested coordinate, but fixed-paper
+        // commit must bound the final placement without losing media or ID.
+        XCTAssertEqual(pending.point, point)
+        XCTAssertNotEqual(receipt.layer.at, point)
+        XCTAssertTrue(reopened.page(day).fitsPaper)
+        XCTAssertEqual(PersonalStore(root: root).page(day).layers.first?.at, receipt.layer.at)
         XCTAssertEqual(reopened.bytes(try XCTUnwrap(receipt.layer.sourcePhoto)), original)
         XCTAssertEqual(reopened.page(day).layers.count, 1)
         XCTAssertNil(PersonalStore(root: root).pendingPlacement)
@@ -1160,12 +1165,17 @@ final class PersonalStoreTests: XCTestCase {
         let reopened = PersonalStore(root: root)
         reopened.beginHistory()
         let receipt = try reopened.commitPending(pending)
-        XCTAssertEqual(receipt.layer.at, point)
+        // A signed out-of-paper request is clamped on a new fixed 3:4 page;
+        // the committed coordinate, not the impossible request, is durable.
+        let fittedPoint = receipt.layer.at
+        XCTAssertNotEqual(fittedPoint, point)
+        XCTAssertTrue(reopened.page(day).fitsPaper)
+        XCTAssertEqual(PersonalStore(root: root).page(day).layers.last?.at, fittedPoint)
         XCTAssertEqual(reopened.page(day).layers.first, first)
         try reopened.undoEdit()
         XCTAssertEqual(reopened.page(day).layers, [first])
         try reopened.redoEdit()
-        XCTAssertEqual(reopened.page(day).layers.last?.at, point)
+        XCTAssertEqual(reopened.page(day).layers.last?.at, fittedPoint)
         let restored = PersonalStore(root: restoredRoot)
         try restored.restore(reopened.backup())
         XCTAssertEqual(restored.page(day).layers, reopened.page(day).layers)
