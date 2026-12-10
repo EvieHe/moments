@@ -6,6 +6,7 @@ on:
       - 'moments-personal/**'
       - '!moments-personal/docs/**'
       - '!moments-personal/ACCEPTANCE.md'
+      - '!moments-personal/TestFlightRequest.txt'
       - '.github/workflows/moments-personal.yml'
   pull_request:
     branches: ['feat/moments-personal']
@@ -14,6 +15,7 @@ on:
       - 'moments-personal/**'
       - '!moments-personal/docs/**'
       - '!moments-personal/ACCEPTANCE.md'
+      - '!moments-personal/TestFlightRequest.txt'
       - '.github/workflows/moments-personal.yml'
   workflow_dispatch:
     inputs:
