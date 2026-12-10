@@ -17,6 +17,7 @@ on:
       - 'moments-personal/TestFlightRequest.txt'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: moments-internal-testflight
   # Explicit opt-in replacement for a stale queued beta; ordinary requests
@@ -168,6 +169,7 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
           SOURCE_SHA: ${{ github.sha }}
           SOURCE_BRANCH: ${{ github.ref_name }}
+          CI_API_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DISTRIBUTION: ${{ github.ref == 'refs/heads/feat/moments-personal' && ((github.event_name == 'workflow_dispatch' && inputs.distribution == 'external') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:external]'))) && 'external' || 'internal' }}
         run: python3 scripts/send-testflight-notification.py

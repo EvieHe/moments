@@ -452,12 +452,11 @@ final class PersonalNavigationTests: XCTestCase {
         let traySelect=app.buttons["tray-select-stickers"]
         XCTAssertTrue(traySelect.waitForExistence(timeout:5))
         XCTAssertTrue(traySelect.isHittable,"Selection must not be hidden in the navigation overflow menu")
-        XCTAssertEqual(traySelect.label,"Select stickers")
+        XCTAssertEqual(traySelect.label,"Cancel selection","Approved default multi-select")
+        XCTAssertTrue(traySelect.isSelected)
         let trayOptions=app.descendants(matching:.any).matching(NSPredicate(format:"identifier == %@","library-options")).firstMatch
         XCTAssertTrue(trayOptions.exists)
         XCTAssertTrue(trayOptions.isHittable,"Search, time and recent filters remain directly reachable")
-        traySelect.tap()
-        XCTAssertTrue(traySelect.isSelected)
         let trayAll=app.buttons["sticker-select-all"]
         XCTAssertTrue(trayAll.waitForExistence(timeout:5))
         let tray=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
@@ -1848,6 +1847,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         captureScreenshot(app, name: "Material-tray")
         sticker.tap()
+        XCTAssertFalse(app.buttons["Outline"].exists,"Selection alone must not insert")
+        let add = app.buttons["tray-add-selected"]
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertEqual(add.label,"Add selected (1)")
+        add.tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Placed sticker")).firstMatch.exists)
         tapEditorTool(app, "Precise transform and advanced style")
@@ -1877,6 +1881,10 @@ final class PersonalNavigationTests: XCTestCase {
         let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout:5))
         sticker.tap()
+        let add = app.buttons["tray-add-selected"]
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertEqual(add.label,"Add selected (1)")
+        add.tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
         tapEditorTool(app,"Art")
         let apply=app.buttons["canvas-art-apply"]
@@ -1935,6 +1943,10 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(choose.waitForExistence(timeout:8))
         choose.tap()
         app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch.tap()
+        let add = app.buttons["tray-add-selected"]
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertEqual(add.label,"Add selected (1)")
+        add.tap()
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout:5))
         let multi=app.buttons["paper-multi-open"]
         XCTAssertTrue(multi.waitForExistence(timeout:5));multi.tap()
