@@ -137,6 +137,7 @@ struct PersonalRoot: View {
     @State private var pendingCreatedBookPage: String?
     @State private var newBookName = ""
     @State private var newBookFinish: PaperFinish = .fine
+    @State private var newBookRatio: JournalPaperRatio = .portrait
     @State private var bookRename = false
     @State private var pageRename = false
     @State private var pageRenameKey: String?
@@ -1632,6 +1633,7 @@ struct PersonalRoot: View {
     private func requestNewNotebook() {
         newBookName = ""
         newBookFinish = store.notebook.defaultFinish ?? .fine
+        newBookRatio = .portrait
         bookCreation = true
     }
 
@@ -1706,7 +1708,7 @@ struct PersonalRoot: View {
                             Spacer(minLength:6)
                         }.padding(14).padding(.leading,4)
                     }.padding(.trailing,4).padding(.bottom,6)
-                }.aspectRatio(0.75,contentMode:.fit)
+                }.aspectRatio(340/store.bookPaperRatio(ref).height,contentMode:.fit)
                 Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
                     .font(.caption2).foregroundStyle(browseInk.opacity(0.55)).padding(.leading,5)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
@@ -1832,7 +1834,7 @@ struct PersonalRoot: View {
     private func notebookOverviewArt(_ key:String,label:String,reveal:JournalRevealPhase = .immediate)->some View {
         VStack(alignment:.leading,spacing:5) {
             JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,overview:true,revealPhase:reveal)
-                .aspectRatio(0.75,contentMode:.fit)
+                .aspectRatio(340/(store.displayPage(key).paperRatio ?? .portrait).height,contentMode:.fit)
                 .clipShape(RoundedRectangle(cornerRadius:8))
                 .shadow(color:.black.opacity(0.05),radius:3,y:1)
             Text(label).font(.caption2).lineLimit(1).foregroundStyle(browseInk)
@@ -2269,6 +2271,22 @@ struct PersonalRoot: View {
         NavigationStack {
             Form {
                 TextField("Notebook name", text: $newBookName).accessibilityIdentifier("notebook-name")
+                Section("Paper size") {
+                    HStack(spacing:12) {
+                        ForEach(JournalPaperRatio.allCases) {ratio in
+                            Button {newBookRatio=ratio} label:{
+                                VStack(spacing:6) {
+                                    RoundedRectangle(cornerRadius:5).fill(theme.tint.opacity(0.26))
+                                        .overlay {RoundedRectangle(cornerRadius:5).strokeBorder(newBookRatio==ratio ? theme.ink:theme.ink.opacity(0.15),lineWidth:newBookRatio==ratio ? 2:1)}
+                                        .frame(width:min(62,76*340/ratio.height),height:min(76,62*ratio.height/340))
+                                    Text(ratio.rawValue).font(.caption.weight(.medium))
+                                }.frame(maxWidth:.infinity,minHeight:108)
+                            }.buttonStyle(.plain).accessibilityIdentifier("notebook-ratio-"+ratio.rawValue)
+                                .accessibilityAddTraits(newBookRatio==ratio ? .isSelected:[])
+                        }
+                    }
+                    Text("All pages in this notebook use this size.").font(.caption).foregroundStyle(.secondary)
+                }
                 Picker("Paper", selection: $newBookFinish) {
                     ForEach(PaperFinish.allCases, id: \.self) { Text(MomentL10n.text($0.rawValue)).tag($0) }
                 }
@@ -2278,7 +2296,7 @@ struct PersonalRoot: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Create") {
                             perform {
-                                let key = try store.createBook(name: newBookName, finish: newBookFinish)
+                                let key = try store.createBook(name: newBookName, finish: newBookFinish, ratio:newBookRatio)
                                 pendingCreatedBookPage = key
                                 bookCreation = false
                             }
@@ -2286,7 +2304,7 @@ struct PersonalRoot: View {
                             .accessibilityIdentifier("notebook-create-confirm")
                     }
                 }
-        }.presentationDetents([.medium])
+        }.presentationDetents([.large])
     }
 
     private var bookJumpSheet: some View {
@@ -2327,7 +2345,7 @@ struct PersonalRoot: View {
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
                 fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.arrival)
                 .id(day)
-                .frame(width: min(size.width,size.height*0.75), height: min(size.height,size.width/0.75))
+                .frame(width:min(size.width,size.height*340/(store.displayPage(day).paperRatio ?? .portrait).height), height:min(size.height,size.width*(store.displayPage(day).paperRatio ?? .portrait).height/340))
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
         }
