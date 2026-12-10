@@ -209,20 +209,29 @@ jobs:
           identities = re.findall(r'\b([0-9A-F]{40})\s+"Apple Distribution:', (root / "identities.txt").read_text())
           matched = sorted(set(identities) & expected)
           assert len(matched) == 1, "Require one valid Apple Distribution identity whose certificate belongs to the profile"
-          profile_uuid = str(uuid.UUID(p["UUID"])).upper()
+          profile_uuid = p["UUID"]
+          uuid.UUID(profile_uuid)
+          profile_name = p["Name"]
+          assert profile_name.strip() and "\n" not in profile_name and "\r" not in profile_name, "Invalid provisioning profile name"
+          assert "iOS" in p.get("Platform", []), "Profile is not for iOS"
           (root / "profile-uuid").write_text(profile_uuid)
+          (root / "profile-name").write_text(profile_name)
           (root / "identity-sha").write_text(matched[0])
           print("Validated unexpired App Store profile and matching Apple Distribution private-key identity.")
           PY
             profile_uuid="$(cat "$work/profile-uuid")"
+            profile_name="$(cat "$work/profile-name")"
             identity="$(cat "$work/identity-sha")"
             for directory in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
               mkdir -p "$directory"
-              cp "$work/app.mobileprovision" "$directory/$profile_uuid.mobileprovision"
+              install -m 600 "$work/app.mobileprovision" "$directory/$profile_uuid.mobileprovision"
+              cmp -s "$work/app.mobileprovision" "$directory/$profile_uuid.mobileprovision"
             done
-            signing=(DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" PROVISIONING_PROFILE_SPECIFIER="$profile_uuid")
-            archive_auth=()
-            export MOMENTS_SIGNING_STYLE=manual MOMENTS_SIGNING_IDENTITY="$identity" MOMENTS_PROFILE_UUID="$profile_uuid"
+            # Select the actual Name from the validated profile. Xcode may
+            # download the existing profile in manual mode, not create identities.
+            signing=(DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" PROVISIONING_PROFILE_SPECIFIER="$profile_name" PROVISIONING_PROFILE="$profile_uuid")
+            archive_auth=("${auth[@]}")
+            export MOMENTS_SIGNING_STYLE=manual MOMENTS_SIGNING_IDENTITY="$identity" MOMENTS_PROFILE_UUID="$profile_uuid" MOMENTS_PROFILE_NAME="$profile_name"
           fi
           # Bash 3.2 (macOS default) treats an empty array as unbound under nounset.
           # Conditional expansion produces zero arguments when manual signing is used.
@@ -248,6 +257,18 @@ jobs:
           assert plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes()) == plistlib.loads(Path("App/PrivacyInfo.xcprivacy").read_bytes())
           PY
           codesign --verify --deep --strict "$app"
+          if [[ "$MOMENTS_SIGNING_STYLE" == manual ]]; then
+            test -f "$app/embedded.mobileprovision"
+            security cms -D -i "$app/embedded.mobileprovision" > "$work/embedded.plist"
+            python3 - "$work/embedded.plist" <<'PY'
+          import os, plistlib, sys, uuid
+          with open(sys.argv[1], "rb") as f:
+              p = plistlib.load(f)
+          assert uuid.UUID(p["UUID"]) == uuid.UUID(os.environ["MOMENTS_PROFILE_UUID"]), "Archive used a different profile"
+          assert p["Entitlements"]["application-identifier"] == os.environ["APPLE_TEAM_ID"] + ".com.eviehe.moments.ios"
+          print("Verified archive embedded the requested provisioning profile.")
+          PY
+          fi
           # Fail closed if the installed Xcode does not support the distribution flag.
           xcodebuild -help > "$work/xcode-help.txt" 2>&1
           grep -q 'testFlightInternalTestingOnly' "$work/xcode-help.txt"
@@ -259,7 +280,7 @@ jobs:
               manageAppVersionAndBuildNumber=False, uploadSymbols=True)
           if options["signingStyle"] == "manual":
               options["signingCertificate"] = os.environ["MOMENTS_SIGNING_IDENTITY"]
-              options["provisioningProfiles"] = {"com.eviehe.moments.ios": os.environ["MOMENTS_PROFILE_UUID"]}
+              options["provisioningProfiles"] = {"com.eviehe.moments.ios": os.environ["MOMENTS_PROFILE_NAME"]}
           with open(sys.argv[1], "wb") as f:
               plistlib.dump(options, f)
           PY
@@ -271,7 +292,7 @@ jobs:
           assert options["testFlightInternalTestingOnly"] is (os.environ["TESTFLIGHT_DISTRIBUTION"] == "internal")
           if os.environ["GITHUB_REF"] == "refs/heads/beta/ios-v1-internal":
               assert options["signingStyle"] == "manual"
-              assert options["provisioningProfiles"]["com.eviehe.moments.ios"] == os.environ["MOMENTS_PROFILE_UUID"]
+              assert options["provisioningProfiles"]["com.eviehe.moments.ios"] == os.environ["MOMENTS_PROFILE_NAME"]
           print("Validated TestFlight distribution:", os.environ["TESTFLIGHT_DISTRIBUTION"])
           PY
           xcodebuild -exportArchive -archivePath "$work/Moments.xcarchive" \
