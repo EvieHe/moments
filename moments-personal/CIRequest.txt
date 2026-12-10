@@ -1,16 +1,5 @@
-MF-20261210-01 r4 — cumulative repair-first native verification.
-
-Candidate source: latest integration/ios-v1 HEAD at request commit.
-Run the complete native unit inventory and these exact UI regressions:
-- testDailyGenerateInNotebookPreservesDiaryAndCancelDoesNotCreatePage
-- testDailyOnlyStickerDetailStyleAndExplicitRestore
-- testPaperChoiceCommitsUndoAndRestart
-- testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal
-- testGlobalCapturePickerSelectionUsesExistingTodayJournal
-
-Previous run 48451853840:
-- Native build failed after 218/218 unit cases executed; six unit failures include ObjectAtlas preview/apply paperOverflow and temporary-file cleanup errors.
-- N09 UI test failed; current source selector corrected from non-existent sticker-outline-Dash to sticker-outline-Dashed.
-- Linux and unsigned iPhoneOS build passed; no full release acceptance.
-
-Preserve all tests and assertions. Fix product root causes, not tests to hide failures. This is a diagnostic checkpoint, not final product acceptance.
+MF-20261210-02 r4 — owner approved C01-C07 2026-12-11 06:28 CST.
+C01 capture contexts; C02 sweep arbitration; C03 shared grid; C04 atomic batch outline;
+C05 local still/Live paper assets and schema; C06 feasibility probe only; C07 notebook ratio.
+Native verification of current candidate; preserve full unit and UI inventory.
+Two pre-existing daily UI failures remain explicit regression gates.
