@@ -436,17 +436,25 @@ struct PersonalPage: Codable, Equatable {
         guard !incoming.isEmpty else { return [] }
         if fixedBounds != nil {
             // Insert into available space without moving existing objects.
-            var occupied=self
-            var result:[PersonalLayer]=[]
-            for original in incoming {
-                var layer=original
-                guard let point=occupied.fixedFreePosition(for:layer,near:.center) else {
-                    throw PersonalStorageError.paperOverflow
+            // Fit only incoming objects, keeping their relative scale and
+            // every existing placement. Reject atomically if no legal fit.
+            let minimum = incoming.map { 0.25 / $0.displayScale }.max() ?? 1
+            guard minimum <= 1 else { throw PersonalStorageError.paperOverflow }
+            for step in 0...20 {
+                let factor = 1 - (1 - minimum) * Double(step) / 20
+                var occupied = self
+                var result: [PersonalLayer] = []
+                for original in incoming {
+                    var layer = original
+                    if step != 0 { layer.scale = max(0.25, original.displayScale * factor) }
+                    guard let point = occupied.fixedFreePosition(for: layer, near: .center) else { break }
+                    layer.at = point
+                    result.append(layer)
+                    occupied.items.append(layer)
                 }
-                layer.at=point
-                result.append(layer);occupied.items.append(layer)
+                if result.count == incoming.count { return result }
             }
-            return result
+            throw PersonalStorageError.paperOverflow
         }
         if incoming.count == 1 {
             var item = incoming[0]
@@ -1514,10 +1522,12 @@ final class PersonalStore: ObservableObject {
             var page = Self.openPage(day,in:$0)
             let requested = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
             if page.fixedBounds != nil {
-                guard let free = page.fixedFreePosition(for: object, near: requested) else {
+                // Decorative overlays are intentional; prefer free space.
+                guard let position = page.fixedFreePosition(for: object, near: requested)
+                    ?? page.clampedFixedPosition(for: object, near: requested) else {
                     throw PersonalStorageError.paperOverflow
                 }
-                object.at = free
+                object.at = position
             } else { object.at = requested }
             page.items.append(object)
             try Self.save(page,day:day,in:&$0)
@@ -2433,6 +2443,10 @@ final class PersonalStore: ObservableObject {
         copy.at = LayerPoint(x: PaperBoardGeometry.clamp(layer.at.x + 0.04), y: PaperBoardGeometry.clamp(layer.at.y + 0.04))
         try write {
             var page = Self.openPage(day, in: $0)
+            guard let point = page.clampedFixedPosition(for: copy, near: copy.at) else {
+                throw PersonalStorageError.paperOverflow
+            }
+            copy.at = point
             page.items.append(copy)
             try Self.save(page, day: day, in: &$0)
         }

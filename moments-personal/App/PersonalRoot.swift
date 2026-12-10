@@ -2839,7 +2839,12 @@ struct PersonalRoot: View {
             paperViewport(day,page:page,activePaper:activePaper)
             paperFooter(day,page:page,activePaper:activePaper)
         }
-        .background { if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)} }
+        .background {
+            // Fixed paper is a separate sheet, not the editor chrome.
+            if page.paperRatio != nil { browseTile }
+            else if let color=page.paperColor {color.color}
+            else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
+        }
         .onChange(of: selection) { previous, next in
             if let proposal = editorSession.inspectorProposal, proposal.id != next {
                 if !commitEditorProposal(day) {
@@ -2970,14 +2975,17 @@ struct PersonalRoot: View {
         AnyView(
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
-                    let width = max(100, geometry.size.width - (page.paperRatio == nil ? 50 : 20))
+                    let availableWidth = max(1, geometry.size.width - (page.paperRatio == nil ? 50 : 20))
+                    let width = page.paperRatio.map { ratio in
+                        min(availableWidth, max(1, geometry.size.height - 60) * 340 / ratio.height)
+                    } ?? max(100, availableWidth)
                     let extentItems = page.items.map { item in
                         editorSession.cropOriginal?.id == item.id ? (editorSession.cropOriginal ?? item) : item
                     }
                     let extent = page.compositionExtent(items:extentItems,reserve:editing && paperViewDay == day ? boardReserve:nil)
                     let basisWidth = editing ? PaperBoardGeometry.basis : max(1, extent.width)
                     let board = PaperBoardGeometry(extent: extent, unit: width / basisWidth * paperZoom)
-                    paperContent(day, page: page, board: board, baseWidth: width)
+                    paperContent(day, page: page, board: board, baseWidth: page.paperRatio == nil ? width : availableWidth)
                         .onAppear { boardViewport = geometry.size }
                         .onChange(of: geometry.size) { _, value in boardViewport = value }
                         .onChange(of: fitRequest) { _, _ in
@@ -3149,7 +3157,12 @@ struct PersonalRoot: View {
         paperPinchAnchor = nil
         let page=store.displayPage(day)
         let extent=page.compositionExtent(fitted:editing)
-        paperViewDay = day; boardReserve = editing ? extent : nil
+        paperViewDay = day; boardReserve = editing && page.paperRatio == nil ? extent : nil
+        if page.paperRatio != nil {
+            paperZoom = 1
+            fitRequest = UUID()
+            return
+        }
         let fitted = PaperBoardGeometry.fitZoom(extent: extent, viewport: boardViewport,
                                                 baseWidth: max(100, boardViewport.width - 50))
         paperZoom = editing ? fitted : min(4, max(0.00001, fitted * extent.width / PaperBoardGeometry.basis))
@@ -3261,6 +3274,7 @@ struct PersonalRoot: View {
                         else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil;editorSession.editorInspector=nil }
                     }
                     .accessibilityLabel("Paper canvas")
+                    .accessibilityIdentifier(page.paperRatio == nil ? "free-paper-canvas" : "fixed-paper-canvas")
                     .accessibilityAction(named: Text("Zoom in")) {
                         setBoardZoom(paperZoom * 1.35)
                     }
@@ -3325,6 +3339,18 @@ struct PersonalRoot: View {
             }
         }
         .frame(width: board.size.width, height: board.size.height)
+        .background {
+            if page.paperRatio != nil && page.compositionPaper == nil {
+                if let color = page.paperColor { color.color }
+                else { PersonalPaper(theme:theme,finish:paperPreview ?? page.finish) }
+            }
+        }
+        .overlay {
+            if page.paperRatio != nil {
+                Rectangle().strokeBorder(theme.ink.opacity(0.12), lineWidth: 1)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .personalBoard(day, board: board)
         })
     }

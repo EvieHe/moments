@@ -1069,7 +1069,9 @@ final class PersonalStoreTests: XCTestCase {
         photo.crop = PhotoCrop(x: 0.1, y: 0.2, width: 0.7, height: 0.7)
         photo.photoFrame = .polaroid
         photo.angle = 23; photo.scale = 1.2
+        photo.at = try XCTUnwrap(store.page(photoDay).clampedFixedPosition(for: photo, near: photo.at))
         try store.update(photo, day: photoDay)
+        XCTAssertTrue(store.page(photoDay).fitsPaper)
         try store.arrangeLayer(note.id, day: day, offset: 5)
         let restored = PersonalStore(root: dest)
         try restored.restore(store.backup())
@@ -1941,7 +1943,9 @@ final class PersonalStoreTests: XCTestCase {
         for kind in JournalDecorationKind.allCases {
             var object=try store.addDecoration(.preset(kind,date:day),day:day)
             object.decoration?.width=155; object.decoration?.stroke=2.5
+            object.at = try XCTUnwrap(store.page(day).clampedFixedPosition(for: object, near: object.at))
             try store.update(object,day:day)
+            XCTAssertTrue(store.page(day).fitsPaper)
             XCTAssertEqual(store.page(day).items.last,object)
             XCTAssertTrue(object.decoration?.valid == true)
         }
@@ -1976,7 +1980,9 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNil(store.representativeLayer(day))
         layer.scale=1.5; layer.angle=24
         layer.decoration?.kitTint=JournalRGB(r:0.2,g:0.4,b:0.6)
+        layer.at = try XCTUnwrap(store.page(day).clampedFixedPosition(for: layer, near: layer.at))
         try store.update(layer,day:day)
+        XCTAssertTrue(store.page(day).fitsPaper)
         XCTAssertEqual(PersonalStore(root:root).page(day).items,[layer])
         let restored=PersonalStore(root:destination)
         try restored.restore(store.backup())
@@ -2247,6 +2253,10 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(Set(keys).count,30)
         XCTAssertTrue(store.notebook.pages.isEmpty, "Library source fixtures must not create journal pages")
         let existing=try store.addText("Keep my note",day:day)
+        // Retained legacy renderer, not the retired new-page template route.
+        XCTAssertEqual(store.page(day).paperRatio,.portrait)
+        try store.applyPageRatio(nil,day:day)
+        XCTAssertNil(store.page(day).paperRatio)
         let before=store.notebook
         let source=store.displayPage(day)
         for id in ["compression","objects","food-notes"] {
