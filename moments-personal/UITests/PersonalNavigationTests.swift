@@ -249,14 +249,13 @@ final class PersonalNavigationTests: XCTestCase {
         let generate=app.buttons["daily-generate"]
         XCTAssertTrue(generate.isEnabled)
         generate.tap()
-        app.buttons["New page in a notebook"].tap()
         let destination=app.buttons["daily-destination-"+book.uuidString]
         XCTAssertTrue(destination.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["daily-destination-diary"].exists)
         app.navigationBars["Choose notebook"].buttons["Cancel"].tap()
         XCTAssertTrue(generate.waitForExistence(timeout:5))
         XCTAssertTrue(tile.exists)
         generate.tap()
-        app.buttons["New page in a notebook"].tap()
         XCTAssertTrue(destination.waitForExistence(timeout:5));destination.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:12))
         XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)

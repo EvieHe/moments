@@ -496,17 +496,17 @@ struct PersonalRoot: View {
                                 .accessibilityLabel("Expand or collapse stickers")
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityAction { withAnimation(panelMotion) { paletteExpanded.toggle() } }
-                            if case .paper(let day)=capture.route,templateSelectionID==nil,!selectingLibrary {
+                            if case .paper(let day)=capture.route,templateSelectionID==nil,!layoutAfterPicker {
                                 HStack(spacing:0) {
                                     editorDockButton("square.grid.2x2","Stickers","Stickers") {}
                                         .accessibilityAddTraits(.isSelected)
                                     editorDockButton("photo","Photos","Add photo") {beginTrayCapture(camera:false)}
                                     editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
                                     editorDockButton("text.cursor","Text","Write text") {
-                                        closePalette();addTextOnPaper(day)
+                                        librarySelection.removeAll();selectingLibrary=false;closePalette();addTextOnPaper(day)
                                     }
                                     editorDockButton("square.on.circle","Decor","Decor") {
-                                        closePalette();editorSession.editorInspector = .decorLibrary
+                                        librarySelection.removeAll();selectingLibrary=false;closePalette();editorSession.editorInspector = .decorLibrary
                                     }
                                 }.frame(maxWidth:.infinity).padding(.bottom,4)
                             }
