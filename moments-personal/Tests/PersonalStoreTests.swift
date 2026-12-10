@@ -1980,7 +1980,11 @@ final class PersonalStoreTests: XCTestCase {
     func testNativeKitComponentFieldsAndRoundTrip() throws {
         let root=directory(), destination=directory()
         defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
-        let store=PersonalStore(root:root), day=PersonalDay.today
+        let store=PersonalStore(root:root)
+        // Large galleries must span recoverable fixed pages rather than
+        // implicitly expanding a 3:4 page or dropping a native component.
+        var day=try store.appendBookPage(.diary)
+        var pagesByAsset:[String:String]=[:]
         let catalog=try VectorKitBundle.catalog()
         let native=catalog.assets.filter(VectorKitBundle.isNativeComponent)
         XCTAssertEqual(native.count,69)
@@ -1990,7 +1994,18 @@ final class PersonalStoreTests: XCTestCase {
             let spec=try XCTUnwrap(original.kitComponentSpec)
             XCTAssertEqual(spec.fields,asset.editableFields)
             XCTAssertTrue(VectorKitBundle.valid(original),asset.id)
-            var layer=try store.addDecoration(original,day:day)
+            let beforeInsert=store.notebook
+            var layer:PersonalLayer
+            do {
+                layer=try store.addDecoration(original,day:day)
+            } catch PersonalStorageError.paperOverflow {
+                // The failed insertion must be atomic; make an independent
+                // Diary page and retry the exact same component unchanged.
+                XCTAssertEqual(store.notebook,beforeInsert,asset.id)
+                day=try store.appendBookPage(.diary)
+                layer=try store.addDecoration(original,day:day)
+            }
+            pagesByAsset[asset.id]=day
             if var data=layer.decoration?.kitData {
                 for key in data.strings.keys {
                     if key=="startDate" { data.strings[key]="2024-02-29" }
@@ -2016,14 +2031,17 @@ final class PersonalStoreTests: XCTestCase {
             try store.update(layer,day:day)
             XCTAssertEqual(store.page(day).items.last,layer,asset.id)
         }
-        let source=store.page(day)
-        XCTAssertEqual(source.items.count,69)
-        XCTAssertEqual(PersonalStore(root:root).page(day),source)
+        let source=store.notebook
+        XCTAssertEqual(source.pages.values.flatMap(\.items).filter(\.isDecoration).count,69)
+        XCTAssertEqual(pagesByAsset.count,69)
+        XCTAssertTrue(source.pages.values.allSatisfy(\.fitsPaper))
+        XCTAssertEqual(PersonalStore(root:root).notebook,source)
         let restored=PersonalStore(root:destination)
         try restored.restore(store.backup())
-        XCTAssertEqual(restored.page(day),source)
+        XCTAssertEqual(restored.notebook,source)
         for id in ["a-12","a-31","e-09","a-20","b-05","b-08","b-09","c-19"] {
-            var invalid=try XCTUnwrap(source.items.first { $0.decoration?.kitAssetID==id })
+            let assetDay=try XCTUnwrap(pagesByAsset[id])
+            var invalid=try XCTUnwrap(source.pages[assetDay]?.items.first { $0.decoration?.kitAssetID==id })
             if id=="a-12" { invalid.decoration?.kitText="abc" }
             if id=="a-31" { invalid.decoration?.kitText="2026-02-29" }
             if id=="e-09" { invalid.decoration?.kitColors=[] }
@@ -2032,9 +2050,9 @@ final class PersonalStoreTests: XCTestCase {
             if id=="b-08" { invalid.decoration?.kitData?.flags=[] }
             if id=="b-09" { invalid.decoration?.kitData?.items=[] }
             if id=="c-19" { invalid.decoration?.kitData?.strings["url"]="https://example.invalid" }
-            XCTAssertThrowsError(try store.update(invalid,day:day))
+            XCTAssertThrowsError(try store.update(invalid,day:assetDay))
         }
-        XCTAssertEqual(store.page(day),source)
+        XCTAssertEqual(store.notebook,source)
     }
     func testOptionalKitPhotoLayoutsAtomicNativePhotos() throws {
         let root=directory(),destination=directory()
