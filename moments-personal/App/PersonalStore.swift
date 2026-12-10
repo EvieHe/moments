@@ -1081,16 +1081,16 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func createBook(name: String, finish: PaperFinish) throws -> String {
+    func createBook(name: String, finish: PaperFinish, ratio: JournalPaperRatio = .portrait) throws -> String {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw PersonalStorageError.invalid }
         let page = UUID()
-        let book = JournalBook(name: String(title.prefix(80)), finish: finish, pageOrder: [page], lastPage: page)
+        let book = JournalBook(name: String(title.prefix(80)), finish: finish, pageOrder: [page], lastPage: page, paperRatio: ratio)
         let key = PageRef.notebook(bookID: book.id, pageID: page).key
         try write(record: false) {
             $0.books = ($0.books ?? []) + [book]
             var fixed = PersonalPage(finish: finish)
-            fixed.paperRatio = .portrait
+            fixed.paperRatio = ratio
             $0.pages[key] = fixed
         }
         return key
@@ -1123,13 +1123,15 @@ final class PersonalStore: ObservableObject {
               source.map({ canOpen($0) }) ?? true else { throw PersonalStorageError.invalid }
         let pageID = UUID(), key = PageRef.notebook(bookID: id, pageID: pageID).key
         let sourcePage = source.map { Self.openPage($0, in: notebook) }
+        if let sourcePage, let ratio=book.paperRatio, sourcePage.paperRatio != ratio {throw PersonalStorageError.invalid}
+        if let sourcePage, let ratio=sourcePage.paperRatio, ratio != book.fixedPaperRatio {throw PersonalStorageError.invalid}
         try write(record: false) {
             guard let index = $0.books?.firstIndex(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
             $0.books?[index].pageOrder.append(pageID)
             $0.books?[index].lastPage = pageID
             $0.books?[index].updated = .now
             var page = sourcePage ?? PersonalPage(finish: book.finish)
-            if source == nil { page.paperRatio = .portrait }
+            if source == nil { page.paperRatio = book.fixedPaperRatio }
             if source != nil {
                 var representative: UUID?
                 for i in page.items.indices {
@@ -1159,6 +1161,8 @@ final class PersonalStore: ObservableObject {
                   $0.pages[target] == nil, $0.deletedPages?[target] == nil
             else { throw PersonalStorageError.invalid }
             let page = Self.openPage(key, in: $0)
+            guard let targetBook=$0.books?[targetIndex],
+                  targetBook.paperRatio.map({page.paperRatio==$0}) ?? (page.paperRatio == nil || page.paperRatio == targetBook.fixedPaperRatio) else {throw PersonalStorageError.invalid}
             $0.books?[sourceIndex].pageOrder.removeAll { $0 == pageID }
             if $0.books?[sourceIndex].lastPage == pageID { $0.books?[sourceIndex].lastPage = nil }
             $0.books?[sourceIndex].updated = .now
@@ -1229,7 +1233,7 @@ final class PersonalStore: ObservableObject {
 
     func page(_ day: String) -> PersonalPage {
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
-        if notebook.pages[day] == nil { page.paperRatio = .portrait }
+        if notebook.pages[day] == nil { page.paperRatio = Self.ratio(for:day,in:notebook) }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
     }
@@ -1307,9 +1311,20 @@ final class PersonalStore: ObservableObject {
         try write(record: false) { try Self.save(Self.openPage(day, in: $0), day: day, in: &$0) }
     }
 
+    private static func ratio(for day:String,in notebook:PersonalNotebook)->JournalPaperRatio {
+        if case .notebook(let bookID,_)?=PageRef(key:day),bookID != JournalBook.diaryID {
+            return notebook.books?.first(where:{$0.id==bookID})?.fixedPaperRatio ?? .portrait
+        }
+        return .portrait
+    }
+
+    func bookPaperRatio(_ ref:NotebookRef)->JournalPaperRatio {
+        switch ref {case .diary:return .portrait;case .custom(let id):return books.first(where:{$0.id==id})?.fixedPaperRatio ?? .portrait}
+    }
+
     private static func openPage(_ day: String, in notebook: PersonalNotebook) -> PersonalPage {
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
-        if notebook.pages[day] == nil { page.paperRatio = .portrait }
+        if notebook.pages[day] == nil { page.paperRatio = Self.ratio(for:day,in:notebook) }
         if let draft = notebook.drafts[day] { page.text = draft }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
@@ -2726,6 +2741,7 @@ final class PersonalStore: ObservableObject {
         let destination=book.map{PageRef.notebook(bookID:$0.id,pageID:newPageID).key} ?? day
         try write(record:false) {value in
             var page=book.map{PersonalPage(finish:$0.finish)} ?? Self.openPage(day,in:value)
+            if let book {page.paperRatio=book.fixedPaperRatio}
             let objects = try records.map { record -> PersonalLayer in
                 guard bytes(record.asset) != nil, bytes(record.source) != nil else { throw PersonalStorageError.invalid }
                 let sticker = value.stickers[record.asset] ?? value.retainedDailyStickers?[record.asset]
@@ -2743,7 +2759,7 @@ final class PersonalStore: ObservableObject {
                 guard page.fitsPaper else {throw DailyJournalGenerationError.overflow}
             } else {
                 page.items=objects
-                guard let generated=try? JournalFixedLayout.generate(page,ratio:.portrait) else {
+                guard let generated=try? JournalFixedLayout.generate(page,ratio:page.paperRatio ?? .portrait) else {
                     throw DailyJournalGenerationError.overflow
                 }
                 page=generated
@@ -3041,7 +3057,9 @@ final class PersonalStore: ObservableObject {
             } else {
                 let title=destination.newBookName.trimmingCharacters(in:.whitespacesAndNewlines)
                 guard !title.isEmpty else { throw PersonalStorageError.invalid }
-                let book=JournalBook(name:String(title.prefix(80)),finish:work.pages[0].page.finish)
+                let firstRatio=work.pages[0].page.paperRatio
+                let uniform=work.pages.allSatisfy{$0.page.paperRatio==firstRatio}
+                let book=JournalBook(name:String(title.prefix(80)),finish:work.pages[0].page.finish,paperRatio:uniform ? firstRatio:nil)
                 bookID=book.id
                 next.books=(next.books ?? [])+[book]
             }
@@ -3049,6 +3067,7 @@ final class PersonalStore: ObservableObject {
             for record in work.pages {
                 let pageID=UUID(), key=PageRef.notebook(bookID:bookID,pageID:pageID).key
                 var page=record.page
+                if let ratio=next.books?[index].paperRatio, page.paperRatio != ratio {throw PersonalStorageError.invalid}
                 var representative: UUID?
                 for i in page.items.indices {
                     let newID=UUID()
