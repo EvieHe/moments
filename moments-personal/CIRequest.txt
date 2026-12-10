@@ -1,9 +1,12 @@
-MF-20261210-01 r4 — cumulative repair verification request
-Base: 6a18bed5fda51d1d7c891394175ad5257909242b
-Revalidate backup fixture failures and affected editor / daily capture and sticker workflows. This request is diagnostic, not formal acceptance. Preserve all existing regression assertions.
+MF-20261210-01 r4 — repair-first verification on the current cumulative source.
 
-N03/N04: owner device rejected visible 3:4 in 10.1; verify repaired fixed sheet with measured viewport bounds and relevant notebook/reader regression. Creation ratio policy requires clarification.
+Candidate code: f09a1a225a2c5a8a09ace7c312498d8c9f15d3a2
+Baseline failures: run 48480283928 (4 unit failures and 5 UI failures).
+Run all unit tests and these five priority UI regressions first:
+- testDensePhotoJournalOpensEditorWithBoundedPreviewResolution
+- testEditorCollectionTapPlacesAndSelectsWithoutDateSelection
+- testCanvasArtNormalEditorPreviewApplyUndoAndOriginal
+- testTrayAndCollectionManagementShareSelectAllWithoutJournalWritesUntilConfirmed
+- testPaperMultiSelectUsesCurrentCanvasAndArtScope
 
-N02/N10/N11 delivery: reader turns, notebook reveal and daily date paging, all units including true minimum-area overflow; preserve old full gate.
-
-Repair 48495517216/48495684438 AnyView compile failure; same cumulative motion and minimum-area regression plus grid scroll presentation.
+If the priority stage passes, continue all remaining UI shards on the same SHA. Preserve every test and assertion. This is repair validation, not final product acceptance; retain the full gate for final delivery.
