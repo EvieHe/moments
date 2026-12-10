@@ -1726,6 +1726,7 @@ final class PersonalStoreTests: XCTestCase {
             try image(UIColor(hue: CGFloat(index)/24, saturation: 0.85, brightness: 0.8, alpha: 1),
                       CGSize(width: 90, height: 120))
         }
+        XCTAssertEqual(Set(oversized.map(PersonalStore.digest)).count, oversized.count, "Overflow inputs must be distinct")
         store.beginHistory()
 
         // A fixed 3:4 page cannot silently grow to accept an oversized
