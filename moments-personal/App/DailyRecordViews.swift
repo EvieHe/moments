@@ -660,6 +660,7 @@ struct DailyCollectionBrowser: View {
         return LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:columns),spacing:10) {
             ForEach(records){record in
                 recordButton(record,height:CGFloat(320 / columns))
+                    .journalScrollReveal(enabled:!reduced && !selecting && key==day && gridMagnification==1)
             }
         }.padding(12)
             .background {
