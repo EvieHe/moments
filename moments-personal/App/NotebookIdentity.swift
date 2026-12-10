@@ -64,4 +64,7 @@ struct JournalBook: Codable, Equatable, Identifiable {
     var lastPage: UUID?
     var updated: Date = .now
     var archived: Bool = false
+    // Optional for decoding existing books; new books freeze an explicit ratio.
+    var paperRatio: JournalPaperRatio?
+    var fixedPaperRatio: JournalPaperRatio { paperRatio ?? .portrait }
 }
