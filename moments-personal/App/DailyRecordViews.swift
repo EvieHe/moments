@@ -407,24 +407,19 @@ struct DailyStickerTile: View {
     let height: CGFloat
     var smartAspect:CGFloat?=nil
     var trim:TemplateStickerTrim?=nil
+    var selected=false
     var body: some View {
         let caption=record.metadata.label(recorded:record.recorded,day:record.day,time:showTime,location:showPlace)
         VStack(spacing:5) {
-            Group {
-                if let aspect=smartAspect {
-                    Color.clear.aspectRatio(aspect,contentMode:.fit)
-                        .overlay {DailyStickerImage(store:store,record:record,tier:.medium,trim:trim).padding(10)}
-                } else {
-                    DailyStickerImage(store:store,record:record,tier:height>=150 ? .medium:.small).padding(5).frame(height:height)
-                }
-            }.background {GeometryReader {g in Color.clear.preference(key:DailyTargetFrames.self,value:[record.id:g.frame(in:.global)])}}
+            StickerGridArtwork(store:store,asset:record.asset,tier:height>=115 ? .medium:.small,trim:trim,selected:selected,aspect:smartAspect ?? 1)
+                .background {GeometryReader {g in Color.clear.preference(key:DailyTargetFrames.self,value:[record.id:g.frame(in:.global)])}}
             if !caption.isEmpty {
                 Text(caption).font(.custom("AvenirNext-Regular",size:10,relativeTo:.caption2))
                     .monospacedDigit().foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .lineLimit(2).fixedSize(horizontal:false,vertical:true)
                     .accessibilityLabel(caption)
             }
-        }.padding(.horizontal,6)
+        }
     }
 }
 
@@ -555,13 +550,14 @@ struct DailyCollectionBrowser: View {
     let remove: () -> Void
     let representative:(UUID)->Void
     let share:([String])->Void
+    let outline:([String],Set<UUID>)->Void
     let open: (DailyStickerRecord) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var days: [String] = []
     @State private var position: String?
     @State private var selecting = false
-    @AppStorage("moments.daily.grid.columns") private var gridColumns = 4
+    @AppStorage("momentsStickerColumns") private var gridColumns = 4
     @GestureState private var gridMagnification:CGFloat = 1
     @GestureState private var gridAnchor:UnitPoint = .center
     @State private var gridBounds:[String:CGRect]=[:]
@@ -618,14 +614,9 @@ struct DailyCollectionBrowser: View {
                 if selected.contains(record.id) {selected.remove(record.id)} else {selected.insert(record.id)}
             } else {open(record)}
         } label:{
-            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:height,smartAspect:smartAspect,trim:trim)
+            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:height,smartAspect:smartAspect,trim:trim,selected:selecting && selected.contains(record.id))
                 .frame(maxWidth:.infinity)
                 .opacity(landingIDs.contains(record.id) ? 0:1)
-                .overlay(alignment:.topTrailing) {
-                    if selecting {
-                        Image(systemName:selected.contains(record.id) ? "checkmark.circle.fill":"circle").padding(8)
-                    }
-                }
         }.buttonStyle(.plain).id(record.id)
             .background {if selecting && record.day==day {StickerSweepFrame(id:record.id.uuidString)}}
             .accessibilityIdentifier("daily-record-"+record.id.uuidString)
@@ -656,13 +647,13 @@ struct DailyCollectionBrowser: View {
     }
 
     private func densityGrid(records:[DailyStickerRecord],key:String,proxy:ScrollViewProxy)->some View {
-        let columns=min(6,max(2,gridColumns))
-        return LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:columns),spacing:10) {
+        let columns=StickerCollectionDensity.clamp(gridColumns)
+        return LazyVGrid(columns:StickerGridMetrics.columns(columns),spacing:StickerGridMetrics.rowGap) {
             ForEach(records){record in
                 recordButton(record,height:CGFloat(320 / columns))
                     .journalScrollReveal(enabled:!reduced && !selecting && key==day && gridMagnification==1)
             }
-        }.padding(12)
+        }.padding(.horizontal,StickerGridMetrics.inset).padding(.vertical,13)
             .background {
                 GeometryReader {geometry in
                     Color.clear.preference(key:DailyGridBounds.self,value:[key:geometry.frame(in:.global)])
@@ -717,6 +708,8 @@ struct DailyCollectionBrowser: View {
                                 placeEditingID=id
                             }
                         }
+                        Button(MomentL10n.text("Outline")) {outline(selectedAssets,selected)}.disabled(selectedAssets.isEmpty)
+                            .accessibilityIdentifier("daily-outline-selected")
                         Button(MomentL10n.text("Share images")) {share(selectedAssets)}.disabled(selectedAssets.isEmpty)
                         Menu(MomentL10n.text("Move to collection")) {
                             Button(MomentL10n.text("Default")) {
@@ -849,6 +842,13 @@ struct DailyCollectionBrowser: View {
                     .accessibilityIdentifier("daily-record-count")
             }.buttonStyle(.plain).padding(.horizontal,12)
         }.foregroundStyle(ink).background(paper)
+        .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { value in
+            guard value.startLocation.x<=22,value.translation.width>0,
+                  value.translation.width>abs(value.translation.height)*1.5 else {return}
+            let width=max(densityViewport.width,1)
+            let progress=JournalMotion.edgeProgress(startX:0,translation:value.translation,width:width)
+            if JournalMotion.shouldCompleteBack(progress:progress,projected:value.predictedEndTranslation.width,width:width) {close()}
+        })
         .alert(MomentL10n.text("Edit place"),isPresented:Binding(get:{placeEditingID != nil},set:{if !$0 {placeEditingID=nil}})) {
             TextField(MomentL10n.text("Place stamp"),text:$placeName)
             Button(MomentL10n.text("Save")) {

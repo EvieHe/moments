@@ -99,12 +99,17 @@ struct PersonalRoot: View {
     @State private var stylePreview: PersonalLayer?
     @State private var editorSession = EditorV3Session()
     @State private var pageStyleDraft:PageStyleDraft?
+    @State private var paperBackgroundImportOpen=false
+    @State private var paperBackgroundImportDay:String?
+    @State private var paperBackgroundImportTask:Task<Void,Never>?
+    @GestureState private var paperMotionPressed=false
     @State private var pageStyleArtRequest:CanvasStickerArtRequest?
     @State private var pageStyleSaveTask:Task<Void,Never>?
     @State private var pageStyleProgress:String?
     @State private var copiedStickerStyle: PersonalLayer?
     @State private var canvasArtRequest: CanvasStickerArtRequest?
     @State private var libraryArtRequest: LibraryStickerArtRequest?
+    @State private var batchOutlineRequest:BatchStickerOutlineRequest?
     @GestureState private var cropGestureActive = false
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
@@ -137,6 +142,7 @@ struct PersonalRoot: View {
     @State private var pendingCreatedBookPage: String?
     @State private var newBookName = ""
     @State private var newBookFinish: PaperFinish = .fine
+    @State private var newBookRatio: JournalPaperRatio = .portrait
     @State private var bookRename = false
     @State private var pageRename = false
     @State private var pageRenameKey: String?
@@ -277,6 +283,16 @@ struct PersonalRoot: View {
     @State private var cameraPermissionInFlight = false
     @State private var cameraChoice: CameraChoice?
     private enum CameraChoice { case gallery, photo(Data,DailyPhotoMetadata) }
+    private enum CameraContext:Equatable {
+        case daily(String),paper(String,UUID?),library(UUID?)
+    }
+    @State private var cameraContext:CameraContext?
+    private var activeCameraContext:CameraContext? {
+        if let target=libraryImportTarget,capture.route == .home,tab == .library {return .library(target.scope)}
+        if let day=pickerDay,globalCaptureDay==day,capture.route == .home {return .daily(day)}
+        if let day=pickerDay,capture.route == .paper(day) {return .paper(day,replacementID)}
+        return nil
+    }
     @State private var loadingPhoto = false
     @State private var batchSelection: JournalPhotoSelection?
     @State private var batchTask: Task<Void, Never>?
@@ -647,6 +663,7 @@ struct PersonalRoot: View {
             }
             resetTransform()
             resetReaderTurn()
+            paperBackgroundImportTask?.cancel();paperBackgroundImportDay=nil
             paperPreview = nil
             paperPinchAnchor = nil
             paperPinching = false
@@ -790,7 +807,7 @@ struct PersonalRoot: View {
             }
         }
         .fullScreenCover(isPresented: $camera, onDismiss: finishCameraPresentation) {
-            PersonalCamera(onGallery: globalCaptureDay == nil ? nil : {
+            PersonalCamera(onGallery: {
                 cameraChoice = .gallery
                 camera = false
             }) { image in
@@ -845,6 +862,7 @@ struct PersonalRoot: View {
         .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
         .sheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
         .sheet(item:$batchStickerShare) { request in BatchStickerShareSheet(store:store,request:request) }
+        .sheet(item:$batchOutlineRequest) {request in BatchStickerOutlineSheet(store:store,request:request)}
         .sheet(item:$libraryArtRequest) { request in
             LibraryStickerArtSheet(request:request,store:store,theme:theme) {
                 selectingLibrary=false;librarySelection.removeAll()
@@ -892,6 +910,13 @@ struct PersonalRoot: View {
             }
         }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
+        .sheet(isPresented:$paperBackgroundImportOpen) {
+            PaperBackgroundPicker {provider in
+                let day=paperBackgroundImportDay
+                paperBackgroundImportOpen=false;paperBackgroundImportDay=nil
+                if let provider,let day {loadPaperBackground(provider,day:day)}
+            }
+        }
         .sheet(isPresented: $searchOpen) { searchView }
         .sheet(isPresented: $monthJump) {
             NavigationStack {
@@ -1556,6 +1581,7 @@ struct PersonalRoot: View {
             remove: { dailyRemoveConfirm = true },
             representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
             share:{ keys in if !keys.isEmpty {batchStickerShare=BatchStickerShareRequest(keys:keys)} },
+            outline:{keys,ids in batchOutlineRequest=BatchStickerOutlineRequest(assets:Set(keys),dailyIDs:ids)},
             open: { record in
                 if let sticker=store.dailySticker(record.asset) {detail=sticker}
             })
@@ -1632,6 +1658,7 @@ struct PersonalRoot: View {
     private func requestNewNotebook() {
         newBookName = ""
         newBookFinish = store.notebook.defaultFinish ?? .fine
+        newBookRatio = .portrait
         bookCreation = true
     }
 
@@ -1706,7 +1733,7 @@ struct PersonalRoot: View {
                             Spacer(minLength:6)
                         }.padding(14).padding(.leading,4)
                     }.padding(.trailing,4).padding(.bottom,6)
-                }.aspectRatio(0.75,contentMode:.fit)
+                }.aspectRatio(340/store.bookPaperRatio(ref).height,contentMode:.fit)
                 Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
                     .font(.caption2).foregroundStyle(browseInk.opacity(0.55)).padding(.leading,5)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
@@ -1832,7 +1859,7 @@ struct PersonalRoot: View {
     private func notebookOverviewArt(_ key:String,label:String,reveal:JournalRevealPhase = .immediate)->some View {
         VStack(alignment:.leading,spacing:5) {
             JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,overview:true,revealPhase:reveal)
-                .aspectRatio(0.75,contentMode:.fit)
+                .aspectRatio(340/(store.displayPage(key).paperRatio ?? .portrait).height,contentMode:.fit)
                 .clipShape(RoundedRectangle(cornerRadius:8))
                 .shadow(color:.black.opacity(0.05),radius:3,y:1)
             Text(label).font(.caption2).lineLimit(1).foregroundStyle(browseInk)
@@ -2269,6 +2296,22 @@ struct PersonalRoot: View {
         NavigationStack {
             Form {
                 TextField("Notebook name", text: $newBookName).accessibilityIdentifier("notebook-name")
+                Section("Paper size") {
+                    HStack(spacing:12) {
+                        ForEach(JournalPaperRatio.allCases) {ratio in
+                            Button {newBookRatio=ratio} label:{
+                                VStack(spacing:6) {
+                                    RoundedRectangle(cornerRadius:5).fill(theme.tint.opacity(0.26))
+                                        .overlay {RoundedRectangle(cornerRadius:5).strokeBorder(newBookRatio==ratio ? theme.ink:theme.ink.opacity(0.15),lineWidth:newBookRatio==ratio ? 2:1)}
+                                        .frame(width:min(62,76*340/ratio.height),height:min(76,62*ratio.height/340))
+                                    Text(ratio.rawValue).font(.caption.weight(.medium))
+                                }.frame(maxWidth:.infinity,minHeight:108)
+                            }.buttonStyle(.plain).accessibilityIdentifier("notebook-ratio-"+ratio.rawValue)
+                                .accessibilityAddTraits(newBookRatio==ratio ? .isSelected:[])
+                        }
+                    }
+                    Text("All pages in this notebook use this size.").font(.caption).foregroundStyle(.secondary)
+                }
                 Picker("Paper", selection: $newBookFinish) {
                     ForEach(PaperFinish.allCases, id: \.self) { Text(MomentL10n.text($0.rawValue)).tag($0) }
                 }
@@ -2278,7 +2321,7 @@ struct PersonalRoot: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Create") {
                             perform {
-                                let key = try store.createBook(name: newBookName, finish: newBookFinish)
+                                let key = try store.createBook(name: newBookName, finish: newBookFinish, ratio:newBookRatio)
                                 pendingCreatedBookPage = key
                                 bookCreation = false
                             }
@@ -2286,7 +2329,7 @@ struct PersonalRoot: View {
                             .accessibilityIdentifier("notebook-create-confirm")
                     }
                 }
-        }.presentationDetents([.medium])
+        }.presentationDetents([.large])
     }
 
     private var bookJumpSheet: some View {
@@ -2325,9 +2368,9 @@ struct PersonalRoot: View {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.arrival)
+                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.arrival,playBackground:currentCover==day && !bookMorphing && capture.route == .home)
                 .id(day)
-                .frame(width: min(size.width,size.height*0.75), height: min(size.height,size.width/0.75))
+                .frame(width:min(size.width,size.height*340/(store.displayPage(day).paperRatio ?? .portrait).height), height:min(size.height,size.width*(store.displayPage(day).paperRatio ?? .portrait).height/340))
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
         }
@@ -2344,6 +2387,12 @@ struct PersonalRoot: View {
         let groupID = validCollectionScope(requestedID)
         return Menu {
             if !inTray {
+                Button("Take photo") {
+                    guard !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto else {return}
+                    picker=[];pickerDay=nil;replacementID=nil;globalCaptureDay=nil
+                    libraryImportTarget=LibraryImportTarget(scope:validCollectionScope(collectionID))
+                    takePhoto()
+                }.accessibilityIdentifier("library-take-photo")
                 Button("Receive work") { workReceive = true }.accessibilityIdentifier("library-receive-work")
                 Button("New collection") { collectionEditID = nil; collectionName = ""; collectionNameOpen = true }
                     .accessibilityIdentifier("library-menu-new-collection")
@@ -2625,7 +2674,7 @@ struct PersonalRoot: View {
                 }
             } else {
                 if inTray {
-                    stickerGrid(items, columns: 4, inTray: true, pick: pick)
+                    stickerGrid(items, columns: StickerCollectionDensity.clamp(libraryColumns), inTray: true, pick: pick)
                         .scrollPosition(id: $trayAnchor)
                         .modifier(ConditionalRegion(region: .trayViewport))
                 } else {
@@ -2692,6 +2741,11 @@ struct PersonalRoot: View {
                             MomentIcon("paintbrush.pointed",size:21).frame(width:44,height:44)
                         }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Art"))
                             .accessibilityIdentifier("library-art-selected").disabled(librarySelection.isEmpty)
+                        Button {
+                            batchOutlineRequest=BatchStickerOutlineRequest(assets:librarySelection)
+                        } label:{MomentIcon("square.dashed",size:21).frame(width:44,height:44)}
+                            .buttonStyle(.plain).accessibilityLabel("Outline")
+                            .accessibilityIdentifier("library-outline-selected").disabled(librarySelection.isEmpty)
                         Menu {
                             Button("Share images") {
                                 batchStickerShare=BatchStickerShareRequest(keys:librarySelection.sorted())
@@ -3201,7 +3255,8 @@ struct PersonalRoot: View {
     private func exportJournal(_ day: String, pdf: Bool) {
         perform {
             let page = store.displayPage(day)
-            let keys=Set(page.items.filter { $0.hasMedia && $0.templateStickerTrim==nil }.map(\.sticker))
+            var keys=Set(page.items.filter { $0.hasMedia && $0.templateStickerTrim==nil }.map(\.sticker))
+            if let background=page.paperBackground {keys.insert(background.still)}
             let trimmed=page.items.filter { $0.isSticker && $0.templateStickerTrim != nil }
             struct CropKey:Hashable { let media:String;let trim:TemplateStickerTrim }
             var cropCache:[CropKey:UIImage]=[:]
@@ -3358,13 +3413,18 @@ struct PersonalRoot: View {
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
-                if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
+                if let asset=page.paperBackground {
+                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil)
+                        .zIndex(-1)
+                } else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
                         else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil;editorSession.editorInspector=nil }
                     }
+                    .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
+                        .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
                     .accessibilityLabel("Paper canvas")
                     .accessibilityIdentifier(page.paperRatio == nil ? "free-paper-canvas" : "fixed-paper-canvas")
                     .accessibilityAction(named: Text("Zoom in")) {
@@ -4140,7 +4200,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
+                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)})
                 }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
@@ -4561,7 +4621,7 @@ struct PersonalRoot: View {
             if let draft=pageStyleDraft {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
+                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)})
                 }
             }
             // A second route to overlapping or offscreen objects. The same
@@ -4623,6 +4683,27 @@ struct PersonalRoot: View {
         pageStyleArtRequest=nil;pageStyleDraft=nil
         if editorSession.editorInspector == .pageStyle {
             withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector=nil}
+        }
+    }
+
+    private func beginPaperBackgroundImport(_ day:String) {
+        guard editing,capture.route == .paper(day),paperBackgroundImportTask==nil,
+              pageStyleDraft?.selected.isEmpty==true,!paperBackgroundImportOpen else {return}
+        paperBackgroundImportDay=day;paperBackgroundImportOpen=true
+    }
+
+    private func loadPaperBackground(_ provider:NSItemProvider,day:String) {
+        guard paperBackgroundImportTask==nil else {return}
+        paperBackgroundImportTask=Task { @MainActor in
+            defer {paperBackgroundImportTask=nil}
+            do {
+                let picked=try await PaperBackgroundLoader.load(provider)
+                try Task.checkCancellation()
+                guard editing,capture.route == .paper(day),pageStyleDraft?.selected.isEmpty==true else {return}
+                _=try store.importPaperBackground(picked,day:day)
+                pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:[])
+                show(MomentL10n.text("Background saved."))
+            } catch {if !Task.isCancelled {show(MomentL10n.text("Could not import background. Choose a locally available photo or Live Photo."))}}
         }
     }
 
@@ -5426,7 +5507,7 @@ struct PersonalRoot: View {
                                 try? await Task.sleep(for:.milliseconds(16))
                                 guard !Task.isCancelled,libraryFocus==request else { return }
                                 if let frame=libraryFrameCache.values[request.key],
-                                   abs(frame.width-(geometry.size.width-36-CGFloat(columns-1)*9)/CGFloat(columns))<4 {
+                                   abs(frame.width-StickerGridMetrics.tileWidth(viewport:geometry.size.width,columns:columns))<4 {
                                     libraryDensityScroll.align(frame:frame,fraction:fraction,at:y)
                                     break
                                 }
@@ -5498,7 +5579,7 @@ struct PersonalRoot: View {
     private func stickerGrid(_ items: [PersonalSticker], columns: Int, inTray: Bool,target:Bool=false,
                              pick: @escaping (PersonalSticker) -> Void) -> some View {
         ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: columns), spacing: 16) {
+            LazyVGrid(columns: StickerGridMetrics.columns(columns), spacing: StickerGridMetrics.rowGap) {
                 if !inTray && !target {
                     libraryImportTile().id(StickerLibraryScope.importKey)
                         .background {
@@ -5526,7 +5607,7 @@ struct PersonalRoot: View {
                             }
                         }
                 }
-            }.scrollTargetLayout().padding(.horizontal,18).padding(.vertical,13)
+            }.scrollTargetLayout().padding(.horizontal,StickerGridMetrics.inset).padding(.vertical,13)
                 .background {
                     if target { CaptureScrollProbe(tracksLayout:true) { targetListScroll.connect($0) } }
                     else {
@@ -5561,16 +5642,9 @@ struct PersonalRoot: View {
             } else { pick(item) }
         } label: {
             VStack(spacing: 6) {
-                Color.clear.aspectRatio(1, contentMode: .fit)
-                    .overlay {
-                        CollectionStickerArtwork(store:store,id:item.id,tier:tier).padding(5)
-                            .journalReveal(reveal,style:.tile,order:revealOrder)
-                            .journalScrollReveal(enabled:!reduceMotion && reveal == .reveal)
-                            .id(collectionID)
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        if librarySelection.contains(item.id) { MomentIcon("checkmark.circle.fill", size: 19).padding(3) }
-                    }
+                StickerGridArtwork(store:store,asset:item.id,tier:tier,selected:librarySelection.contains(item.id),reveal:reveal,revealOrder:revealOrder)
+                    .journalScrollReveal(enabled:!reduceMotion && reveal == .reveal)
+                    .id(collectionID)
                 if inTray {
                     Text(item.created.formatted(.dateTime.month(.abbreviated).day().locale(PersonalDay.displayLocale)))
                         .font(.system(size: 10)).foregroundStyle(.secondary)
@@ -6288,51 +6362,46 @@ struct PersonalRoot: View {
     /// or the source preview. The same preview/drag/commit pipeline is used
     /// for global capture and editor-local camera actions.
     private func finishCameraPresentation() {
-        let choice=cameraChoice
-        cameraChoice=nil
-        guard let choice else { globalCaptureDay=nil;return }
+        let choice=cameraChoice,context=cameraContext
+        cameraChoice=nil;cameraContext=nil
+        guard let context,context==activeCameraContext,let choice else {
+            globalCaptureDay=nil;libraryImportTarget=nil;replacementID=nil;return
+        }
         switch choice {
         case .gallery:
-            guard capture.route == .home, globalCaptureDay == pickerDay,
-                  let day=pickerDay else { globalCaptureDay=nil;return }
-            // Wait for UIImagePickerController's full-screen dismissal before
-            // presenting the remote PhotosPicker. Presenting both in the same
-            // update can consume the gallery binding and leave the action inert.
+            // The same dismiss-then-picker sequence applies to all destinations.
             Task { @MainActor in
                 await Task.yield()
-                guard capture.route == .home,globalCaptureDay == day,pickerDay == day,!camera else {
-                    globalCaptureDay=nil;return
-                }
+                guard activeCameraContext==context,!camera,!gallery else {return}
                 gallery=true
             }
         case .photo(let data,let metadata):
-            guard let day=pickerDay else { globalCaptureDay=nil;return }
-            if capture.route == .home,globalCaptureDay == day {
+            switch context {
+            case .daily(let day):
                 dailyPhotoIndex=0;dailySourceFrames=[:]
                 dailyDraft = DailyCaptureDraft(day: day, cameraData: data, capturedAt: metadata.capturedAt,cameraMetadata:metadata)
-                return
+            case .paper(let day,_):openPhoto(data,day:day)
+            case .library:
+                guard let target=libraryImportTarget else {return}
+                libraryImportTarget=nil
+                startBatch(day:PersonalDay.today,sourceID:nil,count:1,libraryTarget:target) { _ in data }
             }
-            guard capture.route == .paper(day) else { return }
-            openPhoto(data,day:day)
         }
     }
 
     private func takePhoto() {
-        guard !camera, !cameraPermissionInFlight else { return }
-        cameraChoice=nil
+        guard !camera,!gallery,!cameraPermissionInFlight,let context=activeCameraContext else {return}
+        cameraChoice=nil;cameraContext=context
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             show(MomentL10n.text("Camera unavailable. Choose a photo from your library."))
             gallery = true
             return
         }
         cameraPermissionInFlight=true
-        let requestedDay=pickerDay
-        let requestedGlobal=globalCaptureDay
         Task { @MainActor in
             defer { cameraPermissionInFlight=false }
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
-            guard pickerDay==requestedDay,globalCaptureDay==requestedGlobal,
-                  requestedGlobal == nil || capture.route == .home else { return }
+            guard cameraContext==context,activeCameraContext==context else {cameraContext=nil;return}
             if allowed { camera = true }
             else { show(MomentL10n.text("Camera access is off. Choose a photo instead.")); gallery = true }
         }

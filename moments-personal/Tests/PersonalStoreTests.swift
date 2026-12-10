@@ -168,6 +168,77 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),result)
     }
 
+
+    func testApprovedBookRatiosInheritAndPersist() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        for ratio in [JournalPaperRatio.story,.square,.portrait] {
+            let first=try store.createBook(name:"Ratio "+ratio.rawValue,finish:.fine,ratio:ratio)
+            let next=try store.appendBookPage(store.bookRef(first))
+            XCTAssertEqual(store.page(first).paperRatio,ratio)
+            XCTAssertEqual(store.page(next).paperRatio,ratio)
+            XCTAssertEqual(PersonalStore(root:root).page(next).paperRatio,ratio)
+        }
+    }
+
+    func testApprovedHorizontalFirstSweepIntent() {
+        let start=CGPoint(x:40,y:40)
+        XCTAssertEqual(StickerSweepIntent.classify(from:start,to:CGPoint(x:42,y:43)),.undecided)
+        XCTAssertEqual(StickerSweepIntent.classify(from:start,to:CGPoint(x:70,y:43)),.selecting)
+        XCTAssertEqual(StickerSweepIntent.classify(from:start,to:CGPoint(x:43,y:70)),.scrolling)
+        XCTAssertEqual(StickerSweepIntent.classify(from:start,to:CGPoint(x:70,y:70)),.scrolling)
+    }
+
+    func testApprovedBatchOutlineIsAtomicAndDoesNotChangePage() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let second=try store.place(png(.blue),original:nil,day:day,at:LayerPoint(x:0.2,y:0.2)).layer
+        try store.saveCollectionOutline(first.sticker,appearance:WorkStickerAppearance(pattern:.solid,thickness:3))
+        let before=store.displayPage(day)
+        var patch=StickerOutlinePatch();patch.thickness=5
+        let request=BatchStickerOutlineRequest(assets:[first.sticker,second.sticker])
+        try store.applyBatchOutline(request,patch:patch,defaultWidth:2)
+        XCTAssertEqual(store.dailySticker(first.sticker)?.receivedAppearance?.thickness,5)
+        XCTAssertEqual(store.dailySticker(second.sticker)?.receivedAppearance?.thickness,5)
+        XCTAssertEqual(store.displayPage(day),before)
+        let snapshot=store.notebook
+        XCTAssertThrowsError(try store.applyBatchOutline(BatchStickerOutlineRequest(assets:[first.sticker,"missing"]),patch:patch,defaultWidth:2))
+        XCTAssertEqual(store.notebook,snapshot)
+        XCTAssertEqual(PersonalStore(root:root).dailySticker(first.sticker)?.receivedAppearance?.thickness,5)
+    }
+
+    func testApprovedPaperBackgroundPermanentLibraryAndUndo() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Background",finish:.fine)
+        store.beginHistory()
+        let data=try png(.orange)
+        let asset=try store.importPaperBackground(PickedPaperBackground(still:data,movie:nil),day:day)
+        XCTAssertEqual(store.page(day).paperBackground,asset)
+        XCTAssertEqual(store.paperBackgroundAssets,[asset])
+        XCTAssertEqual(store.bytes(asset.still),data)
+        try store.undoEdit()
+        XCTAssertNil(store.page(day).paperBackground)
+        XCTAssertEqual(store.paperBackgroundAssets,[asset])
+        try store.redoEdit()
+        XCTAssertEqual(PersonalStore(root:root).page(day).paperBackground,asset)
+        XCTAssertEqual(PersonalStore(root:root).paperBackgroundAssets,[asset])
+        XCTAssertFalse(PaperBackgroundAsset.validMovie(Data(repeating:0,count:40)))
+    }
+
+    func testDynamicStickerProbeMatchesSubjectNotInstanceNumber() {
+        let previous=CGRect(x:0.1,y:0.1,width:0.5,height:0.5)
+        let near=CGRect(x:0.15,y:0.1,width:0.5,height:0.5)
+        let far=CGRect(x:0.8,y:0.8,width:0.1,height:0.1)
+        XCTAssertEqual(DynamicStickerFeasibility.matching([far,near],previous:previous),1)
+        XCTAssertNil(DynamicStickerFeasibility.matching([far],previous:previous))
+        XCTAssertEqual(DynamicStickerFeasibility.overlap(previous,previous),1)
+    }
+
     func testNightBatchNewNotebookHasFixedPortraitPages() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}

@@ -56,7 +56,7 @@ struct WorkSendSheet: View {
                         .font(.title3.weight(.medium)).accessibilityIdentifier("work-send-count")
                     Text("Send an editable copy. Your original work stays on your device.").font(.subheadline).foregroundStyle(.secondary)
                     Toggle("Include source photos",isOn:$includeSources).accessibilityIdentifier("work-include-sources")
-                    Text("Photos already placed on selected pages are included. Unrelated originals and location metadata are not included by default.")
+                    Text("Photos already placed on selected pages are included. Live backgrounds are sent as still images. Unrelated originals and location metadata are not included by default.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if let error { Text(error).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("work-send-error") }
                     if busy { ProgressView("Preparing work…").frame(maxWidth:.infinity) }

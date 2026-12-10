@@ -42,3 +42,43 @@ struct CollectionStickerArtwork: View {
         }
     }
 }
+
+/// One visual and geometry contract for daily, collection and editor pickers.
+/// IDs and actions remain owned by each host, so no record is implicitly
+/// restored into the library or inserted in a journal.
+enum StickerGridMetrics {
+    static let inset:CGFloat=18
+    static let columnGap:CGFloat=9
+    static let rowGap:CGFloat=16
+    static let artworkInset:CGFloat=5
+    static func columns(_ value:Int)->[GridItem] {
+        Array(repeating:GridItem(.flexible(minimum:0),spacing:columnGap),count:max(1,value))
+    }
+    static func tileWidth(viewport:CGFloat,columns:Int)->CGFloat {
+        let count=max(1,columns)
+        return max(1,(viewport-2*inset-CGFloat(count-1)*columnGap)/CGFloat(count))
+    }
+}
+
+@MainActor
+struct StickerGridArtwork:View {
+    let store:PersonalStore
+    let asset:String
+    let tier:JournalPreviewTier
+    var trim:TemplateStickerTrim?=nil
+    var selected:Bool=false
+    var aspect:CGFloat=1
+    var reveal:JournalRevealPhase = .immediate
+    var revealOrder:Int=0
+    var body:some View {
+        Color.clear.aspectRatio(aspect,contentMode:.fit)
+            .overlay {
+                CollectionStickerArtwork(store:store,id:asset,tier:tier,trim:trim)
+                    .padding(StickerGridMetrics.artworkInset)
+                    .journalReveal(reveal,style:.tile,order:revealOrder)
+            }
+            .overlay(alignment:.topTrailing) {
+                if selected {MomentIcon("checkmark.circle.fill",size:19).padding(3)}
+            }
+    }
+}

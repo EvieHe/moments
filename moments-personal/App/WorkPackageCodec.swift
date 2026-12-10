@@ -50,6 +50,7 @@ struct WorkPackageManifest: Codable, Equatable {
         var keys = Set(stickers.map(\.asset))
         keys.formUnion(stickers.compactMap(\.sourcePhoto))
         for entry in pages {
+            if let background=entry.page.paperBackground {keys.insert(background.still)}
             keys.formUnion(entry.page.items.filter(\.hasMedia).map(\.sticker))
             keys.formUnion(entry.page.items.compactMap(\.sourcePhoto))
         }
@@ -84,7 +85,7 @@ enum WorkPackageCodec {
     static func validate(_ manifest: WorkPackageManifest) throws {
         let records = manifest.pages.count + manifest.stickers.count
         guard MomentsSchema.acceptsWork(manifest.version,minimumReader:manifest.minimumReader,
-                  extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader}),
+                  extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil}),
               (1...maxRecords).contains(records),
               manifest.assets.count <= maxAssets,
               Set(manifest.assets.map(\.digest)).count == manifest.assets.count,
@@ -112,7 +113,7 @@ enum WorkPackageCodec {
             scratch.books = [book]
             for record in manifest.pages {
                 let page = record.page
-                guard page.representative.map({ id in page.items.contains { $0.id == id && $0.isSticker } }) ?? true,
+                guard page.paperBackground?.movie==nil,page.representative.map({ id in page.items.contains { $0.id == id && $0.isSticker } }) ?? true,
                       page.items.allSatisfy({ item in
                           (item.content?.utf8.count ?? 0) <= 100_000 &&
                           item.artOriginal == nil && item.artColorBase == nil && item.dailyPlacementEvent==nil && item.collectionStickerID==nil && (item.hasMedia || (item.sticker.isEmpty && item.sourcePhoto == nil)) &&
