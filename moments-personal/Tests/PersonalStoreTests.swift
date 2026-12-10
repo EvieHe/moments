@@ -1044,6 +1044,10 @@ final class PersonalStoreTests: XCTestCase {
 
     func testUnifiedObjectsPreserveOriginalsOrderAndGeometry() throws {
         let root = directory(), dest = directory()
+        // Create both isolated fixture roots before store initialization; report
+        // filesystem setup errors at their source rather than during restore.
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: dest) }
         let store = PersonalStore(root: root), day = PersonalDay.today
         try store.draft("First memory", day: day)
@@ -1928,6 +1932,10 @@ final class PersonalStoreTests: XCTestCase {
     }
     func testV31DecorationRoundTripNoMediaAndUndo() throws {
         let root=directory(), destination=directory()
+        // Create both isolated fixture roots before store initialization; report
+        // filesystem setup errors at their source rather than during restore.
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
         let store=PersonalStore(root:root), day=PersonalDay.today
         for kind in JournalDecorationKind.allCases {
@@ -1954,6 +1962,10 @@ final class PersonalStoreTests: XCTestCase {
     }
     func testVectorKitLayerIdentityTintAndBackup() throws {
         let root=directory(), destination=directory()
+        // Create both isolated fixture roots before store initialization; report
+        // filesystem setup errors at their source rather than during restore.
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
         let store=PersonalStore(root:root), day=PersonalDay.today
         let asset=try XCTUnwrap(VectorKitBundle.asset("a-06"))
@@ -2216,6 +2228,10 @@ final class PersonalStoreTests: XCTestCase {
 
     func testVectorTemplatePreviewApplyUndoAndStaleGuard() async throws {
         let root=directory(), destination=directory()
+        // Create both isolated fixture roots before store initialization; report
+        // filesystem setup errors at their source rather than during restore.
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at:root); try? FileManager.default.removeItem(at:destination) }
         let store=PersonalStore(root:root), day=PersonalDay.today, sourceDay="2024-10-05"
         var keys:[String]=[]
