@@ -125,6 +125,8 @@ jobs:
           plutil -lint App/PrivacyInfo.xcprivacy
           xcodegen generate
       - name: Check signing inputs, archive, validate and upload
+        id: delivery
+        shell: bash
         env:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -152,7 +154,8 @@ jobs:
             if [[ -n "$keychain" ]]; then security delete-keychain "$keychain" >/dev/null 2>&1 || true; fi
             rm -rf "$work"
           }
-          trap cleanup EXIT
+          # Preserve the original exit code even if shell expansion or cleanup fails.
+          trap 'rc=$?; trap - EXIT; cleanup || true; exit "$rc"' EXIT
           key="$work/AuthKey.p8"
           printf '%s\n' "$ASC_PRIVATE_KEY" > "$key"
           unset ASC_PRIVATE_KEY
@@ -221,10 +224,13 @@ jobs:
             archive_auth=()
             export MOMENTS_SIGNING_STYLE=manual MOMENTS_SIGNING_IDENTITY="$identity" MOMENTS_PROFILE_UUID="$profile_uuid"
           fi
+          # Bash 3.2 (macOS default) treats an empty array as unbound under nounset.
+          # Conditional expansion produces zero arguments when manual signing is used.
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$work/Moments.xcarchive" \
-            -derivedDataPath "$work/DerivedData" "${archive_auth[@]}" \
-            "${signing[@]}" CURRENT_PROJECT_VERSION="$build" archive
+            -derivedDataPath "$work/DerivedData" ${archive_auth[@]+"${archive_auth[@]}"} \
+            "${signing[@]}" CURRENT_PROJECT_VERSION="$build" archive 2>&1 | tee "$work/archive.log"
+          grep -Fq "** ARCHIVE SUCCEEDED **" "$work/archive.log"
           app="$work/Moments.xcarchive/Products/Applications/MomentsPersonal.app"
           test -d "$app"
           test -f "$app/PrivacyInfo.xcprivacy"
@@ -269,7 +275,10 @@ jobs:
           print("Validated TestFlight distribution:", os.environ["TESTFLIGHT_DISTRIBUTION"])
           PY
           xcodebuild -exportArchive -archivePath "$work/Moments.xcarchive" \
-            -exportPath "$work/export" -exportOptionsPlist "$work/ExportOptions.plist" "${auth[@]}"
+            -exportPath "$work/export" -exportOptionsPlist "$work/ExportOptions.plist" "${auth[@]}" 2>&1 | tee "$work/export.log"
+          grep -Fq "** EXPORT SUCCEEDED **" "$work/export.log"
+          grep -Eiq "Upload succeeded|Successfully uploaded|upload was successful" "$work/export.log"
+          echo "uploaded=true" >> "$GITHUB_OUTPUT"
           {
             echo "### TestFlight upload completed ($TESTFLIGHT_DISTRIBUTION)"
             echo "Source: $GITHUB_SHA"
@@ -277,8 +286,17 @@ jobs:
             echo "Apple processing, export compliance, tester group, and device acceptance are separate."
             echo "External eligibility requires Beta App Review before external distribution; no automatic review or public link."
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Require verified archive and upload completion
+        if: always()
+        env:
+          UPLOADED: ${{ steps.delivery.outputs.uploaded }}
+        run: |
+          if [[ "$UPLOADED" != true ]]; then
+            echo '::error::No verified archive and upload completion; do not report success.'
+            exit 1
+          fi
       - name: Email owner after successful App Store Connect upload
-        if: success()
+        if: success() && steps.delivery.outputs.uploaded == 'true'
         continue-on-error: true
         env:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
