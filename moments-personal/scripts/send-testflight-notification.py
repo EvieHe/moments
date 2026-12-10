@@ -58,7 +58,7 @@ def release_evidence():
         run = item["ci_run"]
         if not re.fullmatch(r"[0-9a-f]{40}", source):
             raise ValueError("invalid source")
-        if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", batch) or stage not in ("initial","first_green"):
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", batch) or stage not in ("initial","first_green","repair-diagnostic"):
             raise ValueError("invalid release identity")
         if state not in ("failed","pending","not_run","passed"):
             raise ValueError("invalid state")
