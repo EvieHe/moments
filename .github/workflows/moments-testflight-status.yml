@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/moments-testflight-status.yml'
       - '.github/scripts/asc-build-status.py'
+      # Reuse the scoped manual intake refresh for Apple availability evidence.
+      - 'docs/moments-feedback-refresh.txt'
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
