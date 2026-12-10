@@ -4,6 +4,63 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testFixedPaperDenseBatchRetainsAllMediaWithoutMovingAuthoredObjects() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        let note = try store.addText("Existing note", day: day)
+        let images = try (0..<12).map { i in
+            try png(UIColor(hue: CGFloat(i)/12, saturation: 0.8, brightness: 0.85, alpha: 1))
+        }
+        let added = try store.keepPhotos(images, day: day)
+        let page = store.page(day)
+        XCTAssertEqual(added.count, 12)
+        XCTAssertEqual(Set(added.map(\.id)).count, 12)
+        XCTAssertEqual(page.items.first, note)
+        XCTAssertTrue(page.fitsPaper)
+        XCTAssertEqual(page.paperRatio, .portrait)
+        XCTAssertEqual(added.map { store.bytes($0.sticker) }, images.map { Optional($0) })
+        for (i, layer) in page.items.enumerated() {
+            let bounds = PaperBoardGeometry.occupied([layer])
+            for other in page.items.dropFirst(i+1) {
+                XCTAssertFalse(bounds.intersects(PaperBoardGeometry.occupied([other])))
+            }
+        }
+        XCTAssertEqual(PersonalStore(root: root).page(day), page)
+    }
+
+    func testFixedLayoutAfterCommittedArtRetainsBytesAndUndo() throws {
+        let root=directory(),temp=directory()
+        defer { for url in [root,temp] { try? FileManager.default.removeItem(at:url) } }
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let first=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let second=try store.place(png(.blue),original:nil,day:day,at:LayerPoint(x:0.7,y:0.85)).layer
+        let before=store.displayPage(day),recipe=StickerArtRecipe(style:.gouache,tone:.forest)
+        let output=try StickerArtRenderer.renderSync(try XCTUnwrap(store.bytes(first.sticker)),recipe:recipe,maxEdge:480)
+        let url=temp.appendingPathComponent("art.png")
+        try output.write(to:url)
+        store.beginHistory()
+        try store.applyCanvasArt(source:before,day:day,selected:[first.id],recipe:recipe,rendered:[first.sticker:url])
+        let art=store.displayPage(day)
+        let artwork=try XCTUnwrap(art.items.first)
+        XCTAssertEqual(artwork.artOriginal,first.sticker)
+        XCTAssertEqual(store.bytes(artwork.sticker),output)
+        XCTAssertEqual(art.items.last,second)
+        let layout=try JournalFixedLayout.generate(art,ratio:.portrait)
+        try store.applyAutoLayout(layout,source:art,day:day)
+        let after=store.displayPage(day)
+        XCTAssertEqual(after.items.map(\.id),art.items.map(\.id))
+        XCTAssertEqual(after.items.first?.artOriginal,first.sticker)
+        XCTAssertEqual(after.items.first?.sticker,artwork.sticker)
+        XCTAssertEqual(store.bytes(artwork.sticker),output)
+        XCTAssertTrue(after.fitsPaper)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),art)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),before)
+    }
+
     func testFixedPaperTextUsesFreeSpaceAndPreservesExistingMedia() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
