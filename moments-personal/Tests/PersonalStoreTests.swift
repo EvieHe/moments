@@ -4,6 +4,25 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testFixedPaperTextUsesFreeSpaceAndPreservesExistingMedia() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root), day = PersonalDay.today
+        let media = try png(.red)
+        let original = try store.place(media, original: nil, day: day,
+                                       at: LayerPoint(x: 0.5, y: 1.15)).layer
+        let requestedBottom = store.page(day).nextPosition(size: CGSize(width: 100, height: 34)).y
+        XCTAssertGreaterThan(requestedBottom, 1.15, "Fixture must exercise placement after a low sticker")
+        let note = try store.addText("Hi", day: day)
+        let page = store.page(day)
+        XCTAssertEqual(page.paperRatio, .portrait)
+        XCTAssertTrue(page.fitsPaper)
+        XCTAssertEqual(page.layers, [original], "Adding text must not move an existing sticker")
+        XCTAssertFalse(PaperBoardGeometry.occupied([note]).intersects(PaperBoardGeometry.occupied([original])))
+        XCTAssertEqual(PersonalStore(root: root).page(day), page)
+        XCTAssertEqual(store.bytes(original.sticker), media)
+    }
+
     func testNightBatchPaperArtworkRoundTripAndUndo() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
