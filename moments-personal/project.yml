@@ -37,6 +37,8 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [momentspage]
+        # Work files are imported into local storage, not edited in place.
+        LSSupportsOpeningDocumentsInPlace: false
         CFBundleDocumentTypes:
           - CFBundleTypeName: Moments work
             CFBundleTypeRole: Viewer

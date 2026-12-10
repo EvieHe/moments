@@ -221,6 +221,47 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testDailyOnlyStickerDetailStyleAndExplicitRestore() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        let pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        let diary=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let items=try XCTUnwrap(diary["items"] as? [[String:Any]])
+        let sticker=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
+        let photo=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="photo"})?["sticker"] as? String)
+        var library=try XCTUnwrap(notebook["stickers"] as? [String:[String:Any]])
+        var retained=try XCTUnwrap(library.removeValue(forKey:sticker))
+        retained["sourcePhoto"]=photo
+        let record=UUID()
+        notebook["stickers"]=library
+        notebook["retainedDailyStickers"]=[sticker:retained]
+        notebook["dailyStickers"]=[["id":record.uuidString,"day":fixture.day,"asset":sticker,
+                                    "source":photo,"recorded":1000,"metadata":[:]]]
+        root["notebook"]=notebook;root["version"]=4
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
+        app.buttons["day-"+fixture.day].tap()
+        revealDailyAction(app,"daily-open-collection")
+        let tile=app.buttons["daily-record-"+record.uuidString]
+        XCTAssertTrue(tile.waitForExistence(timeout:8));tile.tap()
+        let outline=app.buttons["sticker-studio-Outline"]
+        XCTAssertTrue(outline.waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["sticker-art-open"].exists)
+        outline.tap()
+        let dash=app.buttons["sticker-outline-Dash"]
+        XCTAssertTrue(dash.waitForExistence(timeout:5));dash.tap()
+        app.buttons["sticker-actions"].tap()
+        app.buttons["Restore default"].tap()
+        XCTAssertTrue(tile.waitForExistence(timeout:5));tile.tap()
+        XCTAssertTrue(outline.waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["sticker-art-open"].exists,"Style edits must not restore a daily-only asset")
+        app.buttons["sticker-actions"].tap()
+        app.buttons["Restore to collection"].tap()
+        XCTAssertTrue(app.buttons["sticker-art-open"].waitForExistence(timeout:5),"Art is available after explicit restoration")
+    }
+
+    @MainActor
     func testDailyGenerateInNotebookPreservesDiaryAndCancelDoesNotCreatePage() throws {
         continueAfterFailure=false
         let fixture=try mixedJournalBackup()
@@ -249,14 +290,13 @@ final class PersonalNavigationTests: XCTestCase {
         let generate=app.buttons["daily-generate"]
         XCTAssertTrue(generate.isEnabled)
         generate.tap()
-        app.buttons["New page in a notebook"].tap()
         let destination=app.buttons["daily-destination-"+book.uuidString]
         XCTAssertTrue(destination.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["daily-destination-diary"].exists)
         app.navigationBars["Choose notebook"].buttons["Cancel"].tap()
         XCTAssertTrue(generate.waitForExistence(timeout:5))
         XCTAssertTrue(tile.exists)
         generate.tap()
-        app.buttons["New page in a notebook"].tap()
         XCTAssertTrue(destination.waitForExistence(timeout:5));destination.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:12))
         XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)
