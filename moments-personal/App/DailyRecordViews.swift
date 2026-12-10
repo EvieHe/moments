@@ -842,6 +842,13 @@ struct DailyCollectionBrowser: View {
                     .accessibilityIdentifier("daily-record-count")
             }.buttonStyle(.plain).padding(.horizontal,12)
         }.foregroundStyle(ink).background(paper)
+        .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { value in
+            guard value.startLocation.x<=22,value.translation.width>0,
+                  value.translation.width>abs(value.translation.height)*1.5 else {return}
+            let width=max(densityViewport.width,1)
+            let progress=JournalMotion.edgeProgress(startX:0,translation:value.translation,width:width)
+            if JournalMotion.shouldCompleteBack(progress:progress,projected:value.predictedEndTranslation.width,width:width) {close()}
+        })
         .alert(MomentL10n.text("Edit place"),isPresented:Binding(get:{placeEditingID != nil},set:{if !$0 {placeEditingID=nil}})) {
             TextField(MomentL10n.text("Place stamp"),text:$placeName)
             Button(MomentL10n.text("Save")) {
