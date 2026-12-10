@@ -2204,19 +2204,40 @@ final class PersonalStore: ObservableObject {
 
     /// Display edits must not implicitly restore a daily-only sticker to the
     /// collection, or alter any already placed journal snapshot.
+    private static func editDisplaySticker(_ key:String,in next:inout PersonalNotebook,_ edit:(inout PersonalSticker)throws->Void) throws {
+        if var sticker=next.stickers[key] {
+            try edit(&sticker)
+            next.stickers[key]=sticker
+        } else if let daily=next.dailyStickers?.first(where:{$0.asset==key}) {
+            var sticker=next.retainedDailyStickers?[key] ??
+                PersonalSticker(id:key,sourcePhoto:daily.source,day:daily.day,created:daily.recorded)
+            try edit(&sticker)
+            var retained=next.retainedDailyStickers ?? [:]
+            retained[key]=sticker
+            next.retainedDailyStickers=retained
+        } else {throw PersonalStorageError.invalid}
+    }
+
     private func updateDisplaySticker(_ key:String,_ edit:(inout PersonalSticker)throws->Void) throws {
-        try write(record:false) { next in
-            if var sticker=next.stickers[key] {
-                try edit(&sticker)
-                next.stickers[key]=sticker
-            } else if let daily=next.dailyStickers?.first(where:{$0.asset==key}) {
-                var sticker=next.retainedDailyStickers?[key] ??
-                    PersonalSticker(id:key,sourcePhoto:daily.source,day:daily.day,created:daily.recorded)
-                try edit(&sticker)
-                var retained=next.retainedDailyStickers ?? [:]
-                retained[key]=sticker
-                next.retainedDailyStickers=retained
-            } else {throw PersonalStorageError.invalid}
+        try write(record:false) {next in try Self.editDisplaySticker(key,in:&next,edit)}
+    }
+
+    func applyBatchOutline(_ request:BatchStickerOutlineRequest,patch:StickerOutlinePatch,defaultWidth:Double) throws {
+        guard !request.assets.isEmpty,!patch.empty,defaultWidth.isFinite else {throw PersonalStorageError.invalid}
+        try write(record:false) {next in
+            if let ids=request.dailyIDs {
+                let records=(next.dailyStickers ?? []).filter{ids.contains($0.id)}
+                guard Set(records.map(\.id))==ids,Set(records.map(\.asset))==request.assets else {throw PersonalStorageError.invalid}
+            } else {
+                guard request.assets.allSatisfy({next.stickers[$0] != nil}) else {throw PersonalStorageError.invalid}
+            }
+            for key in request.assets.sorted() {
+                try Self.editDisplaySticker(key,in:&next) {sticker in
+                    let appearance=patch.apply(to:sticker.receivedAppearance,defaultWidth:defaultWidth)
+                    guard appearance?.valid ?? true else {throw PersonalStorageError.invalid}
+                    sticker.receivedAppearance=appearance
+                }
+            }
         }
     }
 
