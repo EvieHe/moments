@@ -70,6 +70,23 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testNewFixedPaperCanvasShowsPortraitBounds() {
+        let app = app(run: UUID().uuidString)
+        tapWriteToday(app)
+        let paper = app.descendants(matching: .any)["fixed-paper-canvas"].firstMatch
+        let viewport = app.scrollViews["paper-viewport"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout: 5))
+        XCTAssertTrue(viewport.waitForExistence(timeout: 5))
+        let frame = paper.frame
+        XCTAssertGreaterThan(frame.width, 0)
+        XCTAssertGreaterThan(frame.height, 0)
+        XCTAssertEqual(frame.width / max(1, frame.height), 3.0 / 4.0, accuracy: 0.02)
+        XCTAssertTrue(viewport.frame.insetBy(dx: -2, dy: -2).contains(frame),
+                      "Initial fixed paper must fit inside its viewport")
+        XCTAssertFalse(app.descendants(matching: .any)["free-paper-canvas"].firstMatch.exists)
+    }
+
+    @MainActor
     func testGlobalCaptureDirectPhotoPickerCancelDoesNotCreateJournal() throws {
         let run=UUID().uuidString
         let app=app(run:run)
