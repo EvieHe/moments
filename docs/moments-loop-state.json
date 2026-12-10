@@ -4,5 +4,6 @@
   "status": "in_progress",
   "holder": "manual-loop-owner",
   "lease_until": "2026-12-10T21:00:00+08:00",
-  "candidate_sha": "f09a1a225a2c5a8a09ace7c312498d8c9f15d3a2"
+  "candidate_sha": "4db98223487b7c1bf093b8baca7e0bd3bdde80d3",
+  "last_ci_run": 48535874551
 }
