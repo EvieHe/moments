@@ -64,7 +64,7 @@ def api(jwt, method, path, params=None, body=None):
                          if re.fullmatch(r"[A-Z0-9_.-]{1,100}", x.get("code", ""))]
             except (ValueError, TypeError, AttributeError):
                 codes = []
-            print("ASC " + method + " " + path + ": HTTP " + str(error.code) +
+            print("ASC " + method + " " + re.sub(r"/[0-9a-fA-F-]{36}(?=/|$)", "/<id>", path) + ": HTTP " + str(error.code) +
                   "; codes=" + ",".join(codes), flush=True)
             if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
                 return error.code, None
@@ -130,50 +130,26 @@ def run():
                if g.get("attributes", {}).get("isInternalGroup") is True]
               if group_status == 200 else [])
 
-    if processing == "VALID" and not expired and not groups and group_status == 200:
-        status, available = api(
-            jwt, "GET", "/v1/apps/" + app_id + "/betaGroups", {"limit": "200"})
-        if status == 200:
-            internal = [g for g in available.get("data", [])
-                        if g.get("attributes", {}).get("isInternalGroup") is True]
-            preferred = [g for g in internal
-                         if g.get("attributes", {}).get("name", "").strip().casefold()
-                         in ("moments internal", "internal testers", "internal testing")]
-            candidate = preferred[0] if len(preferred) == 1 else (
-                internal[0] if len(internal) == 1 else None)
-            if candidate:
-                gid = candidate.get("id", "")
-                name = candidate.get("attributes", {}).get("name", "Internal group")
-                assigned, _ = api(
-                    jwt, "POST", "/v1/builds/" + build_id + "/relationships/betaGroups",
-                    body={"data": [{"type": "betaGroups", "id": gid}]})
-                if assigned in (200, 204):
-                    groups = [candidate]
-                    lines.append("Internal group: " + name + " (automatically assigned).")
-                else:
-                    lines.append("Internal group assignment failed (HTTP " + str(assigned) + ").")
-            elif len(internal) > 1:
-                lines.append("Multiple internal groups exist; no group was guessed: " +
-                             ", ".join(g.get("attributes", {}).get("name", "Unnamed") for g in internal))
-            else:
-                lines.append("No internal beta group is configured.")
-        else:
-            lines.append("Internal group lookup failed (HTTP " + str(status) + ").")
-
-    if groups:
-        lines.append("Assigned internal group(s): " + ", ".join(
-            g.get("attributes", {}).get("name", "Internal group") for g in groups))
-    elif group_status != 200:
-        lines.append("Could not verify assigned groups (HTTP " + str(group_status) + ").")
-
-    if processing == "VALID" and not expired and groups:
-        lines.append("Installability: Apple processing is complete and an internal group is assigned. The Apple ID must be an active tester in that group.")
+    # Read-only: group access can be restricted independently of build state.
+    detail_status, detail = api(jwt, "GET", "/v1/buildBetaDetails",
+                                {"filter[build]": build_id,
+                                 "fields[buildBetaDetails]": "internalBuildState", "limit": "2"})
+    rows = detail.get("data", []) if detail_status == 200 and detail else []
+    internal = rows[0].get("attributes", {}).get("internalBuildState", "UNKNOWN") if len(rows) == 1 else "UNKNOWN"
+    lines.append("Internal beta state: " + str(internal) + " (HTTP " + str(detail_status) + ")")
+    lines.append("Assigned internal groups: " + (str(len(groups)) if group_status == 200 else "unverified (HTTP " + str(group_status) + ")"))
+    if internal == "MISSING_EXPORT_COMPLIANCE":
+        lines.append("Action: owner must complete export compliance in App Store Connect; do not rebuild just for this.")
+    elif internal == "IN_EXPORT_COMPLIANCE_REVIEW":
+        lines.append("Action: Apple export compliance review pending; do not rebuild.")
+    elif processing == "VALID" and not expired and internal == "IN_BETA_TESTING":
+        lines.append("Installability: internal beta is active; confirm owner tester eligibility or exact ready email.")
+    elif processing == "VALID" and not expired and internal == "READY_FOR_BETA_TESTING":
+        lines.append("Action: beta ready for assignment; verify owner's internal group; no automatic group assignment.")
     elif processing == "VALID" and not expired:
-        lines.append("Installability: build is valid, but internal group assignment is not confirmed.")
-    elif processing in ("PROCESSING", "UNKNOWN"):
-        lines.append("Installability: Apple processing is pending or unknown.")
+        lines.append("Installability: valid build; owner availability unconfirmed.")
     else:
-        lines.append("Installability: not available; inspect App Store Connect processing details.")
+        lines.append("Installability: unavailable or pending; inspect exact Apple state.")
     lines.append("This check does not submit for Beta App Review or distribute externally.")
     write_summary(lines)
     return 1 if processing in ("FAILED", "INVALID") or expired else 0
