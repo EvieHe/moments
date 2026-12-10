@@ -499,8 +499,11 @@ struct PersonalRoot: View {
                                 HStack(spacing:0) {
                                     editorDockButton("square.grid.2x2","Stickers","Stickers") {}
                                         .accessibilityAddTraits(.isSelected)
+                                        .accessibilityIdentifier("tray-stickers-tab")
                                     editorDockButton("photo","Photos","Add photo") {beginTrayCapture(camera:false)}
+                                        .accessibilityIdentifier("tray-add-photo")
                                     editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
+                                        .accessibilityIdentifier("tray-take-photo")
                                     editorDockButton("text.cursor","Text","Write text") {
                                         librarySelection.removeAll();selectingLibrary=false;closePalette();addTextOnPaper(day)
                                     }
@@ -2594,7 +2597,7 @@ struct PersonalRoot: View {
                             // its five-item dock. Only expose the fallback when that
                             // dock is absent; duplicate camera controls make the
                             // accessible action ambiguous and clutter the empty state.
-                            if !inTray || templateSelectionID != nil || selectingLibrary {
+                            if !inTray || templateSelectionID != nil || layoutAfterPicker {
                                 Button("Take photo") { beginTrayCapture(camera: true) }
                                 Button("Photo library") { beginTrayCapture(camera: false) }
                             }

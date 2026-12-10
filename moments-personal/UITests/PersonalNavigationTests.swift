@@ -1053,9 +1053,9 @@ final class PersonalNavigationTests: XCTestCase {
         tapWriteToday(reopened)
         let content=reopened.buttons["editor-content-drawer"]
         XCTAssertTrue(content.isHittable);content.tap()
-        let photo = reopened.buttons["Add photo"].firstMatch
-        let camera = reopened.buttons["Take photo"].firstMatch
-        let stickers = reopened.buttons["Stickers"].firstMatch
+        let photo = reopened.buttons["tray-add-photo"]
+        let camera = reopened.buttons["tray-take-photo"]
+        let stickers = reopened.buttons["tray-stickers-tab"]
         for item in [photo, camera, stickers] {
             XCTAssertTrue(item.waitForExistence(timeout: 5))
             XCTAssertTrue(item.isHittable)
