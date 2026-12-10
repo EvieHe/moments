@@ -297,6 +297,7 @@ struct PageStylePanel: View {
                                 Text(MomentL10n.text(background.rawValue)).font(.caption2)
                             }
                         }.buttonStyle(.plain).accessibilityIdentifier("paper-background-"+background.rawValue)
+                            .accessibilityAddTraits(draft.page.compositionPaper?.background == background ? .isSelected : [])
                     }
                 }
             }

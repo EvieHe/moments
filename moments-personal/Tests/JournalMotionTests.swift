@@ -25,6 +25,26 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertFalse(JournalMotion.shouldCompleteBack(progress: 8, projected: 210, width: 340))
     }
 
+    func testReaderTurnDirectionsAndBoundedFingerTracking() {
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:150,translation:CGSize(width:-90,height:3)),1)
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:150,translation:CGSize(width:90,height:3)),-1)
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:12,translation:CGSize(width:90,height:3)),0)
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:150,translation:CGSize(width:50,height:90)),0)
+        XCTAssertEqual(JournalMotion.readerPageDirection(startX:150,translation:CGSize(width:10,height:0)),0)
+        XCTAssertEqual(JournalMotion.readerPageOffset(-500,width:340),-340)
+        XCTAssertEqual(JournalMotion.readerPageOffset(500,width:340),340)
+        XCTAssertEqual(JournalMotion.readerPageOffset(-64,width:340),-64)
+    }
+
+    func testReaderTurnCommitRejectsShortAndVerticalOrReversedFlick() {
+        XCTAssertFalse(JournalMotion.readerPageCommit(translation:CGSize(width:20,height:0),projected:CGSize(width:400,height:0),width:340))
+        XCTAssertFalse(JournalMotion.readerPageCommit(translation:CGSize(width:45,height:0),projected:CGSize(width:-200,height:0),width:340))
+        XCTAssertFalse(JournalMotion.readerPageCommit(translation:CGSize(width:90,height:100),projected:CGSize(width:300,height:100),width:340))
+        XCTAssertTrue(JournalMotion.readerPageCommit(translation:CGSize(width:-90,height:5),projected:CGSize(width:-100,height:5),width:340))
+        XCTAssertTrue(JournalMotion.readerPageCommit(translation:CGSize(width:45,height:0),projected:CGSize(width:170,height:0),width:340))
+        XCTAssertFalse(JournalMotion.readerPageCommit(translation:CGSize(width:100,height:0),projected:CGSize(width:100,height:0),width:0))
+    }
+
     func testMonthDirectionIgnoresDiagonalAndSmallMotion() {
         XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: -120, height: 10)), 1)
         XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: 100, height: 10)), -1)
