@@ -95,6 +95,24 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertTrue(DailyFlightGeometry.visibleTargets(ids:[outside],frames:frames,viewport:viewport).isEmpty)
     }
 
+    func testDailyDensityFocusPreservesVisibleStickerAndViewportFraction() {
+        let upper=UUID(),lower=UUID(),offscreen=UUID(),invalid=UUID()
+        let viewport=CGRect(x:0,y:100,width:320,height:400)
+        let frames:[UUID:CGRect]=[
+            upper:CGRect(x:20,y:120,width:80,height:80),
+            lower:CGRect(x:200,y:340,width:80,height:80),
+            offscreen:CGRect(x:200,y:510,width:80,height:80),
+            invalid:.zero
+        ]
+        let focus=DailyGridFocus.target(point:CGPoint(x:240,y:380),frames:frames,viewport:viewport)
+        XCTAssertEqual(focus?.id,lower)
+        XCTAssertEqual(focus?.fraction ?? -1,0.7,accuracy:0.001)
+        XCTAssertEqual(DailyGridFocus.target(point:CGPoint(x:60,y:160),frames:frames,viewport:viewport)?.id,upper)
+        XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:510),frames:frames,viewport:viewport))
+        XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:380),frames:[offscreen:frames[offscreen]!,invalid:.zero],viewport:viewport))
+        XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:380),frames:frames,viewport:.zero))
+    }
+
     func testReduceMotionDisablesCustomTransitions() {
         XCTAssertNil(JournalMotion.route(reduced: true))
         XCTAssertNil(JournalMotion.panel(reduced: true))
