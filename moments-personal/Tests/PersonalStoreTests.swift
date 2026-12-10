@@ -2161,8 +2161,12 @@ final class PersonalStoreTests: XCTestCase {
         var keys:[String]=[]
         for i in 0..<30 {
             let hue=CGFloat(i)/30
-            let layer=try store.place(png(UIColor(hue:hue,saturation:0.9,brightness:0.8,alpha:1)),original:nil,day:sourceDay,at:.center).layer
-            keys.append(layer.sticker)
+            // Source items belong to the sticker library, not thirty synthetic
+            // placements on one bounded journal page.
+            let data=try png(UIColor(hue:hue,saturation:0.9,brightness:0.8,alpha:1))
+            let bitmap=try XCTUnwrap(UIImage(data:data)?.cgImage)
+            let key=try await store.collectSticker(bitmap:bitmap,original:nil,key:nil,day:sourceDay,collection:nil)
+            keys.append(key)
         }
         XCTAssertEqual(Set(keys).count,30)
         let existing=try store.addText("Keep my note",day:day)
@@ -2247,8 +2251,9 @@ final class PersonalStoreTests: XCTestCase {
             let shape=try XCTUnwrap(ObjectAtlasShapeReader.read(data))
             XCTAssertGreaterThan(shape.coverage,0.1)
             XCTAssertLessThan(shape.coverage,0.9)
-            let layer=try store.place(data,original:nil,day:"2024-10-05",at:.center).layer
-            keys.append(layer.sticker)
+            let bitmap=try XCTUnwrap(UIImage(data:data)?.cgImage)
+            let key=try await store.collectSticker(bitmap:bitmap,original:nil,key:nil,day:"2024-10-05",collection:nil)
+            keys.append(key)
         }
         let old=try store.addText("Preserve this",day:day)
         let before=store.notebook
