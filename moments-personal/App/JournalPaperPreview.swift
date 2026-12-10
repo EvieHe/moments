@@ -36,6 +36,7 @@ struct JournalStaticCanvas: View {
     var store: PersonalStore? = nil
     var previewPixelScale: CGFloat? = nil
     var revealPhase:JournalRevealPhase = .immediate
+    var playBackground=false
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -67,7 +68,10 @@ struct JournalStaticCanvas: View {
             }
         }
         .frame(width: board.size.width, height: visibleHeight)
-        .background {if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight)}}
+        .background {
+            if let asset=page.paperBackground {PaperBackgroundSurface(asset:asset,store:store,image:images[asset.still],play:playBackground)}
+            else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight)}
+        }
         .clipped()
     }
 
@@ -99,6 +103,7 @@ struct JournalCoverPreview: View {
     var overview = false
     var fullPage = false
     var revealPhase:JournalRevealPhase = .immediate
+    var playBackground=false
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -107,7 +112,7 @@ struct JournalCoverPreview: View {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
-                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase)
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:playBackground)
                     .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
             } else {
@@ -117,7 +122,7 @@ struct JournalCoverPreview: View {
             let board = overview || fullPage ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
-                                    store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase)
+                                    store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase,playBackground:playBackground)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 8)
                 if !overview {
