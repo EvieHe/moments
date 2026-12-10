@@ -600,8 +600,15 @@ struct DailyCollectionBrowser: View {
     }
     private func change(_ next: String) {
         guard !selecting,next <= PersonalDay.today, next != day else { return }
-        day = next; selected.removeAll(); updateRange()
-        withAnimation(reduced ? nil : .easeOut(duration:0.26)) { position = next }
+        selected.removeAll()
+        if !days.contains(next) {
+            // A distant jump must establish the target before asking the
+            // native pager to scroll. Adjacent/weekly moves stay in-place.
+            var tx=Transaction(animation:nil);tx.disablesAnimations=true
+            withTransaction(tx) {days=DailyPageWindow.keys(around:next,today:PersonalDay.today);day=next;position=next}
+        } else {
+            withAnimation(reduced ? nil : .easeOut(duration:0.26)) {position=next;day=next}
+        }
     }
     private func recordButton(_ record:DailyStickerRecord,height:CGFloat,smartAspect:CGFloat?=nil,trim:TemplateStickerTrim?=nil)->some View {
         Button {
@@ -776,7 +783,9 @@ struct DailyCollectionBrowser: View {
                                 proxy.scrollTo(first.id,anchor:.top)
                             }
                         }
-                        }.containerRelativeFrame(.horizontal).id(key)
+                        }.containerRelativeFrame(.horizontal)
+                            .journalPageScrollMotion(enabled:!reduced && !selecting)
+                            .id(key)
                     }
                 }.scrollTargetLayout().background {DailyPagingLock(locked:selecting,back:close)}
             }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
@@ -805,8 +814,20 @@ struct DailyCollectionBrowser: View {
             }
             .onChange(of:day) { _, value in
                 sweep.abandon();selected.removeAll();selecting=false
-                updateRange()
-                if position != value { position=value }
+                if position != value {
+                    if !days.contains(value) {updateRange()}
+                    position=value
+                }
+            }
+            .task(id:day) {
+                // Do not rebuild a LazyHStack while its native pager is
+                // settling. Recenter the bounded date window after arrival.
+                let arrived=day
+                if !reduced {try? await Task.sleep(for:.milliseconds(360))}
+                guard !Task.isCancelled,day==arrived,position==arrived,
+                      DailyPageWindow.needsRefresh(days,day:arrived,today:PersonalDay.today) else {return}
+                var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                withTransaction(tx) {updateRange();position=arrived}
             }
             HStack {
                 Button(action:add) { Image(systemName:"plus").frame(width:44,height:44) }
