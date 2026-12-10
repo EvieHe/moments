@@ -56,7 +56,7 @@ struct BatchStickerOutlineSheet:View {
                             JournalThumbnail(store:store,key:store.dailySticker(key)?.displayAsset ?? key,tier:.small,showProgress:false) { image in
                                 let value=patch.apply(to:store.dailySticker(key)?.receivedAppearance,defaultWidth:defaultWidth)
                                 PersonalCutout(image:image,edge:value==nil ? .white:.original,width:value?.thickness ?? defaultWidth,hasShadow:true,
-                                    customTint:value?.color.color,outlinePattern:value?.pattern,outlineGap:value?.gap,outlineUnit:0.35)
+                                    customTint:value?.color.color,outlinePattern:value?.pattern,outlineGap:value?.gap ?? 0,outlineUnit:0.35)
                             }.frame(height:64).frame(maxWidth:.infinity)
                         }
                     }
