@@ -3423,8 +3423,8 @@ struct PersonalRoot: View {
                         if capture.selectingPlacement { capture.choosePoint(point) }
                         else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil;editorSession.editorInspector=nil }
                     }
-                    .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12)
-                        .updating($paperMotionPressed){active,state,_ in state=active && editing && page.paperBackground?.movie != nil && !paperTouches.blocked})
+                    .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
+                        .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
                     .accessibilityLabel("Paper canvas")
                     .accessibilityIdentifier(page.paperRatio == nil ? "free-paper-canvas" : "fixed-paper-canvas")
                     .accessibilityAction(named: Text("Zoom in")) {
