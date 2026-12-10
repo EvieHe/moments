@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Photos
 import PhotosUI
 import AVFoundation
 import UniformTypeIdentifiers
@@ -22,7 +23,7 @@ struct PaperBackgroundAsset:Codable,Equatable,Hashable,Identifiable {
     /// movie keys. Actual picker imports also validate duration/video track.
     static func validMovie(_ data:Data)->Bool {
         guard (24...40_000_000).contains(data.count) else {return false}
-        return data.withUnsafeBytes { raw in
+        return data.withUnsafeBytes { (raw:UnsafeRawBufferPointer) in
             var offset=0,atoms=0,hasMedia=false,hasMovie=false
             while offset+8<=raw.count {
                 atoms+=1;if atoms>4096 {return false}
@@ -80,7 +81,7 @@ enum PaperBackgroundLoader {
         // Ordinary images use the provider's original bytes, with a bounded
         // decode; never silently convert a recognized Live Photo to a still.
         let still:Data=try await withCheckedThrowingContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier:UTType.image.identifier) { data,error in
+            provider.loadDataRepresentation(forTypeIdentifier:provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.image)==true}) ?? UTType.image.identifier) { data,error in
                 if let data {continuation.resume(returning:data)}
                 else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
             }
