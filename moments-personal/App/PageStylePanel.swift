@@ -58,6 +58,7 @@ struct PageStyleDraft {
     }
     mutating func background(_ value:JournalRGB?) {
         guard selected.isEmpty else{return}
+        page.paperBackground=nil
         if page.paperRatio != nil {page.compositionPaper=nil;page.paperColor=value;return}
         if var style=page.compositionPaper,let value {
             style.background = .color;style.color=value;page.compositionPaper=style;page.paperColor=nil
@@ -68,7 +69,11 @@ struct PageStyleDraft {
         var style=CompositionPaperStyle()
         style.background=value;style.ratio = CompositionPaperStyle.Ratio(rawValue:page.paperRatio?.rawValue ?? "3:4") ?? .portrait;style.sectionTops=[0];style.grain=0
         style.color=CompositionPaperStyle.rgb(value == .ocean ? 0x216A92:0x4C5830)
-        page.compositionPaper=style;page.paperColor=nil
+        page.compositionPaper=style;page.paperColor=nil;page.paperBackground=nil
+    }
+    mutating func customPaper(_ asset:PaperBackgroundAsset) {
+        guard selected.isEmpty,asset.valid else {return}
+        page.paperBackground=asset;page.paperColor=nil;page.compositionPaper=nil
     }
     mutating func finish(_ value:PaperFinish) {
         guard selected.isEmpty else{return}
@@ -103,6 +108,8 @@ struct PageStylePanel: View {
     let cancel:()->Void
     var saving:Bool=false
     var progress:String?=nil
+    var backgroundStore:PersonalStore?=nil
+    var importBackground:()->Void={}
     @State private var category:PageStyleCategory = .stickers
     @State private var adjusting=false
 
@@ -300,6 +307,26 @@ struct PageStylePanel: View {
                             .accessibilityAddTraits(draft.page.compositionPaper?.background == background ? .isSelected : [])
                     }
                 }
+            }
+            if let store=backgroundStore {
+                ScrollView(.horizontal) {
+                    HStack(spacing:8) {
+                        Button(action:importBackground) {
+                            VStack(spacing:4) {Image(systemName:"plus").frame(width:58,height:54).background(ink.opacity(0.08),in:RoundedRectangle(cornerRadius:5));Text("Import").font(.caption2)}
+                        }.buttonStyle(.plain).accessibilityIdentifier("paper-import-background")
+                        ForEach(store.paperBackgroundAssets) {asset in
+                            Button {var next=draft;next.customPaper(asset);publish(next)} label:{
+                                VStack(spacing:4) {
+                                    PaperBackgroundSurface(asset:asset,store:store)
+                                        .frame(width:58,height:54).clipShape(RoundedRectangle(cornerRadius:5))
+                                        .overlay {RoundedRectangle(cornerRadius:5).strokeBorder(draft.page.paperBackground==asset ? ink:Color.clear,lineWidth:2)}
+                                    Text(asset.movie==nil ? "Photo":"Live").font(.caption2)
+                                }
+                            }.buttonStyle(.plain).accessibilityAddTraits(draft.page.paperBackground==asset ? .isSelected:[])
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+                if draft.page.paperBackground?.movie != nil {Text("Hold the paper to preview motion").font(.caption2).foregroundStyle(.secondary)}
             }
             choice("Original") {var next=draft;next.background(nil);publish(next)}
         case .decor:
