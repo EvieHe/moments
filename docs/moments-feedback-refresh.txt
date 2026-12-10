@@ -1,1 +1,1 @@
-2026-12-10 19:14 CST — automatic Loop takeover: feedback intake is stale beyond 45 minutes; refresh TestFlight feedback and Apple build availability status.
+2026-12-10 20:20 CST — automatic Loop takeover: refresh TestFlight feedback and Apple build availability; previous ASC snapshot is older than 45 minutes. Do not treat the notification self-check as an upload.
