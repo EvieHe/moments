@@ -1,0 +1,190 @@
+import Foundation
+import SwiftUI
+import PhotosUI
+import AVFoundation
+import UniformTypeIdentifiers
+import ImageIO
+
+/// Immutable asset identity shared by the permanent local library and page
+/// snapshots. The paired movie is optional; the still is always authoritative
+/// for export, accessibility and playback failure.
+struct PaperBackgroundAsset:Codable,Equatable,Hashable,Identifiable {
+    let still:String
+    var movie:String?
+    var id:String {still+":"+(movie ?? "")}
+    var valid:Bool {
+        WorkPackageCodec.validDigest(still) &&
+        (movie.map{WorkPackageCodec.validDigest($0) && $0 != still} ?? true)
+    }
+    var keys:Set<String> {Set([still]+(movie.map{[$0]} ?? []))}
+
+    /// Bounded ISO base-media framing; only invoked for manifest-declared
+    /// movie keys. Actual picker imports also validate duration/video track.
+    static func validMovie(_ data:Data)->Bool {
+        guard (24...40_000_000).contains(data.count) else {return false}
+        return data.withUnsafeBytes { raw in
+            var offset=0,atoms=0,hasMedia=false,hasMovie=false
+            while offset+8<=raw.count {
+                atoms+=1;if atoms>4096 {return false}
+                let size=UInt64(raw[offset..<offset+4].reduce(UInt32(0)){($0<<8)|UInt32($1)})
+                let type=String(bytes:raw[offset+4..<offset+8],encoding:.ascii)
+                var length=size,header=8
+                if size==1 {
+                    guard offset+16<=raw.count else {return false}
+                    length=raw[offset+8..<offset+16].reduce(UInt64(0)){($0<<8)|UInt64($1)}
+                    header=16
+                } else if size==0 {length=UInt64(raw.count-offset)}
+                guard length>=UInt64(header),length<=UInt64(raw.count-offset) else {return false}
+                if type=="moov" {hasMovie=true}
+                if type=="mdat" && length>UInt64(header) {hasMedia=true}
+                offset+=Int(length)
+            }
+            return offset==raw.count && hasMovie && hasMedia
+        }
+    }
+}
+
+struct PickedPaperBackground {
+    let still:Data
+    let movie:Data?
+}
+
+@MainActor
+enum PaperBackgroundLoader {
+    static func load(_ provider:NSItemProvider) async throws -> PickedPaperBackground {
+        if provider.canLoadObject(ofClass:PHLivePhoto.self) {
+            let live:PHLivePhoto=try await withCheckedThrowingContinuation { continuation in
+                provider.loadObject(ofClass:PHLivePhoto.self) { item,error in
+                    if let live=item as? PHLivePhoto {continuation.resume(returning:live)}
+                    else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
+                }
+            }
+            let resources=PHAssetResource.assetResources(for:live)
+            guard let photo=resources.first(where:{$0.type == .photo || $0.type == .fullSizePhoto}),
+                  let movie=resources.first(where:{$0.type == .pairedVideo || $0.type == .fullSizePairedVideo}) else {throw PersonalStorageError.invalid}
+            let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+            try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:false)
+            defer {try? FileManager.default.removeItem(at:directory)}
+            let photoURL=directory.appendingPathComponent("still")
+            let movieURL=directory.appendingPathComponent("motion.mov")
+            try await write(photo,to:photoURL)
+            try await write(movie,to:movieURL)
+            let still=try bounded(photoURL),motion=try bounded(movieURL)
+            let asset=AVURLAsset(url:movieURL)
+            let duration=try await asset.load(.duration).seconds
+            let tracks=try await asset.loadTracks(withMediaType:.video)
+            guard duration.isFinite,duration>0,duration<=10,!tracks.isEmpty,
+                  PaperBackgroundAsset.validMovie(motion),PersonalStore.previewImage(still) != nil else {throw PersonalStorageError.invalid}
+            return PickedPaperBackground(still:still,movie:motion)
+        }
+        // Ordinary images use the provider's original bytes, with a bounded
+        // decode; never silently convert a recognized Live Photo to a still.
+        let still:Data=try await withCheckedThrowingContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier:UTType.image.identifier) { data,error in
+                if let data {continuation.resume(returning:data)}
+                else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
+            }
+        }
+        guard still.count<=40_000_000,PersonalStore.previewImage(still) != nil else {throw PersonalStorageError.invalid}
+        return PickedPaperBackground(still:still,movie:nil)
+    }
+    private static func bounded(_ url:URL)throws->Data {
+        let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+        guard (1...40_000_000).contains(size) else {throw PersonalStorageError.invalid}
+        return try Data(contentsOf:url,options:.mappedIfSafe)
+    }
+    private static func write(_ resource:PHAssetResource,to url:URL) async throws {
+        let options=PHAssetResourceRequestOptions();options.isNetworkAccessAllowed=false
+        try await withCheckedThrowingContinuation { (continuation:CheckedContinuation<Void,Error>) in
+            PHAssetResourceManager.default().writeData(for:resource,toFile:url,options:options) { error in
+                if let error {continuation.resume(throwing:error)} else {continuation.resume(returning:())}
+            }
+        }
+    }
+}
+
+struct PaperBackgroundPicker:UIViewControllerRepresentable {
+    let result:(NSItemProvider?)->Void
+    func makeUIViewController(context:Context)->PHPickerViewController {
+        var config=PHPickerConfiguration(photoLibrary:.shared())
+        config.filter = .any(of:[.images,.livePhotos]);config.selectionLimit=1
+        config.preferredAssetRepresentationMode = .current
+        let picker=PHPickerViewController(configuration:config);picker.delegate=context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller:PHPickerViewController,context:Context) {}
+    func makeCoordinator()->Coordinator {Coordinator(result)}
+    final class Coordinator:NSObject,PHPickerViewControllerDelegate {
+        let result:(NSItemProvider?)->Void
+        init(_ result:@escaping(NSItemProvider?)->Void){self.result=result}
+        func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]) {
+            result(results.first?.itemProvider)
+        }
+    }
+}
+
+/// The still stays underneath the video, including during initial buffering
+/// and errors. An independent, muted looping player exists only while the
+/// host is visible/active; export never constructs a player.
+@MainActor
+struct PaperBackgroundSurface:View {
+    let asset:PaperBackgroundAsset
+    var store:PersonalStore?
+    var image:UIImage?
+    var play=false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body:some View {
+        GeometryReader { geo in
+            ZStack {
+                if let image {
+                    Image(uiImage:image).resizable().scaledToFill()
+                } else if let store {
+                    JournalThumbnail(store:store,key:asset.still,tier:.detail,showProgress:false) { image in
+                        Image(uiImage:image).resizable().scaledToFill()
+                    }
+                }
+                if play,scenePhase == .active,!reduced,let movie=asset.movie,
+                   let url=store?.paperMovieURL(movie) {
+                    PaperMovieView(url:url).id(movie)
+                }
+            }.frame(width:geo.size.width,height:geo.size.height).clipped()
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct PaperMovieView:UIViewRepresentable {
+    let url:URL
+    final class PlayerView:UIView {
+        override class var layerClass:AnyClass {AVPlayerLayer.self}
+        var playerLayer:AVPlayerLayer {layer as! AVPlayerLayer}
+    }
+    final class Coordinator {
+        var player:AVQueuePlayer?
+        var looper:AVPlayerLooper?
+        var temp:URL?
+        func stop() {
+            player?.pause();looper=nil;player?.removeAllItems();player=nil
+            if let temp {try? FileManager.default.removeItem(at:temp)}
+            temp=nil
+        }
+    }
+    func makeCoordinator()->Coordinator {Coordinator()}
+    func makeUIView(context:Context)->PlayerView {
+        let view=PlayerView();view.backgroundColor = .clear;view.playerLayer.videoGravity = .resizeAspectFill
+        let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
+        do {
+            try FileManager.default.linkItem(at:url,to:temp)
+            context.coordinator.temp=temp
+            let item=AVPlayerItem(url:temp),player=AVQueuePlayer()
+            player.isMuted=true;player.actionAtItemEnd = .advance
+            context.coordinator.player=player;context.coordinator.looper=AVPlayerLooper(player:player,templateItem:item)
+            view.playerLayer.player=player;player.play()
+        } catch {try? FileManager.default.removeItem(at:temp)}
+        return view
+    }
+    func updateUIView(_ view:PlayerView,context:Context) {}
+    static func dismantleUIView(_ view:PlayerView,coordinator:Coordinator) {
+        view.playerLayer.player=nil;coordinator.stop()
+    }
+}
