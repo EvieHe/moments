@@ -105,6 +105,7 @@ struct PersonalRoot: View {
     @State private var copiedStickerStyle: PersonalLayer?
     @State private var canvasArtRequest: CanvasStickerArtRequest?
     @State private var libraryArtRequest: LibraryStickerArtRequest?
+    @State private var batchOutlineRequest:BatchStickerOutlineRequest?
     @GestureState private var cropGestureActive = false
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
@@ -856,6 +857,7 @@ struct PersonalRoot: View {
         .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
         .sheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
         .sheet(item:$batchStickerShare) { request in BatchStickerShareSheet(store:store,request:request) }
+        .sheet(item:$batchOutlineRequest) {request in BatchStickerOutlineSheet(store:store,request:request)}
         .sheet(item:$libraryArtRequest) { request in
             LibraryStickerArtSheet(request:request,store:store,theme:theme) {
                 selectingLibrary=false;librarySelection.removeAll()
@@ -1567,6 +1569,7 @@ struct PersonalRoot: View {
             remove: { dailyRemoveConfirm = true },
             representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
             share:{ keys in if !keys.isEmpty {batchStickerShare=BatchStickerShareRequest(keys:keys)} },
+            outline:{keys,ids in batchOutlineRequest=BatchStickerOutlineRequest(assets:Set(keys),dailyIDs:ids)},
             open: { record in
                 if let sticker=store.dailySticker(record.asset) {detail=sticker}
             })
@@ -2726,6 +2729,11 @@ struct PersonalRoot: View {
                             MomentIcon("paintbrush.pointed",size:21).frame(width:44,height:44)
                         }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Art"))
                             .accessibilityIdentifier("library-art-selected").disabled(librarySelection.isEmpty)
+                        Button {
+                            batchOutlineRequest=BatchStickerOutlineRequest(assets:librarySelection)
+                        } label:{MomentIcon("square.dashed",size:21).frame(width:44,height:44)}
+                            .buttonStyle(.plain).accessibilityLabel("Outline")
+                            .accessibilityIdentifier("library-outline-selected").disabled(librarySelection.isEmpty)
                         Menu {
                             Button("Share images") {
                                 batchStickerShare=BatchStickerShareRequest(keys:librarySelection.sorted())
