@@ -2,6 +2,17 @@ import XCTest
 @testable import MomentsPersonal
 
 final class MomentsSchemaTests:XCTestCase {
+    func testPaperBackgroundVersionGates() {
+        XCTAssertEqual(MomentsSchema.backupVersion(capture:true,composition:false,v31:false,paperBackground:true),7)
+        XCTAssertEqual(MomentsSchema.archiveVersion(capture:true,composition:false,v31:false,paperBackground:true),8)
+        XCTAssertFalse(MomentsSchema.acceptsBackup(6,capture:true,composition:false,paperBackground:true))
+        XCTAssertTrue(MomentsSchema.acceptsBackup(7,capture:true,composition:false,paperBackground:true))
+        XCTAssertFalse(MomentsSchema.acceptsArchive(7,capture:true,composition:false,paperBackground:true))
+        XCTAssertTrue(MomentsSchema.acceptsArchive(8,capture:true,composition:false,paperBackground:true))
+        XCTAssertEqual(MomentsSchema.workVersion(extendedPage:true,paperBackground:true),3)
+        XCTAssertTrue(MomentsSchema.acceptsWork(3,minimumReader:3,extendedPage:true,paperBackground:true))
+        XCTAssertFalse(MomentsSchema.acceptsWork(2,minimumReader:2,extendedPage:true,paperBackground:true))
+    }
     func testCombinedVersionMatrix() {
         for capture in [false,true] {for composition in [false,true] {for v31 in [false,true] {for art in [false,true] {
             let backup=art ? 6 : composition ? 5 : capture ? 4 : v31 ? 3 : 2
