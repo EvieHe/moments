@@ -1719,11 +1719,18 @@ final class PersonalStoreTests: XCTestCase {
         let photos = try [image(.red, CGSize(width: 90, height: 120)),
                           image(.blue, CGSize(width: 80, height: 110)),
                           image(.green, CGSize(width: 160, height: 90))]
+        // Twenty-four independently identifiable photos exceed any 3:4
+        // page, so the overflow assertion is deterministic regardless of
+        // future individual photo sizing or a better packing algorithm.
+        let oversized = try (0..<24).map { index in
+            try image(UIColor(hue: CGFloat(index)/24, saturation: 0.85, brightness: 0.8, alpha: 1),
+                      CGSize(width: 90, height: 120))
+        }
         store.beginHistory()
 
         // A fixed 3:4 page cannot silently grow to accept an oversized
         // batch. The original note, order, library, and undo stack survive.
-        XCTAssertThrowsError(try store.keepPhotos(photos, day: day)) { error in
+        XCTAssertThrowsError(try store.keepPhotos(oversized, day: day)) { error in
             guard case PersonalStorageError.paperOverflow = error else {
                 return XCTFail("Expected a capacity error, received: \(error)")
             }
