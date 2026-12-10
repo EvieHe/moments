@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send a private owner notification after a successful TestFlight upload.
+"""Send a private owner notification after TestFlight upload success or failure.
 
 Uses only the Python standard library. The Gmail App Password is read from
 GitHub Actions Secrets and is never printed or written to disk.
@@ -122,30 +122,47 @@ def module_notes(request_text, expected_source):
 
 
 ci_label, ci_detail, integration_sha, batch, ci_link = release_evidence()
-try:
-    notes = module_notes(Path("TestFlightRequest.txt").read_text(encoding="utf-8"), integration_sha)
-except OSError:
-    notes = "本版验收清单缺失；研发 Agent 需按实际版本补发。"
-
-message = EmailMessage()
-message["From"] = sender
-message["To"] = recipient
-message["Subject"] = f"[Moments TestFlight] {version} ({build}) · {ci_label}"
-message.set_content(
-    f"""墨漫 Moments {version} ({build}) 已上传 TestFlight（{distribution}）。
+upload_status = os.environ.get("UPLOAD_STATUS", "success").strip().lower()
+if upload_status not in ("success", "failed"):
+    raise ValueError("UPLOAD_STATUS must be success or failed")
+failure_stage = os.environ.get("FAILURE_STAGE", "Archive / signing / upload")
+if upload_status == "success":
+    try:
+        notes = module_notes(Path("TestFlightRequest.txt").read_text(encoding="utf-8"), integration_sha)
+    except OSError:
+        notes = "本版验收清单缺失；研发 Agent 需按实际版本补发。"
+    subject = f"[Moments TestFlight] {version} ({build}) · {ci_label}"
+    body = f"""墨漫 Moments {version} ({build}) 已成功上传 TestFlight（{distribution}）。
 CI：{ci_label} — {ci_detail}
-当前状态：上传成功，待 Apple 确认可测试；请收到可测试通知后安装。
+当前状态：上传成功，但仍需 Apple 处理、出口合规及测试组确认；请收到精确版本的 ready-to-test 通知后安装。
 
 本次更新与真机验收（按模块）
 {notes}
 
-如遇出口合规提示，请在 App Store Connect 处理。
 批次：{batch} · 源码：{integration_sha}
 CI：{ci_link}
 发布：{run_url}
 — Moments
 """
-)
+else:
+    subject = f"[Moments TestFlight] {version} ({build}) · 上传失败"
+    body = f"""墨漫 Moments {version} ({build}) 本次 TestFlight 上传失败，未产生新的可安装版本。
+失败阶段：{failure_stage}
+CI：{ci_label} — {ci_detail}
+源码：{source_sha} · 分支：{source_branch}
+请查看本次 Action 日志中的首个真实错误；签名/证书/Provisioning Profile 问题需先核实可复用资产，不要盲目重试或撤销证书。
+
+发布任务：{run_url}
+批次：{batch} · 集成源：{integration_sha}
+CI：{ci_link}
+— Moments
+"""
+
+message = EmailMessage()
+message["From"] = sender
+message["To"] = recipient
+message["Subject"] = subject
+message.set_content(body)
 
 try:
     context = ssl.create_default_context()
