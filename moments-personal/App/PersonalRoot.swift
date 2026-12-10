@@ -66,6 +66,9 @@ struct PersonalRoot: View {
     @State private var dailyDestinationAfterDismiss:UUID?
     @State private var dailyRemoveConfirm = false
     @AppStorage("moments.daily.smart") private var dailySmart = false
+    @AppStorage("moments.sticker.list.edge") private var listEdgeWidth=2.2
+    @AppStorage("moments.sticker.list.shadow") private var listShadow=true
+    @AppStorage("moments.sticker.list.backdrop") private var listBackdrop=StickerListBackdrop.clear.rawValue
     @AppStorage("moments.daily.banner.time") private var dailyBannerTime = true
     @AppStorage("moments.daily.banner.place") private var dailyBannerPlace = true
     @AppStorage("moments.daily.collection.time") private var dailyCollectionTime = true
@@ -245,6 +248,7 @@ struct PersonalRoot: View {
     @FocusState private var traySearchFocused: Bool
     @State private var trayRecentOnly = false
     @State private var selectingLibrary = false
+    @State private var layoutAfterPicker = false
     @State private var librarySelection: Set<String> = []
     @State private var renameValue = ""
     @State private var renameOpen = false
@@ -858,7 +862,7 @@ struct PersonalRoot: View {
                 configure:{art in
                     guard var draft=pageStyleDraft,capture.route == .paper(request.day),
                           draft.page==request.source else {return}
-                    draft.setArt(art);pageStyleDraft=draft
+                    draft.setArt(art);pageStyleDraft=draft;applyPageStyle(request.day)
                 }) {_,_,_ in throw PersonalStorageError.invalid}
         }
         .sheet(item:$canvasArtRequest) { request in
@@ -963,14 +967,15 @@ struct PersonalRoot: View {
             .confirmationDialog("Move journal to recently deleted?", isPresented: Binding(
                 get: { deleteDay != nil }, set: { if !$0 { deleteDay = nil } }
             ), presenting: deleteDay) { day in
-                Button("Delete journal", role: .destructive) {
+                Button("Delete page", role: .destructive) {
                     perform {
                         let previousIndex = bookKeys.firstIndex(of: day) ?? 0
                         try store.deletePage(day)
                         store.endHistory()
-                        if capture.route != .home { capture.reset() }
+                        if capture.route != .home { capture.reset(); editing=false; selection=nil; typing=false; inlineText=nil; editorSession.editorInspector=nil }
                         if currentCover == day {
                             currentCover = bookKeys.isEmpty ? nil : bookKeys[min(previousIndex, bookKeys.count - 1)]
+                            bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: bookDensity) }
                         }
                         deleteDay = nil
                         show(MomentL10n.text("Journal deleted. Restore in Settings → Recently deleted."))
@@ -1538,10 +1543,7 @@ struct PersonalRoot: View {
                 withAnimation(JournalMotion.route(reduced: reduceMotion)) { dailyExpanded = false }
             },
             add: { beginDailyCapture(dailyDay) },
-            generate: {
-                if store.hasVisibleContent(dailyDay) { dailyAppendConfirm = true }
-                else { generateDailyJournal(append:false) }
-            },
+            generate: { dailyBookPicker=true },
             generateInBook:{dailyBookPicker=true},
             remove: { dailyRemoveConfirm = true },
             representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
@@ -1565,7 +1567,15 @@ struct PersonalRoot: View {
                 }
             }) {
                 NavigationStack {
-                    List(store.books) {book in
+                    List {
+                        Button {
+                            dailyDestinationAfterDismiss=JournalBook.diaryID
+                            dailyBookPicker=false
+                        } label: {
+                            HStack { Text(MomentL10n.text("Diary")); Spacer(); Image(systemName:"chevron.right").font(.caption) }
+                                .foregroundStyle(browseInk)
+                        }.accessibilityIdentifier("daily-destination-diary")
+                        ForEach(store.books) {book in
                         Button {
                             dailyDestinationAfterDismiss=book.id
                             dailyBookPicker=false
@@ -1576,6 +1586,7 @@ struct PersonalRoot: View {
                                 Image(systemName:"chevron.right").font(.caption)
                             }.foregroundStyle(browseInk)
                         }.accessibilityIdentifier("daily-destination-"+book.id.uuidString)
+                        }
                     }
                     .navigationTitle(MomentL10n.text("Choose notebook"))
                     .navigationBarTitleDisplayMode(.inline)
@@ -1595,11 +1606,8 @@ struct PersonalRoot: View {
                 Button(MomentL10n.text("Cancel"),role:.cancel){dailyRestoreID=nil}
             } message:{Text(MomentL10n.text("The daily record and original sticker are still saved."))}
             .confirmationDialog(MomentL10n.text("The stickers need more space"),isPresented:$dailyOverflowConfirm) {
-                Button(MomentL10n.text("Use a free page")) {
-                    generateDailyJournal(append:dailyOverflowAppend,freePage:true,bookID:dailyOverflowBook)
-                }
-                Button(MomentL10n.text("Cancel"),role:.cancel) {}
-            } message:{Text(MomentL10n.text("Keep every sticker without cropping or reducing it too far."))}
+                Button(MomentL10n.text("OK"),role:.cancel) {}
+            } message:{Text(MomentL10n.text("Select fewer stickers and create another page."))}
             .confirmationDialog(MomentL10n.text("Remove selected daily records?"), isPresented: $dailyRemoveConfirm) {
                 Button(MomentL10n.text("Remove"), role: .destructive) {
                     perform { try store.removeDailyRecords(dailySelection); dailySelection.removeAll() }
@@ -1691,7 +1699,7 @@ struct PersonalRoot: View {
                                 .frame(maxWidth:.infinity,alignment:.leading)
                             Spacer(minLength:6)
                             if !art.isEmpty {
-                                JournalStickerStrip(items:art,store:store,contactShadow:true)
+                                JournalStickerStrip(items:art,store:store,contactShadow:true,stacked:true)
                                     .frame(maxWidth:.infinity).frame(height:g.size.height*0.47)
                             } else if let note {
                                 Text(note).font(.caption).lineLimit(3).foregroundStyle(browseInk.opacity(0.7))
@@ -1699,7 +1707,7 @@ struct PersonalRoot: View {
                             Spacer(minLength:6)
                         }.padding(14).padding(.leading,4)
                     }.padding(.trailing,4).padding(.bottom,6)
-                }.aspectRatio(0.78,contentMode:.fit)
+                }.aspectRatio(0.75,contentMode:.fit)
                 Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
                     .font(.caption2).foregroundStyle(browseInk.opacity(0.55)).padding(.leading,5)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
@@ -2316,8 +2324,9 @@ struct PersonalRoot: View {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:.immediate)
-                .frame(width: size.width, height: size.height)
+                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.reveal)
+                .id(day+"-"+(currentCover == day ? "active":"adjacent"))
+                .frame(width: min(size.width,size.height*0.75), height: min(size.height,size.width/0.75))
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
         }
@@ -2502,7 +2511,7 @@ struct PersonalRoot: View {
             if target { capture.activateTarget(.collection(id));return }
             if inTray { trayCollectionID = id; trayAnchor = nil }
             else { collectionID = id; libraryAnchor = nil }
-            selectingLibrary = false
+            selectingLibrary = inTray
             librarySelection.removeAll()
         } label: {
             HStack(spacing: 8) {
@@ -2725,9 +2734,13 @@ struct PersonalRoot: View {
                         }
                         perform {
                             let previous = store.page(day).layers
-                            let inserted = try store.reuseBatch(items.map(\.id).filter { librarySelection.contains($0) }, day: day)
+                            let keys=items.map(\.id).filter { librarySelection.contains($0) }
+                            let arrange=layoutAfterPicker
+                            let inserted = try arrange ? store.reuseBatchForFixedLayout(keys,day:day) : store.reuseBatch(keys,day:day)
+                            layoutAfterPicker=false
                             librarySelection.removeAll(); selectingLibrary = false; palette = false
-                            selection = inserted.last?.id
+                            selection = arrange ? nil:inserted.last?.id
+                            if arrange {editorSession.editorInspector = .pageLayout;fitRequest=UUID()}
                             show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })
                         }
                     }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty)
@@ -2844,9 +2857,8 @@ struct PersonalRoot: View {
                     return
                 }
             }
-            if previous != next,let draft=pageStyleDraft {
-                if draft.hasChanges || pageStyleSaveTask != nil {selection=previous;return}
-                cancelPageStyle()
+            if previous != next,pageStyleDraft != nil {
+                if !commitEditorProposal(day) {selection=previous;return}
             }
             if editorSession.editorInspector != .layers || next == nil {editorSession.editorInspector=nil}
         }
@@ -2918,13 +2930,19 @@ struct PersonalRoot: View {
                                     .accessibilityIdentifier("paper-multi-open")
                             }
                             tool("arrow.uturn.backward", "Undo edit") {
-                                guard finishInline(day) else { return }
+                                guard commitEditorProposal(day),finishInline(day) else { return }
                                 perform { try store.undoEdit(); selection = nil; show(MomentL10n.text("Undone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
                             tool("arrow.uturn.forward", "Redo edit") {
-                                guard finishInline(day) else { return }
+                                guard commitEditorProposal(day),finishInline(day) else { return }
                                 perform { try store.redoEdit(); selection = nil; show(MomentL10n.text("Redone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
+                            if store.hasVisibleContent(day) || PageRef.isCustom(day) {
+                                tool("trash", "Delete page") {
+                                    guard commitEditorProposal(day), finishInline(day) else { return }
+                                    deleteDay=day
+                                }.accessibilityIdentifier("editor-delete-page")
+                            }
                             Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
                                 .frame(minHeight: 44).accessibilityIdentifier("journal-done")
                         }
@@ -3082,9 +3100,12 @@ struct PersonalRoot: View {
         guard capture.held == nil, transformOwner == nil, editorSession.cropOriginal == nil,
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
-        guard page.hasContent || (tab == .paper && PageRef.isCustom(day)) else { return }
-        typing=false;selection=nil;editorSession.editorInspector=nil
-        layoutReview=JournalLayoutRequest(day:day,source:page,initialTab:tab)
+        typing=false;selection=nil
+        if tab == .paper {beginPageStyle(day,selected:[]);return}
+        if !page.items.contains(where:{$0.isSticker && $0.locked != true}) && !page.items.contains(where:{$0.isPhoto && $0.locked != true}) {
+            editorSession.editorInspector=nil
+            layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+        } else {editorSession.editorInspector = .pageLayout}
     }
 
     private func exportJournal(_ day: String, pdf: Bool) {
@@ -3247,7 +3268,7 @@ struct PersonalRoot: View {
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if paperMultiSelection == nil && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { selection = nil; editorSession.editorInspector = nil }
+                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil;editorSession.editorInspector=nil }
                     }
                     .accessibilityLabel("Paper canvas")
                     .accessibilityAction(named: Text("Zoom in")) {
@@ -3502,7 +3523,7 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0) -> some View {
-        if pageStyleDraft != nil {
+        if pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
             let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
             let logical=layer.logicalSize(aspect:aspect)
             PaperObjectArt(layer:layer,image:image,unit:board.unit)
@@ -3985,7 +4006,7 @@ struct PersonalRoot: View {
                 .padding(.horizontal, 3)
                 .background { surface.chrome(corner: 24) }
                 .foregroundStyle(theme.ink)
-                .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil || pageStyleDraft != nil)
+                .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 7)
@@ -4000,18 +4021,15 @@ struct PersonalRoot: View {
         AnyView(Group {
             if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
-                    PageLayoutPanel(ratio:page.paperRatio,composition:page.compositionPaper != nil,ink:theme.ink,
-                        setRatio:{value in perform {try store.applyPageRatio(value,day:day)}},
-                        auto:{requestAutoLayout(day)},compose:{requestAutoLayout(day,tab:.templates)},
-                        paper:{requestAutoLayout(day,tab:.paper)},template:{startVectorTemplate($0,day:day)},
-                        photos:{
-                            guard capture.held==nil,commitEditorProposal(day),finishInline(day) else {return}
-                            typing=false;selection=nil;editorSession.editorInspector=nil
-                            kitPhotoLayoutReview=KitPhotoLayoutRequest(day:day,source:store.displayPage(day))
-                        })
+                    PageLayoutPanel(source:store.displayPage(day),store:store,theme:theme,apply:{ proposed in
+                        perform {
+                            try store.applyAutoLayout(proposed,source:store.displayPage(day),day:day)
+                            selection=nil;boardReserve=nil;boardFitting=true;fitRequest=UUID()
+                        }
+                    })
                 }
             } else if section == .pageStyle,let draft=pageStyleDraft {
-                EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()},compactContent:true) {
+                EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
                         saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
@@ -4123,7 +4141,7 @@ struct PersonalRoot: View {
             } else {
                 Button {
                     if editorSession.editorInspector == .pageLayout {closeEditorInspector(day)}
-                    else if commitEditorProposal(day) {editorSession.editorInspector = .pageLayout}
+                    else {requestAutoLayout(day)}
                 } label:{
                     EditorV3DockGlyph(icon:"rectangle.portrait",title:"Layout",active:editorSession.editorInspector == .pageLayout,ink:theme.ink)
                         .frame(width:58,height:48)
@@ -4133,7 +4151,7 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("editor-page-style")
                 editorDockButton("plus.circle","Content","Content") {
                     guard commitEditorProposal(day),finishInline(day) else {return}
-                    typing=false;editorSession.editorInspector=nil;palette=true
+                    typing=false;editorSession.editorInspector=nil;layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=true;palette=true
                 }.accessibilityIdentifier("editor-content-drawer")
                 editorDockButton("square.and.arrow.up", "Share", "Share journal") {
                     guard commitEditorProposal(day), finishInline(day) else {return}
@@ -4412,7 +4430,7 @@ struct PersonalRoot: View {
     }
 
     private func exitPaperMulti(_ day:String) {
-        cancelPageStyle()
+        guard commitEditorProposal(day) else {return}
         let previous=paperMultiPrevious
         paperMultiSelection=nil;paperMultiPrevious=nil
         selection=store.displayPage(day).items.contains(where:{$0.id==previous}) ? previous:nil
@@ -4420,7 +4438,7 @@ struct PersonalRoot: View {
 
     private func togglePaperMulti(_ id:UUID,day:String) {
         guard var selected=paperMultiSelection,
-              pageStyleDraft==nil,store.displayPage(day).items.contains(where:{$0.id==id && $0.locked != true}) else {return}
+              commitEditorProposal(day),store.displayPage(day).items.contains(where:{$0.id==id && $0.locked != true}) else {return}
         if selected.contains(id) {selected.remove(id)} else {selected.insert(id)}
         paperMultiSelection=selected
     }
@@ -4433,7 +4451,7 @@ struct PersonalRoot: View {
         let surface=EditorV3Surface(theme:theme,finish:page.finish)
         return VStack(spacing:5) {
             if let draft=pageStyleDraft {
-                EditorV3Panel(title:"Style",surface:surface,close:{cancelPageStyle()},compactContent:true) {
+                EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
                                 saving:pageStyleSaveTask != nil,progress:pageStyleProgress)
                 }
@@ -4466,7 +4484,7 @@ struct PersonalRoot: View {
             }.scrollIndicators(.hidden)
             HStack {
                 Button(MomentL10n.text(current==ids ? "Deselect all":"Select all")) {
-                    guard pageStyleDraft==nil else {return}
+                    guard commitEditorProposal(day) else {return}
                     paperMultiSelection=current==ids ? []:ids
                 }.frame(minHeight:44).accessibilityIdentifier("paper-multi-all").disabled(ids.isEmpty)
                 Spacer()
@@ -4513,20 +4531,29 @@ struct PersonalRoot: View {
                             guard capture.route == .paper(day),pageStyleDraft?.source==draft.source else {throw PersonalStorageError.invalid}
                             try store.applyPageStyle(draft,day:day,rendered:files)
                         },progress:{pageStyleProgress="\($0) / \(count)"})
-                    cancelPageStyle()
+                    pageStyleSaveTask=nil;pageStyleProgress=nil
+                    pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
                 } catch {
                     guard !Task.isCancelled else {return}
                     pageStyleSaveTask=nil;pageStyleProgress=nil
+                    pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
                     show(error.localizedDescription)
                 }
             }
         } else {
-            do {try store.applyPageStyle(draft,day:day);cancelPageStyle()}
-            catch {show(error.localizedDescription)}
+            do {
+                try store.applyPageStyle(draft,day:day)
+                pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
+            } catch {
+                pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
+                show(error.localizedDescription)
+            }
         }
     }
 
     private func openPageStyleArt(_ day:String) {
+        guard pageStyleSaveTask==nil else {return}
+        if pageStyleDraft?.hasChanges == true {applyPageStyle(day)}
         guard let draft=pageStyleDraft,pageStyleSaveTask==nil else {return}
         let ids=Set(draft.targets(.stickers).map(\.id))
         guard !ids.isEmpty else {return}
@@ -4638,8 +4665,15 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitEditorProposal(_ day: String) -> Bool {
         if let draft=pageStyleDraft {
-            guard !draft.hasChanges,pageStyleSaveTask==nil else {show(MomentL10n.text("Apply"));return false}
-            cancelPageStyle()
+            if pageStyleSaveTask != nil {cancelPageStyle()}
+            else {
+                if draft.hasChanges {
+                    guard draft.art==nil else {cancelPageStyle();return true}
+                    do {try store.applyPageStyle(draft,day:day)}
+                    catch {show(error.localizedDescription);return false}
+                }
+                cancelPageStyle()
+            }
         }
         guard let next = editorSession.inspectorProposal else { return true }
         return commitEditorStyle(next, day: day)
@@ -5045,8 +5079,9 @@ struct PersonalRoot: View {
                     if !dailyFlights.isEmpty {
                         // Destination views report their real global geometry.
                         // A bounded wait is presentation-only after durable save.
-                        for _ in 0..<8 {
-                            if !DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport).isEmpty {break}
+                        for _ in 0..<20 {
+                            let visible=DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport)
+                            if visible.count==dailyFlights.count {break}
                             if Task.isCancelled || dailyFlightDay != day {break}
                             try? await Task.sleep(for:.milliseconds(25))
                         }
@@ -5056,8 +5091,9 @@ struct PersonalRoot: View {
                             dailyFlights.removeAll{targets[$0.id]==nil}
                             dailyLandingIDs=Set(dailyFlights.map(\.id))
                             if !dailyFlights.isEmpty {
+                                await Task.yield()
                                 dailyLandingProgress=true
-                                try? await Task.sleep(for:.milliseconds(750))
+                                try? await Task.sleep(for:.milliseconds(650+min(12,dailyFlights.count)*45))
                             }
                         }
                         clearDailyFlights()
@@ -5499,6 +5535,15 @@ struct PersonalRoot: View {
                         Button(group.name) { perform { try store.assignCollection([sticker.id], to: group.id) } }
                     }
                 }
+                Menu(MomentL10n.text("Background")) {
+                    ForEach(StickerListBackdrop.allCases) {value in
+                        Button(MomentL10n.text(value.rawValue)) {perform {try store.setCollectionBackdrop(sticker.id,backdrop:value)}}
+                    }
+                }
+                Button(MomentL10n.text("Restore default")) {
+                    perform {try store.resetCollectionListStyle(sticker.id)}
+                    detail=nil
+                }
                 Button("Rename") {
                     renameValue = store.notebook.stickers[sticker.id]?.name ?? ""
                     renameOpen = true
@@ -5566,6 +5611,7 @@ struct PersonalRoot: View {
     }
 
     private func closePalette() {
+        layoutAfterPicker=false
         withAnimation(panelMotion) { palette = false }
     }
 
@@ -5576,7 +5622,8 @@ struct PersonalRoot: View {
                 palette = false
                 saveDrop(image, nil, sticker.id, day, freeStickerPoint(day), selectAfter: true)
             }
-            .navigationTitle("Choose a sticker")
+            .navigationTitle(MomentL10n.text("Select stickers"))
+            .onAppear {selectingLibrary=true}
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { closePalette() } }
                 ToolbarItem(placement: .primaryAction) {
@@ -5753,6 +5800,18 @@ struct PersonalRoot: View {
                         .frame(height: 116)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .accessibilityLabel("Theme preview")
+                }
+                Section(MomentL10n.text("Stickers")) {
+                    VStack(alignment:.leading) {
+                        Text(MomentL10n.text("Width"))
+                        Slider(value:$listEdgeWidth,in:1...4,step:0.2)
+                    }
+                    Toggle(MomentL10n.text("Shadow"),isOn:$listShadow)
+                    Picker(MomentL10n.text("Background"),selection:$listBackdrop) {
+                        ForEach(StickerListBackdrop.allCases) {value in
+                            Text(MomentL10n.text(value.rawValue)).tag(value.rawValue)
+                        }
+                    }
                 }
                 Section("Default paper") {
                     Picker("Paper", selection: Binding(

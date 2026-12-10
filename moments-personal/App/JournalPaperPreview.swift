@@ -103,6 +103,14 @@ struct JournalCoverPreview: View {
 
     var body: some View {
         GeometryReader { geometry in
+            if page.paperRatio != nil {
+                let extent=page.boardExtent()
+                let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
+                let board=PaperBoardGeometry(extent:extent,unit:unit)
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase)
+                    .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
+            } else {
             let scale = geometry.size.width / 390
             let visibleHeight = geometry.size.height / max(0.01, scale)
             let available = CGSize(width: 340, height: max(1, visibleHeight - (overview ? 40 : 80)))
@@ -129,6 +137,7 @@ struct JournalCoverPreview: View {
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
+            }
         }
         .accessibilityHidden(true)
     }

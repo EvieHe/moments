@@ -7,3 +7,6 @@ Request 4: user explicitly requests external-testing-eligible beta; [testflight:
 Request 5 — personal diagnostic beta, integration source 6a6477db10e1be16dbf538cf1b58c1b8f31241df. Device SDK build passed in 48302624621; UI focus and full regression incomplete. Internal-only, no merge or external release. Purpose: reproduce editor entry, art preview, camera-to-gallery on owner device. Keep main delivery gate unchanged.
 
 Request 6 — retry internal personal diagnostic beta with Xcode 26.3 Release Archive compiler fixes from integration ad9184e5b8031402709fae8e9aced20a63fcaf09. Four compiler-only changes: explicit Double atan overload, explicit CGFloat conversion for V3 section coordinates, split fixed-layout geometry into typed intermediates, and normalize curved text metrics to Double before CGSize conversion. Retain internal-only diagnostic distribution. Product source is not release-verified until archive/upload and owner device install.
+
+
+MOMENTS_RELEASE_V1 {"batch":"MF-20261210-01-r4","source":"8376078554686a5349af4a76e268f1f7f27f8589","ci_state":"failed","ci_run":48441038875,"stage":"initial"}

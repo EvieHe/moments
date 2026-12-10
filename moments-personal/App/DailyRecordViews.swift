@@ -533,6 +533,8 @@ struct DailyCollectionBrowser: View {
     @State private var days: [String] = []
     @State private var position: String?
     @State private var selecting = false
+    @AppStorage("moments.daily.grid.columns") private var gridColumns = 4
+    @GestureState private var gridMagnification:CGFloat = 1
     @State private var placeEditingID:UUID?
     @State private var placeName=""
     @State private var placeError:String?
@@ -608,7 +610,6 @@ struct DailyCollectionBrowser: View {
                 Menu {
                     Toggle(MomentL10n.text("Time stamp"),isOn:$showTime)
                     Toggle(MomentL10n.text("Place stamp"),isOn:$showPlace)
-                    Toggle(MomentL10n.text("Smart layout"),isOn:$smart)
                     if !store.books.isEmpty {
                         Button(MomentL10n.text("New page in a notebook"),action:generateInBook)
                             .disabled(store.dailyRecords(day).isEmpty || (selecting && selected.isEmpty))
@@ -675,19 +676,22 @@ struct DailyCollectionBrowser: View {
                                         .foregroundStyle(ink.opacity(0.45)).frame(maxWidth:.infinity,minHeight:220)
                                 }.buttonStyle(.plain).accessibilityIdentifier("daily-collection-empty")
                             } else {
-                                let useSmart=smart && !dynamicType.isAccessibilitySize
-                                LazyVStack(spacing:18) {
-                                    if useSmart {
-                                        ForEach(Array(DailyBoardPlanner.boards(records).enumerated()),id:\.offset) {_,board in
-                                            DailySmartBoard(store:store,records:board) {record,geometry in
-                                                recordButton(record,height:190,
-                                                    smartAspect:geometry.map{DailyBoardPlanner.safeAspect($0.aspect)},trim:geometry?.trim)
-                                            }.frame(maxWidth:.infinity)
-                                        }
-                                    } else {
-                                        ForEach(records){record in recordButton(record,height:190)}
+                                let columns = min(6,max(2,gridColumns))
+                                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:columns),spacing:10) {
+                                    ForEach(records){record in
+                                        recordButton(record,height:CGFloat(320 / columns))
                                     }
-                                }.padding(16).animation(reduced ? nil:.easeInOut(duration:0.24),value:useSmart)
+                                }.padding(12)
+                                    .scaleEffect(gridMagnification,anchor:.top)
+                                    .simultaneousGesture(MagnifyGesture()
+                                        .updating($gridMagnification) { value,state,_ in
+                                            if !selecting {state=min(1.15,max(0.85,value.magnification))}
+                                        }
+                                        .onEnded {value in
+                                            guard !selecting else {return}
+                                            let next=min(6,max(2,Int((CGFloat(columns)/max(0.5,value.magnification)).rounded())))
+                                            withAnimation(reduced ? nil:.easeOut(duration:0.2)){gridColumns=next}
+                                        })
                                     .background {
                                         if selecting && key==day {
                                             StickerSweepProbe(controller:sweep,selection:sweepSelection,enabled:true,reservedLeadingEdge:24)

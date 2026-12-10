@@ -6,6 +6,10 @@ GitHub Actions Secrets and is never printed or written to disk.
 """
 from email.message import EmailMessage
 import os
+import json
+import re
+from pathlib import Path
+from urllib.request import Request, urlopen
 import smtplib
 import ssl
 import sys
@@ -38,15 +42,70 @@ source_branch = os.environ.get("SOURCE_BRANCH", "unknown")
 run_url = os.environ.get("RUN_URL", "https://github.com/EvieHe/moments/actions")
 distribution = os.environ.get("DISTRIBUTION", "internal")
 
+def release_evidence():
+    # Frozen request status, not a claim that a red candidate subsequently turned green.
+    prefix = "MOMENTS_RELEASE_V1 "
+    rows = [line[len(prefix):] for line in Path("TestFlightRequest.txt").read_text().splitlines()
+            if line.startswith(prefix)]
+    if not rows:
+        return "未通过 CI 测试", "CI 状态未记录", source_sha, "未记录", "未记录"
+    try:
+        item = json.loads(rows[-1])
+        source = item["source"]
+        batch = item["batch"]
+        stage = item["stage"]
+        state = item["ci_state"]
+        run = item["ci_run"]
+        if not re.fullmatch(r"[0-9a-f]{40}", source):
+            raise ValueError("invalid source")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", batch) or stage not in ("initial","first_green"):
+            raise ValueError("invalid release identity")
+        if state not in ("failed","pending","not_run","passed"):
+            raise ValueError("invalid state")
+        if run is not None and (type(run) is not int or run <= 0):
+            raise ValueError("invalid run")
+        link = f"https://github.com/EvieHe/moments/actions/runs/{run}" if run else "未运行"
+        if state == "passed":
+            # Independently verify green at exact integration source. A build-only
+            # success or a skipped gate never qualifies as a passed test run.
+            token = os.environ.get("CI_API_TOKEN","")
+            if not token or not run:
+                return "未通过 CI 测试", "缺少可核实的通过证据", source, batch, link
+            root = f"https://api.github.com/repos/EvieHe/moments/actions/runs/{run}"
+            def get(url):
+                request = Request(url, headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json"})
+                with urlopen(request, timeout=15) as response:
+                    return json.load(response)
+            info = get(root)
+            jobs = get(root+"/jobs?per_page=100")["jobs"]
+            gate = [j for j in jobs if j.get("conclusion")=="success" and j.get("name") in (
+                "Parallel checkpoint gate (not full release)", "Full regression gate and verified simulator app")]
+            if info.get("head_sha")==source and info.get("head_branch")=="integration/ios-v1" and info.get("conclusion")=="success" and gate:
+                scope = "全量" if any(j["name"].startswith("Full regression") for j in gate) else "定向"
+                return "已通过 CI 测试（"+scope+"）", "对应源代码测试门禁已验证", source, batch, link
+            return "未通过 CI 测试", "未核实对应 SHA 的成功测试门禁", source, batch, link
+        detail = {"failed":"有失败用例，继续修复", "pending":"测试尚未完成", "not_run":"尚未执行测试"}[state]
+        return "未通过 CI 测试", detail, source, batch, link
+    except Exception as exc:
+        # Do not expose secrets, response bodies, or abort a completed upload.
+        print("::warning::CI evidence unavailable: "+type(exc).__name__)
+        return "未通过 CI 测试", "无法核实 CI 证据", source_sha, "未核实", "未核实"
+
+ci_label, ci_detail, integration_sha, batch, ci_link = release_evidence()
+
 message = EmailMessage()
 message["From"] = sender
 message["To"] = recipient
-message["Subject"] = f"[Moments TestFlight] {version} ({build}) uploaded — check export compliance"
+message["Subject"] = f"[Moments TestFlight] {version} ({build}) · {ci_label}"
 message.set_content(
     f"""Moments TestFlight upload succeeded.
 
 Version: {version} ({build})
 Distribution: {distribution}
+Batch: {batch}
+CI: {ci_label} — {ci_detail}
+Integration source: {integration_sha}
+CI evidence: {ci_link}
 Source branch: {source_branch}
 Source commit: {source_sha}
 GitHub Actions run: {run_url}
@@ -73,7 +132,7 @@ try:
         smtp.login(sender, password)
         smtp.send_message(message)
 except Exception as exc:  # Do not fail or invalidate a successful app upload.
-    safe_error = f"{type(exc).__name__}: {exc}"
+    safe_error = type(exc).__name__
     print(f"::warning::TestFlight upload succeeded, but Gmail notification failed: {safe_error}")
     add_summary(f"### Email notification failed\nUpload succeeded; Gmail notification failed: {safe_error}")
     sys.exit(0)

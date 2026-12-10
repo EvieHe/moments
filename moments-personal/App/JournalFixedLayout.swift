@@ -27,32 +27,106 @@ enum JournalFixedLayout {
         return result
     }
 
+    /// Fit all unlocked media on one real page, preserving their relative
+    /// scale, angle, ID, appearance and order. A locked object or authored
+    /// decoration is an obstacle, not something a template can discard.
+    struct Options: Equatable {
+        var variant = 0
+        var spread = 0.5
+        var margin = 16.0
+        var allowsOverlap = false
+    }
+
     static func generate(_ page:PersonalPage,ratio:JournalPaperRatio) throws -> PersonalPage {
-        guard !page.items.isEmpty else {var result=page;result.paperRatio=ratio;return result}
-        // Try several deterministic row groupings. Wider, larger pieces get
-        // breathing room; no rectangular image placeholder or cropping.
-        var candidates:[(page:PersonalPage,score:Double)]=[]
-        for columns in 1...min(5,page.items.count) {
-            var candidate=page
-            candidate.items=[]
-            candidate.paperRatio=nil
-            guard let arranged=try? candidate.arrangedBatch(page.items,columns:columns) else {continue}
-            candidate.items=arranged
-            if var fitted=try? fit(candidate,ratio:ratio) {
-                var occupied=PaperBoardGeometry.occupied(fitted.items)
-                if !occupied.isNull,!fitted.items.contains(where:{$0.locked==true}) {
-                    let dx=ratio.extent.midX-occupied.midX,dy=ratio.extent.midY-occupied.midY
-                    for i in fitted.items.indices {fitted.items[i].at.x+=dx/340;fitted.items[i].at.y+=dy/340}
-                    guard fitted.fitsPaper else {continue}
-                    occupied=PaperBoardGeometry.occupied(fitted.items)
+        try arrange(page,ratio:ratio,options:.init())
+    }
+
+    static func arrange(_ page:PersonalPage,ratio:JournalPaperRatio,options:Options) throws -> PersonalPage {
+        var base=page
+        base.paperRatio=ratio
+        let movable=page.items.filter { $0.hasMedia && $0.locked != true }
+        let ids=Set(movable.map(\.id))
+        let obstacles=page.items.filter {!ids.contains($0.id)}.map {PaperBoardGeometry.occupied([$0])}
+        guard !movable.isEmpty else {
+            guard base.fitsPaper else {throw PersonalStorageError.paperOverflow}
+            return base
+        }
+        guard options.spread.isFinite,options.margin.isFinite else {throw PersonalStorageError.invalid}
+        let margin=CGFloat(min(48,max(8,options.margin)))
+        let target=ratio.extent.insetBy(dx:margin,dy:margin)
+        let sizes=movable.map {$0.rotatedSize($0.logicalSize())}
+        guard target.width>0,target.height>0,
+              sizes.allSatisfy({$0.width.isFinite && $0.height.isFinite && $0.width>0 && $0.height>0}),
+              obstacles.allSatisfy({ratio.extent.insetBy(dx:-0.01,dy:-0.01).contains($0)})
+        else {throw PersonalStorageError.paperOverflow}
+        let lower=movable.map{CGFloat(0.25/$0.displayScale)}.max() ?? 1
+        let upper=movable.map{CGFloat(2.5/$0.displayScale)}.min() ?? 1
+        guard lower<=upper,lower>0,upper.isFinite else {throw PersonalStorageError.paperOverflow}
+        let spread=CGFloat(min(1,max(0,options.spread)))
+        var results:[(page:PersonalPage,score:CGFloat,columns:Int)]=[]
+        let columnsLimit=min(8,movable.count)
+        for columns in 1...columnsLimit {
+            let rowCounts=JournalBatchLayout.rows(count:movable.count,columns:columns)
+            // A common factor retains the relative prominence of every image.
+            // Bound the search and never silently fall back to an endless page.
+            for attempt in 0...40 {
+                let factor=upper-(upper-lower)*CGFloat(attempt)/40
+                let scaled=sizes.map{CGSize(width:$0.width*factor,height:$0.height*factor)}
+                let smallest=scaled.map{min($0.width,$0.height)}.min() ?? 1
+                let gap:CGFloat=options.allowsOverlap ? -min(8,smallest*0.12)*(1-spread) : 4+14*spread
+                var cursor=0
+                var rows:[[CGSize]]=[]
+                for count in rowCounts {rows.append(Array(scaled[cursor..<cursor+count]));cursor+=count}
+                let widths=rows.map{$0.reduce(CGFloat(0)){$0+$1.width}+CGFloat(max(0,$0.count-1))*gap}
+                let heights=rows.map{$0.map(\.height).max() ?? 0}
+                let total=heights.reduce(0,+)+CGFloat(max(0,rows.count-1))*gap
+                guard (widths.max() ?? 0)<=target.width+0.01,total<=target.height+0.01 else {continue}
+                // Center the whole composition, then search nearby legal offsets
+                // only when protected authored objects occupy that region.
+                var rectangles:[CGRect]=[]
+                var y=target.midY-total/2
+                for row in rows.indices {
+                    var x=target.midX-widths[row]/2
+                    for size in rows[row] {
+                        rectangles.append(CGRect(x:x,y:y+(heights[row]-size.height)/2,width:size.width,height:size.height))
+                        x+=size.width+gap
+                    }
+                    y+=heights[row]+gap
                 }
-                let area=Double(occupied.width*occupied.height/(ratio.extent.width*ratio.extent.height))
-                let mean=fitted.items.map(\.displayScale).reduce(0,+)/Double(fitted.items.count)
-                let balance=abs(Double(occupied.midX-ratio.extent.midX))/340 + abs(Double(occupied.midY-ratio.extent.midY))/Double(ratio.height)
-                candidates.append((fitted,mean+area*0.2-balance*0.25))
+                let offsets:[CGFloat]=obstacles.isEmpty ? [0]:[0,-16,16,-32,32,-64,64,-96,96]
+                var placed:[CGRect]?
+                search: for dy in offsets {for dx in offsets {
+                    let shifted=rectangles.map{$0.offsetBy(dx:dx,dy:dy)}
+                    guard shifted.allSatisfy({rect in target.insetBy(dx:-0.01,dy:-0.01).contains(rect) && !obstacles.contains(where:{$0.intersects(rect)})}) else {continue}
+                    if !options.allowsOverlap {
+                        var collision=false
+                        for a in shifted.indices {for b in shifted.indices where b>a {
+                            if shifted[a].intersection(shifted[b]).width>0.01 && shifted[a].intersection(shifted[b]).height>0.01 {collision=true}
+                        }}
+                        if collision {continue}
+                    }
+                    placed=shifted;break search
+                }}
+                guard let placed else {continue}
+                var changed:[UUID:PersonalLayer]=[:]
+                for n in movable.indices {
+                    var layer=movable[n]
+                    layer.scale=min(2.5,max(0.25,layer.displayScale*Double(factor)))
+                    layer.at=LayerPoint(x:Double(placed[n].midX/340),y:Double(placed[n].midY/340))
+                    changed[layer.id]=layer
+                }
+                var candidate=base
+                candidate.items=page.items.map{changed[$0.id] ?? $0}
+                guard candidate.fitsPaper else {continue}
+                let occupied=placed.reduce(CGRect.null){$0.union($1)}
+                let balance=(abs(occupied.midX-target.midX)+abs(occupied.midY-target.midY))/340
+                let coverage=occupied.width*occupied.height/max(1,target.width*target.height)
+                results.append((candidate,factor+coverage*0.18-balance*0.35,columns))
+                break
             }
         }
-        guard let best=candidates.max(by:{$0.score<$1.score}) else {throw PersonalStorageError.invalid}
-        return best.page
+        let ordered=results.sorted { a,b in a.score==b.score ? a.columns<b.columns:a.score>b.score }
+        guard !ordered.isEmpty else {throw PersonalStorageError.paperOverflow}
+        return ordered[max(0,options.variant)%ordered.count].page
     }
 }

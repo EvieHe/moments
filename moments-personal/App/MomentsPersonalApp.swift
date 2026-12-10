@@ -112,6 +112,7 @@ struct PersonalCamera: UIViewControllerRepresentable {
         let overlay=CaptureControls(frame:picker.view.bounds)
         overlay.backgroundColor = .clear
         overlay.autoresizingMask=[.flexibleWidth,.flexibleHeight]
+        overlay.picker=picker
         func control(_ symbol:String,_ label:String,_ id:String,action:@escaping ()->Void)->UIButton {
             let button=UIButton(type:.system)
             button.setImage(UIImage(systemName:symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:23,weight:.medium)),for:.normal)
@@ -153,7 +154,7 @@ struct PersonalCamera: UIViewControllerRepresentable {
             close.leadingAnchor.constraint(equalTo:safe.leadingAnchor,constant:16),
             close.topAnchor.constraint(equalTo:safe.topAnchor,constant:14),
             shutter.centerXAnchor.constraint(equalTo:safe.centerXAnchor),
-            shutter.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-18),
+            shutter.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-24),
             shutter.widthAnchor.constraint(equalToConstant:64),shutter.heightAnchor.constraint(equalToConstant:64),
             gallery.leadingAnchor.constraint(equalTo:safe.leadingAnchor,constant:26),
             gallery.centerYAnchor.constraint(equalTo:shutter.centerYAnchor),
@@ -165,6 +166,19 @@ struct PersonalCamera: UIViewControllerRepresentable {
 
     // Transparent preview space must not swallow native focus/exposure taps.
     private final class CaptureControls:UIView {
+        weak var picker:UIImagePickerController?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // The native 4:3 image is still delivered unmodified. Enlarge only
+            // the preview, bounded so framing is not excessively cropped.
+            let portrait = bounds.height >= bounds.width
+            let naturalHeight = portrait ? bounds.width*4/3 : bounds.width*3/4
+            guard naturalHeight>1, bounds.height>1 else{return}
+            let available=max(1,bounds.height-safeAreaInsets.bottom-96)
+            let scale=min(1.18,max(1,available/naturalHeight))
+            let transform=CGAffineTransform(scaleX:scale,y:scale)
+            if picker?.cameraViewTransform != transform {picker?.cameraViewTransform=transform}
+        }
         override func hitTest(_ point:CGPoint,with event:UIEvent?)->UIView? {
             let hit=super.hitTest(point,with:event)
             return hit === self ? nil : hit

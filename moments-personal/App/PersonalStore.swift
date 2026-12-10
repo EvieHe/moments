@@ -297,6 +297,12 @@ struct PersonalPage: Codable, Equatable {
     var paperColor: JournalRGB?
     var compositionPaper: CompositionPaperStyle?
     var fixedBounds: CGRect? {paperRatio?.extent}
+    var paperGeometryValid:Bool {
+        guard let style=compositionPaper else {return true}
+        guard style.valid else {return false}
+        guard let ratio=paperRatio else {return true}
+        return style.sectionTops == [0] && abs(style.ratio.height-ratio.height)<0.01
+    }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil
@@ -583,6 +589,7 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
     var collectionID: UUID? = nil
     var sourceFraming: StickerSourceFraming? = nil
     var receivedAppearance: WorkStickerAppearance? = nil
+    var listBackdrop: StickerListBackdrop? = nil
     var artOrigin: StickerArtOrigin? = nil
     var collectionArt: CollectionArtPresentation? = nil
     var sharePreferences: StickerSharePreferences? = nil
@@ -980,11 +987,11 @@ final class PersonalStore: ObservableObject {
     }
 
     func canOpen(_ key: String) -> Bool { Self.canEdit(key, in: notebook) }
-    var books: [JournalBook] { (notebook.books ?? []).filter { !$0.archived }.sorted { $0.updated > $1.updated } }
+    var books: [JournalBook] { (notebook.books ?? []).filter { !$0.archived && $0.id != JournalBook.diaryID }.sorted { $0.updated > $1.updated } }
     var archivedBooks: [JournalBook] { (notebook.books ?? []).filter(\.archived) }
 
     func bookRef(_ key: String) -> NotebookRef {
-        if case .notebook(let id, _)? = PageRef(key: key) { return .custom(id) }
+        if case .notebook(let id, _)? = PageRef(key: key) { return id == JournalBook.diaryID ? .diary : .custom(id) }
         return .diary
     }
 
@@ -997,7 +1004,10 @@ final class PersonalStore: ObservableObject {
 
     func pageKeys(_ ref: NotebookRef) -> [String] {
         switch ref {
-        case .diary: return visibleDays
+        case .diary:
+            let dated = (notebook.books ?? []).first { $0.id == JournalBook.diaryID }?.pageOrder ?? []
+            let live = dated.reversed().map { PageRef.notebook(bookID: JournalBook.diaryID, pageID: $0).key }.filter { notebook.pages[$0] != nil }
+            return live + visibleDays
         case .custom(let id):
             guard let book = books.first(where: { $0.id == id }) else { return [] }
             return book.pageOrder.map { PageRef.notebook(bookID: id, pageID: $0).key }.filter { notebook.pages[$0] != nil }
@@ -1041,6 +1051,11 @@ final class PersonalStore: ObservableObject {
         // Browsing must not add an empty diary day or rewrite the manifest
         // when the persisted anchor already points at the same page.
         if PageRef.isCustom(key) {
+            if bookRef(key) == .diary {
+                guard notebook.diaryLastPage != key else { return }
+                try write(record: false) { $0.diaryLastPage = key }
+                return
+            }
             if case .notebook(let id, let page)? = PageRef(key: key),
                notebook.books?.first(where: { $0.id == id })?.lastPage == page { return }
         } else {
@@ -1062,7 +1077,9 @@ final class PersonalStore: ObservableObject {
         let key = PageRef.notebook(bookID: book.id, pageID: page).key
         try write(record: false) {
             $0.books = ($0.books ?? []) + [book]
-            $0.pages[key] = PersonalPage(finish: finish)
+            var fixed = PersonalPage(finish: finish)
+            fixed.paperRatio = .portrait
+            $0.pages[key] = fixed
         }
         return key
     }
@@ -1070,7 +1087,25 @@ final class PersonalStore: ObservableObject {
     func appendBookPage(_ ref: NotebookRef, copying source: String? = nil) throws -> String {
         if ref == .diary {
             guard source == nil else { throw PersonalStorageError.invalid }
-            return PersonalDay.today
+            let pageID = UUID(), id = JournalBook.diaryID
+            let key = PageRef.notebook(bookID: id, pageID: pageID).key
+            try write(record: false) { value in
+                if !(value.books ?? []).contains(where: { $0.id == id }) {
+                    value.books = (value.books ?? []) + [JournalBook(id: id, name: "Diary", finish: value.defaultFinish ?? .fine)]
+                }
+                guard let index = value.books?.firstIndex(where: { $0.id == id }) else { throw PersonalStorageError.invalid }
+                value.books?[index].pageOrder.append(pageID)
+                value.books?[index].lastPage = pageID
+                value.books?[index].updated = .now
+                var page = PersonalPage(finish: value.defaultFinish ?? .fine)
+                page.paperRatio = .portrait
+                value.pages[key] = page
+                var names = value.pageNames ?? [:]
+                names[key] = PersonalDay.today
+                value.pageNames = names
+                value.diaryLastPage = key
+            }
+            return key
         }
         guard case .custom(let id) = ref, let book = books.first(where: { $0.id == id }),
               source.map({ canOpen($0) }) ?? true else { throw PersonalStorageError.invalid }
@@ -1082,6 +1117,7 @@ final class PersonalStore: ObservableObject {
             $0.books?[index].lastPage = pageID
             $0.books?[index].updated = .now
             var page = sourcePage ?? PersonalPage(finish: book.finish)
+            if source == nil { page.paperRatio = .portrait }
             if source != nil {
                 var representative: UUID?
                 for i in page.items.indices {
@@ -1181,6 +1217,7 @@ final class PersonalStore: ObservableObject {
 
     func page(_ day: String) -> PersonalPage {
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
+        if notebook.pages[day] == nil { page.paperRatio = .portrait }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
     }
@@ -1260,6 +1297,7 @@ final class PersonalStore: ObservableObject {
 
     private static func openPage(_ day: String, in notebook: PersonalNotebook) -> PersonalPage {
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
+        if notebook.pages[day] == nil { page.paperRatio = .portrait }
         if let draft = notebook.drafts[day] { page.text = draft }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
@@ -1268,7 +1306,7 @@ final class PersonalStore: ObservableObject {
     private static func save(_ page: PersonalPage, day: String, in notebook: inout PersonalNotebook) throws {
         guard Self.canEdit(day,in:notebook),page.paperColor?.valid ?? true,
               page.compositionPaper?.valid ?? true,
-              page.compositionPaper == nil || page.paperRatio == nil else {throw PersonalStorageError.invalid}
+              page.paperGeometryValid else {throw PersonalStorageError.invalid}
         guard page.fitsPaper else {throw PersonalStorageError.paperOverflow}
         var page=page
         if let old=notebook.pages[day],old.requiresCompositionReader {
@@ -1657,7 +1695,7 @@ final class PersonalStore: ObservableObject {
         let after=Dictionary(grouping:proposed.items,by:\.id)
         guard after.values.allSatisfy({$0.count==1}),source.finish==proposed.finish,
               source.representative==proposed.representative, proposed.compositionPaper?.valid ?? true, proposed.fitsPaper,
-              proposed.compositionPaper == nil || proposed.paperRatio == nil else {throw PersonalStorageError.invalid}
+              proposed.paperGeometryValid else {throw PersonalStorageError.invalid}
         let removed=source.items.filter{after[$0.id]==nil}
         guard removed.allSatisfy({$0.compositionGenerated==true && !$0.hasMedia && !$0.isPrimary && $0.locked != true}),
               proposed.items.filter({retained.contains($0.id)}).map(\.id)==source.items.filter({after[$0.id] != nil}).map(\.id),
@@ -2128,6 +2166,21 @@ final class PersonalStore: ObservableObject {
         try write(record:false) { next in
             guard next.stickers[key] != nil else {throw PersonalStorageError.invalid}
             next.stickers[key]?.receivedAppearance=appearance
+        }
+    }
+
+    func setCollectionBackdrop(_ key:String,backdrop:StickerListBackdrop?) throws {
+        try write(record:false) {value in
+            guard value.stickers[key] != nil else {throw PersonalStorageError.invalid}
+            value.stickers[key]?.listBackdrop=backdrop
+        }
+    }
+
+    func resetCollectionListStyle(_ key:String) throws {
+        try write(record:false) {value in
+            guard value.stickers[key] != nil else {throw PersonalStorageError.invalid}
+            value.stickers[key]?.receivedAppearance=nil
+            value.stickers[key]?.listBackdrop=nil
         }
     }
 
@@ -2624,7 +2677,12 @@ final class PersonalStore: ObservableObject {
               bookID != nil || appendExisting || !hasVisibleContent(day) else {throw PersonalStorageError.invalid}
         let records=dailyRecords(day).filter{ids.isEmpty || ids.contains($0.id)}
         guard !records.isEmpty,ids.isEmpty || Set(records.map(\.id))==ids else {throw PersonalStorageError.invalid}
-        let book=bookID.flatMap {id in books.first(where:{$0.id==id})}
+        let book=bookID.flatMap {id -> JournalBook? in
+            if id == JournalBook.diaryID {
+                return (notebook.books ?? []).first(where:{$0.id==id}) ?? JournalBook(id:id,name:"Diary",finish:notebook.defaultFinish ?? .fine)
+            }
+            return books.first(where:{$0.id==id})
+        }
         guard bookID==nil || (book != nil && !appendExisting) else {throw PersonalStorageError.invalid}
         let newPageID=UUID()
         let destination=book.map{PageRef.notebook(bookID:$0.id,pageID:newPageID).key} ?? day
@@ -2653,17 +2711,44 @@ final class PersonalStore: ObservableObject {
                 page=generated
             }
             if let book {
+                if book.id == JournalBook.diaryID && !(value.books ?? []).contains(where:{$0.id==book.id}) {
+                    value.books = (value.books ?? []) + [book]
+                }
                 guard let index=value.books?.firstIndex(where:{$0.id==book.id && !$0.archived}) else {throw PersonalStorageError.invalid}
                 // Allocate the page only after all geometry/media checks succeed,
                 // in the same durable transaction as its content.
                 value.books?[index].pageOrder.append(newPageID)
                 value.books?[index].lastPage=newPageID
                 value.pages[destination]=page
+                if book.id == JournalBook.diaryID {
+                    var names = value.pageNames ?? [:]; names[destination] = day; value.pageNames = names
+                    value.diaryLastPage = destination
+                }
             }
             try Self.save(page,day:destination,in:&value)
             try Self.validateNotebook(value)
         }
         return destination
+    }
+
+    func reuseBatchForFixedLayout(_ keys:[String],day:String) throws -> [PersonalLayer] {
+        guard !keys.isEmpty else {throw PersonalStorageError.invalid}
+        var inserted:[PersonalLayer]=[]
+        try write {
+            var page=Self.openPage(day,in:$0)
+            for key in keys {
+                guard let item=$0.stickers[key],bytes(key) != nil else {throw PersonalStorageError.invalid}
+                var layer=item.snapshotLayer(source:item.sourcePhoto,at:.center)
+                layer.stickerAspect=mediaAspect(layer.sticker).map{min(100,max(0.01,$0))}
+                inserted.append(layer);$0.stickers[key]?.lastUsed = .now
+            }
+            page.items.append(contentsOf:inserted)
+            page=try JournalFixedLayout.generate(page,ratio:page.paperRatio ?? .portrait)
+            try Self.save(page,day:day,in:&$0)
+            let ids=Set(inserted.map(\.id))
+            inserted=page.items.filter{ids.contains($0.id)}
+        }
+        return inserted
     }
 
     func reuseBatch(_ keys: [String], day: String) throws -> [PersonalLayer] {
@@ -2800,7 +2885,7 @@ final class PersonalStore: ObservableObject {
         else { throw PersonalStorageError.invalid }
         for page in pages {
             guard page.fitsPaper,page.paperColor?.valid ?? true,page.compositionPaper?.valid ?? true,
-                  page.compositionPaper == nil || page.paperRatio == nil,
+                  page.paperGeometryValid,
                   Set(page.items.map(\.id)).count == page.items.count,
                   page.items.filter(\.isPrimary).count <= 1 else { throw PersonalStorageError.invalid }
             for item in page.items {

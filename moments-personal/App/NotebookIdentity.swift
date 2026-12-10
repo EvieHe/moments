@@ -55,6 +55,8 @@ enum NotebookRef: Hashable, Identifiable {
 }
 
 struct JournalBook: Codable, Equatable, Identifiable {
+    // Stable backing identity for independent dated Diary pages. It is not a second visible notebook.
+    static let diaryID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
     var id = UUID()
     var name: String
     var finish: PaperFinish

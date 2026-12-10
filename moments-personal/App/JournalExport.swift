@@ -102,7 +102,7 @@ enum JournalExport {
     }
 
     static func sectionRects(page:PersonalPage,image:UIImage)->[CGRect] {
-        guard let style=page.compositionPaper,style.ratio != .long,let raster=image.cgImage else{return []}
+        guard page.paperRatio == nil,let style=page.compositionPaper,style.ratio != .long,let raster=image.cgImage else{return []}
         return CompositionSectionExport.pixelRects(sections:style.rects(),extent:page.compositionExtent(),
             artwork:page.items.map { PaperBoardGeometry.occupied([$0]).insetBy(dx:-4,dy:-4) },
             pixelWidth:raster.width,pixelHeight:raster.height) ?? []
