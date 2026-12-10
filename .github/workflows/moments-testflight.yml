@@ -193,3 +193,24 @@ jobs:
           UPLOAD_STATUS: failed
           FAILURE_STAGE: Archive / signing / validation / upload
         run: python3 scripts/send-testflight-notification.py
+
+  notification-client-check:
+    if: github.ref == 'refs/heads/beta/ios-v1-internal' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:notify-self-check]')
+    name: Validate owner notification client without credentials
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: moments-personal
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile client and check both outcomes without sending
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/send-testflight-notification.py
+          failure="$(env -u GMAIL_APP_PASSWORD UPLOAD_STATUS=failed python3 scripts/send-testflight-notification.py 2>&1)"
+          grep -q "upload failed notification was skipped" <<< "$failure"
+          success="$(env -u GMAIL_APP_PASSWORD UPLOAD_STATUS=success python3 scripts/send-testflight-notification.py 2>&1)"
+          grep -q "upload succeeded notification was skipped" <<< "$success"
+          echo "Success and failure notification branches validated without sending mail."
