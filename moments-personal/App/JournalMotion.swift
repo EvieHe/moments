@@ -33,6 +33,19 @@ enum JournalMotion {
         guard width > 0, progress > 24 else { return false }
         return progress >= width * 0.36 || projected >= width * 0.55
     }
+    static func readerPageDirection(startX:CGFloat,translation:CGSize)->Int {
+        guard abs(translation.width)>20,abs(translation.width)>abs(translation.height)*1.5,
+              !(startX<=28 && translation.width>0) else {return 0}
+        return translation.width<0 ? 1:-1
+    }
+    static func readerPageOffset(_ distance:CGFloat,width:CGFloat)->CGFloat {
+        guard width>0 else {return 0}
+        return min(width,max(-width,distance))
+    }
+    static func readerPageCommit(translation:CGSize,projected:CGSize,width:CGFloat)->Bool {
+        guard width>0,abs(translation.width)>24,abs(translation.width)>abs(translation.height)*1.5 else {return false}
+        return abs(translation.width)>=min(75,width*0.30) || (translation.width*projected.width>0 && abs(projected.width)>width*0.42)
+    }
     static func monthDirection(_ translation:CGSize,velocity:CGSize,width:CGFloat)->Int {
         // Preserve the established 65pt threshold for an intentional swipe.
         // A 30pt drag is never a month switch, even with noisy velocity.
@@ -52,7 +65,14 @@ enum JournalMotion {
 
 /// Presentation-only reveal. All surfaces use the same bounded tokens;
 /// never animate the layout, persisted geometry, or gesture hit regions.
-enum JournalRevealPhase: Equatable { case concealed, reveal, immediate }
+struct ReaderPageTurn: Equatable {
+    let source:String
+    let destination:String
+    let direction:Int
+    let width:CGFloat
+}
+
+enum JournalRevealPhase: Equatable { case concealed, reveal, arrival, immediate }
 enum JournalRevealStyle {
     case calendar, paper, tile
     var duration:Double {
@@ -84,7 +104,7 @@ private struct JournalContentReveal:ViewModifier {
     let order:Int
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var shown=false
-    private var visible:Bool { reduced || phase == .immediate || (phase == .reveal && shown) }
+    private var visible:Bool { reduced || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
     func body(content:Content)->some View {
         content
             .opacity(visible ? 1:0)
@@ -98,7 +118,11 @@ private struct JournalContentReveal:ViewModifier {
                 case .immediate:
                     var tx=Transaction(animation:nil);tx.disablesAnimations=true
                     withTransaction(tx) { shown=true }
-                case .reveal:
+                case .reveal, .arrival:
+                    if phase == .arrival {
+                        var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                        withTransaction(tx) {shown=false}
+                    }
                     guard !shown else { return }
                     await Task.yield()
                     guard !Task.isCancelled else { return }
@@ -114,6 +138,15 @@ private struct JournalContentReveal:ViewModifier {
 extension View {
     func journalReveal(_ phase:JournalRevealPhase,style:JournalRevealStyle,order:Int=0)->some View {
         modifier(JournalContentReveal(phase:phase,style:style,order:order))
+    }
+
+    /// Native horizontal paging remains the sole gesture owner. The neighboring
+    /// page is real content; the compositor adds a restrained arrival cue.
+    func journalPageScrollMotion(enabled:Bool)->some View {
+        scrollTransition(.interactive,axis:.horizontal) { content,phase in
+            content.opacity(!enabled || phase.isIdentity ? 1:0.88)
+                .scaleEffect(!enabled || phase.isIdentity ? 1:0.985)
+        }
     }
 
     /// Native scroll drives a tiny compositor-only edge transition. No
