@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "window": "2026-12-10T15:00:00+08:00",
-  "status": "active",
+  "status": "complete",
   "holder": "manual-delivery-unit",
   "lease_until": "2026-12-10T17:00:00+08:00",
-  "candidate_sha": "4e6a29ef5b65f4caacaa938e53aad31b08740e71"
+  "candidate_sha": "f09a1a225a2c5a8a09ace7c312498d8c9f15d3a2"
 }
