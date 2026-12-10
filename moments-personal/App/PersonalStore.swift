@@ -2177,35 +2177,43 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// Display edits must not implicitly restore a daily-only sticker to the
+    /// collection, or alter any already placed journal snapshot.
+    private func updateDisplaySticker(_ key:String,_ edit:(inout PersonalSticker)throws->Void) throws {
+        try write(record:false) { next in
+            if var sticker=next.stickers[key] {
+                try edit(&sticker)
+                next.stickers[key]=sticker
+            } else if let daily=next.dailyStickers?.first(where:{$0.asset==key}) {
+                var sticker=next.retainedDailyStickers?[key] ??
+                    PersonalSticker(id:key,sourcePhoto:daily.source,day:daily.day,created:daily.recorded)
+                try edit(&sticker)
+                var retained=next.retainedDailyStickers ?? [:]
+                retained[key]=sticker
+                next.retainedDailyStickers=retained
+            } else {throw PersonalStorageError.invalid}
+        }
+    }
+
     func saveCollectionOutline(_ key:String,appearance:WorkStickerAppearance) throws {
         guard appearance.valid else {throw PersonalStorageError.invalid}
-        try write(record:false) { next in
-            guard next.stickers[key] != nil else {throw PersonalStorageError.invalid}
-            next.stickers[key]?.receivedAppearance=appearance
-        }
+        try updateDisplaySticker(key) {$0.receivedAppearance=appearance}
     }
 
     func setCollectionBackdrop(_ key:String,backdrop:StickerListBackdrop?) throws {
-        try write(record:false) {value in
-            guard value.stickers[key] != nil else {throw PersonalStorageError.invalid}
-            value.stickers[key]?.listBackdrop=backdrop
-        }
+        try updateDisplaySticker(key) {$0.listBackdrop=backdrop}
     }
 
     func resetCollectionListStyle(_ key:String) throws {
-        try write(record:false) {value in
-            guard value.stickers[key] != nil else {throw PersonalStorageError.invalid}
-            value.stickers[key]?.receivedAppearance=nil
-            value.stickers[key]?.listBackdrop=nil
+        try updateDisplaySticker(key) {
+            $0.receivedAppearance=nil
+            $0.listBackdrop=nil
         }
     }
 
     func saveSharePreferences(_ key:String,preferences:StickerSharePreferences) throws {
         guard preferences.valid else {throw PersonalStorageError.invalid}
-        try write(record:false) { value in
-            guard value.stickers[key] != nil else {throw PersonalStorageError.invalid}
-            value.stickers[key]?.sharePreferences=preferences
-        }
+        try updateDisplaySticker(key) {$0.sharePreferences=preferences}
     }
 
     func dailySticker(_ id:String)->PersonalSticker? {
@@ -2314,9 +2322,9 @@ final class PersonalStore: ObservableObject {
 
     func saveStickerSourceFraming(_ key: String, framing: StickerSourceFraming) throws {
         guard framing.valid else { throw PersonalStorageError.invalid }
-        try write(record: false) {
-            guard $0.stickers[key]?.sourcePhoto != nil else { throw PersonalStorageError.invalid }
-            $0.stickers[key]?.sourceFraming = framing == .initial ? nil : framing
+        try updateDisplaySticker(key) {
+            guard $0.sourcePhoto != nil else { throw PersonalStorageError.invalid }
+            $0.sourceFraming = framing == .initial ? nil : framing
         }
     }
 
