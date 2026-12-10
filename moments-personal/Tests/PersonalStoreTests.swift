@@ -1809,11 +1809,19 @@ final class PersonalStoreTests: XCTestCase {
         let photos = try [image(.red, CGSize(width: 90, height: 120)),
                           image(.blue, CGSize(width: 80, height: 110)),
                           image(.green, CGSize(width: 160, height: 90))]
-        // Twenty-four independently identifiable photos exceed any 3:4
-        // page, so the overflow assertion is deterministic regardless of
-        // future individual photo sizing or a better packing algorithm.
-        let oversized = try (0..<24).map { index in
-            try image(UIColor(hue: CGFloat(index)/24, saturation: 0.85, brightness: 0.8, alpha: 1),
+        // CI proved 24 images can fit after the approved incoming-only
+        // scale search. Use a batch whose minimum non-overlapping area
+        // mathematically exceeds the paper, preserving the atomic overflow gate.
+        var minimumPhoto = PersonalLayer(sticker: "", at: .center)
+        minimumPhoto.kind = .photo
+        minimumPhoto.photoAspect = 0.75
+        minimumPhoto.scale = 0.25
+        let minimumSize = minimumPhoto.logicalSize()
+        let bounds = try XCTUnwrap(store.page(day).fixedBounds)
+        let overflowCount = Int(bounds.width*bounds.height/(minimumSize.width*minimumSize.height)) + 1
+        XCTAssertGreaterThan(CGFloat(overflowCount)*minimumSize.width*minimumSize.height,bounds.width*bounds.height)
+        let oversized = try (0..<overflowCount).map { index in
+            try image(UIColor(hue: CGFloat(index)/CGFloat(overflowCount), saturation: 0.85, brightness: 0.8, alpha: 1),
                       CGSize(width: 90, height: 120))
         }
         XCTAssertEqual(Set(oversized.map(PersonalStore.digest)).count, oversized.count, "Overflow inputs must be distinct")
