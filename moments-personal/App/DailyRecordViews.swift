@@ -625,6 +625,59 @@ struct DailyCollectionBrowser: View {
             .accessibilityAddTraits(selected.contains(record.id) ? .isSelected : [])
             .onLongPressGesture {guard record.day==day else {return};selecting=true;selected.insert(record.id)}
     }
+    private func finishGridPinch(_ value:MagnifyGesture.Value,columns:Int,records:[DailyStickerRecord],key:String,proxy:ScrollViewProxy) {
+        guard !selecting,key==day else {return}
+        let next=min(6,max(2,Int((CGFloat(columns)/max(0.5,value.magnification)).rounded())))
+        guard next != columns else {return}
+        let focus=gridBounds[key].flatMap { bounds in
+            let point=CGPoint(x:bounds.minX+bounds.width*value.startAnchor.x,
+                y:bounds.minY+bounds.height*value.startAnchor.y)
+            let ids=Set(records.map(\.id))
+            return DailyGridFocus.target(point:point,frames:densityFrames.filter{ids.contains($0.key)},viewport:densityViewport)
+        }
+        var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+        withTransaction(transaction) {gridColumns=next}
+        if let focus {
+            Task { @MainActor in
+                await Task.yield()
+                guard key==day,gridColumns==next,!selecting else {return}
+                withTransaction(transaction) {
+                    proxy.scrollTo(focus.id,anchor:UnitPoint(x:0.5,y:focus.fraction))
+                }
+            }
+        }
+    }
+
+    private func densityGrid(records:[DailyStickerRecord],key:String,proxy:ScrollViewProxy)->some View {
+        let columns=min(6,max(2,gridColumns))
+        return LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:columns),spacing:10) {
+            ForEach(records){record in
+                recordButton(record,height:CGFloat(320 / columns))
+            }
+        }.padding(12)
+            .background {
+                GeometryReader {geometry in
+                    Color.clear.preference(key:DailyGridBounds.self,value:[key:geometry.frame(in:.global)])
+                }.allowsHitTesting(false)
+            }
+            .scaleEffect(key==day ? gridMagnification:1,anchor:gridAnchor)
+            .simultaneousGesture(MagnifyGesture()
+                .updating($gridAnchor) { value,state,_ in
+                    if !selecting && key==day {state=value.startAnchor}
+                }
+                .updating($gridMagnification) { value,state,_ in
+                    if !selecting && key==day {state=min(1.15,max(0.85,value.magnification))}
+                }
+                .onEnded {value in
+                    finishGridPinch(value,columns:columns,records:records,key:key,proxy:proxy)
+                })
+            .background {
+                if selecting && key==day {
+                    StickerSweepProbe(controller:sweep,selection:sweepSelection,enabled:true,reservedLeadingEdge:24)
+                }
+            }
+    }
+
     private func shift(_ delta: Int) {
         guard let date = PersonalDay.date(day),
               let next = PersonalDay.calendar.date(byAdding: .day, value: delta, to: date) else { return }
@@ -708,52 +761,7 @@ struct DailyCollectionBrowser: View {
                                         .foregroundStyle(ink.opacity(0.45)).frame(maxWidth:.infinity,minHeight:220)
                                 }.buttonStyle(.plain).accessibilityIdentifier("daily-collection-empty")
                             } else {
-                                let columns = min(6,max(2,gridColumns))
-                                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:columns),spacing:10) {
-                                    ForEach(records){record in
-                                        recordButton(record,height:CGFloat(320 / columns))
-                                    }
-                                }.padding(12)
-                                    .background {
-                                        GeometryReader {geometry in
-                                            Color.clear.preference(key:DailyGridBounds.self,value:[key:geometry.frame(in:.global)])
-                                        }.allowsHitTesting(false)
-                                    }
-                                    .scaleEffect(key==day ? gridMagnification:1,anchor:gridAnchor)
-                                    .simultaneousGesture(MagnifyGesture()
-                                        .updating($gridAnchor) { value,state,_ in
-                                            if !selecting && key==day {state=value.startAnchor}
-                                        }
-                                        .updating($gridMagnification) { value,state,_ in
-                                            if !selecting && key==day {state=min(1.15,max(0.85,value.magnification))}
-                                        }
-                                        .onEnded {value in
-                                            guard !selecting,key==day else {return}
-                                            let next=min(6,max(2,Int((CGFloat(columns)/max(0.5,value.magnification)).rounded())))
-                                            guard next != columns else {return}
-                                            let focus=gridBounds[key].flatMap { bounds in
-                                                let point=CGPoint(x:bounds.minX+bounds.width*value.startAnchor.x,
-                                                    y:bounds.minY+bounds.height*value.startAnchor.y)
-                                                let ids=Set(records.map(\.id))
-                                                return DailyGridFocus.target(point:point,frames:densityFrames.filter{ids.contains($0.key)},viewport:densityViewport)
-                                            }
-                                            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-                                            withTransaction(transaction) {gridColumns=next}
-                                            if let focus {
-                                                Task { @MainActor in
-                                                    await Task.yield()
-                                                    guard key==day,gridColumns==next,!selecting else {return}
-                                                    withTransaction(transaction) {
-                                                        proxy.scrollTo(focus.id,anchor:UnitPoint(x:0.5,y:focus.fraction))
-                                                    }
-                                                }
-                                            }
-                                        })
-                                    .background {
-                                        if selecting && key==day {
-                                            StickerSweepProbe(controller:sweep,selection:sweepSelection,enabled:true,reservedLeadingEdge:24)
-                                        }
-                                    }
+                                densityGrid(records:records,key:key,proxy:proxy)
                             }
                         }.coordinateSpace(name:StickerSweepFrame.space)
                         .onPreferenceChange(StickerSweepFrames.self) {frames in
