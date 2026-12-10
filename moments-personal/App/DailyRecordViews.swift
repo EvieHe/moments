@@ -555,6 +555,7 @@ struct DailyCollectionBrowser: View {
     let remove: () -> Void
     let representative:(UUID)->Void
     let share:([String])->Void
+    let outline:([String],Set<UUID>)->Void
     let open: (DailyStickerRecord) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -717,6 +718,8 @@ struct DailyCollectionBrowser: View {
                                 placeEditingID=id
                             }
                         }
+                        Button(MomentL10n.text("Outline")) {outline(selectedAssets,selected)}.disabled(selectedAssets.isEmpty)
+                            .accessibilityIdentifier("daily-outline-selected")
                         Button(MomentL10n.text("Share images")) {share(selectedAssets)}.disabled(selectedAssets.isEmpty)
                         Menu(MomentL10n.text("Move to collection")) {
                             Button(MomentL10n.text("Default")) {
