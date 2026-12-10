@@ -2169,6 +2169,7 @@ final class PersonalStoreTests: XCTestCase {
             keys.append(key)
         }
         XCTAssertEqual(Set(keys).count,30)
+        XCTAssertTrue(store.notebook.pages.isEmpty, "Library source fixtures must not create journal pages")
         let existing=try store.addText("Keep my note",day:day)
         let before=store.notebook
         let source=store.displayPage(day)
@@ -2255,6 +2256,7 @@ final class PersonalStoreTests: XCTestCase {
             let key=try await store.collectSticker(bitmap:bitmap,original:nil,key:nil,day:"2024-10-05",collection:nil)
             keys.append(key)
         }
+        XCTAssertTrue(store.notebook.pages.isEmpty, "Atlas fixture imports must remain library-only")
         let old=try store.addText("Preserve this",day:day)
         let before=store.notebook
         let source=store.displayPage(day)
