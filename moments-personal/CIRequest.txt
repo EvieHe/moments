@@ -1,0 +1,3 @@
+MF-20261210-01 r4 — cumulative repair verification request
+Base: 6a18bed5fda51d1d7c891394175ad5257909242b
+Revalidate backup fixture failures and affected editor / daily capture and sticker workflows. This request is diagnostic, not formal acceptance. Preserve all existing regression assertions.
