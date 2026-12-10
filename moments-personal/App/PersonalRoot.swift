@@ -2127,6 +2127,7 @@ struct PersonalRoot: View {
                                     } label: {
                                         notebookOverviewArt(key,label:labels[key] ?? MomentL10n.text("Page"),
                                             reveal:bookMorphing || bookTouches.blocked ? .immediate:.reveal)
+                                            .journalScrollReveal(enabled:!reduceMotion && !bookMorphing && !bookTouches.blocked)
                                     }.buttonStyle(CalendarTapOnlyStyle()).contextMenu {
                                         if !bookMorphing && !bookTouches.blocked { pageActions(key) }
                                     }.id(key)
@@ -2906,7 +2907,7 @@ struct PersonalRoot: View {
                 }
                 updateReaderTurn(day, value: value)
                 settleReaderTurn(day, commit: JournalMotion.readerPageCommit(translation: value.translation, projected: value.predictedEndTranslation, width: max(1,boardViewport.width)))
-            }, including: editing ? .none : .all))
+            }, including: editing ? .none : .all)
         .onChange(of: readerDragActive) { _, active in
             if !active {
                 Task { @MainActor in
@@ -2916,7 +2917,7 @@ struct PersonalRoot: View {
                     }
                 }
             }
-        }
+        })
     }
 
     private func canTurnReaderPage(_ day: String) -> Bool {
