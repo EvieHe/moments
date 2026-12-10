@@ -1,12 +1,16 @@
-MF-20261210-01 r4 — repair-first verification on the current cumulative source.
+MF-20261210-01 r4 — cumulative repair-first native verification.
 
-Candidate code: f09a1a225a2c5a8a09ace7c312498d8c9f15d3a2
-Baseline failures: run 48480283928 (4 unit failures and 5 UI failures).
-Run all unit tests and these five priority UI regressions first:
-- testDensePhotoJournalOpensEditorWithBoundedPreviewResolution
-- testEditorCollectionTapPlacesAndSelectsWithoutDateSelection
-- testCanvasArtNormalEditorPreviewApplyUndoAndOriginal
-- testTrayAndCollectionManagementShareSelectAllWithoutJournalWritesUntilConfirmed
-- testPaperMultiSelectUsesCurrentCanvasAndArtScope
+Candidate source: latest integration/ios-v1 HEAD at request commit.
+Run the complete native unit inventory and these exact UI regressions:
+- testDailyGenerateInNotebookPreservesDiaryAndCancelDoesNotCreatePage
+- testDailyOnlyStickerDetailStyleAndExplicitRestore
+- testPaperChoiceCommitsUndoAndRestart
+- testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal
+- testGlobalCapturePickerSelectionUsesExistingTodayJournal
 
-If the priority stage passes, continue all remaining UI shards on the same SHA. Preserve every test and assertion. This is repair validation, not final product acceptance; retain the full gate for final delivery.
+Previous run 48451853840:
+- Native build failed after 218/218 unit cases executed; six unit failures include ObjectAtlas preview/apply paperOverflow and temporary-file cleanup errors.
+- N09 UI test failed; current source selector corrected from non-existent sticker-outline-Dash to sticker-outline-Dashed.
+- Linux and unsigned iPhoneOS build passed; no full release acceptance.
+
+Preserve all tests and assertions. Fix product root causes, not tests to hide failures. This is a diagnostic checkpoint, not final product acceptance.
