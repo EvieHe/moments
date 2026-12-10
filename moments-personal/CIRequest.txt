@@ -3,3 +3,5 @@ Base: 6a18bed5fda51d1d7c891394175ad5257909242b
 Revalidate backup fixture failures and affected editor / daily capture and sticker workflows. This request is diagnostic, not formal acceptance. Preserve all existing regression assertions.
 
 N03/N04: owner device rejected visible 3:4 in 10.1; verify repaired fixed sheet with measured viewport bounds and relevant notebook/reader regression. Creation ratio policy requires clarification.
+
+N02/N10/N11 delivery: reader turns, notebook reveal and daily date paging, all units including true minimum-area overflow; preserve old full gate.
