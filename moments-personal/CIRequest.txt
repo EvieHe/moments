@@ -3,3 +3,5 @@ C01 capture contexts; C02 sweep arbitration; C03 shared grid; C04 atomic batch o
 C05 local still/Live paper assets and schema; C06 feasibility probe only; C07 notebook ratio.
 Native verification of current candidate; preserve full unit and UI inventory.
 Two pre-existing daily UI failures remain explicit regression gates.
+
+2026-12-11 follow-up: run 48666120539 native and device jobs cancelled before runner steps (logs unavailable); Linux passed. New C01 editor replacement path and C02 vertical/horizontal gesture regression contract. Preserve old daily failures and full regression inventory.
