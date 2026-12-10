@@ -18,6 +18,17 @@ enum StickerLibraryScope {
 
 /// A sweep is a transaction over selection only. Its first tile fixes the
 /// add/remove intent; crossing a tile twice never toggles it back.
+enum StickerSweepIntent: Equatable {
+    case undecided, scrolling, selecting
+    static func classify(from start:CGPoint,to point:CGPoint)->Self {
+        let dx=abs(point.x-start.x),dy=abs(point.y-start.y)
+        guard hypot(dx,dy)>=9 else {return .undecided}
+        if dx>dy*1.20 {return .selecting}
+        if dy>dx*1.05 || hypot(dx,dy)>=18 {return .scrolling}
+        return .undecided
+    }
+}
+
 struct StickerSweepSession {
     let initial:Set<String>
     let adding:Bool
@@ -113,8 +124,8 @@ struct StickerSweepFrame:View {
 }
 
 /// Installed on the actual enclosing UIScrollView (like CalendarHorizontalPan).
-/// In explicit selection mode, a gesture starting on a tile owns either
-/// direction. A gap starts native scrolling. A second finger cancels
+/// In explicit selection mode, a horizontal-first gesture starting on a tile
+/// owns selection; vertical-first or gap gestures belong to native scrolling. A second finger cancels
 /// the provisional sweep; the independent IX01 observer still sees it.
 struct StickerSweepProbe:UIViewRepresentable {
     let controller:StickerSweepController
@@ -217,7 +228,7 @@ struct StickerSweepProbe:UIViewRepresentable {
         private var start=CGPoint.zero
         private var started=false
         private var startKey:String?
-        // Explicit selection owns a tile-originating single-finger drag.
+        // Only a horizontal-first tile-originating single-finger drag owns selection.
         // The independent touch observer remains simultaneous and can
         // revoke this transaction when a second finger arrives.
         override func canBePrevented(by preventingGestureRecognizer:UIGestureRecognizer)->Bool {
@@ -238,7 +249,11 @@ struct StickerSweepProbe:UIViewRepresentable {
         override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
             guard let coordinator,let primary,touches.contains(primary),let p=coordinator.point(primary) else { return }
             if !started {
-                guard hypot(p.x-start.x,p.y-start.y)>=7 else { return }
+                switch StickerSweepIntent.classify(from:start,to:p) {
+                case .undecided:return
+                case .scrolling:state = .failed;return
+                case .selecting:break
+                }
                 guard let startKey,coordinator.begin(start,key:startKey) else { state = .failed;return }
                 started=true;state = .began
             } else { state = .changed }
@@ -249,7 +264,7 @@ struct StickerSweepProbe:UIViewRepresentable {
             // A quick reverse swipe may coalesce its final movement into
             // touch-up. Do not turn a real drag into a failed tap.
             if !started,let coordinator,let key=startKey,let p=coordinator.point(primary),
-               hypot(p.x-start.x,p.y-start.y)>=7,coordinator.begin(start,key:key) {
+               StickerSweepIntent.classify(from:start,to:p) == .selecting,coordinator.begin(start,key:key) {
                 started=true;state = .began
             }
             if started {
