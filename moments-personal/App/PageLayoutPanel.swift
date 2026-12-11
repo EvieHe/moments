@@ -7,6 +7,7 @@ struct PageLayoutPanel:View {
     let source:PersonalPage
     let store:PersonalStore
     let theme:PaperTheme
+    var selectedIDs:Set<UUID>?=nil
     let apply:(PersonalPage)->Void
     @State private var options=JournalFixedLayout.Options()
     @State private var previews:[Int:PersonalPage]=[:]
@@ -14,17 +15,21 @@ struct PageLayoutPanel:View {
     private struct PreviewKey:Equatable {
         let page:PersonalPage
         let options:JournalFixedLayout.Options
+        let selection:Set<UUID>?
     }
 
     private var ratio:JournalPaperRatio {source.paperRatio ?? .portrait}
-    private var variantIDs:[Int] {Array(0..<max(1,min(6,source.items.filter{$0.hasMedia && $0.locked != true}.count)))}
+    private var candidateIDs:[Int] {Array(0..<max(1,min(6,source.items.filter{$0.hasMedia && $0.locked != true && (selectedIDs?.contains($0.id) ?? true)}.count)))}
+    private var variantIDs:[Int] {previews.isEmpty ? candidateIDs:previews.keys.sorted()}
     private func proposal(_ variant:Int)throws->PersonalPage {
-        var settings=options;settings.variant=variant
+        var settings=options;settings.variant=variant;settings.selected=selectedIDs
         return try JournalFixedLayout.arrange(source,ratio:ratio,options:settings)
     }
     private func chooseComposition(_ composition:JournalFixedLayout.Composition) {
+        let previous=options.composition
         options.composition=composition
-        commit(0)
+        do {let result=try proposal(0);options.variant=0;error=nil;apply(result)}
+        catch {options.composition=previous;error=MomentL10n.text("The stickers need more space")}
     }
     private var compositionStrip:some View {
         ScrollView(.horizontal) {
@@ -93,7 +98,10 @@ struct PageLayoutPanel:View {
             compositionStrip
             variantStrip
             HStack {
-                Button {commit((options.variant+1)%max(1,variantIDs.count))} label:{
+                Button {
+                    let current=variantIDs.firstIndex(of:options.variant) ?? -1
+                    if !variantIDs.isEmpty {commit(variantIDs[(current+1)%variantIDs.count])}
+                } label:{
                     Label(MomentL10n.text("Try another layout"),systemImage:"shuffle").font(.caption)
                 }.buttonStyle(.plain).frame(minHeight:44).accessibilityIdentifier("layout-rearrange")
                 Spacer()
@@ -114,11 +122,11 @@ struct PageLayoutPanel:View {
             }
             if let error {Text(error).font(.caption2).foregroundStyle(.secondary)}
         }.foregroundStyle(theme.ink)
-            .task(id:PreviewKey(page:source,options:options)) {
+            .task(id:PreviewKey(page:source,options:options,selection:selectedIDs)) {
                 var result:[Int:PersonalPage]=[:]
-                for id in variantIDs {
+                for id in candidateIDs {
                     guard !Task.isCancelled else {return}
-                    if let page=try? proposal(id){result[id]=page}
+                    if let page=try? proposal(id),!result.values.contains(page){result[id]=page}
                     await Task.yield()
                 }
                 guard !Task.isCancelled else {return}

@@ -4780,6 +4780,7 @@ struct PersonalRoot: View {
         guard commitEditorProposal(day) else {return}
         let previous=paperMultiPrevious
         paperMultiSelection=nil;paperMultiPrevious=nil
+        if editorSession.editorInspector == .pageLayout {editorSession.editorInspector=nil}
         selection=store.displayPage(day).items.contains(where:{$0.id==previous}) ? previous:nil
     }
 
@@ -4801,6 +4802,13 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
                                 saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0})
+                }
+            }
+            if editorSession.editorInspector == .pageLayout,pageStyleDraft==nil {
+                EditorV3Panel(title:"Layout",surface:surface,close:{editorSession.editorInspector=nil}) {
+                    PageLayoutPanel(source:store.displayPage(day),store:store,theme:theme,selectedIDs:current) {proposed in
+                        perform {try store.applyAutoLayout(proposed,source:store.displayPage(day),day:day)}
+                    }
                 }
             }
             // A second route to overlapping or offscreen objects. The same
@@ -4843,6 +4851,10 @@ struct PersonalRoot: View {
                     canvasArtRequest=CanvasStickerArtRequest(day:day,source:store.displayPage(day),initial:stickers)
                 }.disabled(stickers.isEmpty || pageStyleDraft != nil).accessibilityIdentifier("paper-multi-art")
                 Menu {
+                    Button("Layout selected") {
+                        guard commitEditorProposal(day),!current.isEmpty else{return}
+                        editorSession.editorInspector = .pageLayout
+                    }.disabled(!eligible.contains{$0.hasMedia && current.contains($0.id)})
                     ForEach(JournalFixedLayout.BatchArrangement.allCases,id:\.self) { action in
                         Button(MomentL10n.text(action.rawValue)) {
                             guard commitEditorProposal(day) else{return}

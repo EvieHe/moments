@@ -108,6 +108,14 @@ final class EditorR6Tests:XCTestCase {
         XCTAssertTrue(frame.isEmptyPhotoFrame);XCTAssertFalse(frame.hasMedia)
         XCTAssertTrue(frame.sticker.isEmpty)
         XCTAssertEqual(PersonalStore(root:root).displayPage(day).items.first,frame)
+        let image=UIGraphicsImageRenderer(size:CGSize(width:64,height:40)).pngData{ctx in UIColor.red.setFill();ctx.fill(CGRect(x:0,y:0,width:64,height:40))}
+        try store.replacePhoto(image,objectID:frame.id,day:day)
+        let filled=try XCTUnwrap(store.displayPage(day).items.first)
+        XCTAssertEqual(filled.id,frame.id)
+        XCTAssertEqual(filled.at,frame.at)
+        XCTAssertEqual(filled.logicalSize(),frame.logicalSize())
+        XCTAssertTrue(filled.hasMedia);XCTAssertFalse(filled.isEmptyPhotoFrame)
+        XCTAssertEqual(store.bytes(filled.sticker),image)
     }
     func testPageGradeRasterIdentityAndFullResolution() throws {
         let format=UIGraphicsImageRendererFormat();format.scale=1

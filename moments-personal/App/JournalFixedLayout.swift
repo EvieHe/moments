@@ -60,8 +60,9 @@ enum JournalFixedLayout {
         guard options.spread.isFinite,options.margin.isFinite else {throw PersonalStorageError.invalid}
         let margin=CGFloat(min(48,max(8,options.margin)))
         let target=ratio.extent.insetBy(dx:margin,dy:margin)
-        if options.composition != .grid, let composed=try? composedCandidate(base, movable:movable, target:target, obstacles:obstacles, options:options) {
-            return composed
+        if options.composition != .grid,movable.count>1 {
+            // Do not present a grid fallback as a successful Hero/Editorial.
+            return try composedCandidate(base,movable:movable,target:target,obstacles:obstacles,options:options)
         }
         let sizes=movable.map {$0.rotatedSize($0.logicalSize())}
         guard target.width>0,target.height>0,
@@ -145,7 +146,8 @@ enum JournalFixedLayout {
         guard target.width>0,target.height>0, !movable.isEmpty else {throw PersonalStorageError.paperOverflow}
         let n=movable.count
         if n==1 && options.composition != .scrapbook {throw PersonalStorageError.paperOverflow}
-        let gap=CGFloat(4+14*min(1,max(0,options.spread)))
+        let spread=min(1,max(0,options.spread))
+        let gap:CGFloat=options.composition == .scrapbook && options.allowsOverlap ? -min(8,8*(1-spread)):4+14*spread
         let order=movable.indices.sorted { a,b in
             let sa=movable[a].logicalSize(),sb=movable[b].logicalSize()
             let aa=sa.width*sa.height,bb=sb.width*sb.height
@@ -186,7 +188,8 @@ enum JournalFixedLayout {
         }
         guard slots.count==n else {throw PersonalStorageError.paperOverflow}
         // A different variant rotates slot assignments without replacing IDs.
-        let rotatedOrder=options.variant%2==0 ? order:Array(order.reversed())
+        let offset=((options.variant % n)+n)%n
+        let rotatedOrder=Array(order.dropFirst(offset))+Array(order.prefix(offset))
         var changed:[UUID:PersonalLayer]=[:]
         var placed:[CGRect]=[]
         for (index,slot) in zip(rotatedOrder,slots) {
