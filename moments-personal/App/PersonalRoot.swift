@@ -1625,7 +1625,7 @@ struct PersonalRoot: View {
                 let scale:CGFloat=reduceMotion ? 1:1-0.22*distance
                 let opacity:Double=reduceMotion ? 1:1-0.35*Double(distance)
                 let offset:CGFloat=reduceMotion ? 0:6*distance
-                content.scaleEffect(scale).opacity(opacity).offset(y:offset)
+                return content.scaleEffect(scale).opacity(opacity).offset(y:offset)
             }
             .id(key)
     }
