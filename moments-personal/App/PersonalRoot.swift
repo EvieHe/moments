@@ -4908,6 +4908,13 @@ struct PersonalRoot: View {
     }
 
     private func closeEditorInspector(_ day: String) {
+        // Closing an unsuccessful edit discards only the uncommitted proposal.
+        if editorSession.inspectorFailed {
+            editorSession.inspectorProposal=nil
+            editorSession.inspectorFailed=false
+            editorSession.editorInspector=nil
+            return
+        }
         if commitEditorProposal(day) { editorSession.editorInspector = nil }
     }
     private func stageEditorStyle(_ value: PersonalLayer, day: String) {
@@ -4955,6 +4962,7 @@ struct PersonalRoot: View {
             return true
         } catch {
             editorSession.inspectorProposal = next; editorSession.inspectorFailed = true
+            show(error.localizedDescription)
             return false
         }
     }
