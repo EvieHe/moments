@@ -76,7 +76,7 @@ final class MF20261211CalendarTests:XCTestCase {
             let dateLabels=page.items.filter{$0.calendarLabelDate != nil}
             XCTAssertFalse(dateLabels.isEmpty)
             if kind == .year {
-                XCTAssertEqual(Set(dateLabels.compactMap(\\.fontPostScriptName)),["CourierNewPSMT"])
+                XCTAssertEqual(Set(dateLabels.compactMap(\.fontPostScriptName)),["CourierNewPSMT"])
             } else {
                 XCTAssertTrue(dateLabels.allSatisfy{$0.fontPostScriptName==nil})
             }
@@ -376,7 +376,7 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(returned.sourcePhoto,old.sourcePhoto)
         XCTAssertEqual(rebuilt.items.filter{$0.id==oldID}.count,1)
         XCTAssertEqual(rebuilt.items.filter{$0.id==replacementID}.count,1)
-        XCTAssertEqual(Set(rebuilt.items.map(\\.id)).count,rebuilt.items.count)
+        XCTAssertEqual(Set(rebuilt.items.map(\.id)).count,rebuilt.items.count)
     }
 
 
