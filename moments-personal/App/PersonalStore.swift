@@ -163,6 +163,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoFilter:JournalPhotoFilter?
     var photoMovie:String?
     var dynamicSticker:JournalDynamicSticker?
+    var refinement:JournalStickerRefinement?
     var photoBorderWidth: Double?
     var photoBorderColor: JournalRGB?
     // Small template folios use real glyph metrics, not the old 40pt note minimum.
@@ -343,7 +344,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil || $0.emptyPhotoFrame==true}
+        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil || $0.emptyPhotoFrame==true || $0.refinement != nil}
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -3208,6 +3209,7 @@ final class PersonalStore: ObservableObject {
                       item.photoContour.map({item.isPhoto && $0.valid}) ?? true,
                       item.emptyPhotoFrame.map({$0 && item.isPhoto && item.sticker.isEmpty && item.photoMovie==nil && item.sourcePhoto==nil && item.artOriginal==nil && item.artColorBase==nil}) ?? true,
                       item.dynamicSticker.map({item.isSticker && $0.valid}) ?? true,
+                      item.refinement.map({item.isSticker && $0.valid}) ?? true,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
                       item.photoBorderWidth.map({ $0.isFinite && (0...12).contains($0) }) ?? true,

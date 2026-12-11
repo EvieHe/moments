@@ -103,6 +103,8 @@ struct PersonalRoot: View {
     @State private var livePhotoImportOpen=false
     @State private var dynamicStickerDay:String?
     @State private var dynamicStickerOpen=false
+    @State private var refineLayer:PersonalLayer?
+    @State private var refineDay:String?
     @State private var livePhotoImportDay:String?
     @State private var livePhotoImportTask:Task<Void,Never>?
     @State private var paperBackgroundImportDay:String?
@@ -926,6 +928,15 @@ struct PersonalRoot: View {
             }
         }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
+        .sheet(item:$refineLayer){layer in
+            if let image=store.image(layer.sticker),let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
+                JournalStickerRefineEditor(image:visible,initial:layer.refinement){recipe in
+                    guard let day=refineDay,capture.route == .paper(day),store.displayPage(day).items.contains(layer) else{return false}
+                    var next=layer;next.refinement=recipe
+                    return changeSticker(next,previous:layer,day:day)
+                }
+            } else {Text("Sticker image unavailable")}
+        }
         .sheet(isPresented:$dynamicStickerOpen){
             DynamicStickerEditor {result in
                 guard let day=dynamicStickerDay,capture.route == .paper(day),editing else{throw PersonalStorageError.invalid}
@@ -4426,6 +4437,10 @@ struct PersonalRoot: View {
                     editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
                     editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:layer.id) }
                         .accessibilityIdentifier("editor-sticker-art")
+                    editorDockButton("eraser","Refine","Refine sticker") {
+                        guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}),current.dynamicSticker==nil else{return}
+                        refineDay=day;refineLayer=current
+                    }.disabled(layer.dynamicSticker != nil).accessibilityIdentifier("editor-sticker-refine")
                     editorDockButton("checkmark.circle","Select","Select stickers") {enterPaperMulti(day)}
                         .accessibilityIdentifier("editor-sticker-select")
                     editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)

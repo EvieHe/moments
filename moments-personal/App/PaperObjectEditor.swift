@@ -36,7 +36,8 @@ struct PaperObjectArt: View {
     var body: some View {
         switch layer.objectKind {
         case .sticker:
-            if let image,let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
+            if let image,let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
+                let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:layer.sticker+String(describing:layer.templateStickerTrim))
                 if let motion=layer.dynamicSticker,let dynamicStore,layer.sticker==motion.frames.first,!rasterGrade {
                     JournalDynamicStickerFrame(motion:motion,store:dynamicStore,still:visible)
                         .scaleEffect(x:layer.flippedX == true ? -1:1,y:layer.flippedY == true ? -1:1).opacity(layer.displayOpacity)
