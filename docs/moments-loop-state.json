@@ -4,6 +4,6 @@
   "status": "in_progress",
   "holder": "manual-feedback-1443",
   "lease_until": "2026-12-11T15:00:00+08:00",
-  "candidate_sha": "6e308def830a532943b6d9c52056faad6bb38e25",
-  "last_ci_run": 48535874551
+  "candidate_sha": "e1869d9364b0047cfe572758e380ff58142054c4",
+  "last_ci_run": 48731125844
 }
