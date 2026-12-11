@@ -3552,7 +3552,9 @@ struct PersonalRoot: View {
               if graded && editing {
                 if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
                     JournalPaperMedia(store:store,key:layer.sticker,tier:.detail){image in
-                        editorCropSurface(layer,image:image,board:board,grade:page.pageGrade)
+                        if let image {
+                            editorCropSurface(layer,image:image,board:board,grade:page.pageGrade)
+                        }
                     }.zIndex(9_991)
                 }
                 if let layer=page.items.first(where:{$0.id==inlineText?.id}) {

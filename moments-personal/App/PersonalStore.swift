@@ -388,7 +388,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        pageGrade != nil || items.contains(\.requiresEditorReader)
+        pageGrade != nil || items.contains(where: \.requiresEditorReader)
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -781,7 +781,7 @@ struct PersonalNotebook: Codable, Equatable {
     var retainedDailyStickers:[String:PersonalSticker]? = nil
     var paperBackgrounds:[PaperBackgroundAsset]?
     var requiresEditorReader:Bool {
-        (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(\.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
+        (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(where: \.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
     }
     var requiresPaperBackgroundReader:Bool {
         !(paperBackgrounds ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains{$0.paperBackground != nil}
