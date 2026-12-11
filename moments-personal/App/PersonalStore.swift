@@ -554,7 +554,7 @@ struct PersonalPage: Codable, Equatable {
                                    y:Double(target.midY)/340+(original.at.y-Double(target.midY)/340)*factor)
                 return item
             }
-            if target.insetBy(dx:-0.01,dy:-0.01).contains(PaperBoardGeometry.occupied(fitted)) {return fitted}
+            if JournalRecipeGeometry.contains(target,PaperBoardGeometry.occupied(fitted)) {return fitted}
         }
         throw PersonalStorageError.paperOverflow
     }
@@ -1789,9 +1789,24 @@ final class PersonalStore: ObservableObject {
     }
 
     func keepPhotos(_ data: [Data], day: String) throws -> [PersonalLayer] {
+        guard !data.isEmpty else {return []}
+        guard Self.canEdit(day,in:notebook) else{throw PersonalStorageError.invalid}
+        if displayPage(day).fixedBounds != nil && data.count>30 {throw PersonalStorageError.paperOverflow}
+        var created:[URL]=[]
+        var committed=false
+        defer {
+            if !committed {
+                let retained=Self.referencedKeys(notebook)
+                for url in created where !retained.contains(url.lastPathComponent) {try? FileManager.default.removeItem(at:url)}
+            }
+        }
         let staged = try data.map { bytes -> (String, Double) in
             guard let image = UIImage(data: bytes), image.size.height > 0 else { throw PersonalStorageError.invalid }
-            return (try stage(bytes), Double(image.size.width / image.size.height))
+            let digest=Self.digest(bytes),url=mediaDirectory.appendingPathComponent(digest)
+            let existed=FileManager.default.fileExists(atPath:url.path)
+            let key=try stage(bytes)
+            if !existed {created.append(url)}
+            return (key, Double(image.size.width / image.size.height))
         }
         var added: [PersonalLayer] = []
         try write {
@@ -1809,6 +1824,7 @@ final class PersonalStore: ObservableObject {
             page.items.append(contentsOf: added)
             try Self.save(page, day: day, in: &$0)
         }
+        committed=true
         return added
     }
 
