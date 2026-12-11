@@ -243,4 +243,40 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(detached.id,mediaID)
     }
 
+    func testCalendarRebuildSwapsOccupiedSlotMediaWithoutDeletingEitherItem() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar",finish:.fine)
+        var source=store.displayPage(day)
+        let firstKey=String(repeating:"a",count:64),secondKey=String(repeating:"b",count:64)
+        let still=String(repeating:"c",count:64),movie=String(repeating:"d",count:64)
+        let oldID=UUID(),replacementID=UUID()
+        var old=PersonalLayer(id:oldID,sticker:firstKey,at:LayerPoint(x:0.32,y:0.42),sourcePhoto:still)
+        old.stickerAspect=1.1
+        old.dynamicSticker=JournalDynamicSticker(frames:[firstKey,secondKey],fps:12,sourceMovie:movie)
+        var replacement=PersonalLayer(id:replacementID,sticker:String(repeating:"e",count:64),
+            at:LayerPoint(x:0.72,y:0.68),sourcePhoto:still)
+        replacement.stickerAspect=0.9
+        source.items.append(contentsOf:[old,replacement])
+        let recipe=JournalCalendarRecipe(kind:.quiet,date:Date())
+        let paper=try XCTUnwrap(source.fixedBounds)
+        let slot=try XCTUnwrap(recipe.slots(in:paper)?.first)
+        let initial=try store.calendarProposal(recipe,source:source,autoFill:false,assignments:[slot.key:oldID])
+        let originalReplacementPosition=replacement.at
+        let rebuilt=try store.calendarProposal(recipe,source:initial,autoFill:false,rebuilding:true,
+            assignments:[slot.key:replacementID])
+        let placed=try XCTUnwrap(rebuilt.items.first{$0.id==replacementID})
+        let returned=try XCTUnwrap(rebuilt.items.first{$0.id==oldID})
+        XCTAssertEqual(placed.calendarSlotDate,slot.key)
+        XCTAssertEqual(returned.calendarSlotDate,nil)
+        XCTAssertEqual(returned.at,originalReplacementPosition)
+        XCTAssertEqual(returned.dynamicSticker,old.dynamicSticker)
+        XCTAssertEqual(returned.sourcePhoto,old.sourcePhoto)
+        XCTAssertEqual(rebuilt.items.filter{$0.id==oldID}.count,1)
+        XCTAssertEqual(rebuilt.items.filter{$0.id==replacementID}.count,1)
+        XCTAssertEqual(Set(rebuilt.items.map(\\.id)).count,rebuilt.items.count)
+    }
+
+
 }
