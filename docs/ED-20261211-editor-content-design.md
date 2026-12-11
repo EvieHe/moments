@@ -1,6 +1,41 @@
-# Moments 编辑器内容与交互重构 — ED-20261211 r1
+# Moments 编辑器内容与交互重构 — ED-20261211 r2
 
 状态：设计评审稿，用户授权开展调研及设计，尚未批准此修订的新增实现范围。既有批准缺陷仍按当前批次修复。基线 integration/ios-v1 @ 6fe0e3a5e878e69aee7ac9ca091204a3139951b6，PR #9 未合并；本文件在 main 协调层，不改变候选产品树。迁移门禁完成后从唯一产品分支实施。不重复建立功能分支。
+
+## r2 竞品功能对齐、入口重组与保全矩阵（本节优先于 r1 冲突处，待评审）
+用户明确要求：不是只围绕反馈增加功能；从成熟产品现有入口及操作习惯出发，补齐重要且低成本的缺口，强化手帐独有高频能力，所有已设计能力可迁入口但不可丢失。仍是设计授权，非实现批准。
+### 竞品可核实结论
+- 美图秀秀移动官方[拼图](https://www.meituxiuxiu.com/zh-Hans/academy/puzzle)（2025-07-29）：首页拼图→相册→海报/基础/拼接/自由；单图点选尺寸、滤镜、调色、替换，长按排序。借鉴先确定构图再编辑单个元素，保留固定纸面、Layout 唯一入口，不复刻独立拼图模式。
+- 移动官方[贴纸](https://www.meituxiuxiu.com/zh-Hans/academy/stickers)（2025-08-08）：底部贴纸→分类→选中编辑；[文字](https://www.meituxiuxiu.com/zh-Hans/academy/word)（2025-08-05）：样式/字体/素材/文案，字距行距、描边阴影、背景透明度/圆角/边距、收藏字体；[涂鸦](https://www.meituxiuxiu.com/zh-Hans/academy/brush)（2025-08-08）：绘制、长按选中编辑。借鉴入口语义、分组和连续效果预览。
+- 美图电脑端[形状蒙版](https://pc.meitu.com/pchelp/collage/xingzhuangpintu20221125)、[圆角](https://pc.meitu.com/pchelp/photoedit/yuanjiaotupian20221122)支持形状裁剪；仅佐证功能范式，不宣称手机版入口相同。
+- 轻颜[App Store](https://apps.apple.com/cn/app/id1375390276)、[历史产品说明及更新](https://apptopia.com/ios/app/1375390276/about)、[历史操作图文](https://jingyan.baidu.com/article/4853e1e5ca8edd5908f72646.html)：风格、滤镜、强度、收藏风格与原相机调节。借鉴先选好看预设→实时强度→微调→复用；不做美颜、妆容或社区。当前版本具体工具栏未真机验证，历史资料不可当最新 UI。
+- [Zinnia 1.48 官方](https://support.pixiteapps.com/hc/en-us/articles/53980873119507-Zinnia-1-48)：按对象显示工具、最近工具及 More，点背景改色。借鉴上下文与纸面素材，不复制视觉。
+### 入口重组（ED01/11）
+固定页面级 dock：Content / Layout / Style / Art（拟新增直接入口，Art 同一服务非另一流程）；Share、Undo/Redo 保持稳定可达（位置拟顶部，避免重复），多选/Arrange 可从选择状态或 More 进入。Style 内 Paper/背景为唯一设置，点击纸面背景可作为指向同一面板的快捷方式；不恢复 r4 已移除 Look/Style All 或独立 Template。Content 保留默认 Stickers 多选；Photos 已有真实入口 PersonalRoot 524，Camera 526、Text 528、Decor 531；将 Camera 收入 Photos 首屏快捷（全局+仍直开相机），补 Motion，选照片明确原图/取贴。当前有而非缺失，改的是入口、路径和可用性。
+上下文一级工具顺序（小屏横滑，More 保证不隐藏已有功能）：
+- Sticker：Art / Outline / Adjust(Effect) / Arrange / More。More 保留 Flip、Copy、Lock、Precision、Rotate、Copy/Paste style、Calendar、Original、Move、Copy day、Delete、Select；高频取贴/原图返回仍直接可达。
+- Photo / Dynamic Photo：Crop / Shape / Filter / Frame / Adjust / More；More/Arrange 提供 Replace、Size、Flip/Rotate、Opacity、Shadow、Copy、Lock、跨页、Original、Delete。Motion 额外播放/暂停；图像内部裁切与框变换独立。
+- Text：Edit / Font / Style / Color / Align / More；保留字号、Bold/Italic/Underline、Highlight/Background、Fit、字行距及设备字体搜索。新增建议见 ED13。
+- Decor：Style / Color / Size / Stroke / More；仅适用对象显示控件，保留矢量色、组件参数、填充/描边、线型/间距、圆角、弯曲。
+- Multi：Style / Art / Arrange（新增批量对齐/分布建议）/ More；All/选中范围明确，锁定不改变，已有批量操作继续。
+### 对比矩阵与补齐候选（新增 ED13–15 待批准）
+| 能力 | 现状源码/历史验收 | 取舍与可观察验收 |
+|---|---|---|
+| 拼图/自由编排 | Layout 已有候选、密度、留白、重叠与固定页 | 强化 Layout，保留7套原模板视觉资产、六种排版中已批准仍保留的能力，旧模板模式按 r4 不复活；混合 photo/sticker 布局不丢对象、不改变锁定；检查当前实际支持类型 |
+| 贴纸与艺术 | Outline/Effect/Flip/Art/批量/收藏/原图已存在 | 核心：Art 一步可达（无选中直接全页贴纸选择）；保留现有画风、独立调色、原图恢复、批量、缓存；不另加同义滤镜工具 |
+| 裁剪与形状 | Crop/Shape/Frame/Replace 已存在，真机故障 | ED03–05/10 修复增强，保留所有 shape/frame、裁剪及替换能力 |
+| ED13 照片基础调色 | Inspector 457–475 仅亮度、饱和、四个亮度/饱和预设、Opacity/Shadow | 建议低成本新增对比度、色温（Core Image 等现有管线评估）、独立 Filter 强度和原图对比、Reset；照片/动照同 recipe（实时动态成本单独验证），选择预设+强度实时可见，保存/撤销/导出一致；不要重复添加已有亮度和饱和；不做美颜、AI 特效 |
+| ED14 文字样式复用 | Font 有 Title/Body/Caption/Handwritten 与设备字体；Style 有高亮/背景、粗斜下划线；Layout 有对齐、字行距 | 把既有预设放到 Text 首屏并可预览；新增最近/收藏字体、日期/星期简短文案组件，建议文字描边/阴影及背景圆角/边距（需评估 read/edit/export 一致成本，不能承诺低成本）；保持原地编辑和字号层级，点击预设后可再调、可撤销 |
+| ED15 通用构图效率 | 已有 Arrange 层级、锁、复制删除、吸附设计、复制贴纸样式与跨页 | 优先复用：More 分类一致，补混合多选对齐（左右/居中/上下）、等距分布、统一宽/高（锁定对象排除），明确精确尺寸及批量可用范围；位置变化可一次撤销；已有吸附不得当新功能重复开发 |
+| 背景/风格 | PageStyle 分类及 PaperBackgroundAsset、现有 Art/批量 Style | 单一 Style/Paper，近期颜色/已有样式预览，保留原有动态背景，建议在现有分类内支持最近/收藏 recipe；不恢复 r4 已移除的整页 Look/Style All，整页跨类别主题如要新增另审批 |
+| 素材/手绘 | VectorKit、基础形状、手描主体、装饰组件 | ED09 优先现有原创矢量；笔刷自由绘画虽竞品有，当前不列入首批低成本（新增渲染/编辑/导出复杂度），不混淆自定义 mask |
+| 马赛克/人像/消除/AI/长图视频剪辑 | 非手帐核心 | 不新增；已有能力不得删除，不影响隐私/本地存储 |
+### 三维与旧能力保护增补
+ED13：Photo→Filter 预设→强度→Adjust→Reset/对比→返回重入/导出；ED14：Content→Text 预设/直接输入→Font 收藏或 Style→继续编辑→重入；ED15：多选→Arrange→对齐/分布→一次提交→Undo；所有支持对象、批量同一能力、静态预览/导出/本地持久化共享，不新增平行编辑器。明确所有新功能为提议，成本须结合实际渲染与存储审计复核。
+保全门禁：开发前以 MASTER-ACCEPTANCE 最新有效 F/C/M/V 项、MF-20261210-01 r4 及当前代码生成逐功能 old path→new path→回归用例表；冲突以最新已批准规范为准，绝不恢复有意退休的模式。特别检查收藏分类/搜索/滑动多选/批量/原图/分享/跨页、Art V5/V6 原图恢复及配方、Layout 密度留白/重叠/锁定/素材、全部原照片形状/相框/替换/裁切、文字设备字体/颜色/高亮/对齐/字行距、Decor 组件/矢量/描边、图层锁定/复制/删除/撤销/日历代表贴纸/跨页、动态背景、导出与近场共享、相机与连续取贴/日历与页间动效。当前只完成关键入口源码和文档抽查，不宣称完整旧功能逐项保全验证已通过。
+体验验收目标（设计目标而非测量）：Content/Layout/Art 从无选中态一次点击可达；Photos 从 Content 两次点击打开相册；已选照片一键 Crop/Shape/Filter；所有普通属性即时预览、一次手势一次撤销，工具切换不改变画布焦点；专业低频工具从 More 最多再两次点击。以真机任务步数和完整回归检验。
+
+## r1 基础需求（保留，以上 r2 修订优先）
 
 ## 目标与竞品证据
 美图秀秀为主编辑交互对标，Zinnia 为手帐内容与素材对标。轻颜仅补充参考，不再以 Canva 为首要参照。
