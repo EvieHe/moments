@@ -122,10 +122,10 @@ private final class JournalCameraController:ObservableObject {
             }
         })
     }
-    deinit {observers.forEach(NotificationCenter.default.removeObserver)}
+    deinit {observers.forEach {NotificationCenter.default.removeObserver($0)}}
     private func disableLiveCapture() {
         session.beginConfiguration()
-        if session.outputs.contains(output) {output.isLivePhotoCaptureEnabled=false}
+        if session.outputs.contains(where:{$0 === output}) {output.isLivePhotoCaptureEnabled=false}
         if let input=audio {session.removeInput(input);audio=nil}
         session.commitConfiguration()
     }
