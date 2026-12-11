@@ -33,6 +33,7 @@ struct PaperObjectArt: View {
     var motionURL:URL?=nil
     var dynamicStore:PersonalStore?=nil
     var playDecoration=false
+    var showCalendarSlots=false
 
     var body: some View {
         switch layer.objectKind {
@@ -52,7 +53,9 @@ struct PaperObjectArt: View {
                 }
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .photo:
-            if layer.isEmptyPhotoFrame {
+            if layer.isEmptyPhotoFrame && layer.calendarSlotDate != nil && !showCalendarSlots {
+                Color.clear
+            } else if layer.isEmptyPhotoFrame {
                 JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour)
                     .fill(Color.secondary.opacity(0.06))
                     .overlay{JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour).stroke(Color.secondary.opacity(0.55),style:StrokeStyle(lineWidth:1,dash:[5,3]))}
@@ -77,7 +80,7 @@ struct PaperObjectArt: View {
             }
         case .text:
             if layer.compositionTextCurve != nil || layer.templateCompactText==true {
-                JournalSpecialStyledText(layer:layer,unit:unit)
+                JournalSpecialStyledText(layer:layer,unit:unit).opacity(layer.calendarLabelDate != nil ? layer.displayOpacity:1)
             } else {
                 JournalStyledText(layer:layer,unit:unit)
             }
