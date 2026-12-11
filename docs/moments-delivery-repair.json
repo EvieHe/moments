@@ -203,6 +203,19 @@
       "verification_run": 48727976460,
       "repair": "7eb4bad: native text outside shader, exact headphones ID validation, bounded material drawer, reachable layout shuffle, anchor contract assertion; 903e28d: latest component text binding, failure state, export initialization; subsequent workspace, text, storage and motion changes plus tests.",
       "next": "Check native/Release compilation and exact failed test logs. Close each only on real pass; full regression gate remains required."
+    },
+    {
+      "id": "ci-48727976460-grade-slider",
+      "status": "verification_pending",
+      "failed_source": "6e308def830a532943b6d9c52056faad6bb38e25",
+      "failed_run": 48727976460,
+      "job": 149792776152,
+      "test": "testR6GlobalGradePersistsAndUndoDoesNotResizePaper",
+      "observed": "Brightness slider stayed 0 after adjustment. Style drawer allocated 165pt total, two 44pt fixed rows left less than 88pt for channel row + slider. Clipping is a source-supported likely cause, not proven until rerun.",
+      "repair_source": "e1869d9364b0047cfe572758e380ff58142054c4",
+      "verification_run": 48731125844,
+      "repair": "Fixed 208pt Style content, explicit background card hit region, chrome independent of paper finish; preserve assertion and wait for actual value change.",
+      "next": "Read exact focused UI and Release compiler result. Check remaining full shards from 48727976460; preserve all remaining failures."
     }
   ],
   "audit": {
