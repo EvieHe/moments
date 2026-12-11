@@ -286,32 +286,47 @@ final class MF20261211CalendarTests:XCTestCase {
                 color.setFill();context.cgContext.fill(CGRect(x:0,y:0,width:90,height:120))
             }.pngData())
         }
-        let media=try store.keepPhotos([png(.red),png(.blue)],day:day)
+        let media=try store.keepPhotos([png(.red),png(.blue),png(.green)],day:day)
         let recipe=JournalCalendarRecipe(kind:.quiet,date:Date())
         let slots=try XCTUnwrap(recipe.slots(in:try XCTUnwrap(store.displayPage(day).fixedBounds)))
         let original=store.displayPage(day)
         try store.applyCalendarRecipe(recipe,source:original,day:day,autoFill:false,
             assignments:[slots[0].key:media[0].id,slots[1].key:media[1].id])
         let applied=store.displayPage(day)
-        for (item,slot) in zip(media,slots.prefix(2)) {
+        for (item,slot) in zip(media.prefix(2),slots.prefix(2)) {
             let value=try XCTUnwrap(applied.items.first{$0.id==item.id})
             XCTAssertEqual(value.calendarSlotDate,slot.key)
             XCTAssertEqual(value.sticker,item.sticker)
         }
+        let free=try XCTUnwrap(applied.items.first{$0.id==media[2].id})
+        XCTAssertNil(free.calendarSlotDate)
+        let freePosition=free.at
+        try store.applyCalendarRecipe(recipe,source:applied,day:day,autoFill:false,
+            assignments:[slots[0].key:media[2].id])
+        let swapped=store.displayPage(day)
+        let replacement=try XCTUnwrap(swapped.items.first{$0.id==media[2].id})
+        let returned=try XCTUnwrap(swapped.items.first{$0.id==media[0].id})
+        XCTAssertEqual(replacement.calendarSlotDate,slots[0].key)
+        XCTAssertEqual(replacement.sticker,media[2].sticker)
+        XCTAssertNil(returned.calendarSlotDate)
+        XCTAssertEqual(returned.at,freePosition)
+        XCTAssertEqual(returned.sticker,media[0].sticker)
+        XCTAssertEqual(swapped.items.first{$0.id==media[1].id}?.calendarSlotDate,slots[1].key)
         let nextDate=try XCTUnwrap(recipe.calendar.date(byAdding:.month,value:1,to:try XCTUnwrap(recipe.date)))
         let next=JournalCalendarRecipe(kind:.quiet,date:nextDate,timeZone:recipe.calendar.timeZone)
-        let nextSlot=try XCTUnwrap(next.slots(in:try XCTUnwrap(applied.fixedBounds))?.first)
-        try store.applyCalendarRecipe(next,source:applied,day:day,autoFill:false,rebuilding:true,
-            assignments:[nextSlot.key:media[0].id])
+        let nextSlot=try XCTUnwrap(next.slots(in:try XCTUnwrap(swapped.fixedBounds))?.first)
+        try store.applyCalendarRecipe(next,source:swapped,day:day,autoFill:false,rebuilding:true,
+            assignments:[nextSlot.key:media[2].id])
         let rebuilt=store.displayPage(day)
-        let moved=try XCTUnwrap(rebuilt.items.first{$0.id==media[0].id})
-        let unassigned=try XCTUnwrap(rebuilt.items.first{$0.id==media[1].id})
+        let moved=try XCTUnwrap(rebuilt.items.first{$0.id==media[2].id})
+        let unassignedA=try XCTUnwrap(rebuilt.items.first{$0.id==media[0].id})
+        let unassignedB=try XCTUnwrap(rebuilt.items.first{$0.id==media[1].id})
         XCTAssertEqual(moved.calendarSlotDate,nextSlot.key)
-        XCTAssertEqual(moved.sticker,media[0].sticker)
-        XCTAssertNil(unassigned.calendarSlotDate)
-        XCTAssertEqual(unassigned.sticker,media[1].sticker)
-        XCTAssertEqual(rebuilt.items.filter{$0.id==media[0].id}.count,1)
-        XCTAssertEqual(rebuilt.items.filter{$0.id==media[1].id}.count,1)
+        XCTAssertEqual(moved.sticker,media[2].sticker)
+        XCTAssertNil(unassignedA.calendarSlotDate);XCTAssertNil(unassignedB.calendarSlotDate)
+        XCTAssertEqual(unassignedA.sticker,media[0].sticker)
+        XCTAssertEqual(unassignedB.sticker,media[1].sticker)
+        for item in media {XCTAssertEqual(rebuilt.items.filter{$0.id==item.id}.count,1)}
         XCTAssertEqual(PersonalStore(root:root).displayPage(day),rebuilt)
     }
 
