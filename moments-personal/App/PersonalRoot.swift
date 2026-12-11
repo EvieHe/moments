@@ -2528,6 +2528,8 @@ struct PersonalRoot: View {
                     libraryImportTarget=LibraryImportTarget(scope:validCollectionScope(collectionID))
                     takePhoto()
                 }.accessibilityIdentifier("library-take-photo")
+                Button("Extract dynamic stickers from Live Photos") {beginLibraryDynamicSticker()}
+                    .accessibilityIdentifier("library-extract-live-stickers")
                 Button("Receive work") { workReceive = true }.accessibilityIdentifier("library-receive-work")
                 Button("New collection") { collectionEditID = nil; collectionName = ""; collectionNameOpen = true }
                     .accessibilityIdentifier("library-menu-new-collection")
@@ -5342,6 +5344,19 @@ struct PersonalRoot: View {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds:300_000_000)
             guard capture.route == .paper(day),dynamicStickerDay==day,dynamicStickerDestination != nil else{return}
+            dynamicStickerOpen=true
+        }
+    }
+    private func beginLibraryDynamicSticker() {
+        guard capture.route == .home,tab == .library,libraryImportEnabled,
+              !dynamicStickerOpen,dynamicStickerDestination==nil else{return}
+        let target=LibraryImportTarget(scope:validCollectionScope(collectionID))
+        dynamicStickerDay=PersonalDay.today
+        dynamicStickerDestination = .library(collection:target.collection,assignDefault:target.assignDefault)
+        dynamicStickerSources=[]
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds:300_000_000)
+            guard capture.route == .home,tab == .library,dynamicStickerDestination != nil else{return}
             dynamicStickerOpen=true
         }
     }
