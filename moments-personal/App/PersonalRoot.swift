@@ -3341,7 +3341,8 @@ struct PersonalRoot: View {
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
         typing=false;selection=nil
-        if tab == .paper {beginPageStyle(day,selected:[]);return}
+        if tab == .paper {beginPageStyle(day,selected:[],paperOnly:true);return}
+        if page.items.isEmpty {editorSession.editorInspector = .pageLayout;return}
         if !page.items.contains(where:{$0.isSticker && $0.locked != true}) && !page.items.contains(where:{$0.isPhoto && $0.locked != true}) {
             editorSession.editorInspector=nil
             layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
@@ -3998,7 +3999,7 @@ struct PersonalRoot: View {
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
-        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:selection==layer.id && !paperPinching ? store:nil,playDecoration:selection==layer.id && !paperPinching && capture.held==nil)
+        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:selection==layer.id && !paperPinching ? store:nil,playDecoration:selection==layer.id && !paperPinching && capture.held==nil,showCalendarSlots:true)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
