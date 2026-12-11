@@ -897,7 +897,7 @@ enum PersonalStorageError: LocalizedError {
         case .backupTooLarge: "This notebook exceeds the 180 MB backup limit."
         case .invalid: "This file could not be read."
         case .unavailable: "The notebook could not be saved. Try again."
-        case .paperOverflow: MomentL10n.text("Not enough space. Choose Free in Layout to keep all content.")
+        case .paperOverflow: MomentL10n.text("Not enough space. Reduce the selection or use another page.")
         }
     }
 }
@@ -2216,6 +2216,70 @@ final class PersonalStore: ObservableObject {
             var page=Self.openPage(day,in:value)
             page.revealRecipe=recipe
             try Self.save(page,day:day,in:&value)
+        }
+    }
+
+    /// Only legacy Free pages may be adapted; new fixed pages retain their
+    /// notebook ratio. Refuse a conversion that clips locked or existing art.
+    func adaptLegacyPaper(day:String)throws {
+        let source=displayPage(day)
+        guard source.paperRatio==nil else{throw PersonalStorageError.invalid}
+        let ratio=bookPaperRatio(bookRef(day))
+        let proposed=try JournalFixedLayout.fit(source,ratio:ratio)
+        guard proposed.paperGeometryValid,proposed.fitsPaper else{throw PersonalStorageError.paperOverflow}
+        try applyAutoLayout(proposed,source:source,day:day)
+    }
+
+    /// Swap within an existing frozen instance without re-running its recipe.
+    /// Calendar slots keep date identity and frame geometry; only the actual
+    /// media payload/crop travels. Unrelated and locked layers are immutable.
+    func swapLayoutSlots(_ first:UUID,_ second:UUID,day:String)throws {
+        guard first != second else{return}
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            guard let a=page.items.firstIndex(where:{$0.id==first}),
+                  let b=page.items.firstIndex(where:{$0.id==second}) else{throw PersonalStorageError.invalid}
+            let lhs=page.items[a],rhs=page.items[b]
+            guard lhs.locked != true,rhs.locked != true else{throw PersonalStorageError.invalid}
+            if lhs.calendarSlotDate != nil && rhs.calendarSlotDate != nil && lhs.isPhoto && rhs.isPhoto {
+                func content(_ source:PersonalLayer,in slot:PersonalLayer)throws->PersonalLayer {
+                    var next=slot
+                    next.sticker=source.sticker;next.emptyPhotoFrame=source.emptyPhotoFrame
+                    next.sourcePhoto=source.sourcePhoto;next.artOriginal=source.artOriginal
+                    next.artColorBase=source.artColorBase;next.collectionStickerID=source.collectionStickerID
+                    next.photoMovie=source.photoMovie;next.motionPaused=source.motionPaused
+                    next.photoBrightness=source.photoBrightness;next.photoSaturation=source.photoSaturation
+                    next.photoGrade=source.photoGrade;next.photoFilter=source.photoFilter
+                    next.flippedX=source.flippedX;next.flippedY=source.flippedY
+                    if source.isEmptyPhotoFrame {
+                        next.photoAspect=slot.logicalAspect;next.crop=nil
+                    } else {
+                        next.photoAspect=source.photoAspect
+                        guard let window=EditorV3Geometry.replacementWindow(source.effectivePhotoCrop,sourceAspect:source.photoAspect ?? 1,targetAspect:slot.logicalAspect) else{throw PersonalStorageError.invalid}
+                        next.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+                    }
+                    return next
+                }
+                page.items[a]=try content(rhs,in:lhs)
+                page.items[b]=try content(lhs,in:rhs)
+            } else {
+                guard let group=page.frozenLayout,group.members.contains(first),group.members.contains(second),
+                      lhs.hasMedia,rhs.hasMedia else{throw PersonalStorageError.invalid}
+                func fit(_ source:PersonalLayer,into slot:PersonalLayer)throws->PersonalLayer {
+                    var next=source
+                    let box=slot.rotatedSize(slot.logicalSize()),size=source.rotatedSize(source.logicalSize())
+                    guard size.width>0,size.height>0,box.width>0,box.height>0 else{throw PersonalStorageError.invalid}
+                    let scale=source.displayScale*Double(min(box.width/size.width,box.height/size.height))
+                    guard scale.isFinite,scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+                    next.scale=min(2.5,scale);next.at=slot.at
+                    return next
+                }
+                page.items[a]=try fit(lhs,into:rhs)
+                page.items[b]=try fit(rhs,into:lhs)
+            }
+            guard page.fitsPaper else{throw PersonalStorageError.paperOverflow}
+            try Self.save(page,day:day,in:&value)
+            try Self.validateNotebook(value)
         }
     }
 
