@@ -45,6 +45,8 @@ struct PersonalRoot: View {
     // Non-persistent capture intent: never open/create a journal until media is chosen.
     @State private var globalCaptureDay: String?
     @State private var dailyDay = PersonalDay.today
+    @State private var ribbonDays:[String]=[]
+    @State private var ribbonPosition:String?
     @State private var dailyExpanded = false
     @State private var dailyDraft: DailyCaptureDraft?
     @State private var dailyPhotoIndex=0
@@ -1579,27 +1581,61 @@ struct PersonalRoot: View {
     private var dailyBanner: some View {
         let records = store.dailyRecords(dailyDay)
         return VStack(alignment: .trailing, spacing: 3) {
-            HStack {
-                if records.isEmpty {
-                    Button { beginDailyCapture(dailyDay) } label: {
-                        Image(systemName: "plus").font(.system(size: 21, weight: .light))
-                            .foregroundStyle(browseInk.opacity(0.45))
-                            .frame(maxWidth: .infinity, minHeight: 90)
-                    }.buttonStyle(.plain).accessibilityIdentifier("daily-add-empty")
-                } else {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 10) {
-                            ForEach(records) { record in
-                                Button { openDailyCollection() } label: {
-                                    DailyStickerTile(store: store, record: record, showTime: dailyBannerTime,
-                                        showPlace: dailyBannerPlace, height: 74)
-                                        .frame(width: 90)
-                                }.buttonStyle(.plain)
-                            }
-                        }.padding(.horizontal, 4)
-                    }.scrollIndicators(.hidden)
+            GeometryReader { geometry in
+                let tileWidth=min(220,max(110,geometry.size.width*0.58))
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing:8) {
+                        ForEach(ribbonDays,id:\.self) { key in
+                            let entries=store.dailyRecords(key)
+                            Button {
+                                if key != dailyDay {
+                                    withAnimation(reduceMotion ? nil:.easeOut(duration:0.24)){ribbonPosition=key;dailyDay=key}
+                                } else if entries.isEmpty {beginDailyCapture(key)}
+                                else {openDailyCollection()}
+                            } label:{
+                                VStack(spacing:2) {
+                                    if entries.isEmpty {
+                                        Image(systemName:"plus").font(.system(size:21,weight:.light)).foregroundStyle(browseInk.opacity(0.42))
+                                            .frame(maxWidth:.infinity,minHeight:74)
+                                    } else {
+                                        HStack(spacing:2) {
+                                            ForEach(Array(entries.prefix(3))) {record in
+                                                DailyStickerTile(store:store,record:record,showTime:dailyBannerTime,showPlace:dailyBannerPlace,height:64)
+                                                    .frame(maxWidth:.infinity)
+                                            }
+                                        }.frame(height:74)
+                                    }
+                                    Text("\(key.suffix(5).replacingOccurrences(of:"-",with:"."))  ·  \(entries.count)")
+                                        .font(.system(size:11,weight:.medium,design:.monospaced))
+                                        .foregroundStyle(browseInk.opacity(key==dailyDay ? 0.88:0.52))
+                                }.frame(width:tileWidth,height:98).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityIdentifier(key==dailyDay && entries.isEmpty ? "daily-add-empty":"daily-ribbon-"+key)
+                                .accessibilityAddTraits(key==dailyDay ? .isSelected:[])
+                                .scrollTransition(.interactive,axis:.horizontal) {content,phase in
+                                    let distance=min(1,abs(phase.value))
+                                    content.scaleEffect(reduceMotion ? 1:1-0.22*distance)
+                                        .opacity(reduceMotion ? 1:1-0.35*distance)
+                                        .offset(y:reduceMotion ? 0:6*distance)
+                                }
+                                .id(key)
+                        }
+                    }.scrollTargetLayout()
+                }.contentMargins(.horizontal,max(0,(geometry.size.width-tileWidth)/2),for:.scrollContent)
+                    .scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)
+                    .scrollPosition(id:$ribbonPosition,anchor:.center)
+            }.frame(height:106)
+                .onAppear {
+                    ribbonDays=DailyPageWindow.keys(around:dailyDay,today:PersonalDay.today)
+                    ribbonPosition=dailyDay
                 }
-            }.frame(minHeight: 94)
+                .onChange(of:ribbonPosition){_,key in
+                    if let key,key != dailyDay,key<=PersonalDay.today {dailyDay=key}
+                }
+                .onChange(of:dailyDay){_,key in
+                    if !ribbonDays.contains(key) {ribbonDays=DailyPageWindow.keys(around:key,today:PersonalDay.today)}
+                    if ribbonPosition != key {ribbonPosition=key}
+                }
             HStack(spacing: 12) {
                 Button {open(dailyDay)} label:{
                     Text(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal":"New journal"))
