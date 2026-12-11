@@ -1575,6 +1575,15 @@ final class PersonalStore: ObservableObject {
         return FileManager.default.fileExists(atPath:url.path) ? url:nil
     }
 
+    /// Reopen a locally stored Live Photo as a picker-equivalent source for
+    /// dynamic-sticker extraction. Both files remain content-addressed.
+    func pickedLivePhoto(for layer:PersonalLayer)->PickedPaperBackground? {
+        guard layer.isPhoto,let movieKey=layer.photoMovie,
+              let still=bytes(layer.sticker),let movie=bytes(movieKey),
+              PaperBackgroundAsset.validMovie(movie) else{return nil}
+        return PickedPaperBackground(still:still,movie:movie)
+    }
+
     @discardableResult
     func importPaperBackground(_ picked:PickedPaperBackground,day:String) throws ->PaperBackgroundAsset {
         guard Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else {throw PersonalStorageError.invalid}
@@ -1782,8 +1791,13 @@ final class PersonalStore: ObservableObject {
         return first
     }
 
-    func keepDynamicStickers(_ results:[DynamicStickerResult],day:String)throws->[PersonalLayer] {
-        guard (1...6).contains(results.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
+    func keepDynamicStickers(_ results:[DynamicStickerResult],day:String,collection:UUID?=nil,
+                             insertIntoPage:Bool=true,recordDaily:Bool=true,assignDefault:Bool=false)throws->[PersonalLayer] {
+        guard (1...6).contains(results.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
+              !(assignDefault && collection != nil),
+              collection.map({id in (notebook.stickerCollections ?? []).contains(where:{$0.id==id})}) ?? true else {
+            throw PersonalStorageError.invalid
+        }
         var created:[URL]=[]
         func staged(_ data:Data)throws->String {
             let key=Self.digest(data),url=mediaDirectory.appendingPathComponent(key)
@@ -1810,22 +1824,37 @@ final class PersonalStore: ObservableObject {
             }
             var added:[PersonalLayer]=[]
             try write {value in
-                var page=Self.openPage(day,in:value)
-                added=try page.centeredMediaBatch(incoming)
-                page.items.append(contentsOf:added)
+                if insertIntoPage {
+                    var page=Self.openPage(day,in:value)
+                    added=try page.centeredMediaBatch(incoming)
+                    page.items.append(contentsOf:added)
+                    try Self.save(page,day:day,in:&value)
+                }
                 for (key,still,sequence) in records {
                     // A first-frame digest can also belong to a static sticker
                     // or another clip. Never overwrite that record's provenance.
                     if let existing=value.stickers[key] {
                         guard existing.dynamicSticker==sequence,existing.sourcePhoto==still else{throw PersonalStorageError.invalid}
                         value.stickers[key]?.lastUsed = .now
+                        if let collection {value.stickers[key]?.collectionID=collection}
+                        else if assignDefault {value.stickers[key]?.collectionID=nil}
                     } else {
                         guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
                         var record=PersonalSticker(id:key,sourcePhoto:still,day:day,created:.now)
-                        record.dynamicSticker=sequence;value.stickers[key]=record
+                        record.dynamicSticker=sequence
+                        if let collection {record.collectionID=collection}
+                        value.stickers[key]=record
                     }
                 }
-                try Self.save(page,day:day,in:&value)
+                if recordDaily,PersonalDay.date(day) != nil {
+                    var daily=value.dailyStickers ?? []
+                    var seen=Set(daily.filter{$0.day==day}.map{$0.asset+":"+ $0.source})
+                    for (key,still,_) in records where seen.insert(key+":"+still).inserted {
+                        daily.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:still,
+                            recorded:.now,metadata:DailyPhotoMetadata.camera(at:.now,zone:.current)))
+                    }
+                    value.dailyStickers=daily
+                }
                 try Self.validateNotebook(value)
             }
             return added
@@ -2163,29 +2192,101 @@ final class PersonalStore: ObservableObject {
 
     private func calendarMedia(_ source:PersonalLayer,in slot:PersonalLayer)throws->PersonalLayer {
         var next=slot
-        next.sticker=source.sticker;next.emptyPhotoFrame=source.emptyPhotoFrame
-        next.sourcePhoto=source.sourcePhoto;next.artOriginal=source.artOriginal
-        next.artColorBase=source.artColorBase;next.collectionStickerID=source.collectionStickerID
-        next.photoMovie=source.photoMovie;next.motionPaused=source.motionPaused
-        next.photoBrightness=source.photoBrightness;next.photoSaturation=source.photoSaturation
-        next.photoGrade=source.photoGrade;next.photoFilter=source.photoFilter
-        next.flippedX=source.flippedX;next.flippedY=source.flippedY
+        next.sticker=source.sticker
+        next.sourcePhoto=source.sourcePhoto
+        next.artOriginal=source.artOriginal
+        next.artColorBase=source.artColorBase
+        next.collectionStickerID=source.collectionStickerID
+        next.flippedX=source.flippedX
+        next.flippedY=source.flippedY
+        next.angle=source.angle
         if source.isEmptyPhotoFrame {
-            next.photoAspect=slot.logicalAspect;next.crop=nil
-        } else {
-            next.photoAspect=source.photoAspect
-            guard let window=EditorV3Geometry.replacementWindow(source.effectivePhotoCrop,sourceAspect:source.photoAspect ?? 1,targetAspect:slot.logicalAspect) else{throw PersonalStorageError.invalid}
-            next.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+            next.kind = .photo
+            next.emptyPhotoFrame=true
+            next.photoAspect=slot.logicalAspect
+            next.photoMovie=nil
+            next.dynamicSticker=nil
+            next.crop=nil
+            return next
         }
+        if source.isPhoto {
+            next.kind = .photo
+            next.emptyPhotoFrame=nil
+            next.photoMovie=source.photoMovie
+            next.motionPaused=source.motionPaused
+            next.photoBrightness=source.photoBrightness
+            next.photoSaturation=source.photoSaturation
+            next.photoGrade=source.photoGrade
+            next.photoFilter=source.photoFilter
+            next.photoContour=source.photoContour
+            next.photoBorderWidth=source.photoBorderWidth
+            next.photoBorderColor=source.photoBorderColor
+            next.dynamicSticker=nil
+            next.photoAspect=source.photoAspect
+            guard let window=EditorV3Geometry.replacementWindow(source.effectivePhotoCrop,sourceAspect:source.photoAspect ?? 1,targetAspect:slot.logicalAspect) else {
+                throw PersonalStorageError.invalid
+            }
+            next.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+            return next
+        }
+        guard source.isSticker else {throw PersonalStorageError.invalid}
+        next.kind = .sticker
+        next.dynamicSticker=source.dynamicSticker
+        next.motionPaused=source.motionPaused
+        next.stickerAspect=source.stickerAspect
+        next.whiteEdge=source.whiteEdge
+        next.edge=source.edge
+        next.edgeWidth=source.edgeWidth
+        next.shadow=source.shadow
+        next.customEdge=source.customEdge
+        next.outlinePattern=source.outlinePattern
+        next.outlineGap=source.outlineGap
+        next.backing=source.backing
+        next.raisedShadow=source.raisedShadow
+        next.refinement=source.refinement
+        next.templateStickerBaseEdge=source.templateStickerBaseEdge
+        next.templateStickerTrim=source.templateStickerTrim
+        next.photoMovie=nil
+        next.photoAspect=nil
+        next.photoFrameWidth=nil
+        next.photoFrameHeight=nil
+        next.photoRatioLocked=nil
+        next.photoGrade=nil
+        next.photoFilter=nil
+        next.photoContour=nil
+        next.photoBrightness=nil
+        next.photoSaturation=nil
+        next.photoBorderWidth=nil
+        next.photoBorderColor=nil
+        next.photoFrame=nil
+        next.photoShape=nil
+        next.cornerFraction=nil
+        next.emptyPhotoFrame=nil
+        next.crop=nil
+        var natural=source
+        natural.scale=1
+        let base=natural.logicalSize()
+        let target=slot.logicalSize()
+        let fit=min(target.width/max(1,base.width),target.height/max(1,base.height))
+        next.scale=max(0.25,min(source.displayScale,fit))
         return next
     }
 
-    /// Calendar creation uses ordinary editable photo and text layers. The
-    /// date identity is persisted independently of photo identity and slot fill.
-    func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool,rebuilding:Bool=false,draftID:UUID=UUID())throws->PersonalPage {
+    /// Calendar creation uses ordinary editable media and text layers. Date
+    /// identity is persisted independently of photo identity and slot fill.
+    func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool,
+                          rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:])throws->PersonalPage {
         guard (source.calendarSheet != nil)==rebuilding,let paper=source.fixedBounds,
               let slots=recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
         let keys=Set(slots.map(\.key))
+        let assignedIDs=Set(assignments.values)
+        guard assignedIDs.count==assignments.count,
+              assignments.keys.allSatisfy({keys.contains($0)}),
+              assignedIDs.allSatisfy({id in
+                  guard let item=source.items.first(where:{$0.id==id}) else{return false}
+                  return item.hasMedia && !item.isEmptyPhotoFrame && item.locked != true &&
+                      item.calendarSlotDate==nil && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
+              }) else{throw PersonalStorageError.invalid}
         var prior:[String:PersonalLayer]=[:]
         var preserved:[PersonalLayer]=[]
         for original in source.items {
@@ -2195,7 +2296,7 @@ final class PersonalStore: ObservableObject {
                     continue
                 }
                 if let date=original.calendarSlotDate {
-                    guard original.isPhoto,original.locked != true else{throw PersonalStorageError.invalid}
+                    guard (original.isPhoto || original.isSticker),original.locked != true else{throw PersonalStorageError.invalid}
                     if keys.contains(date) {
                         guard prior[date]==nil else{throw PersonalStorageError.invalid}
                         prior[date]=original
@@ -2208,6 +2309,7 @@ final class PersonalStore: ObservableObject {
                     continue
                 }
             }
+            if assignedIDs.contains(original.id) {continue}
             preserved.append(original)
         }
         var page=source
@@ -2266,22 +2368,23 @@ final class PersonalStore: ObservableObject {
             }
             frame.calendarSlotDate=slot.key
             frame.id=JournalDraftIdentity.id(seed:draftID,key:"calendar-slot-"+slot.key)
-            if autoFill {
-                let matches=records.filter{recipe.kind == .year ? $0.day.hasPrefix(slot.key+"-"):$0.day==slot.key}
-                let keys=Set(matches.map(\.source))
-                let chosen=recipe.kind == .year ? nil:matches.first{$0.id==notebook.dailyRepresentatives?[slot.key]}
-                if let key=chosen?.source ?? (keys.count==1 ? keys.first:nil),let image=image(key),image.size.height>0 {
-                    let aspect=Double(image.size.width/image.size.height)
-                    if let window=EditorV3Geometry.replacementWindow(frame.effectivePhotoCrop,sourceAspect:aspect,targetAspect:frame.logicalAspect) {
-                        frame.sticker=key;frame.emptyPhotoFrame=nil;frame.photoAspect=aspect
-                        frame.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
-                    }
-                }
-            }
-            if let previous=prior[slot.key] {
+            if let assignedID=assignments[slot.key],let assigned=source.items.first(where:{$0.id==assignedID}) {
+                frame=try calendarMedia(assigned,in:frame)
+                frame.id=assigned.id
+            } else if let previous=prior[slot.key] {
                 frame.id=previous.id
                 frame=try calendarMedia(previous,in:frame)
+            } else if autoFill,recipe.kind != .year {
+                let matches=records.filter{$0.day==slot.key}
+                let chosen=JournalCalendarRecipe.resolveDailyRepresentative(matches,representativeID:notebook.dailyRepresentatives?[slot.key])
+                if let chosen {
+                    let sticker=dailySticker(chosen.asset)
+                    let media=sticker?.snapshotLayer(source:chosen.source,at:.center)
+                        ?? PersonalLayer(sticker:chosen.asset,at:.center,sourcePhoto:chosen.source)
+                    frame=try calendarMedia(media,in:frame)
+                }
             }
+            frame.calendarSlotDate=slot.key
             page.items.append(frame)
             let fontSize=recipe.kind == .week ? 9.0:recipe.kind == .year ? 8.0:7.0
             let labelWidth=recipe.kind == .week ? 78.0:recipe.kind == .year ? 36.0:min(22,slot.frame.width)
@@ -2290,16 +2393,17 @@ final class PersonalStore: ObservableObject {
         }
         page.items.append(contentsOf:labels)
         // Keep existing artwork, ordering, group membership, and resource IDs.
-        // Calendar creation does not infer dates from undated page media.
+        // Explicitly assigned items are now represented by their date slot.
         page.items.append(contentsOf:preserved)
         if let representative=page.representative,!page.items.contains(where:{$0.id==representative}) {page.representative=nil}
         guard Set(page.items.map(\.id)).count==page.items.count,page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
         return page
     }
 
-    func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool,rebuilding:Bool=false,draftID:UUID=UUID())throws {
+    func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool,
+                             rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:])throws {
         guard displayPage(day)==source else{throw PersonalStorageError.invalid}
-        let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID)
+        let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments)
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
             try Self.save(result,day:day,in:&value)
