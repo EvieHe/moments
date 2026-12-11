@@ -40,7 +40,7 @@ struct PaperObjectArt: View {
             if let image,let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
                 let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:layer.sticker+String(describing:layer.templateStickerTrim))
                 if let motion=layer.dynamicSticker,let dynamicStore,layer.sticker==motion.frames.first,!rasterGrade {
-                    JournalDynamicStickerFrame(motion:motion,store:dynamicStore,still:visible)
+                    JournalDynamicStickerFrame(motion:motion,store:dynamicStore,still:cropped,layer:layer,unit:unit)
                         .scaleEffect(x:layer.flippedX == true ? -1:1,y:layer.flippedY == true ? -1:1).opacity(layer.displayOpacity)
                 } else {
                 PersonalCutout(image: visible, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,

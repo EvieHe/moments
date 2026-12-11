@@ -96,7 +96,7 @@ struct StickerArtRecipeControls: View {
                     }.frame(width:68,height:54)
                 }
                 Text(MomentL10n.text(style.rawValue)).font(.system(size:10,weight:.medium)).lineLimit(2)
-                    .multilineTextAlignment(.center).frame(width:70,minHeight:28)
+                    .multilineTextAlignment(.center).frame(width:70).frame(minHeight:28)
             }.padding(3).background(ink.opacity(recipe?.style==style ? 0.15:0.035),in:RoundedRectangle(cornerRadius:9))
         }.buttonStyle(.plain)
             .accessibilityIdentifier(prefix+style.rawValue)

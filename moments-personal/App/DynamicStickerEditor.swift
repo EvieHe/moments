@@ -218,11 +218,18 @@ struct JournalDynamicStickerFrame:View {
     let motion:JournalDynamicSticker
     let store:PersonalStore
     let still:UIImage
+    let layer:PersonalLayer
+    let unit:CGFloat
     @State private var frame:UIImage?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body:some View {
-        Group {Image(uiImage:frame ?? still).resizable().scaledToFit()}
+        let image=frame ?? still
+        let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
+        PersonalCutout(image:visible,whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
+            width:layer.displayEdgeWidth,hasShadow:layer.displayShadow,customTint:layer.customEdge?.color,
+            backingTint:layer.backing?.color,raised:layer.raisedShadow==true,outlinePattern:layer.outlinePattern,
+            outlineGap:layer.outlineGap ?? 0,outlineUnit:unit*layer.displayScale)
             .task(id:scenePhase == .active && !reducedMotion ? motion.frames:[]) {
                 guard scenePhase == .active,!reducedMotion,motion.valid else{frame=nil;return}
                 let started=ProcessInfo.processInfo.systemUptime

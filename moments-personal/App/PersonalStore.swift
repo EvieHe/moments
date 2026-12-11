@@ -1603,8 +1603,13 @@ final class PersonalStore: ObservableObject {
         guard Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
               let movie=picked.movie,PaperBackgroundAsset.validMovie(movie),
               let image=UIImage(data:picked.still),image.size.height>0 else{throw PersonalStorageError.invalid}
-        let still=try stage(picked.still),key=Self.digest(movie),url=mediaDirectory.appendingPathComponent(key)
-        if !FileManager.default.fileExists(atPath:url.path){try movie.write(to:url,options:.atomic)}
+        let stillKey=Self.digest(picked.still),stillURL=mediaDirectory.appendingPathComponent(stillKey)
+        let key=Self.digest(movie),url=mediaDirectory.appendingPathComponent(key)
+        let newStill = !FileManager.default.fileExists(atPath:stillURL.path),newMovie = !FileManager.default.fileExists(atPath:url.path)
+        var committed=false
+        defer {if !committed {if newStill {try? FileManager.default.removeItem(at:stillURL)};if newMovie{try? FileManager.default.removeItem(at:url)}}}
+        let still=try stage(picked.still)
+        if newMovie {try movie.write(to:url,options:.atomic)}
         var layer=PersonalLayer(sticker:still,at:.center,kind:.photo)
         layer.photoAspect=Double(image.size.width/image.size.height)
         layer.photoMovie=key
@@ -1615,6 +1620,7 @@ final class PersonalStore: ObservableObject {
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }
+        committed=true
         return layer
     }
 
@@ -2220,6 +2226,7 @@ final class PersonalStore: ObservableObject {
                 page.items[index] = layer
             }
             try Self.save(page, day: day, in: &$0)
+            try Self.validateNotebook($0)
         }
     }
 
@@ -3120,7 +3127,11 @@ final class PersonalStore: ObservableObject {
         for sticker in Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values) {
             imageKeys.formUnion([sticker.sourcePhoto,sticker.artOrigin?.original,sticker.artOrigin?.input,sticker.collectionArt?.input,sticker.collectionArt?.asset].compactMap{$0})
         }
-        for page in pages {imageKeys.formUnion(page.items.compactMap(\.collectionStickerID))}
+        for page in pages {
+            imageKeys.formUnion(page.items.compactMap(\.collectionStickerID))
+            for item in page.items {if let sequence=item.dynamicSticker {imageKeys.formUnion(sequence.frames)}}
+        }
+        for record in Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values) {if let sequence=record.dynamicSticker {imageKeys.formUnion(sequence.frames)}}
         guard backgroundAssets.allSatisfy(\.valid),Set((value.paperBackgrounds ?? []).map(\.id)).count==(value.paperBackgrounds ?? []).count,movies.isDisjoint(with:imageKeys) else {throw PersonalStorageError.invalid}
         guard (value.retainedDailyStickers ?? [:]).allSatisfy({key,record in
                   key==record.id && records.contains(where:{$0.asset==key}) &&
