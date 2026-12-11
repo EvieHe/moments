@@ -1543,6 +1543,24 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(cards.allSatisfy { $0.cgImage?.width == $0.cgImage?.height })
     }
 
+    func testSingleStickerPNGPreservesOriginalPixelsAbovePreviewDecodeLimit() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let source=UIGraphicsImageRenderer(size:CGSize(width:5000,height:1000),format:format).image {context in
+            UIColor.systemPink.setFill();context.fill(CGRect(x:0,y:0,width:5000,height:1000))
+            context.cgContext.clear(CGRect(x:2400,y:400,width:200,height:200))
+        }
+        let bytes=try XCTUnwrap(source.pngData())
+        let decoded=try StickerShareExport.decodeOriginalPixels(bytes)
+        XCTAssertEqual(decoded.cgImage?.width,5000)
+        XCTAssertEqual(decoded.cgImage?.height,1000)
+        let exported=try StickerShareExport.singleStickerPNG(bytes,style:.transparent)
+        XCTAssertTrue(WorkPackageCodec.pixelOnlyPNG(exported))
+        let result=try XCTUnwrap(UIImage(data:exported)?.cgImage)
+        XCTAssertEqual(result.width,5000)
+        XCTAssertEqual(result.height,1000)
+        XCTAssertEqual(exported,try WorkPackageCodec.canonicalEncodedPNG(bytes))
+    }
+
     func testBatchImageExportKeepsRawBytesAndExcludesOriginals() async throws {
         let root=directory()
         defer { try? FileManager.default.removeItem(at:root) }
