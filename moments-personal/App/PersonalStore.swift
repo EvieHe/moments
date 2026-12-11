@@ -378,6 +378,7 @@ struct PersonalPage: Codable, Equatable {
     var compositionPaper: CompositionPaperStyle?
     var paperBackground:PaperBackgroundAsset?
     var backgroundFraming:PaperBackgroundFraming?
+    var revealRecipe:JournalPageRevealRecipe?
     var pageGrade:ArtStudioColorGrade?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
@@ -389,7 +390,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
+        revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -402,7 +403,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -411,6 +412,7 @@ struct PersonalPage: Codable, Equatable {
         paperColor=try c.decodeIfPresent(JournalRGB.self,forKey:.paperColor)
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
+        revealRecipe=try c.decodeIfPresent(JournalPageRevealRecipe.self,forKey:.revealRecipe)
         backgroundFraming=try c.decodeIfPresent(PaperBackgroundFraming.self,forKey:.backgroundFraming)
         pageGrade=try c.decodeIfPresent(ArtStudioColorGrade.self,forKey:.pageGrade)?.nonNeutral
         if let objects = try c.decodeIfPresent([PersonalLayer].self, forKey: .items) {
@@ -451,6 +453,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(paperColor,forKey:.paperColor)
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
+        try c.encodeIfPresent(revealRecipe,forKey:.revealRecipe)
         try c.encodeIfPresent(backgroundFraming,forKey:.backgroundFraming)
         try c.encodeIfPresent(pageGrade?.nonNeutral,forKey:.pageGrade)
     }
@@ -2042,6 +2045,14 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    func setPageReveal(_ recipe:JournalPageRevealRecipe,day:String) throws {
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            page.revealRecipe=recipe
+            try Self.save(page,day:day,in:&value)
+        }
+    }
+
     func applyPageRatio(_ ratio:JournalPaperRatio?,day:String) throws {
         let source=displayPage(day)
         var proposed=source
@@ -2059,7 +2070,7 @@ final class PersonalStore: ObservableObject {
             guard current == source,
                   proposed.items.map(\.id) == source.items.map(\.id),
                   proposed.finish == source.finish, proposed.representative == source.representative,
-                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
+                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
                 throw PersonalStorageError.invalid
             }
             for (before, after) in zip(source.items, proposed.items) {
