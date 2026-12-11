@@ -44,7 +44,6 @@ struct CalendarLayoutPanel:View {
             }
             ForEach(store.savedCalendars) {saved in
                 Menu(saved.name) {
-                    Button("Use template"){load(saved)}
                     Button("Copy to draft"){load(saved)}
                     Button("Rename"){templateName=saved.name;templateAction = .rename(saved.id)}
                     Button("Delete",role:.destructive){do {try store.removeCalendar(saved.id)}catch {self.error=error.localizedDescription}}
