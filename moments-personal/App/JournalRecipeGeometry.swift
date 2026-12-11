@@ -70,8 +70,12 @@ enum JournalRecipeGeometry {
                 result.append(fit(sizes[i],slot))
             }
         }
-        guard result.count==n,result.allSatisfy({target.insetBy(dx:-0.01,dy:-0.01).contains($0)}) else{return nil}
+        guard result.count==n,result.allSatisfy({contains(target,$0)}) else{return nil}
         return result
+    }
+
+    static func contains(_ outer:CGRect,_ inner:CGRect,tolerance:CGFloat=0.01)->Bool {
+        inner.width>0 && inner.height>0 && inner.minX>=outer.minX-tolerance && inner.maxX<=outer.maxX+tolerance && inner.minY>=outer.minY-tolerance && inner.maxY<=outer.maxY+tolerance
     }
 
     /// Structural signature intentionally ignores layer IDs and media order.
