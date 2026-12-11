@@ -88,7 +88,23 @@ enum JournalExport {
     }
 
     static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil,trimmedImages:[UUID:UIImage]=[:]) throws -> UIImage {
-        let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: page, theme: theme, images: images, trimmedImages:trimmedImages,pageTitle: pageTitle))
+        // Resolve graded photos before creating ImageRenderer. Any failed
+        // color conversion aborts the export rather than sharing wrong colors.
+        var exportPage=page
+        var exportImages=images
+        for index in exportPage.items.indices {
+            let item=exportPage.items[index]
+            guard item.isPhoto,!item.isEmptyPhotoFrame,
+                  item.photoGrade?.nonNeutral != nil || item.photoFilter?.grade.nonNeutral != nil else{continue}
+            guard let source=images[item.sticker] else{throw PersonalStorageError.invalid}
+            let filtered=try JournalGradeRaster.apply(source,grade:item.photoFilter?.grade)
+            let graded=try JournalGradeRaster.apply(filtered,grade:item.photoGrade)
+            // This key is ephemeral, only for this export render, never stored.
+            let key="export-grade-"+item.id.uuidString
+            exportImages[key]=graded;exportPage.items[index].sticker=key
+            exportPage.items[index].photoGrade=nil;exportPage.items[index].photoFilter=nil
+        }
+        let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: exportPage, theme: theme, images: exportImages, trimmedImages:trimmedImages,pageTitle: pageTitle))
         let extent = page.boardExtent()
         let full=page.paperRatio != nil || page.compositionPaper != nil
         let height = extent.height * (full ? 390:340) / max(1,extent.width)

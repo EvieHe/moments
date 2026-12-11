@@ -1,0 +1,121 @@
+import XCTest
+import UIKit
+@testable import MomentsPersonal
+
+@MainActor
+final class EditorR6Tests:XCTestCase {
+    func testNewReaderGatesDoNotChangeLegacyVersions() {
+        XCTAssertEqual(MomentsSchema.backupVersion(capture:false,composition:false,v31:false,editor:true),8)
+        XCTAssertEqual(MomentsSchema.archiveVersion(capture:false,composition:false,v31:false,editor:true),9)
+        XCTAssertEqual(MomentsSchema.workVersion(extendedPage:true,editor:true),4)
+        XCTAssertFalse(MomentsSchema.acceptsBackup(7,capture:false,composition:false,editor:true))
+        XCTAssertTrue(MomentsSchema.acceptsBackup(8,capture:false,composition:false,editor:true))
+        XCTAssertFalse(MomentsSchema.acceptsArchive(8,capture:false,composition:false,editor:true))
+        XCTAssertTrue(MomentsSchema.acceptsArchive(9,capture:false,composition:false,editor:true))
+        XCTAssertFalse(MomentsSchema.acceptsWork(3,minimumReader:3,extendedPage:true,editor:true))
+        XCTAssertTrue(MomentsSchema.acceptsWork(4,minimumReader:4,extendedPage:true,editor:true))
+        XCTAssertEqual(MomentsSchema.backupVersion(capture:false,composition:false,v31:false),2)
+    }
+    func testPageGradeRoundTripAndResetDoNotChangeLayer() throws {
+        var page=PersonalPage()
+        let original=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)
+        page.items=[original]
+        XCTAssertFalse(page.requiresEditorReader)
+        page.pageGrade=ArtStudioColorGrade().adjusting(.temperature,30)
+        XCTAssertTrue(page.requiresEditorReader)
+        let decoded=try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(page))
+        XCTAssertEqual(decoded,page)
+        XCTAssertEqual(decoded.items,[original])
+        page.pageGrade=ArtStudioColorGrade().nonNeutral
+        XCTAssertNil(page.pageGrade)
+        XCTAssertFalse(page.requiresEditorReader)
+    }
+    func testFilterStrengthAndChannelClamps() {
+        let neutral=JournalPhotoFilter(preset:.warm,intensity:0)
+        XCTAssertTrue(neutral.grade.isNeutral)
+        let full=JournalPhotoFilter(preset:.warm,intensity:100)
+        XCTAssertEqual(full.grade,JournalPhotoFilter.Preset.warm.grade)
+        XCTAssertEqual(ArtStudioColorGrade().adjusting(.brightness,200).brightness,100)
+        XCTAssertEqual(ArtStudioColorGrade().adjusting(.fade,-25).fade,0)
+        XCTAssertTrue(ArtStudioColorGrade().adjusting(.tint,.nan).isNeutral)
+    }
+    func testContourRejectsCrossingAndPreservesValidMask() {
+        let square:[JournalPhotoContour.Point]=[.init(x:0,y:0),.init(x:1,y:0),.init(x:1,y:1),.init(x:0,y:1)]
+        XCTAssertTrue(JournalPhotoContour(kind:.custom,points:square).valid)
+        XCTAssertFalse(JournalPhotoContour(kind:.custom,points:[square[0],square[2],square[1],square[3]]).valid)
+        XCTAssertFalse(JournalPhotoContour(kind:.custom,points:[square[0],square[1],square[1]]).valid)
+        XCTAssertTrue(JournalPhotoContour(kind:.flower).valid)
+    }
+    func testIndependentPhotoFramePreservesCropAspect() {
+        var layer=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)
+        layer.photoAspect=1.5;layer.photoRatioLocked=false
+        let frame=layer.resizingPhotoFrame(width:120,height:90)
+        XCTAssertEqual(frame.photoFrameWidth,120)
+        XCTAssertEqual(frame.photoFrameHeight,90)
+        XCTAssertEqual(frame.effectivePhotoCrop.width*1.5/frame.effectivePhotoCrop.height,120.0/90,accuracy:0.001)
+        XCTAssertEqual(frame.sticker,layer.sticker)
+        XCTAssertTrue(frame.editorPropertiesValid)
+    }
+    func testRefinementRasterEraseRestoreAndSourceBytes() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let image=UIGraphicsImageRenderer(size:CGSize(width:32,height:32),format:format).image{ctx in
+            UIColor.red.setFill();ctx.fill(CGRect(x:0,y:0,width:32,height:32))
+        }
+        let original=image.pngData()
+        let point=JournalStickerRefinement.Point(x:0.5,y:0.5)
+        let erase=JournalStickerRefinement.Stroke(restore:false,radius:0.25,points:[point])
+        let restore=JournalStickerRefinement.Stroke(restore:true,radius:0.25,points:[point])
+        let removed=JournalStickerRefineRaster.apply(image,recipe:.init(strokes:[erase]))
+        let restored=JournalStickerRefineRaster.apply(image,recipe:.init(strokes:[erase,restore]))
+        func alpha(_ image:UIImage)throws->UInt8 {
+            let cg=try XCTUnwrap(image.cgImage)
+            let pixel=try XCTUnwrap(cg.cropping(to:CGRect(x:16,y:16,width:1,height:1)))
+            var bytes=[UInt8](repeating:0,count:4)
+            try bytes.withUnsafeMutableBytes{buffer in
+                let context=try XCTUnwrap(CGContext(data:buffer.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(pixel,in:CGRect(x:0,y:0,width:1,height:1))
+            }
+            return bytes[3]
+        }
+        XCTAssertEqual(try alpha(removed),0)
+        XCTAssertEqual(try alpha(restored),255)
+        XCTAssertEqual(image.pngData(),original)
+    }
+    func testTextEffectsGeometryAndRoundTrip() throws {
+        var text=PersonalLayer(sticker:"",at:.center,kind:.text,content:"Hello")
+        let before=text.logicalSize()
+        text.changeTextEffects{$0.padding=6;$0.stroke=1}
+        XCTAssertEqual(text.logicalSize().width,before.width+14,accuracy:0.001)
+        XCTAssertEqual(text.logicalSize().height,before.height+14,accuracy:0.001)
+        XCTAssertTrue(text.editorPropertiesValid)
+        XCTAssertEqual(try JSONDecoder().decode(PersonalLayer.self,from:JSONEncoder().encode(text)),text)
+    }
+    func testOriginalHeadphonesAndOriginalCatalogKeepDistinctIDs() throws {
+        XCTAssertEqual(try VectorKitBundle.catalog().assets.count,187)
+        let asset=try XCTUnwrap(VectorKitBundle.asset("moments-headphones-01"))
+        XCTAssertNotNil(UIImage(named:asset.xcodeAssetName))
+        let decoration=VectorKitBundle.decoration(asset)
+        XCTAssertTrue(VectorKitBundle.valid(decoration))
+        var layer=PersonalLayer(sticker:"",at:.center,kind:.decoration)
+        layer.decoration=decoration
+        XCTAssertTrue(layer.requiresEditorReader)
+    }
+    func testEmptyFramePersistsWithoutFakeMediaAndFillsInPlace() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let frame=try store.addEmptyPhotoFrame(day:day)
+        XCTAssertTrue(frame.isEmptyPhotoFrame);XCTAssertFalse(frame.hasMedia)
+        XCTAssertTrue(frame.sticker.isEmpty)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day).items.first,frame)
+    }
+    func testPageGradeRasterIdentityAndFullResolution() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let image=UIGraphicsImageRenderer(size:CGSize(width:1800,height:32),format:format).image{ctx in UIColor.blue.setFill();ctx.fill(CGRect(x:0,y:0,width:1800,height:32))}
+        XCTAssertTrue(try JournalGradeRaster.apply(image,grade:.init()) === image)
+        let graded=try JournalGradeRaster.apply(image,grade:ArtStudioColorGrade().adjusting(.saturation,-100))
+        XCTAssertEqual(graded.cgImage?.width,1800)
+        XCTAssertEqual(graded.cgImage?.height,32)
+        XCTAssertNotEqual(image.pngData(),graded.pngData())
+    }
+}

@@ -183,6 +183,26 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var isPhoto: Bool { objectKind == .photo }
     var isDecoration: Bool { objectKind == .decoration }
     var isEmptyPhotoFrame:Bool {isPhoto && emptyPhotoFrame==true}
+    var requiresEditorReader:Bool {
+        if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
+        if photoMovie != nil || photoContour != nil || dynamicSticker != nil || isEmptyPhotoFrame {return true}
+        return refinement != nil || textAppearance != nil || decorationMotion != nil || decoration?.kitAssetID == "moments-headphones-01"
+    }
+    var editorPropertiesValid:Bool {
+        guard (photoFrameWidth == nil) == (photoFrameHeight == nil),
+              photoFrameWidth.map({isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
+              photoFrameHeight.map({isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
+              photoRatioLocked == nil || isPhoto,
+              photoGrade.map({isPhoto && $0.journalValid}) ?? true,
+              photoFilter.map({isPhoto && $0.valid}) ?? true,
+              photoContour.map({isPhoto && $0.valid}) ?? true,
+              photoMovie.map({isPhoto && WorkPackageCodec.validDigest($0) && $0 != sticker}) ?? true,
+              dynamicSticker.map({isSticker && $0.valid}) ?? true,
+              refinement.map({isSticker && $0.valid}) ?? true,
+              textAppearance.map({isText && $0.valid}) ?? true,
+              decorationMotion.map({isDecoration && $0.valid}) ?? true else{return false}
+        return emptyPhotoFrame.map{$0 && isPhoto && sticker.isEmpty && photoMovie==nil && sourcePhoto==nil && artOriginal==nil && artColorBase==nil} ?? true
+    }
     var hasMedia: Bool { (isPhoto && !isEmptyPhotoFrame) || isSticker }
     var noteWidth: Double {
         if autoTextWidth == true {
@@ -347,7 +367,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil || $0.emptyPhotoFrame==true || $0.refinement != nil || $0.textAppearance != nil || $0.decorationMotion != nil}
+        pageGrade != nil || items.contains(\.requiresEditorReader)
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -2214,6 +2234,9 @@ final class PersonalStore: ObservableObject {
     }
 
     func update(_ layer: PersonalLayer, day: String) throws {
+        // Keep validation local on high-frequency property commits. Full
+        // notebook validation remains at archive/import and batch boundaries.
+        guard layer.editorPropertiesValid else{throw PersonalStorageError.invalid}
         if layer.isDecoration {
             guard let value=layer.decoration, VectorKitBundle.valid(value) else { throw PersonalStorageError.invalid }
         }
@@ -2226,7 +2249,6 @@ final class PersonalStore: ObservableObject {
                 page.items[index] = layer
             }
             try Self.save(page, day: day, in: &$0)
-            try Self.validateNotebook($0)
         }
     }
 
