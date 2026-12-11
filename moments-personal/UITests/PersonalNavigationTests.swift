@@ -1824,8 +1824,14 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(options.waitForExistence(timeout:5));options.tap()
         let receive=app.buttons["library-receive-work"]
         XCTAssertTrue(receive.waitForExistence(timeout:5));receive.tap()
+        let chooseFile=app.buttons["work-receive-file"]
+        XCTAssertTrue(chooseFile.waitForExistence(timeout:5));chooseFile.tap()
+        let pickerCancel=app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(pickerCancel.waitForExistence(timeout:10),"The document picker must be cancellable")
+        pickerCancel.tap()
         let fixture=app.buttons["work-receive-fixture"]
-        XCTAssertTrue(fixture.waitForExistence(timeout:5));fixture.tap()
+        XCTAssertTrue(fixture.waitForExistence(timeout:5),"Cancelling a new selection must preserve the receive sheet")
+        fixture.tap()
         let preview=app.staticTexts["work-receive-preview-count"]
         XCTAssertTrue(preview.waitForExistence(timeout:10))
         XCTAssertEqual(preview.label,"1 stickers · 1 pages")
