@@ -551,13 +551,10 @@ struct StickerPreviewModal<Options: View>: View {
     private func renderedPNG(_ choice: StickerExportFormat) throws -> Data {
         guard let bytes = loadStickerBytes() else { throw PersonalStorageError.invalid }
         let style = appearance(choice)
-        if choice == .transparent && style.pattern == JournalStrokePattern.none {
-            return try StickerShareExport.rawPNG(bytes)
+        if choice == .transparent {
+            return try StickerShareExport.singleStickerPNG(bytes, style: style)
         }
         let full = try StickerShareExport.decode(bytes)
-        if choice == .transparent {
-            return try StickerShareExport.styledPNG(image: full, style: style)
-        }
         let fullOriginal: UIImage?
         if choice == .composite {
             guard let data = loadOriginalBytes() else { throw PersonalStorageError.invalid }
