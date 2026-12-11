@@ -142,3 +142,20 @@ struct JournalCalendarRecipe: Codable, Equatable {
         return slots
     }
 }
+
+ 
+/// Calendar definitions contain geometry and a default period only, never
+/// page instances, private media, authored text or resource identifiers.
+struct JournalSavedCalendar: Codable, Equatable, Identifiable {
+    let id:UUID
+    var name:String
+    let version:Int
+    let recipe:JournalCalendarRecipe
+    var valid:Bool {
+        version==1 && !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
+        name.count<=60 && recipe.valid
+    }
+    init(name:String,recipe:JournalCalendarRecipe) {
+        id=UUID();self.name=name;version=1;self.recipe=recipe
+    }
+}
