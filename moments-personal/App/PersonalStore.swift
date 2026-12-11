@@ -2232,13 +2232,14 @@ final class PersonalStore: ObservableObject {
             text.calendarLabelDate=dateKey;text.calendarHeaderRole=header
             return text
         }
-        let titleY=recipe.margin+22
+        let titleBounds=recipe.safeRect(in:paper)
+        let titleY=titleBounds.minY+22
         let titleSize=recipe.kind == .blue ? 24.0:29.0
-        page.items.append(label(recipe.title,center:CGPoint(x:paper.midX,y:titleY),width:paper.width-2*recipe.margin,fontSize:titleSize,font:recipe.kind.titleFont,header:"title"))
-        page.items.append(label(recipe.subtitle,center:CGPoint(x:paper.midX,y:titleY+24),width:paper.width-2*recipe.margin,fontSize:8,font:recipe.kind == .year ? "CourierNewPSMT":nil,opacity:0.75,header:"subtitle"))
+        page.items.append(label(recipe.title,center:CGPoint(x:titleBounds.midX,y:titleY),width:titleBounds.width,fontSize:titleSize,font:recipe.kind.titleFont,header:"title"))
+        page.items.append(label(recipe.subtitle,center:CGPoint(x:titleBounds.midX,y:titleY+24),width:titleBounds.width,fontSize:8,font:recipe.kind == .year ? "CourierNewPSMT":nil,opacity:0.75,header:"subtitle"))
         if recipe.kind == .quiet || recipe.kind == .blue {
             let labels=recipe.kind == .quiet ? ["MON","TUE","WED","THU","FRI","SAT","SUN"]:["SUN","MON","TUE","WED","THU","FRI","SAT"]
-            let safe=paper.insetBy(dx:recipe.margin,dy:recipe.margin)
+            let safe=recipe.safeRect(in:paper)
             let width=safe.width*recipe.size
             let cw=(width-6*recipe.gapX)/7
             let y=(slots.map{ $0.frame.minY }.min() ?? titleY+64)-7
@@ -2269,8 +2270,12 @@ final class PersonalStore: ObservableObject {
                 let matches=records.filter{recipe.kind == .year ? $0.day.hasPrefix(slot.key+"-"):$0.day==slot.key}
                 let keys=Set(matches.map(\.source))
                 let chosen=recipe.kind == .year ? nil:matches.first{$0.id==notebook.dailyRepresentatives?[slot.key]}
-                if let key=chosen?.source ?? (keys.count==1 ? keys.first:nil),let data=bytes(key),let image=UIImage(data:data),image.size.height>0 {
-                    frame.sticker=key;frame.emptyPhotoFrame=nil;frame.photoAspect=Double(image.size.width/image.size.height)
+                if let key=chosen?.source ?? (keys.count==1 ? keys.first:nil),let image=image(key),image.size.height>0 {
+                    let aspect=Double(image.size.width/image.size.height)
+                    if let window=EditorV3Geometry.replacementWindow(frame.effectivePhotoCrop,sourceAspect:aspect,targetAspect:frame.logicalAspect) {
+                        frame.sticker=key;frame.emptyPhotoFrame=nil;frame.photoAspect=aspect
+                        frame.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+                    }
                 }
             }
             if let previous=prior[slot.key] {
