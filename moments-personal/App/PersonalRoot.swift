@@ -4389,7 +4389,7 @@ struct PersonalRoot: View {
         editorSession.editorInspector = nil
         editorSession.cropOriginal = layer
         var draft = layer
-        if layer.displayPhotoShape.squareAspect {
+        if layer.displayPhotoShape.squareAspect || layer.explicitPhotoFrame {
             let window = layer.effectivePhotoCrop
             let adjusted = PhotoCrop(x: window.minX, y: window.minY, width: window.width, height: window.height)
             if adjusted.valid { draft.crop = adjusted }
@@ -4420,7 +4420,7 @@ struct PersonalRoot: View {
         return VStack(spacing: 8) {
             EditorV3Panel(title: "Crop", surface: surface, close: { cancelEditorCrop() }) {
                 HStack(spacing: 3) {
-                    if layer.displayPhotoShape.isRectangular && layer.displayPhotoShape == .original {
+                    if layer.displayPhotoShape.isRectangular && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame {
                         Text("Free").font(.caption.weight(.semibold)).frame(minHeight:44)
                         ForEach([("1:1", 1.0), ("4:3", 4.0/3), ("3:4", 3.0/4), ("16:9", 16.0/9)], id: \.0) { item in
                             Button(item.0) {
@@ -4438,7 +4438,7 @@ struct PersonalRoot: View {
                     Button("Reset") {
                         if var next = editorSession.cropDraft {
                             next.crop = nil
-                            if next.displayPhotoShape.squareAspect {
+                            if next.displayPhotoShape.squareAspect || next.explicitPhotoFrame {
                                 let w = next.effectivePhotoCrop
                                 let c = PhotoCrop(x:w.minX,y:w.minY,width:w.width,height:w.height)
                                 if c.valid { next.crop = c }
@@ -4495,10 +4495,10 @@ struct PersonalRoot: View {
             artwork
             panSurface
             outline
-            if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original {
+            if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame {
                 cropGuideGrid(frame: frame)
             }
-            if layer.displayPhotoShape == .original {
+            if layer.displayPhotoShape == .original && !layer.explicitPhotoFrame {
                 cropResizeHandles(frame: frame, full: full, angle: angle)
             }
         })

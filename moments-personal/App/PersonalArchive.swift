@@ -11,7 +11,8 @@ enum PersonalArchive {
     static let compositionMagic = Data("MOMENTS6\n".utf8)
     static let artMagic = Data("MOMENTS7\n".utf8)
     static let paperMagic = Data("MOMENTS8\n".utf8)
-    private static let prefixes=[3:magic,4:v31Magic,5:captureMagic,6:compositionMagic,7:artMagic,8:paperMagic]
+    static let editorMagic = Data("MOMENTS9\n".utf8)
+    private static let prefixes=[3:magic,4:v31Magic,5:captureMagic,6:compositionMagic,7:artMagic,8:paperMagic,9:editorMagic]
     private static let maxManifest = 64_000_000
     private static let maxAsset = 40_000_000
     private static let maxCount = 500_000
@@ -64,7 +65,7 @@ enum PersonalArchive {
         defer { try? FileManager.default.removeItem(at: partial) }
         let handle = try FileHandle(forWritingTo: partial)
         defer { try? handle.close() }
-        let version=MomentsSchema.archiveVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader)
+        let version=MomentsSchema.archiveVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,editor:notebook.requiresEditorReader)
         guard let prefix=prefixes[version] else {throw PersonalStorageError.invalid}
         try handle.write(contentsOf:prefix)
         try handle.write(contentsOf: number(manifest.count))
@@ -105,7 +106,7 @@ enum PersonalArchive {
         let manifestLength = try readNumber(handle, limit: maxManifest)
         let manifest = try readExact(handle, manifestLength)
         let notebook = try JSONDecoder().decode(PersonalNotebook.self, from: manifest)
-        guard MomentsSchema.acceptsArchive(version,capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader) else {throw PersonalStorageError.invalid}
+        guard MomentsSchema.acceptsArchive(version,capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,editor:notebook.requiresEditorReader) else {throw PersonalStorageError.invalid}
         try PersonalStore.validateNotebook(notebook)
         let required = PersonalStore.referencedKeys(notebook)
         let movies=PersonalStore.paperMovieKeys(notebook)

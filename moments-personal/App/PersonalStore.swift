@@ -118,6 +118,11 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoFrame: PhotoFrameStyle?
     var crop: PhotoCrop?
     var photoAspect: Double?
+    // Explicit logical frame dimensions. Legacy photos retain their original
+    // crop-derived sizing until the user adjusts one of these controls.
+    var photoFrameWidth: Double?
+    var photoFrameHeight: Double?
+    var photoRatioLocked: Bool?
     var stickerAspect: Double?
     // Original cutout retained even if removed from the sticker library.
     var artOriginal: String?
@@ -181,6 +186,10 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var displayOpacity: Double { min(1, max(0.15, objectOpacity ?? 1)) }
     var effectivePhotoCrop: CGRect {
         let c = normalizedCrop
+        if let w=photoFrameWidth,let h=photoFrameHeight,w>0,h>0 {
+            let rect=CGRect(x:c.x,y:c.y,width:c.width,height:c.height)
+            return EditorV3Geometry.presetWindow(rect,sourceAspect:photoAspect ?? 1,targetAspect:w/h) ?? rect
+        }
         if displayPhotoShape.squareAspect {
             return EditorV3Geometry.squareWindow(x: c.x, y: c.y, width: c.width, height: c.height, aspect: photoAspect ?? 1)
         }
@@ -189,9 +198,28 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var noteSize: Double { min(36, max(11, fontSize ?? 16)) }
     var normalizedCrop: PhotoCrop { crop ?? PhotoCrop() }
     var logicalAspect: Double {
+        if let w=photoFrameWidth,let h=photoFrameHeight,w>0,h>0 {return w/h}
         if displayPhotoShape.squareAspect { return 1 }
         let crop = normalizedCrop
         return min(100, max(0.01, (photoAspect ?? 1) * crop.width / max(EditorV3Geometry.minimumCropDimension, crop.height)))
+    }
+
+    var photoContentWidth:Double {photoFrameWidth ?? min(190,300*logicalAspect)}
+    var photoContentHeight:Double {photoFrameHeight ?? photoContentWidth/logicalAspect}
+    var explicitPhotoFrame:Bool {photoFrameWidth != nil && photoFrameHeight != nil}
+    func resizingPhotoFrame(width:Double?=nil,height:Double?=nil)->PersonalLayer {
+        guard isPhoto else{return self}
+        var next=self
+        var w=width ?? photoContentWidth,h=height ?? photoContentHeight
+        if photoRatioLocked != false {
+            if width != nil {h=w/logicalAspect} else if height != nil {w=h*logicalAspect}
+        }
+        guard [w,h].allSatisfy(\.isFinite), (12...680).contains(w),(12...680).contains(h) else{return self}
+        next.photoFrameWidth=w;next.photoFrameHeight=h
+        let old=effectivePhotoCrop
+        guard let window=EditorV3Geometry.presetWindow(old,sourceAspect:photoAspect ?? 1,targetAspect:w/h) else{return self}
+        next.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+        return anchoredLayout(next)
     }
 
     var photoPadding: (side: CGFloat, bottom: CGFloat) {
@@ -208,8 +236,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
             return ratio >= 1 ? CGSize(width: edge, height: edge / ratio) : CGSize(width: edge * ratio, height: edge)
         case .photo:
             let pad = photoPadding
-            let width = min(190, 300 * logicalAspect)
-            let height = width / logicalAspect
+            let width = photoContentWidth
+            let height = photoContentHeight
             return CGSize(width: (width + 2 * pad.side) * displayScale,
                           height: (height + pad.side + pad.bottom) * displayScale)
         case .decoration:
@@ -306,8 +334,11 @@ struct PersonalPage: Codable, Equatable {
         return style.sectionTops == [0] && abs(style.ratio.height-ratio.height)<0.01
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
+    var requiresEditorReader:Bool {
+        items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil}
+    }
     var requiresExtendedWorkReader:Bool {
-        requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil
+        requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
     }
     var fitsPaper: Bool {
         guard let bounds=fixedBounds else {return true}
@@ -692,6 +723,9 @@ struct PersonalNotebook: Codable, Equatable {
     // A removed library item can still be referenced by an independent day.
     var retainedDailyStickers:[String:PersonalSticker]? = nil
     var paperBackgrounds:[PaperBackgroundAsset]?
+    var requiresEditorReader:Bool {
+        (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(\.requiresEditorReader)
+    }
     var requiresPaperBackgroundReader:Bool {
         !(paperBackgrounds ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains{$0.paperBackground != nil}
     }
@@ -973,7 +1007,7 @@ final class PersonalStore: ObservableObject {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
                 let decoded = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
-                if decoded.requiresArtReader || decoded.requiresCompositionReader || decoded.requiresCaptureReader || decoded.dailyStickers != nil ||
+                if decoded.requiresEditorReader || decoded.requiresArtReader || decoded.requiresCompositionReader || decoded.requiresCaptureReader || decoded.dailyStickers != nil ||
                     decoded.dailyRepresentatives != nil || decoded.retainedDailyStickers != nil ||
                     decoded.books != nil || (Array(decoded.pages.values)+Array((decoded.deletedPages ?? [:]).values)).contains(where: { $0.items.contains { $0.decoration?.isKitArtwork == true } }) {
                     try Self.validateNotebook(decoded)
@@ -2957,7 +2991,7 @@ final class PersonalStore: ObservableObject {
             guard let data = bytes(key) else { throw PersonalStorageError.invalid }
             return (key, data)
         })
-        let version=MomentsSchema.backupVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader)
+        let version=MomentsSchema.backupVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,editor:notebook.requiresEditorReader)
         let backup = try JSONEncoder().encode(PersonalBackup(version:version, notebook:notebook, media:media))
         guard backup.count <= Self.backupLimit else { throw PersonalStorageError.backupTooLarge }
         return backup
@@ -3040,6 +3074,10 @@ final class PersonalStore: ObservableObject {
                       item.collectionStickerID == nil || item.isSticker,
                       item.crop?.valid ?? true,
                       item.photoAspect.map({ $0.isFinite && $0 > 0 }) ?? true,
+                      (item.photoFrameWidth == nil) == (item.photoFrameHeight == nil),
+                      item.photoFrameWidth.map({item.isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
+                      item.photoFrameHeight.map({item.isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
+                      item.photoRatioLocked == nil || item.isPhoto,
                       item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,
                       item.textWidth.map({ $0.isFinite && (36...320).contains($0) }) ?? true,
                       item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true,
@@ -3109,7 +3147,7 @@ final class PersonalStore: ObservableObject {
             page.representative=representative
             manifest.pages.append(WorkPageRecord(title:String(pageLabel(key).prefix(100)),page:page))
         }
-        let version=MomentsSchema.workVersion(extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil})
+        let version=MomentsSchema.workVersion(extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil},editor:manifest.pages.contains{$0.page.requiresEditorReader})
         manifest.version=version;manifest.minimumReader=version
         return WorkSelection(manifest:manifest,mediaDirectory:mediaDirectory)
     }
@@ -3223,7 +3261,7 @@ final class PersonalStore: ObservableObject {
     func restore(_ data: Data) throws {
         guard data.count <= Self.backupLimit, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
-        guard MomentsSchema.acceptsBackup(backup.version,capture:backup.notebook.requiresCaptureReader,composition:backup.notebook.requiresCompositionReader,art:backup.notebook.requiresArtReader,paperBackground:backup.notebook.requiresPaperBackgroundReader),
+        guard MomentsSchema.acceptsBackup(backup.version,capture:backup.notebook.requiresCaptureReader,composition:backup.notebook.requiresCompositionReader,art:backup.notebook.requiresArtReader,paperBackground:backup.notebook.requiresPaperBackgroundReader,editor:backup.notebook.requiresEditorReader),
               Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
         try Self.validateNotebook(backup.notebook)
         for (key, bytes) in backup.media {

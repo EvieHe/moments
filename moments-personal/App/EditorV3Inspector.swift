@@ -433,6 +433,14 @@ struct EditorV3Inspector: View {
                 if layer.displayPhotoShape.isRectangular {
                     knob("Corners",value:layer.cornerFraction ?? (layer.photoFrame == .rounded ? 0.08 : 0),range:0...0.5) { $0.cornerFraction = $1 }
                 }
+                chip(layer.photoRatioLocked == false ? "Free ratio":"Lock ratio",selected:layer.photoRatioLocked != false) {
+                    set {$0.photoRatioLocked = layer.photoRatioLocked != false ? false:nil}
+                }
+                knob("Width",value:min(680,max(12,layer.photoContentWidth)),range:12...680,step:1) { $0=$0.resizingPhotoFrame(width:$1) }
+                knob("Height",value:min(680,max(12,layer.photoContentHeight)),range:12...680,step:1) { $0=$0.resizingPhotoFrame(height:$1) }
+                chip("Reset size",selected:!layer.explicitPhotoFrame) {
+                    set { $0.photoFrameWidth=nil;$0.photoFrameHeight=nil;$0.photoRatioLocked=nil }
+                }
             case .frame:
                 ScrollView(.horizontal) {
                     HStack(spacing:5) {
