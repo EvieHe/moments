@@ -131,7 +131,7 @@
     },
     {
       "id": "tf-48721012634-contour-trig",
-      "status": "verification_pending",
+      "status": "verified_passed",
       "failed_source": "132e383fbcfc1e2c64b0b95d8644f86151b400bc",
       "failed_run": 48721012634,
       "job": 149767229581,
@@ -139,7 +139,15 @@
       "repair_source": "2f84fb9a4ae140ddfc2c342435af43057d2279d0",
       "verification_run": 48722851441,
       "repair": "Explicit Double trigonometry and CGFloat conversion.",
-      "next": "Verify retry Archive and upload; investigate remaining actual errors. Align release compiler checks."
+      "next": "No duplicate upload; Apple test eligibility not verified.",
+      "evidence": {
+        "run": 48722851441,
+        "job": 149773310867,
+        "build": "23.1",
+        "archive": "ARCHIVE SUCCEEDED",
+        "export": "EXPORT SUCCEEDED",
+        "upload": "Upload succeeded"
+      }
     }
   ],
   "audit": {
@@ -169,8 +177,9 @@
         "source": "2f84fb9a4ae140ddfc2c342435af43057d2279d0",
         "request": "6eb18d9f85ed3192302717a80708241c2bd085a9",
         "run": 48722851441,
-        "status": "requested",
-        "next": "Read archive/upload log and Apple eligibility; do not duplicate."
+        "status": "uploaded",
+        "next": "Confirm exact Apple processing/group eligibility, not yet installable evidence.",
+        "build": "23.1"
       }
     }
   }
