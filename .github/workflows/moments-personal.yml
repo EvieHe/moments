@@ -330,7 +330,10 @@ jobs:
   device-build:
     name: Device SDK build (unsigned arm64)
     if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast')
-    runs-on: macos-latest
+    # Match the current TestFlight Archive toolchain; simulator CI still builds Debug.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 20
     defaults:
       run:
@@ -355,16 +358,16 @@ jobs:
         with:
           path: ${{ runner.temp }}/MomentsPersonal-device-build/ModuleCache.noindex
           key: moments-sdk-modules-v1-device-${{ steps.device-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}
-      - name: Compile iPhoneOS Debug for arm64 without signing
+      - name: Compile iPhoneOS Release for arm64 without signing
         run: |
           set -euo pipefail
           xcodebuild -version
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
-            -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-device-build" \
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-device-build.log"
-          APP="$RUNNER_TEMP/MomentsPersonal-device-build/Build/Products/Debug-iphoneos/MomentsPersonal.app"
+          APP="$RUNNER_TEMP/MomentsPersonal-device-build/Build/Products/Release-iphoneos/MomentsPersonal.app"
           test -d "$APP"
           # REL02: check the candidate manifest is actually bundled. This is
           # not a completed privacy audit or signed Release archive.
