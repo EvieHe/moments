@@ -567,6 +567,9 @@ struct DailyCollectionBrowser: View {
     @State private var placeName=""
     @State private var placeError:String?
     @State private var sweep=StickerSweepController()
+    @State private var dailyTouches=InteractionTouchGate()
+    @State private var densitySettling=false
+    @State private var densityToken=UUID()
     @Environment(\.scenePhase) private var scenePhase
     private var sweepSelection:Binding<Set<String>> {
         Binding(get:{Set(selected.map(\.uuidString))},set:{values in
@@ -595,7 +598,7 @@ struct DailyCollectionBrowser: View {
         days=DailyPageWindow.keys(around:day,today:today)
     }
     private func change(_ next: String) {
-        guard !selecting,next <= PersonalDay.today, next != day else { return }
+        guard !selecting,!dailyTouches.blocked,!densitySettling,next <= PersonalDay.today, next != day else { return }
         selected.removeAll()
         if !days.contains(next) {
             // A distant jump must establish the target before asking the
@@ -608,7 +611,7 @@ struct DailyCollectionBrowser: View {
     }
     private func recordButton(_ record:DailyStickerRecord,height:CGFloat,smartAspect:CGFloat?=nil,trim:TemplateStickerTrim?=nil)->some View {
         Button {
-            guard record.day==day else {return}
+            guard record.day==day,!dailyTouches.blocked,!densitySettling else {return}
             if selecting {
                 guard !sweep.suppressTap else {return}
                 if selected.contains(record.id) {selected.remove(record.id)} else {selected.insert(record.id)}
@@ -672,7 +675,7 @@ struct DailyCollectionBrowser: View {
                 })
             .background {
                 if selecting && key==day {
-                    StickerSweepProbe(controller:sweep,selection:sweepSelection,enabled:true,reservedLeadingEdge:24)
+                    StickerSweepProbe(controller:sweep,selection:sweepSelection,enabled:!densitySettling,reservedLeadingEdge:24)
                 }
             }
     }
@@ -765,6 +768,21 @@ struct DailyCollectionBrowser: View {
                                 densityGrid(records:records,key:key,proxy:proxy)
                             }
                         }.coordinateSpace(name:StickerSweepFrame.space)
+                        .background {
+                            if key==day {
+                                InteractionTouchProbe(gate:dailyTouches,enabled:true,begin:{ _ in
+                                    if let restored=sweep.cancel() {sweepSelection.wrappedValue=restored}
+                                    densityToken=UUID();densitySettling=true
+                                },changed:{ _,_ in },ended:{ _,_,_ in
+                                    let token=UUID();densityToken=token
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for:.milliseconds(reduced ? 0:280))
+                                        guard densityToken==token else{return}
+                                        densitySettling=false
+                                    }
+                                })
+                            }
+                        }
                         .onPreferenceChange(StickerSweepFrames.self) {frames in
                             if key==day,selecting,let changed=sweep.updateFrames(frames) {sweepSelection.wrappedValue=changed}
                         }
@@ -781,7 +799,7 @@ struct DailyCollectionBrowser: View {
                             .journalPageScrollMotion(enabled:!reduced && !selecting)
                             .id(key)
                     }
-                }.scrollTargetLayout().background {DailyPagingLock(locked:selecting,back:close)}
+                }.scrollTargetLayout().background {DailyPagingLock(locked:selecting || densitySettling,back:close)}
             }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
             .background {
                 GeometryReader {g in
@@ -799,10 +817,10 @@ struct DailyCollectionBrowser: View {
                 if phase != .active,let baseline=sweep.cancel() {sweepSelection.wrappedValue=baseline}
                 if phase == .active {updateRange()}
             }
-            .onDisappear {sweep.abandon()}
+            .onDisappear {sweep.abandon();densityToken=UUID();densitySettling=false}
             .onChange(of:position) { _, value in
                 if let value,value != day {
-                    if selecting {position=day;return}
+                    if selecting || densitySettling {position=day;return}
                     day=value;selected.removeAll()
                 }
             }
