@@ -123,6 +123,13 @@ struct PersonalRoot: View {
     @State private var paperBackgroundImportOpen=false
     @State private var livePhotoImportOpen=false
     @State private var dynamicStickerDay:String?
+    private enum DynamicStickerDestination {
+        case paper(String)
+        case daily(String)
+        case library(collection:UUID?,assignDefault:Bool)
+    }
+    @State private var dynamicStickerDestination:DynamicStickerDestination?
+    @State private var dynamicStickerSources:[PickedPaperBackground]=[]
     @State private var dynamicStickerOpen=false
     @State private var refineLayer:PersonalLayer?
     @State private var refineDay:String?
@@ -325,10 +332,7 @@ struct PersonalRoot: View {
         case daily(String),paper(String,UUID?),library(UUID?)
     }
     @State private var cameraContext:CameraContext?
-    private var cameraAllowsLive:Bool {
-        if case .paper = cameraContext {return true}
-        return false
-    }
+    private var cameraAllowsLive:Bool {cameraContext != nil}
     private var activeCameraContext:CameraContext? {
         if let target=libraryImportTarget,capture.route == .home,tab == .library {return .library(target.scope)}
         if let day=pickerDay,globalCaptureDay==day,capture.route == .home {return .daily(day)}
@@ -724,7 +728,7 @@ struct PersonalRoot: View {
             stylePreview = nil
             cancelPageStyle()
             comparingPhotoID=nil
-            refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerOpen=false;livePhotoImportOpen=false
+            refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
             layoutDraft=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
             revealReplay=nil
@@ -971,11 +975,24 @@ struct PersonalRoot: View {
                 }
             } else {Text("Sticker image unavailable")}
         }
-        .sheet(isPresented:$dynamicStickerOpen){
-            DynamicStickerBatchEditor {results in
-                guard let day=dynamicStickerDay,capture.route == .paper(day),editing else{throw PersonalStorageError.invalid}
-                let added=try store.keepDynamicStickers(results,day:day)
-                selection=added.count==1 ? added.first?.id:nil
+        .sheet(isPresented:$dynamicStickerOpen,onDismiss:{
+            dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerDay=nil
+        }){
+            DynamicStickerBatchEditor(initialSources:dynamicStickerSources) {results in
+                guard let destination=dynamicStickerDestination else{throw PersonalStorageError.invalid}
+                switch destination {
+                case .paper(let day):
+                    guard capture.route == .paper(day),editing else{throw PersonalStorageError.invalid}
+                    let added=try store.keepDynamicStickers(results,day:day)
+                    selection=added.count==1 ? added.first?.id:nil
+                case .daily(let day):
+                    guard capture.route == .home,PersonalDay.date(day) != nil else{throw PersonalStorageError.invalid}
+                    _=try store.keepDynamicStickers(results,day:day,insertIntoPage:false,recordDaily:true)
+                case .library(let collection,let assignDefault):
+                    guard capture.route == .home,tab == .library else{throw PersonalStorageError.invalid}
+                    _=try store.keepDynamicStickers(results,day:PersonalDay.today,collection:collection,
+                        insertIntoPage:false,recordDaily:false,assignDefault:assignDefault)
+                }
             }
         }
         .sheet(isPresented:$livePhotoImportOpen) {
@@ -5315,10 +5332,16 @@ struct PersonalRoot: View {
 
     private func beginDynamicSticker() {
         guard case .paper(let day)=capture.route,editing,commitEditorProposal(day),finishInline(day) else{return}
-        dynamicStickerDay=day;palette=false
+        dynamicStickerDay=day
+        dynamicStickerDestination = .paper(day)
+        if let selected,let layer=store.displayPage(day).items.first(where:{$0.id==selected}),
+           let picked=store.pickedLivePhoto(for:layer) {
+            dynamicStickerSources=[picked]
+        } else {dynamicStickerSources=[]}
+        palette=false
         Task { @MainActor in
             try? await Task.sleep(nanoseconds:300_000_000)
-            guard capture.route == .paper(day),dynamicStickerDay==day else{return}
+            guard capture.route == .paper(day),dynamicStickerDay==day,dynamicStickerDestination != nil else{return}
             dynamicStickerOpen=true
         }
     }
@@ -7111,17 +7134,38 @@ struct PersonalRoot: View {
             }
         case .photo(let shot):
             if let movie=shot.movie {
-                guard case .paper(let day,let replacement)=context,capture.route == .paper(day) else {
-                    show("Live Photo requires an open journal.");return
-                }
-                perform {
-                    if let replacement {
-                        try store.replacePhoto(shot.still,objectID:replacement,day:day,movie:movie)
-                        selection=replacement;replacementID=nil
-                    } else {
-                        let items=try store.keepLivePhotos([PickedPaperBackground(still:shot.still,movie:movie)],day:day,cameraAspect:shot.aspect)
-                        selection=items.first?.id
+                let picked=PickedPaperBackground(still:shot.still,movie:movie)
+                switch context {
+                case .paper(let day,let replacement):
+                    guard capture.route == .paper(day) else{return}
+                    perform {
+                        if let replacement {
+                            try store.replacePhoto(shot.still,objectID:replacement,day:day,movie:movie)
+                            selection=replacement;replacementID=nil
+                        } else {
+                            let items=try store.keepLivePhotos([picked],day:day,cameraAspect:shot.aspect)
+                            selection=items.first?.id
+                        }
                     }
+                case .daily(let day):
+                    guard capture.route == .home,PersonalDay.date(day) != nil else{return}
+                    dynamicStickerDay=day
+                    dynamicStickerDestination = .daily(day)
+                    dynamicStickerSources=[picked]
+                    dailyDay=day;dailyExpanded=true;tab = .time
+                    month=PersonalDay.date(day) ?? .now
+                    globalCaptureDay=nil;pickerDay=nil
+                    dynamicStickerOpen=true
+                case .library(let scope):
+                    guard capture.route == .home,tab == .library,
+                          let target=libraryImportTarget,target.scope==scope else {
+                        show("Collection changed. Capture the Live Photo again.");return
+                    }
+                    dynamicStickerDay=PersonalDay.today
+                    dynamicStickerDestination = .library(collection:target.collection,assignDefault:target.assignDefault)
+                    dynamicStickerSources=[picked]
+                    libraryImportTarget=nil
+                    dynamicStickerOpen=true
                 }
                 return
             }
