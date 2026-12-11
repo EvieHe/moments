@@ -5,14 +5,18 @@ struct StickerSharePlacement: Codable, Equatable {
     var zoom: Double = 1
     var x: Double = 0
     var y: Double = 0
-    static let initial = Self()
-    var valid: Bool { zoom.isFinite && x.isFinite && y.isFinite && (0.4...1.25).contains(zoom) && (-1...1).contains(x) && (-1...1).contains(y) }
+    // Absent in older saved preferences: preserve their original normalized sizing.
+    var baseWidthFraction: Double? = nil
+    static let initial = Self(baseWidthFraction: 0.34)
+    private var widthFraction: Double { baseWidthFraction ?? 0.65 }
+    private var heightFraction: Double { baseWidthFraction == nil ? 0.72 : 0.65 }
+    var valid: Bool { zoom.isFinite && x.isFinite && y.isFinite && (0.4...1.25).contains(zoom) && (-1...1).contains(x) && (-1...1).contains(y) && (baseWidthFraction.map { $0.isFinite && (0.1...0.65).contains($0) } ?? true) }
 
     func frame(in area: CGSize) -> CGRect {
         guard area.width.isFinite, area.height.isFinite, area.width > 0, area.height > 0,
               zoom.isFinite, x.isFinite, y.isFinite else { return .zero }
         let z = min(1.25, max(0.4, zoom))
-        let w = area.width * 0.65 * z, h = area.height * 0.72 * z
+        let w = area.width * widthFraction * z, h = area.height * heightFraction * z
         let mx = (area.width * 0.92 - w) / 2, my = (area.height * 0.94 - h) / 2
         return CGRect(x: (area.width - w)/2 + min(1,max(-1,x))*mx,
                       y: (area.height - h)/2 + min(1,max(-1,y))*my, width:w,height:h)
@@ -31,6 +35,6 @@ struct StickerSharePlacement: Codable, Equatable {
         let cx = a.x+(old.midX-a.x)*r+delta.width-area.width/2
         let cy = a.y+(old.midY-a.y)*r+delta.height-area.height/2
         return Self(zoom:next,x:mx > 0 ? min(1,max(-1,cx/mx)) : 0,
-                    y:my > 0 ? min(1,max(-1,cy/my)) : 0)
+                    y:my > 0 ? min(1,max(-1,cy/my)) : 0, baseWidthFraction:baseWidthFraction)
     }
 }
