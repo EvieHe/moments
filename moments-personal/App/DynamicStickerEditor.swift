@@ -54,19 +54,31 @@ struct DynamicStickerResult {
             defer {if !Task.isCancelled {working=false;task=nil}}
             do {
                 let picked=try await PaperBackgroundLoader.load(provider)
-                guard let movie=picked.movie else{throw JournalLiftError.invalidPhoto}
-                try Task.checkCancellation()
-                let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
-                try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)
-                directory=dir;self.picked=picked
-                let url=dir.appendingPathComponent("source.mov")
-                try movie.write(to:url,options:.atomic)
-                let asset=AVURLAsset(url:url)
-                duration=try await asset.load(.duration).seconds
-                guard duration.isFinite,duration>0,duration<=10 else{throw JournalLiftError.invalidPhoto}
-                try await sampleSelection(time:0)
+                try await prepare(picked)
             } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
         }
+    }
+    func load(_ picked:PickedPaperBackground) {
+        cancel();candidates=[];selected=nil;source=nil;result=nil;error=nil
+        working=true
+        task=Task { @MainActor in
+            defer {if !Task.isCancelled {working=false;task=nil}}
+            do {try await prepare(picked)}
+            catch {if !Task.isCancelled {self.error=error.localizedDescription}}
+        }
+    }
+    private func prepare(_ picked:PickedPaperBackground) async throws {
+        guard let movie=picked.movie else{throw JournalLiftError.invalidPhoto}
+        try Task.checkCancellation()
+        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)
+        directory=dir;self.picked=picked
+        let url=dir.appendingPathComponent("source.mov")
+        try movie.write(to:url,options:.atomic)
+        let asset=AVURLAsset(url:url)
+        duration=try await asset.load(.duration).seconds
+        guard duration.isFinite,duration>0,duration<=10 else{throw JournalLiftError.invalidPhoto}
+        try await sampleSelection(time:0)
     }
     func seek(_ time:Double) {
         guard !working,directory != nil else{return}
@@ -167,6 +179,7 @@ struct DynamicStickerResult {
 /// Production multi-selection path. The same tracking session used by the
 /// manual editor processes one source at a time and rejects ambiguous tracks.
 struct DynamicStickerBatchEditor:View {
+    var initialSources:[PickedPaperBackground]=[]
     let save:([DynamicStickerResult])throws->Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -210,7 +223,11 @@ struct DynamicStickerBatchEditor:View {
             DynamicStickerEditor {result in try save([result])}
         }
         .onAppear {
-            if !started {started=true;picker=true}
+            if !started {
+                started=true
+                if initialSources.isEmpty {picker=true}
+                else {process(sources:initialSources)}
+            }
         }
         .onChange(of:phase) {_,value in
             if value == .background && task != nil {
@@ -235,17 +252,33 @@ struct DynamicStickerBatchEditor:View {
         try Task.checkCancellation()
     }
 
+    private enum Input {
+        case provider(NSItemProvider)
+        case picked(PickedPaperBackground)
+    }
     private func process(_ providers:[NSItemProvider]) {
-        guard task==nil,!providers.isEmpty else{return}
-        pending=Array(providers.prefix(6));count=pending.count;completed=0;message=nil
-        let inputs=pending
+        let selected=Array(providers.prefix(6))
+        process(selected.map(Input.provider),retryProviders:selected)
+    }
+    private func process(sources:[PickedPaperBackground]) {
+        process(Array(sources.prefix(6)).map(Input.picked),retryProviders:[])
+    }
+    private func process(_ inputs:[Input],retryProviders:[NSItemProvider]) {
+        guard task==nil,!inputs.isEmpty else{return}
+        pending=retryProviders;count=inputs.count;completed=0;message=nil
         task=Task { @MainActor in
             defer {if !Task.isCancelled {task=nil;session.cancel()}}
             var results:[DynamicStickerResult]=[],failed:[NSItemProvider]=[],totalBytes=0
-            for provider in inputs {
+            for input in inputs {
                 do {
                     try Task.checkCancellation()
-                    session.load(provider)
+                    let picked:PickedPaperBackground
+                    switch input {
+                    case .provider(let provider):picked=try await PaperBackgroundLoader.load(provider)
+                    case .picked(let value):picked=value
+                    }
+                    try Task.checkCancellation()
+                    session.load(picked)
                     try await waitForSession()
                     if session.candidates.isEmpty && session.duration>0.4 {
                         session.seek(session.duration*0.25)
@@ -270,7 +303,7 @@ struct DynamicStickerBatchEditor:View {
                     results.append(result);totalBytes+=bytes
                 } catch {
                     if Task.isCancelled {return}
-                    failed.append(provider)
+                    if case .provider(let provider)=input {failed.append(provider)}
                 }
                 completed+=1
                 session.cancel()
