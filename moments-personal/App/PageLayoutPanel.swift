@@ -11,12 +11,35 @@ struct PageLayoutPanel:View {
     @State private var options=JournalFixedLayout.Options()
     @State private var previews:[Int:PersonalPage]=[:]
     @State private var error:String?
+    private struct PreviewKey:Equatable {
+        let page:PersonalPage
+        let options:JournalFixedLayout.Options
+    }
 
     private var ratio:JournalPaperRatio {source.paperRatio ?? .portrait}
     private var variantIDs:[Int] {Array(0..<max(1,min(6,source.items.filter{$0.hasMedia && $0.locked != true}.count)))}
     private func proposal(_ variant:Int)throws->PersonalPage {
         var settings=options;settings.variant=variant
         return try JournalFixedLayout.arrange(source,ratio:ratio,options:settings)
+    }
+    private func chooseComposition(_ composition:JournalFixedLayout.Composition) {
+        options.composition=composition
+        commit(0)
+    }
+    private var compositionStrip:some View {
+        ScrollView(.horizontal) {
+            HStack(spacing:5) {
+                ForEach(JournalFixedLayout.Composition.allCases,id:\.self) { composition in
+                    Button {chooseComposition(composition)} label:{
+                        Text(MomentL10n.text(composition.rawValue)).font(.caption)
+                            .padding(.horizontal,9).frame(minHeight:44)
+                            .background(theme.ink.opacity(options.composition==composition ? 0.14:0.04),in:Capsule())
+                    }.buttonStyle(.plain)
+                        .accessibilityIdentifier("layout-composition-"+composition.rawValue)
+                        .accessibilityAddTraits(options.composition==composition ? .isSelected:[])
+                }
+            }
+        }.scrollIndicators(.hidden)
     }
     private func commit(_ variant:Int) {
         options.variant=variant
@@ -66,6 +89,7 @@ struct PageLayoutPanel:View {
 
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
+            compositionStrip
             variantStrip
             HStack {
                 Button {commit((options.variant+1)%max(1,variantIDs.count))} label:{
@@ -89,7 +113,7 @@ struct PageLayoutPanel:View {
             }
             if let error {Text(error).font(.caption2).foregroundStyle(.secondary)}
         }.foregroundStyle(theme.ink)
-            .task(id:source) {
+            .task(id:PreviewKey(page:source,options:options)) {
                 var result:[Int:PersonalPage]=[:]
                 for id in variantIDs {
                     guard !Task.isCancelled else {return}
