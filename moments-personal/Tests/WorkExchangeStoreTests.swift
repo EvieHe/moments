@@ -33,7 +33,7 @@ final class WorkExchangeStoreTests: XCTestCase {
         XCTAssertNotNil(restarted.bytes(key))
     }
 
-    func testSelectiveExportAndAtomicAdditiveImportSurviveRestart() throws {
+    func testSelectiveExportAndAtomicAdditiveImportSurviveRestart() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:root) }
@@ -54,7 +54,7 @@ final class WorkExchangeStoreTests: XCTestCase {
         let file=try WorkPackageBuilder.build(selection,in:root)
         let staged=try WorkPackageCodec.read(file,stagingRoot:root)
         defer { staged.discard() }
-        let result=try receiver.receiveWork(staged,destination:WorkDestination())
+        let result=try await receiver.receiveWorkAsync(staged,destination:WorkDestination())
         XCTAssertEqual(result.stickers,1); XCTAssertEqual(result.pages,1)
         XCTAssertEqual(receiver.page(day),before)
         XCTAssertNotNil(receiver.bytes(existing.layer.sticker))
@@ -68,7 +68,8 @@ final class WorkExchangeStoreTests: XCTestCase {
         let reopened=PersonalStore(root:recipientRoot)
         XCTAssertEqual(reopened.page(day),before)
         XCTAssertEqual(reopened.page(key),receiver.page(key))
-        XCTAssertTrue(try reopened.receiveWork(staged,destination:WorkDestination()).alreadyReceived)
+        let duplicate=try await reopened.receiveWorkAsync(staged,destination:WorkDestination())
+        XCTAssertTrue(duplicate.alreadyReceived)
         XCTAssertEqual(reopened.books.count,1)
         let reused=try reopened.reuse(asset,day:day,at:.center)
         XCTAssertEqual(reused.layer.outlinePattern,.dash)
