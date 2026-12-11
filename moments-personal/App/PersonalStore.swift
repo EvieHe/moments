@@ -834,8 +834,9 @@ struct PersonalNotebook: Codable, Equatable {
     var retainedDailyStickers:[String:PersonalSticker]? = nil
     var paperBackgrounds:[PaperBackgroundAsset]?
     var savedLayouts:[JournalSavedLayout]?
+    var savedCalendars:[JournalSavedCalendar]?
     var requiresEditorReader:Bool {
-        !(savedLayouts ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(where: \.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
+        !(savedLayouts ?? []).isEmpty || !(savedCalendars ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(where: \.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
     }
     var requiresPaperBackgroundReader:Bool {
         !(paperBackgrounds ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains{$0.paperBackground != nil}
@@ -1064,6 +1065,7 @@ final class PersonalStore: ObservableObject {
         guard historyActive, var previous = undoHistory.last else { return }
         if let assets=notebook.paperBackgrounds {previous.paperBackgrounds=assets}
         previous.savedLayouts=notebook.savedLayouts
+        previous.savedCalendars=notebook.savedCalendars
         let current = notebook
         try persist(previous)
         undoHistory.removeLast()
@@ -1077,6 +1079,7 @@ final class PersonalStore: ObservableObject {
         guard historyActive, var next = redoHistory.last else { return }
         if let assets=notebook.paperBackgrounds {next.paperBackgrounds=assets}
         next.savedLayouts=notebook.savedLayouts
+        next.savedCalendars=notebook.savedCalendars
         let current = notebook
         try persist(next)
         redoHistory.removeLast()
@@ -2091,7 +2094,7 @@ final class PersonalStore: ObservableObject {
     var savedLayouts:[JournalSavedLayout] {notebook.savedLayouts ?? []}
     func saveLayout(name:String,settings:JournalRecipeGeometry.Settings)throws {
         let item=JournalSavedLayout(name:name.trimmingCharacters(in:.whitespacesAndNewlines),settings:settings)
-        guard item.valid,savedLayouts.count<200 else{throw PersonalStorageError.invalid}
+        guard item.valid,savedLayouts.count+savedCalendars.count<200 else{throw PersonalStorageError.invalid}
         try write(record:false) {value in
             var entries=value.savedLayouts ?? [];entries.append(item);value.savedLayouts=entries
         }
@@ -2107,6 +2110,26 @@ final class PersonalStore: ObservableObject {
     func removeLayout(_ id:UUID)throws {
         try write(record:false) {value in value.savedLayouts=(value.savedLayouts ?? []).filter{$0.id != id}}
     }
+    var savedCalendars:[JournalSavedCalendar] {notebook.savedCalendars ?? []}
+    func saveCalendar(name:String,recipe:JournalCalendarRecipe)throws {
+        let item=JournalSavedCalendar(name:name.trimmingCharacters(in:.whitespacesAndNewlines),recipe:recipe)
+        guard item.valid,savedCalendars.count+savedLayouts.count<200 else{throw PersonalStorageError.invalid}
+        try write(record:false) {value in
+            var entries=value.savedCalendars ?? [];entries.append(item);value.savedCalendars=entries
+        }
+    }
+    func renameCalendar(_ id:UUID,name:String)throws {
+        try write(record:false) {value in
+            guard var entries=value.savedCalendars,let index=entries.firstIndex(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
+            entries[index].name=name.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard entries[index].valid else{throw PersonalStorageError.invalid}
+            value.savedCalendars=entries
+        }
+    }
+    func removeCalendar(_ id:UUID)throws {
+        try write(record:false) {value in value.savedCalendars=(value.savedCalendars ?? []).filter{$0.id != id}}
+    }
+
     /// Regenerate from the exact baseline rather than trusting a UI-authored
     /// proposal; the only permitted changed layers are the recipe's targets.
     func applyLayoutRecipe(_ options:JournalFixedLayout.Options,source:PersonalPage,day:String)throws {
@@ -3551,8 +3574,10 @@ final class PersonalStore: ObservableObject {
     nonisolated static func validateNotebook(_ value: PersonalNotebook) throws {
         let pages = Array(value.pages.values) + Array((value.deletedPages ?? [:]).values)
         let books = value.books ?? []
-        let layouts=value.savedLayouts ?? []
-        guard layouts.count<=200,layouts.allSatisfy(\.valid),Set(layouts.map(\.id)).count==layouts.count else{throw PersonalStorageError.invalid}
+        let layouts=value.savedLayouts ?? [],calendars=value.savedCalendars ?? []
+        let definitionIDs=layouts.map(\.id)+calendars.map(\.id)
+        guard definitionIDs.count<=200,layouts.allSatisfy(\.valid),calendars.allSatisfy(\.valid),
+              Set(definitionIDs).count==definitionIDs.count else{throw PersonalStorageError.invalid}
         let records = value.dailyStickers ?? []
         let backgroundAssets=(value.paperBackgrounds ?? [])+pages.compactMap(\.paperBackground)
         let movies=Self.paperMovieKeys(value)
