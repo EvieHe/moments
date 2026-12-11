@@ -178,6 +178,9 @@ struct CanvasStickerArtReview:View {
                     }
                 }.padding(.horizontal,20)
             }.scrollIndicators(.hidden).disabled(saving)
+            if recipe != nil && eligible.contains(where:{selected.contains($0.id) && $0.dynamicSticker != nil}) {
+                Text("Art uses the still frame. Original restores motion.").font(.caption2).foregroundStyle(.secondary).padding(.horizontal,20)
+            }
             StickerArtRecipeControls(recipe:recipe,ink:theme.ink,prefix:"canvas-art-",allowsRestore:true,disabled:saving,previewIdentity:eligible.first(where:{selected.contains($0.id)})?.id.uuidString ?? "",renderPreview:{candidate,edge in
                 guard let layer=eligible.first(where:{selected.contains($0.id)}) else{throw PersonalStorageError.invalid}
                 return try await store.renderStickerArt(origin:layer.artInput(for:candidate),recipe:candidate,maxEdge:edge)

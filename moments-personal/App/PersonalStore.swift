@@ -165,6 +165,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoFilter:JournalPhotoFilter?
     var photoMovie:String?
     var dynamicSticker:JournalDynamicSticker?
+    var motionPaused:Bool?
     var refinement:JournalStickerRefinement?
     var photoBorderWidth: Double?
     var photoBorderColor: JournalRGB?
@@ -185,7 +186,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var isEmptyPhotoFrame:Bool {isPhoto && emptyPhotoFrame==true}
     var requiresEditorReader:Bool {
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
-        if photoMovie != nil || photoContour != nil || dynamicSticker != nil || isEmptyPhotoFrame {return true}
+        if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
         return refinement != nil || textAppearance != nil || decorationMotion != nil || decoration?.kitAssetID == "moments-headphones-01"
     }
     var editorPropertiesValid:Bool {
@@ -198,6 +199,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               photoContour.map({isPhoto && $0.valid}) ?? true,
               photoMovie.map({isPhoto && WorkPackageCodec.validDigest($0) && $0 != sticker}) ?? true,
               dynamicSticker.map({isSticker && $0.valid}) ?? true,
+              motionPaused == nil || photoMovie != nil || dynamicSticker != nil,
               refinement.map({isSticker && $0.valid}) ?? true,
               textAppearance.map({isText && $0.valid}) ?? true,
               decorationMotion.map({isDecoration && $0.valid}) ?? true else{return false}
@@ -1787,7 +1789,7 @@ final class PersonalStore: ObservableObject {
             var replacement = original
             replacement.sticker = key
             replacement.emptyPhotoFrame=nil
-            replacement.photoMovie=nil
+            replacement.photoMovie=nil;replacement.motionPaused=nil
             replacement.photoAspect = aspect
             let prior = original.effectivePhotoCrop
             let target = original.logicalAspect
@@ -3246,6 +3248,7 @@ final class PersonalStore: ObservableObject {
                       item.photoContour.map({item.isPhoto && $0.valid}) ?? true,
                       item.emptyPhotoFrame.map({$0 && item.isPhoto && item.sticker.isEmpty && item.photoMovie==nil && item.sourcePhoto==nil && item.artOriginal==nil && item.artColorBase==nil}) ?? true,
                       item.dynamicSticker.map({item.isSticker && $0.valid}) ?? true,
+                      item.motionPaused == nil || item.photoMovie != nil || item.dynamicSticker != nil,
                       item.refinement.map({item.isSticker && $0.valid}) ?? true,
                       item.textAppearance.map({item.isText && $0.valid}) ?? true,
                       item.decorationMotion.map({item.isDecoration && $0.valid}) ?? true,
@@ -3294,6 +3297,7 @@ final class PersonalStore: ObservableObject {
                 // Work v1 transfers rendered artwork, not the private undo source.
                 page.items[index].photoMovie=nil
                 page.items[index].dynamicSticker=nil
+                page.items[index].motionPaused=nil
                 page.items[index].artOriginal=nil
                 page.items[index].artColorBase=nil
                 page.items[index].collectionStickerID=nil

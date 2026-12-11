@@ -4464,6 +4464,12 @@ struct PersonalRoot: View {
                         beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
                     }
                 }
+                if layer.locked != true && (layer.photoMovie != nil || layer.dynamicSticker != nil) {
+                    editorDockButton(layer.motionPaused == true ? "play.fill":"pause.fill",layer.motionPaused == true ? "Play":"Pause","Motion playback") {
+                        var next=layer;next.motionPaused=layer.motionPaused == true ? nil:true
+                        _ = commitEditorStyle(next,day:day)
+                    }.accessibilityIdentifier("editor-motion-playback")
+                }
                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
             } else {
                 Button {
@@ -4934,7 +4940,7 @@ struct PersonalRoot: View {
     private func motionURL(_ layer:PersonalLayer,day:String)->URL? {
         guard capture.route == .paper(day),!paperPinching,readerTurn==nil,capture.held==nil,
               !editing || (selection==layer.id && editorSession.cropOriginal==nil),
-              let key=layer.photoMovie else{return nil}
+              layer.motionPaused != true,let key=layer.photoMovie else{return nil}
         return store.paperMovieURL(key)
     }
 
