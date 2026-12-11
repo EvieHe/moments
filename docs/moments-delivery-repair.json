@@ -245,8 +245,8 @@
         "source": "2f84fb9a4ae140ddfc2c342435af43057d2279d0",
         "request": "6eb18d9f85ed3192302717a80708241c2bd085a9",
         "run": 48722851441,
-        "status": "uploaded",
-        "next": "Confirm exact Apple processing/group eligibility, not yet installable evidence.",
+        "status": "ready_to_test",
+        "next": "User reported testing; no duplicate upload. Later candidates require own evidence.",
         "build": "23.1"
       }
     }
