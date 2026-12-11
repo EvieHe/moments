@@ -60,6 +60,29 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(store.displayPage(day),before)
     }
 
+    func testCalendarPersistsTheExactApprovedTitleAndYearMonthFontNames() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar typography",finish:.fine)
+        let source=store.displayPage(day)
+        for kind in JournalCalendarRecipe.Kind.allCases {
+            let recipe=JournalCalendarRecipe(kind:kind,date:Date())
+            let page=try store.calendarProposal(recipe,source:source,autoFill:false)
+            let title=try XCTUnwrap(page.items.first{$0.calendarHeaderRole=="title"})
+            XCTAssertEqual(title.fontPostScriptName,kind.titleFont)
+            let subtitle=try XCTUnwrap(page.items.first{$0.calendarHeaderRole=="subtitle"})
+            XCTAssertEqual(subtitle.fontPostScriptName,kind == .year ? "CourierNewPSMT":nil)
+            let dateLabels=page.items.filter{$0.calendarLabelDate != nil}
+            XCTAssertFalse(dateLabels.isEmpty)
+            if kind == .year {
+                XCTAssertEqual(Set(dateLabels.compactMap(\\.fontPostScriptName)),["CourierNewPSMT"])
+            } else {
+                XCTAssertTrue(dateLabels.allSatisfy{$0.fontPostScriptName==nil})
+            }
+        }
+    }
+
     func testSavedRecipeDefinitionsDoNotFollowDraftChanges() throws {
         var settings=JournalRecipeGeometry.Settings()
         settings.shape = .rounded;settings.aspect=4.0/3
