@@ -217,6 +217,29 @@ enum WorkPackageCodec {
         return chunks.allSatisfy{pixelChunkTypes.contains($0.type)}
     }
 
+    static func previewPNG(at url:URL,maximumPixelSize:Int=160)throws->Data {
+        let attrs=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+        guard attrs.isRegularFile==true,attrs.isSymbolicLink != true,
+              let size=attrs.fileSize,(1...maxAsset).contains(size),
+              (32...512).contains(maximumPixelSize) else {throw PersonalStorageError.invalid}
+        let data=try Data(contentsOf:url,options:.mappedIfSafe)
+        guard let source=CGImageSourceCreateWithData(data as CFData,nil),
+              CGImageSourceGetCount(source)==1,CGImageSourceGetStatus(source)==.statusComplete,
+              let image=CGImageSourceCreateThumbnailAtIndex(source,0,[
+                kCGImageSourceCreateThumbnailFromImageAlways:true,
+                kCGImageSourceCreateThumbnailWithTransform:true,
+                kCGImageSourceThumbnailMaxPixelSize:maximumPixelSize,
+                kCGImageSourceShouldCacheImmediately:true
+              ] as CFDictionary) else {throw PersonalStorageError.invalid}
+        let output=NSMutableData()
+        guard let encoder=CGImageDestinationCreateWithData(output,UTType.png.identifier as CFString,1,nil) else {
+            throw PersonalStorageError.invalid
+        }
+        CGImageDestinationAddImage(encoder,image,nil)
+        guard CGImageDestinationFinalize(encoder) else {throw PersonalStorageError.invalid}
+        return output as Data
+    }
+
     /// Validate staged and pre-existing destination bytes away from the UI actor.
     /// The commit phase can then hard-link already verified assets instead of
     /// decoding and copying up to the full 200 MB package on the main thread.
