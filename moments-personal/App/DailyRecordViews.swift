@@ -593,7 +593,7 @@ struct DailyCollectionBrowser: View {
         days=DailyPageWindow.keys(around:day,today:today)
     }
     private func change(_ next: String) {
-        guard !selecting,!dailyTouches.blocked,!densitySettling,next <= PersonalDay.today, next != day else { return }
+        guard !selecting,!densitySettling,next <= PersonalDay.today, next != day else { return }
         selected.removeAll()
         if !days.contains(next) {
             // A distant jump must establish the target before asking the
@@ -619,7 +619,7 @@ struct DailyCollectionBrowser: View {
             .background {if selecting && record.day==day {StickerSweepFrame(id:record.id.uuidString)}}
             .accessibilityIdentifier("daily-record-"+record.id.uuidString)
             .accessibilityAddTraits(selected.contains(record.id) ? .isSelected : [])
-            .onLongPressGesture {guard record.day==day else {return};selecting=true;selected.insert(record.id)}
+            .onLongPressGesture {guard record.day==day,!dailyTouches.blocked,!densitySettling else {return};selecting=true;selected.insert(record.id)}
     }
     private func densityGrid(records:[DailyStickerRecord],key:String)->some View {
         let byID=Dictionary(uniqueKeysWithValues:records.map{($0.id.uuidString,$0)})
