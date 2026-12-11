@@ -152,6 +152,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var lineSpacing: Double?
     var photoShape: JournalPhotoShape?
     var photoContour:JournalPhotoContour?
+    var emptyPhotoFrame:Bool?
     var cornerFraction: Double?
     var objectOpacity: Double?
     var flippedX: Bool?
@@ -178,7 +179,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var isText: Bool { objectKind == .text }
     var isPhoto: Bool { objectKind == .photo }
     var isDecoration: Bool { objectKind == .decoration }
-    var hasMedia: Bool { isPhoto || isSticker }
+    var isEmptyPhotoFrame:Bool {isPhoto && emptyPhotoFrame==true}
+    var hasMedia: Bool { (isPhoto && !isEmptyPhotoFrame) || isSticker }
     var noteWidth: Double {
         if autoTextWidth == true {
             return JournalTextMetrics.width(text: content ?? "", size: noteSize,
@@ -341,7 +343,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil}
+        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil || $0.emptyPhotoFrame==true}
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -434,10 +436,10 @@ struct PersonalPage: Codable, Equatable {
     var photos: [String] {
         get {
             var seen = Set<String>()
-            return items.filter(\.isPhoto).map(\.sticker).filter { seen.insert($0).inserted }
+            return items.filter{$0.isPhoto && !$0.isEmptyPhotoFrame}.map(\.sticker).filter { seen.insert($0).inserted }
         }
         set {
-            items.removeAll { $0.isPhoto && !newValue.contains($0.sticker) }
+            items.removeAll { $0.isPhoto && !$0.isEmptyPhotoFrame && !newValue.contains($0.sticker) }
             for key in newValue where !items.contains(where: { $0.isPhoto && $0.sticker == key }) {
                 var item = PersonalLayer(id: Self.stableID("photo:" + key), sticker: key, at: .center)
                 item.kind = .photo
@@ -1648,6 +1650,23 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    func addEmptyPhotoFrame(day:String)throws->PersonalLayer {
+        var layer=PersonalLayer(sticker:"",at:.center,kind:.photo)
+        layer.emptyPhotoFrame=true;layer.photoAspect=1;layer.photoFrameWidth=118;layer.photoFrameHeight=118
+        layer.photoRatioLocked=true;layer.photoFrame = .white
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            let requested=page.nextPosition(size:layer.logicalSize(),topIfEmpty:true)
+            if page.fixedBounds != nil {
+                guard let position=page.fixedFreePosition(for:layer,near:requested) else{throw PersonalStorageError.paperOverflow}
+                layer.at=position
+            } else {layer.at=requested}
+            page.items.append(layer);try Self.save(page,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+        return layer
+    }
+
     func keepPhoto(_ data: Data, day: String) throws {
         _ = try keepPhotos([data], day: day)
     }
@@ -1736,6 +1755,7 @@ final class PersonalStore: ObservableObject {
             let aspect = Double(image.size.width / image.size.height)
             var replacement = original
             replacement.sticker = key
+            replacement.emptyPhotoFrame=nil
             replacement.photoMovie=nil
             replacement.photoAspect = aspect
             let prior = original.effectivePhotoCrop
@@ -1827,7 +1847,7 @@ final class PersonalStore: ObservableObject {
               (draft.selected.isEmpty || proposed.pageGrade==source.pageGrade),
               proposed.paperGeometryValid,proposed.fitsPaper else {throw PersonalStorageError.invalid}
         for (before,after) in zip(source.items,proposed.items) {
-            guard before.sticker==after.sticker,before.photoMovie==after.photoMovie,before.dynamicSticker==after.dynamicSticker,before.artOriginal==after.artOriginal,before.artColorBase==after.artColorBase,
+            guard before.sticker==after.sticker,before.photoMovie==after.photoMovie,before.emptyPhotoFrame==after.emptyPhotoFrame,before.dynamicSticker==after.dynamicSticker,before.artOriginal==after.artOriginal,before.artColorBase==after.artColorBase,
                   before.content==after.content,before.sourcePhoto==after.sourcePhoto,
                   before.locked==after.locked,before.at==after.at,before.angle==after.angle,
                   before.scale==after.scale,
@@ -2637,6 +2657,18 @@ final class PersonalStore: ObservableObject {
         return copy
     }
 
+    func reorderLayer(_ id:UUID,before target:UUID,day:String)throws {
+        guard id != target else{return}
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            guard let sourceIndex=page.items.firstIndex(where:{$0.id==id}),page.items[sourceIndex].locked != true,
+                  page.items.contains(where:{$0.id==target}) else{throw PersonalStorageError.invalid}
+            var layer=page.items.remove(at:sourceIndex);layer.compositionGenerated=nil
+            guard let destination=page.items.firstIndex(where:{$0.id==target}) else{throw PersonalStorageError.invalid}
+            page.items.insert(layer,at:destination)
+            try Self.save(page,day:day,in:&value)
+        }
+    }
     func arrangeLayer(_ id: UUID, day: String, offset: Int) throws {
         try write {
             var page = Self.openPage(day, in: $0)
@@ -3174,6 +3206,7 @@ final class PersonalStore: ObservableObject {
                       item.photoFilter.map({item.isPhoto && $0.valid}) ?? true,
                       item.photoMovie.map({item.isPhoto && WorkPackageCodec.validDigest($0) && $0 != item.sticker}) ?? true,
                       item.photoContour.map({item.isPhoto && $0.valid}) ?? true,
+                      item.emptyPhotoFrame.map({$0 && item.isPhoto && item.sticker.isEmpty && item.photoMovie==nil && item.sourcePhoto==nil && item.artOriginal==nil && item.artColorBase==nil}) ?? true,
                       item.dynamicSticker.map({item.isSticker && $0.valid}) ?? true,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,

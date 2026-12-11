@@ -528,7 +528,10 @@ struct PersonalRoot: View {
                                     editorDockButton("square.grid.2x2","Stickers","Stickers") {}
                                         .accessibilityAddTraits(.isSelected)
                                         .accessibilityIdentifier("tray-stickers-tab")
-                                    editorDockButton("photo","Photos","Add photo") {beginTrayCapture(camera:false)}
+                                    Menu {
+                                        Button("Photo library"){beginTrayCapture(camera:false)}
+                                        Button("Empty frame"){guard commitEditorProposal(day) else{return};closePalette();perform{let layer=try store.addEmptyPhotoFrame(day:day);selection=layer.id;editorSession.editorInspector = .shape}}
+                                    } label:{EditorV3DockGlyph(icon:"photo",title:"Photos",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
                                         .accessibilityIdentifier("tray-add-photo")
                                     Menu {
                                         Button("Dynamic Photo"){beginLivePhotoImport()}
@@ -3936,6 +3939,7 @@ struct PersonalRoot: View {
                     if editing && layer.isPrimary && layer.locked != true && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
                     else if editing { beginInline(layer, day: day) }
                 }
+                else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
             }
             .onTapGesture {
@@ -4427,12 +4431,12 @@ struct PersonalRoot: View {
                     editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
                     editorDuplicateButton(layer, day: day)
                 } else {
-                    editorDockButton("crop", "Crop", "Crop photo") { beginEditorCrop(layer, day: day) }
+                    editorDockButton("crop", "Crop", "Crop photo") { beginEditorCrop(layer, day: day) }.disabled(layer.isEmptyPhotoFrame)
                     editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
                     editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
                     editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day)
-                    editorDockButton("photo.badge.plus", "Replace", "Replace photo") {
-                        beginPaperCapture(day,replacing:layer.id)
+                    editorDockButton("photo.badge.plus", layer.isEmptyPhotoFrame ? "Fill":"Replace", "Replace photo") {
+                        beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
                     }
                 }
                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
@@ -4713,6 +4717,13 @@ struct PersonalRoot: View {
                                 .accessibilityLabel(layer.isText ? (layer.content ?? "Text") : layer.isPhoto ? "Photo layer" : layer.isDecoration ? "Decoration layer" : "Sticker layer")
                                 .accessibilityAddTraits(layer.id == selected.id ? .isSelected : [])
                                 .id(layer.id)
+                                .draggable(layer.id.uuidString)
+                                .dropDestination(for:String.self){values,_ in
+                                    guard let source=values.first.flatMap(UUID.init(uuidString:)),source != layer.id,
+                                          commitEditorProposal(day),finishInline(day) else{return false}
+                                    perform{try store.reorderLayer(source,before:layer.id,day:day)}
+                                    return true
+                                }
                         }
                     }
                 }.scrollIndicators(.hidden)
