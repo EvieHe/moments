@@ -536,15 +536,14 @@ struct PersonalRoot: View {
                                         .accessibilityAddTraits(.isSelected)
                                         .accessibilityIdentifier("tray-stickers-tab")
                                     Menu {
-                                        Button("Photo library"){beginTrayCapture(camera:false)}
                                         Button("Add original photos"){beginTrayCapture(camera:false,intent:.originals)}
                                         Button("Extract stickers"){beginTrayCapture(camera:false,intent:.extract)}
                                         Button("Empty frame"){guard commitEditorProposal(day) else{return};closePalette();perform{let layer=try store.addEmptyPhotoFrame(day:day);selection=layer.id;editorSession.editorInspector = .shape}}
                                     } label:{EditorV3DockGlyph(icon:"photo",title:"Photos",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
                                         .accessibilityIdentifier("tray-add-photo")
                                     Menu {
-                                        Button("Dynamic Photo"){beginLivePhotoImport()}
-                                        Button("Dynamic Sticker"){beginDynamicSticker()}
+                                        Button("Add Live Photos"){beginLivePhotoImport()}
+                                        Button("Extract dynamic stickers"){beginDynamicSticker()}
                                         Menu("Animated decor") {
                                             ForEach(JournalDecorationMotion.Effect.allCases,id:\.self){effect in
                                                 Button(effect.rawValue){
@@ -555,7 +554,7 @@ struct PersonalRoot: View {
                                                 }
                                             }
                                         }
-                                    } label:{EditorV3DockGlyph(icon:"livephoto",title:"Motion",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
+                                    } label:{EditorV3DockGlyph(icon:"livephoto",title:"Live",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
                                         .accessibilityIdentifier("tray-motion")
                                     editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
                                         .accessibilityIdentifier("tray-take-photo")
@@ -1791,7 +1790,7 @@ struct PersonalRoot: View {
                             Spacer(minLength:6)
                         }.padding(14).padding(.leading,4)
                     }.padding(.trailing,4).padding(.bottom,6)
-                }.aspectRatio(340/store.bookPaperRatio(ref).height,contentMode:.fit)
+                }.aspectRatio(3.0/4.0,contentMode:.fit)
                 Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
                     .font(.caption2).foregroundStyle(browseInk.opacity(0.55)).padding(.leading,5)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
