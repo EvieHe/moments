@@ -128,6 +128,18 @@
         "arm64_job": 149758287885,
         "focused_ui": "2 executed, 0 failures; both named tests passed"
       }
+    },
+    {
+      "id": "tf-48721012634-contour-trig",
+      "status": "verification_pending",
+      "failed_source": "132e383fbcfc1e2c64b0b95d8644f86151b400bc",
+      "failed_run": 48721012634,
+      "job": 149767229581,
+      "observed": "Release Archive on Xcode 26.3 ambiguous cos in flower contour; Debug CI Xcode 26.6 passed. Notification failure email sent. No upload.",
+      "repair_source": "2f84fb9a4ae140ddfc2c342435af43057d2279d0",
+      "verification_run": 48722851441,
+      "repair": "Explicit Double trigonometry and CGFloat conversion.",
+      "next": "Verify retry Archive and upload; investigate remaining actual errors. Align release compiler checks."
     }
   ],
   "audit": {
@@ -151,8 +163,15 @@
       "run": 48721012634,
       "ci_run": 48718331713,
       "ci_scope": "focused passed, full regression pending",
-      "status": "requested; upload and eligibility unverified",
-      "next": "Check actual Archive/upload logs for exact version and source, verify Apple eligibility; do not duplicate request; fix real failures."
+      "status": "archive failed: Xcode 26.3 ambiguous cos",
+      "next": "Check actual Archive/upload logs for exact version and source, verify Apple eligibility; do not duplicate request; fix real failures.",
+      "retry": {
+        "source": "2f84fb9a4ae140ddfc2c342435af43057d2279d0",
+        "request": "6eb18d9f85ed3192302717a80708241c2bd085a9",
+        "run": 48722851441,
+        "status": "requested",
+        "next": "Read archive/upload log and Apple eligibility; do not duplicate."
+      }
     }
   }
 }
