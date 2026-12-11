@@ -211,7 +211,7 @@ struct WorkReceiveSheet: View {
             .navigationTitle("Receive work").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) {
-                    Button("Cancel") { task?.cancel(); clearStage(); dismiss() }
+                    Button("Cancel") { task?.cancel(); clearStage(); dismiss() }.accessibilityIdentifier("work-receive-cancel")
                 }
             }
         }
