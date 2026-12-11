@@ -151,8 +151,8 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     private func r4OpenPaper(_ app: XCUIApplication) {
-        tapEditorTool(app, "Paper finish")
-        XCTAssertTrue(app.buttons["page-style-Paper"].isSelected)
+        app.buttons["editor-paper-style"].tap()
+        XCTAssertTrue(app.buttons["paper-section-All"].waitForExistence(timeout:5))
         XCTAssertFalse(app.buttons["page-style-Look"].exists)
     }
 
@@ -2317,39 +2317,33 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [delivered], timeout: 8), .completed)
         app.buttons["journal-done"].tap()
         app.buttons["Edit journal"].tap()
-        tapEditorTool(app, "Paper finish")
-        let rough = app.buttons["paper-Rough paper"]
-        let fine = app.buttons["paper-Fine paper"]
-        XCTAssertTrue(app.staticTexts["editor-inspector-Style"].waitForExistence(timeout:5),"Paper category must open in Style")
-        XCTAssertTrue(rough.waitForExistence(timeout: 5))
-        XCTAssertTrue(fine.isSelected)
-        rough.tap()
-        XCTAssertTrue(rough.isSelected)
-        captureScreenshot(app, name:"Paper-live-preview")
-        XCTAssertFalse(app.buttons["page-style-apply"].exists,"Approved ordinary style applies directly")
+        r4OpenPaper(app)
+        XCTAssertFalse(app.buttons["paper-Rough paper"].exists)
+        XCTAssertFalse(app.buttons["paper-Fine paper"].exists)
+        let forest=app.buttons["paper-background-Forest"]
+        XCTAssertTrue(forest.waitForExistence(timeout:5))
+        forest.tap()
+        XCTAssertTrue(forest.isSelected)
+        XCTAssertFalse(app.buttons["page-style-apply"].exists)
         XCTAssertFalse(app.buttons["page-style-cancel"].exists)
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
-        tapEditorTool(app, "Paper finish")
-        XCTAssertTrue(fine.waitForExistence(timeout:5))
-        XCTAssertTrue(fine.isSelected)
+        r4OpenPaper(app)
+        XCTAssertFalse(forest.isSelected)
         app.buttons["Redo edit"].tap()
         app.buttons["journal-done"].tap()
         app.terminate()
-        let reopened = self.app(run: run)
+        let reopened=self.app(run:run)
         tapWriteToday(reopened)
-        tapEditorTool(reopened, "Paper finish")
-        XCTAssertTrue(reopened.buttons["paper-Rough paper"].waitForExistence(timeout: 5))
-        XCTAssertTrue(reopened.buttons["paper-Rough paper"].isSelected)
-        let colorSection=reopened.buttons["paper-section-Color"]
-        XCTAssertTrue(colorSection.waitForExistence(timeout:5))
-        colorSection.tap()
-        XCTAssertTrue(colorSection.isSelected)
+        r4OpenPaper(reopened)
+        let restored=reopened.buttons["paper-background-Forest"]
+        XCTAssertTrue(restored.waitForExistence(timeout:5))
+        XCTAssertTrue(restored.isSelected)
+        reopened.buttons["paper-section-Color"].tap()
         XCTAssertTrue(reopened.textFields["paper-custom-hex"].waitForExistence(timeout:5))
-        XCTAssertFalse(reopened.buttons["paper-Rough paper"].exists)
         reopened.buttons["paper-section-All"].tap()
-        XCTAssertTrue(reopened.buttons["paper-Rough paper"].waitForExistence(timeout:5))
-        XCTAssertTrue(reopened.buttons["paper-Rough paper"].isSelected,"Switching filters must not modify the paper")
+        XCTAssertTrue(restored.waitForExistence(timeout:5))
+        XCTAssertTrue(restored.isSelected,"Switching filters must not modify the paper")
     }
 
     @MainActor
@@ -2434,24 +2428,28 @@ final class PersonalNavigationTests: XCTestCase {
         let workspacePaper = app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
         let initialPaperWidth = workspacePaper.exists ? workspacePaper.frame.width : 0
         app.buttons["Shape"].tap()
+        let secondaryWidth = workspacePaper.frame.width
         let circle = app.buttons["editor-sample-Circle"]
         XCTAssertTrue(circle.waitForExistence(timeout:5)); circle.tap()
         XCTAssertTrue(circle.isSelected)
-        if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,initialPaperWidth,accuracy:1) }
+        if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,secondaryWidth,accuracy:1) }
         let original = app.buttons["editor-sample-Original"]
         original.tap()
         XCTAssertTrue(app.sliders["Corners"].exists)
         app.sliders["Corners"].adjust(toNormalizedSliderPosition:0.6)
         app.buttons["Close Shape"].tap()
+        if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,initialPaperWidth,accuracy:1) }
         let beforeCrop = placed.frame
         app.buttons["Crop photo"].tap()
         let cropSurface = app.descendants(matching:.any)["editor-crop-surface"].firstMatch
         XCTAssertTrue(cropSurface.waitForExistence(timeout:5))
-        if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,initialPaperWidth,accuracy:1) }
+        if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,secondaryWidth,accuracy:1) }
         XCTAssertLessThanOrEqual(cropSurface.frame.width,beforeCrop.width/0.88+2,
                                 "Crop must use the existing photo's scale")
         app.buttons["1:1"].tap()
-        app.buttons["Cancel crop"].tap()
+        XCTAssertTrue(cropSurface.exists,"Ordinary crop commits without closing its tools")
+        app.buttons["Close Crop"].tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         XCTAssertTrue(app.buttons["Shape"].waitForExistence(timeout:5))
         captureScreenshot(app,name:"Editor-v3-photo-shape")
     }
@@ -2465,10 +2463,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(paper.waitForExistence(timeout:5))
         let width=paper.frame.width
         XCTAssertGreaterThan(width,0)
-        tapEditorTool(app,"Paper finish")
+        app.buttons["editor-page-style"].tap()
         let adjust=app.buttons["page-style-Adjust"]
         XCTAssertTrue(adjust.waitForExistence(timeout:5))
         adjust.tap()
+        let secondaryWidth=paper.frame.width
         let slider=app.sliders["Brightness"]
         XCTAssertTrue(slider.waitForExistence(timeout:5))
         XCTAssertTrue(slider.isHittable,"The whole adjustment control must be reachable within the bounded drawer")
@@ -2478,8 +2477,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for:[changedValue],timeout:5),.completed)
         let changed=slider.value as? String
         XCTAssertNotEqual(changed,original)
-        XCTAssertEqual(paper.frame.width,width,accuracy:1)
+        XCTAssertEqual(paper.frame.width,secondaryWidth,accuracy:1)
         app.buttons["Close Style"].tap()
+        XCTAssertEqual(paper.frame.width,width,accuracy:1)
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
@@ -2488,7 +2488,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.terminate()
         let reopened=self.app(run:run)
         tapWriteToday(reopened)
-        tapEditorTool(reopened,"Paper finish")
+        reopened.buttons["editor-page-style"].tap()
         let nextAdjust=reopened.buttons["page-style-Adjust"]
         XCTAssertTrue(nextAdjust.waitForExistence(timeout:5))
         nextAdjust.tap()
@@ -2513,14 +2513,17 @@ final class PersonalNavigationTests: XCTestCase {
         let shape=app.buttons["Shape"]
         XCTAssertTrue(shape.waitForExistence(timeout:5))
         // Ten opens and ten closes exercise the approved 20-transition contract.
+        var secondary: CGRect?
         for _ in 0..<10 {
             if !app.buttons["Close Shape"].exists {shape.tap()}
             let close=app.buttons["Close Shape"]
             XCTAssertTrue(close.waitForExistence(timeout:5))
-            XCTAssertEqual(paper.frame.width,initial.width,accuracy:1)
-            XCTAssertEqual(paper.frame.height,initial.height,accuracy:1)
+            if let secondary { XCTAssertEqual(paper.frame.width,secondary.width,accuracy:1); XCTAssertEqual(paper.frame.height,secondary.height,accuracy:1) }
+            else { secondary=paper.frame }
+            XCTAssertGreaterThan(paper.frame.width,0)
             close.tap()
             XCTAssertEqual(paper.frame.width,initial.width,accuracy:1)
+            XCTAssertEqual(paper.frame.height,initial.height,accuracy:1)
         }
         XCTAssertTrue(app.buttons["Replace photo"].exists)
         captureScreenshot(app,name:"R6-fixed-workspace-empty-frame")
