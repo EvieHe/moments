@@ -558,18 +558,13 @@ struct DailyCollectionBrowser: View {
     @State private var position: String?
     @State private var selecting = false
     @AppStorage("momentsStickerColumns") private var gridColumns = 4
-    @GestureState private var gridMagnification:CGFloat = 1
-    @GestureState private var gridAnchor:UnitPoint = .center
-    @State private var gridBounds:[String:CGRect]=[:]
-    @State private var densityFrames:[UUID:CGRect]=[:]
-    @State private var densityViewport:CGRect = .zero
+    @State private var dailyAnchors:[String:String]=[:]
     @State private var placeEditingID:UUID?
     @State private var placeName=""
     @State private var placeError:String?
     @State private var sweep=StickerSweepController()
     @State private var dailyTouches=InteractionTouchGate()
     @State private var densitySettling=false
-    @State private var densityToken=UUID()
     @Environment(\.scenePhase) private var scenePhase
     private var sweepSelection:Binding<Set<String>> {
         Binding(get:{Set(selected.map(\.uuidString))},set:{values in
@@ -626,57 +621,33 @@ struct DailyCollectionBrowser: View {
             .accessibilityAddTraits(selected.contains(record.id) ? .isSelected : [])
             .onLongPressGesture {guard record.day==day else {return};selecting=true;selected.insert(record.id)}
     }
-    private func finishGridPinch(_ value:MagnifyGesture.Value,columns:Int,records:[DailyStickerRecord],key:String,proxy:ScrollViewProxy) {
-        guard !selecting,key==day else {return}
-        let next=min(6,max(2,Int((CGFloat(columns)/max(0.5,value.magnification)).rounded())))
-        guard next != columns else {return}
-        let focus=gridBounds[key].flatMap { bounds in
-            let point=CGPoint(x:bounds.minX+bounds.width*value.startAnchor.x,
-                y:bounds.minY+bounds.height*value.startAnchor.y)
-            let ids=Set(records.map(\.id))
-            return DailyGridFocus.target(point:point,frames:densityFrames.filter{ids.contains($0.key)},viewport:densityViewport)
-        }
-        var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-        withTransaction(transaction) {gridColumns=next}
-        if let focus {
-            Task { @MainActor in
-                await Task.yield()
-                guard key==day,gridColumns==next,!selecting else {return}
-                withTransaction(transaction) {
-                    proxy.scrollTo(focus.id,anchor:UnitPoint(x:0.5,y:focus.fraction))
+    private func densityGrid(records:[DailyStickerRecord],key:String)->some View {
+        let byID=Dictionary(uniqueKeysWithValues:records.map{($0.id.uuidString,$0)})
+        let captionHeight:CGFloat=showTime || showPlace ? 30:0
+        let anchor=Binding<String?>(get:{dailyAnchors[key]},set:{value in dailyAnchors[key]=value})
+        let settling=Binding<Bool>(get:{key==day && densitySettling},set:{value in if key==day {densitySettling=value}})
+        return SharedStickerGrid(keys:records.map{$0.id.uuidString},scope:"daily-"+key,columns:$gridColumns,anchor:anchor,
+            settling:settling,gate:dailyTouches,enabled:key==day,captionHeight:captionHeight,
+            landingKey:records.first(where:{landingIDs.contains($0.id)})?.id.uuidString,
+            cancelSweep:{if let restored=sweep.cancel(){sweepSelection.wrappedValue=restored}},
+            tile:{id,columns in
+                if let record=byID[id] {
+                    recordButton(record,height:CGFloat(320/columns))
+                        .journalScrollReveal(enabled:!reduced && !selecting && key==day && !densitySettling)
                 }
-            }
-        }
-    }
-
-    private func densityGrid(records:[DailyStickerRecord],key:String,proxy:ScrollViewProxy)->some View {
-        let columns=StickerCollectionDensity.clamp(gridColumns)
-        return LazyVGrid(columns:StickerGridMetrics.columns(columns),spacing:StickerGridMetrics.rowGap) {
-            ForEach(records){record in
-                recordButton(record,height:CGFloat(320 / columns))
-                    .journalScrollReveal(enabled:!reduced && !selecting && key==day && gridMagnification==1)
-            }
-        }.padding(.horizontal,StickerGridMetrics.inset).padding(.vertical,13)
-            .background {
-                GeometryReader {geometry in
-                    Color.clear.preference(key:DailyGridBounds.self,value:[key:geometry.frame(in:.global)])
-                }.allowsHitTesting(false)
-            }
-            .scaleEffect(key==day ? gridMagnification:1,anchor:gridAnchor)
-            .simultaneousGesture(MagnifyGesture()
-                .updating($gridAnchor) { value,state,_ in
-                    if !selecting && key==day {state=value.startAnchor}
+            },morphTile:{id,frame in
+                if let record=byID[id] {
+                    DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:100,
+                        selected:selecting && selected.contains(record.id))
+                        .frame(width:frame.width,height:frame.height,alignment:.top)
                 }
-                .updating($gridMagnification) { value,state,_ in
-                    if !selecting && key==day {state=min(1.15,max(0.85,value.magnification))}
-                }
-                .onEnded {value in
-                    finishGridPinch(value,columns:columns,records:records,key:key,proxy:proxy)
-                })
-            .background {
+            },sweep:{
                 if selecting && key==day {
                     StickerSweepProbe(controller:sweep,selection:sweepSelection,enabled:!densitySettling,reservedLeadingEdge:24)
                 }
+            })
+            .onPreferenceChange(StickerSweepFrames.self){frames in
+                if key==day,selecting,let changed=sweep.updateFrames(frames){sweepSelection.wrappedValue=changed}
             }
     }
 
@@ -756,45 +727,18 @@ struct DailyCollectionBrowser: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing:0) {
                     ForEach(days,id:\.self) { key in
-                        ScrollViewReader {proxy in
-                        ScrollView {
-                            let records = store.dailyRecords(key)
+                        Group {
+                            let records=store.dailyRecords(key)
                             if records.isEmpty {
-                                Button(action:add) {
-                                    Image(systemName:"plus").font(.system(size:24,weight:.light))
-                                        .foregroundStyle(ink.opacity(0.45)).frame(maxWidth:.infinity,minHeight:220)
-                                }.buttonStyle(.plain).accessibilityIdentifier("daily-collection-empty")
+                                ScrollView {
+                                    Button(action:add) {
+                                        Image(systemName:"plus").font(.system(size:24,weight:.light))
+                                            .foregroundStyle(ink.opacity(0.45)).frame(maxWidth:.infinity,minHeight:220)
+                                    }.buttonStyle(.plain).accessibilityIdentifier("daily-collection-empty")
+                                }
                             } else {
-                                densityGrid(records:records,key:key,proxy:proxy)
+                                densityGrid(records:records,key:key)
                             }
-                        }.coordinateSpace(name:StickerSweepFrame.space)
-                        .background {
-                            if key==day {
-                                InteractionTouchProbe(gate:dailyTouches,enabled:true,begin:{ _ in
-                                    if let restored=sweep.cancel() {sweepSelection.wrappedValue=restored}
-                                    densityToken=UUID();densitySettling=true
-                                },changed:{ _,_ in },ended:{ _,_,_ in
-                                    let token=UUID();densityToken=token
-                                    Task { @MainActor in
-                                        try? await Task.sleep(for:.milliseconds(reduced ? 0:280))
-                                        guard densityToken==token else{return}
-                                        densitySettling=false
-                                    }
-                                })
-                            }
-                        }
-                        .onPreferenceChange(StickerSweepFrames.self) {frames in
-                            if key==day,selecting,let changed=sweep.updateFrames(frames) {sweepSelection.wrappedValue=changed}
-                        }
-                        .onAppear {
-                            if key==day,let first=store.dailyRecords(key).first(where:{landingIDs.contains($0.id)}) {
-                                proxy.scrollTo(first.id,anchor:.top)
-                            }
-                        }.onChange(of:landingIDs) {_,ids in
-                            if key==day,let first=store.dailyRecords(key).first(where:{ids.contains($0.id)}) {
-                                proxy.scrollTo(first.id,anchor:.top)
-                            }
-                        }
                         }.containerRelativeFrame(.horizontal)
                             .journalPageScrollMotion(enabled:!reduced && !selecting)
                             .id(key)
@@ -806,9 +750,6 @@ struct DailyCollectionBrowser: View {
                     Color.clear.preference(key:DailyCollectionViewport.self,value:g.frame(in:.global))
                 }.allowsHitTesting(false)
             }
-            .onPreferenceChange(DailyGridBounds.self) {gridBounds=$0}
-            .onPreferenceChange(DailyTargetFrames.self) {densityFrames=$0}
-            .onPreferenceChange(DailyCollectionViewport.self) {densityViewport=$0}
             // Preserve vertical access to long collections during selection.
             // Swiping days commits a new scope; it cannot silently retain
             // IDs selected on the previous day.
@@ -817,7 +758,7 @@ struct DailyCollectionBrowser: View {
                 if phase != .active,let baseline=sweep.cancel() {sweepSelection.wrappedValue=baseline}
                 if phase == .active {updateRange()}
             }
-            .onDisappear {sweep.abandon();densityToken=UUID();densitySettling=false}
+            .onDisappear {sweep.abandon();densitySettling=false}
             .onChange(of:position) { _, value in
                 if let value,value != day {
                     if selecting || densitySettling {position=day;return}
@@ -825,7 +766,7 @@ struct DailyCollectionBrowser: View {
                 }
             }
             .onChange(of:day) { _, value in
-                sweep.abandon();selected.removeAll();selecting=false
+                sweep.abandon();selected.removeAll();selecting=false;densitySettling=false
                 if position != value {
                     if !days.contains(value) {updateRange()}
                     position=value
