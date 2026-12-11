@@ -155,6 +155,7 @@ struct EditorV3Inspector: View {
     @State private var fontFilter = "Chinese"
     @State private var showDeviceFonts = false
     @AppStorage("moments.editor.recent-fonts") private var recentFontData = Data()
+    @AppStorage("moments.editor.favorite-fonts") private var favoriteFontData = Data()
     @State private var sliderTracking = false
     @State private var pendingShape: JournalPhotoShape?
     @State private var customColor: Color = .white
@@ -269,7 +270,7 @@ struct EditorV3Inspector: View {
                 HStack(spacing:4) {
                     ScrollView(.horizontal) {
                         HStack(spacing:4) {
-                            ForEach(JournalDeviceFonts.preferredChinese,id:\.self) { name in
+                            ForEach(Array(NSOrderedSet(array:favoriteFonts+recentFonts+JournalDeviceFonts.preferredChinese).array.compactMap{$0 as? String}).prefix(24).map{$0},id:\.self) { name in
                                 Button { chooseDeviceFont(name) } label: {
                                     VStack(spacing:1) {
                                         Text("时光").font(.custom(name,size:22))
@@ -625,14 +626,19 @@ struct EditorV3Inspector: View {
         let recent=Array(([name]+recentFonts.filter{$0 != name}).prefix(16))
         recentFontData=(try? JSONEncoder().encode(recent)) ?? Data()
     }
+    private var favoriteFonts:[String] {(try? JSONDecoder().decode([String].self,from:favoriteFontData)) ?? []}
+    private func toggleFavoriteFont(_ name:String) {
+        let next=favoriteFonts.contains(name) ? favoriteFonts.filter{$0 != name} : [name]+favoriteFonts
+        favoriteFontData=(try? JSONEncoder().encode(Array(next.prefix(64)))) ?? Data()
+    }
     private var recentFonts: [String] { (try? JSONDecoder().decode([String].self, from: recentFontData)) ?? [] }
     private var deviceFontPicker: some View {
         NavigationStack {
             VStack(spacing:8) {
                 Picker("Fonts", selection:$fontFilter) {
-                    ForEach(["Chinese","All","Recent"],id:\.self) { Text($0).tag($0) }
+                    ForEach(["Chinese","All","Recent","Favorites"],id:\.self) { Text($0).tag($0) }
                 }.pickerStyle(.segmented).padding(.horizontal)
-                let names = fontFilter == "Recent" ? recentFonts :
+                let names = fontFilter == "Favorites" ? favoriteFonts : fontFilter == "Recent" ? recentFonts :
                     JournalDeviceFonts.names.filter { fontFilter != "Chinese" || JournalDeviceFonts.chinese.contains($0) }
                 let filtered = names.filter { fontSearch.isEmpty || $0.localizedCaseInsensitiveContains(fontSearch) }
                 List(filtered,id:\.self) { name in
@@ -650,6 +656,10 @@ struct EditorV3Inspector: View {
                             if name == layer.fontPostScriptName { Image(systemName:"checkmark") }
                         }.frame(minHeight:44)
                     }.buttonStyle(.plain)
+                    .swipeActions(edge:.trailing,allowsFullSwipe:false) {
+                        Button {toggleFavoriteFont(name)} label:{Label(favoriteFonts.contains(name) ? "Unfavorite":"Favorite",systemImage:favoriteFonts.contains(name) ? "star.slash":"star")}.tint(.orange)
+                    }
+                    .contextMenu {Button(favoriteFonts.contains(name) ? "Unfavorite":"Favorite"){toggleFavoriteFont(name)}}
                 }.listStyle(.plain)
             }
             .searchable(text:$fontSearch,prompt:"Find font")

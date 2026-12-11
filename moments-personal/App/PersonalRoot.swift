@@ -3962,7 +3962,7 @@ struct PersonalRoot: View {
             let multi=paperMultiSelection != nil
             let chosen=multi ? paperMultiSelection?.contains(layer.id)==true : selection==layer.id
             if chosen && (!multi || layer.locked != true) && layer.id != inlineText?.id && !(layer.isPrimary && typing) {
-                let aspect=layer.photoAspect ?? 1
+                let aspect=layer.photoAspect ?? layer.stickerAspect ?? 1
                 let logical=layer.logicalSize(aspect:aspect)
                 let center=board.local(layer.at)
                 ZStack {

@@ -39,8 +39,8 @@ extension ArtStudioColorGrade {
         var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
         guard UIColor(color).getRed(&r,green:&g,blue:&b,alpha:&a) else{return color}
         let u=journalUniforms.map(Double.init), y=0.2126*Double(r)+0.7152*Double(g)+0.0722*Double(b)
-        func channel(_ x:CGFloat,_ shift:Double)->Double {min(1,max(0,((y+(Double(x)-y)*u[1]-0.5)*u[2]+0.5+u[0]+shift)*(1-u[5])+0.5*u[5]))}
-        return Color(red:channel(r,u[3]+u[4]),green:channel(g,-u[4]*0.5),blue:channel(b,-u[3]+u[4]),opacity:Double(a))
+        func channel(_ x:CGFloat,_ shift:Double)->Double {min(1,max(0,((y+(Double(x)-y)*u[2]-0.5)*u[1]+0.5+u[0]+shift)*(1-u[5])+0.5*u[5]))}
+        return Color(red:channel(r,u[3]+u[4]*0.5),green:channel(g,-u[4]),blue:channel(b,-u[3]+u[4]*0.5),opacity:Double(a))
     }
 }
 struct JournalPhotoFilter:Codable,Equatable {
