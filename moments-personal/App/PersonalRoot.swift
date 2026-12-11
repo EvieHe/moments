@@ -312,11 +312,15 @@ struct PersonalRoot: View {
     @State private var camera = false
     @State private var cameraPermissionInFlight = false
     @State private var cameraChoice: CameraChoice?
-    private enum CameraChoice { case gallery, photo(Data,DailyPhotoMetadata) }
+    private enum CameraChoice { case gallery, photo(JournalCameraResult) }
     private enum CameraContext:Equatable {
         case daily(String),paper(String,UUID?),library(UUID?)
     }
     @State private var cameraContext:CameraContext?
+    private var cameraAllowsLive:Bool {
+        if case .paper = cameraContext {return true}
+        return false
+    }
     private var activeCameraContext:CameraContext? {
         if let target=libraryImportTarget,capture.route == .home,tab == .library {return .library(target.scope)}
         if let day=pickerDay,globalCaptureDay==day,capture.route == .home {return .daily(day)}
@@ -851,17 +855,13 @@ struct PersonalRoot: View {
             }
         }
         .fullScreenCover(isPresented: $camera, onDismiss: finishCameraPresentation) {
-            PersonalCamera(onGallery: {
-                cameraChoice = .gallery
-                camera = false
-            }) { image in
-                let capturedAt=Date()
-                if let image, let data=image.jpegData(compressionQuality:0.88) {
-                    cameraChoice = .photo(data,DailyPhotoMetadata.camera(at:capturedAt,zone:.current))
-                } else { cameraChoice = nil }
-                camera = false
-            }
-            .ignoresSafeArea()
+            JournalCaptureCamera(allowLive:cameraAllowsLive,onGallery:{
+                cameraChoice = .gallery;camera=false
+            },onCancel:{
+                cameraChoice=nil;camera=false
+            },onPhoto:{shot in
+                cameraChoice = .photo(shot);camera=false
+            })
         }
     }
 
@@ -6986,7 +6986,26 @@ struct PersonalRoot: View {
                 guard activeCameraContext==context,!camera,!gallery else {return}
                 gallery=true
             }
-        case .photo(let data,let metadata):
+        case .photo(let shot):
+            if let movie=shot.movie {
+                guard case .paper(let day,let replacement)=context,capture.route == .paper(day) else {
+                    show("Live Photo requires an open journal.");return
+                }
+                perform {
+                    if let replacement {
+                        try store.replacePhoto(shot.still,objectID:replacement,day:day,movie:movie)
+                        selection=replacement;replacementID=nil
+                    } else {
+                        let items=try store.keepLivePhotos([PickedPaperBackground(still:shot.still,movie:movie)],day:day,cameraAspect:shot.aspect)
+                        selection=items.first?.id
+                    }
+                }
+                return
+            }
+            let data:Data
+            do {data=try shot.aspect.staticData(shot.still)}
+            catch {show("Could not prepare captured photo.");return}
+            let metadata=DailyPhotoMetadata.camera(at:shot.capturedAt,zone:.current)
             switch context {
             case .daily(let day):
                 dailyPhotoIndex=0;dailySourceFrames=[:]
@@ -7020,7 +7039,7 @@ struct PersonalRoot: View {
     private func takePhoto() {
         guard !camera,!gallery,!cameraPermissionInFlight,let context=activeCameraContext else {return}
         cameraChoice=nil;cameraContext=context
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+        guard AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back) != nil else {
             show(MomentL10n.text("Camera unavailable. Choose a photo from your library."))
             cameraContext=nil;gallery = true
             return
