@@ -23,6 +23,17 @@ struct JournalPaperHeader: View {
     }
 }
 
+/// A shared foreground budget for the active page and settled cover.
+/// Static thumbnails and export never request these players.
+enum JournalPlaybackBudget {
+    static func foregroundIDs(_ page:PersonalPage)->Set<UUID> {
+        let remaining=page.paperBackground?.movie == nil ? 3:2
+        return Set(page.items.filter {
+            $0.motionPaused != true && ($0.photoMovie != nil || $0.dynamicSticker != nil)
+        }.prefix(remaining).map(\.id))
+    }
+}
+
 /// The cover is a bounded crop of the same logical paper, not a second
 /// layout of its content. Only media intersecting the visible crop is loaded.
 @MainActor
@@ -38,6 +49,7 @@ struct JournalStaticCanvas: View {
     var revealPhase:JournalRevealPhase = .immediate
     var playBackground=false
     var rasterGrade=false
+    var playForeground=false
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -87,7 +99,10 @@ struct JournalStaticCanvas: View {
         let size = item.logicalSize(aspect: aspect)
         var rendered=item
         if alreadyTrimmed { rendered.templateStickerTrim=nil }
-        return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade)
+        let active=playForeground && JournalPlaybackBudget.foregroundIDs(page).contains(item.id) && !rasterGrade
+        let movie=active ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
+        return PaperObjectArt(layer: rendered,image:image,unit:board.unit,motionURL:movie,
+                              dynamicStore:active ? store:nil,playDecoration:playForeground,rasterGrade:rasterGrade)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .rotationEffect(.degrees(item.angle))
@@ -113,7 +128,7 @@ struct JournalCoverPreview: View {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
-                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:playBackground)
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:playBackground,playForeground:playBackground)
                     .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
                     .journalGrade(page.pageGrade)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
@@ -124,7 +139,7 @@ struct JournalCoverPreview: View {
             let board = overview || fullPage ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
-                                    store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase,playBackground:playBackground)
+                                    store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase,playBackground:playBackground,playForeground:playBackground)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 8)
                 if !overview {
