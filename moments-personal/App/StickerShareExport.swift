@@ -28,6 +28,30 @@ enum StickerShareExport {
         return UIImage(cgImage: cg)
     }
 
+    /// Single-sticker export never uses the card's 4096px preview tier.
+    /// Reject oversized decoded sources explicitly rather than silently resizing.
+    static func decodeOriginalPixels(_ data: Data) throws -> UIImage {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) == 1,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0, width <= 24_000_000 / height else {
+            throw PersonalStorageError.invalid
+        }
+        let image = try decode(data, maximum: max(width,height))
+        guard let cg = image.cgImage,
+              (cg.width == width && cg.height == height) || (cg.width == height && cg.height == width) else {
+            throw PersonalStorageError.invalid
+        }
+        return image
+    }
+
+    static func singleStickerPNG(_ data: Data, style: StickerShareStyle) throws -> Data {
+        if style.pattern == JournalStrokePattern.none { return try rawPNG(data) }
+        return try styledPNG(image: decodeOriginalPixels(data), style: style)
+    }
+
     static func rawPNG(_ data: Data) throws -> Data {
         // Generated stickers are PNG. Keep original bytes including actual alpha and dimensions.
         if data.starts(with: [137,80,78,71,13,10,26,10]),
@@ -38,7 +62,7 @@ enum StickerShareExport {
             // textual/EXIF chunks a user-supplied PNG may contain.
             return try WorkPackageCodec.canonicalEncodedPNG(data)
         }
-        let image = try decode(data)
+        let image = try decodeOriginalPixels(data)
         guard let png = image.pngData() else { throw PersonalStorageError.invalid }
         return try WorkPackageCodec.canonicalEncodedPNG(png)
     }
