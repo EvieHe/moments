@@ -52,6 +52,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Moments
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save your sticker artwork to Photos.
         INFOPLIST_KEY_NSCameraUsageDescription: Take a photo for your private journal.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Record sound only when you enable Live Photos for your private journal.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Protect access to your private journal.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
