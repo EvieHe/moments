@@ -167,30 +167,36 @@ final class MF20261211CalendarTests:XCTestCase {
         var source=store.displayPage(day)
         let frameA=String(repeating:"a",count:64),frameB=String(repeating:"b",count:64)
         let still=String(repeating:"c",count:64),movie=String(repeating:"d",count:64)
-        let dynamicID=UUID(),photoID=UUID()
+        let dynamicID=UUID(),photoID=UUID(),liveID=UUID()
         var dynamic=PersonalLayer(id:dynamicID,sticker:frameA,at:.center,sourcePhoto:still)
         dynamic.stickerAspect=1.25
         dynamic.dynamicSticker=JournalDynamicSticker(frames:[frameA,frameB],fps:12,sourceMovie:movie)
         var photo=PersonalLayer(id:photoID,sticker:String(repeating:"e",count:64),
             at:LayerPoint(x:0.5,y:0.82),kind:.photo)
         photo.photoAspect=1
-        source.items.append(contentsOf:[dynamic,photo])
+        var live=PersonalLayer(id:liveID,sticker:String(repeating:"f",count:64),at:.center,kind:.photo)
+        live.photoAspect=1.4;live.photoMovie=movie
+        source.items.append(contentsOf:[dynamic,photo,live])
         let recipe=JournalCalendarRecipe(kind:.quiet,date:Date())
         let paper=try XCTUnwrap(source.fixedBounds)
-        let slot=try XCTUnwrap(recipe.slots(in:paper)?.first)
+        let slots=try XCTUnwrap(recipe.slots(in:paper))
+        let slot=try XCTUnwrap(slots.first),second=try XCTUnwrap(slots.dropFirst().first)
         let proposed=try store.calendarProposal(recipe,source:source,autoFill:false,
-            assignments:[slot.key:dynamicID])
+            assignments:[slot.key:dynamicID,second.key:liveID])
         let assigned=try XCTUnwrap(proposed.items.first{$0.id==dynamicID})
         XCTAssertEqual(assigned.calendarSlotDate,slot.key)
         XCTAssertTrue(assigned.isSticker)
         XCTAssertEqual(assigned.dynamicSticker,dynamic.dynamicSticker)
         XCTAssertEqual(proposed.items.filter{$0.id==dynamicID}.count,1)
+        let assignedLive=try XCTUnwrap(proposed.items.first{$0.id==liveID})
+        XCTAssertEqual(assignedLive.calendarSlotDate,second.key)
+        XCTAssertTrue(assignedLive.isPhoto)
+        XCTAssertEqual(assignedLive.photoMovie,movie)
         XCTAssertNil(proposed.items.first{$0.id==photoID}?.calendarSlotDate)
         XCTAssertTrue(proposed.items.contains(where:{$0.id==photoID}))
         XCTAssertEqual(Set(proposed.items.map(\.id)).count,proposed.items.count)
         XCTAssertThrowsError(try store.calendarProposal(recipe,source:source,autoFill:false,
             assignments:[slot.key:UUID()]))
-        let second=try XCTUnwrap(recipe.slots(in:paper)?.dropFirst().first)
         XCTAssertThrowsError(try store.calendarProposal(recipe,source:source,autoFill:false,
             assignments:[slot.key:dynamicID,second.key:dynamicID]))
     }
