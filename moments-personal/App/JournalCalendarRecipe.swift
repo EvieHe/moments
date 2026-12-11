@@ -63,6 +63,14 @@ struct JournalCalendarRecipe: Codable, Equatable {
         let frame:CGRect
         let labelCenter:CGPoint
     }
+
+    /// A date with multiple collected cutouts is ambiguous until the user
+    /// explicitly chooses its representative. Never infer one from a shared
+    /// source-photo digest: one photo can produce several distinct stickers.
+    static func resolveDailyRepresentative(_ records:[DailyStickerRecord],representativeID:UUID?)->DailyStickerRecord? {
+        if let representativeID {return records.first{$0.id==representativeID}}
+        return records.count==1 ? records[0]:nil
+    }
     private func key(_ value:Date)->String {
         let c=calendar.dateComponents([.year,.month,.day],from:value)
         return String(format:"%04d-%02d-%02d",c.year ?? 0,c.month ?? 0,c.day ?? 0)
