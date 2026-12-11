@@ -30,6 +30,8 @@ struct SharedStickerGrid<Tile:View,Morph:View,Sweep:View>:View {
     var captionHeight:CGFloat=0
     var landingKey:String?=nil
     let cancelSweep:()->Void
+    var touchBegan:()->Void={}
+    var pinchBegan:()->Void={}
     @ViewBuilder let tile:(String,Int)->Tile
     @ViewBuilder let morphTile:(String,CGRect)->Morph
     @ViewBuilder let sweep:()->Sweep
@@ -78,8 +80,9 @@ struct SharedStickerGrid<Tile:View,Morph:View,Sweep:View>:View {
                     }
                 }
                 .background {
-                    InteractionTouchProbe(gate:gate,enabled:enabled,begin:{point in
+                    InteractionTouchProbe(gate:gate,enabled:enabled,first:touchBegan,begin:{point in
                         cancelSweep()
+                        pinchBegan()
                         token=UUID();focus=nil;settling=true
                         if let session=DensityMorphSession(kind:.stickers,keys:keys,viewport:geo.size,start:density,
                             frames:frames.values,point:point,stickerCaptionHeight:captionHeight) {
