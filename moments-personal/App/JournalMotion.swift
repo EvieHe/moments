@@ -72,6 +72,32 @@ struct ReaderPageTurn: Equatable {
     let width:CGFloat
 }
 
+struct JournalPageRevealRecipe: Codable, Equatable {
+    enum Effect:String,Codable,CaseIterable {case none="None",together="Fade together",cascade="Cascade",pop="Pop",drift="Drift"}
+    enum Speed:String,Codable,CaseIterable {
+        case slow="Slow",normal="Normal",fast="Fast"
+        var multiplier:Double {self == .slow ? 0.75:self == .fast ? 1.25:1}
+    }
+    enum Order:String,Codable,CaseIterable {case reading="Reading",layers="Layers"}
+    var effect:Effect = .cascade
+    var speed:Speed = .normal
+    var order:Order = .reading
+    static let initial=Self()
+    func rank(_ item:PersonalLayer,in page:PersonalPage)->Int {
+        let ordered=order == .layers ? page.items:page.items.sorted {
+            let a=Int(($0.at.y*340/24).rounded(.down)),b=Int(($1.at.y*340/24).rounded(.down))
+            if a != b {return a<b}
+            if $0.at.x != $1.at.x {return $0.at.x<$1.at.x}
+            return $0.id.uuidString<$1.id.uuidString
+        }
+        return ordered.firstIndex(where:{$0.id==item.id}) ?? 0
+    }
+    var duration:Double { (effect == .pop ? 0.32:effect == .drift ? 0.30:0.26)/speed.multiplier }
+    var scale:CGFloat {effect == .pop ? 0.92:1}
+    var lift:CGFloat {effect == .drift ? 6:0}
+    func delay(_ order:Int)->Double {effect == .cascade ? min(0.38,Double(max(0,order))*0.038/speed.multiplier):0}
+}
+
 enum JournalRevealPhase: Equatable { case concealed, reveal, arrival, immediate }
 enum JournalRevealStyle {
     case calendar, paper, tile
@@ -102,15 +128,18 @@ private struct JournalContentReveal:ViewModifier {
     let phase:JournalRevealPhase
     let style:JournalRevealStyle
     let order:Int
+    var recipe:JournalPageRevealRecipe?=nil
+    var replay:UUID?=nil
+    private struct Trigger:Equatable {let phase:JournalRevealPhase;let replay:UUID?}
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var shown=false
-    private var visible:Bool { reduced || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
+    private var visible:Bool { reduced || recipe?.effect == .none || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
     func body(content:Content)->some View {
         content
             .opacity(visible ? 1:0)
-            .scaleEffect(visible ? 1:style.initialScale)
-            .offset(y:visible ? 0:style.lift)
-            .task(id:phase) {
+            .scaleEffect(visible ? 1:(recipe?.scale ?? style.initialScale))
+            .offset(y:visible ? 0:(recipe?.lift ?? style.lift))
+            .task(id:Trigger(phase:phase,replay:replay)) {
                 switch phase {
                 case .concealed:
                     var tx=Transaction(animation:nil);tx.disablesAnimations=true
@@ -119,15 +148,18 @@ private struct JournalContentReveal:ViewModifier {
                     var tx=Transaction(animation:nil);tx.disablesAnimations=true
                     withTransaction(tx) { shown=true }
                 case .reveal, .arrival:
-                    if phase == .arrival {
+                    if phase == .arrival || replay != nil {
                         var tx=Transaction(animation:nil);tx.disablesAnimations=true
                         withTransaction(tx) {shown=false}
                     }
                     guard !shown else { return }
                     await Task.yield()
                     guard !Task.isCancelled else { return }
-                    if reduced { shown=true }
-                    else {
+                    if reduced || recipe?.effect == .none { shown=true }
+                    else if let recipe {
+                        let animation:Animation = recipe.effect == .pop ? .spring(response:recipe.duration,dampingFraction:0.68) : .easeOut(duration:recipe.duration)
+                        withAnimation(animation.delay(recipe.delay(order))) {shown=true}
+                    } else {
                         withAnimation(.easeOut(duration:style.duration).delay(style.delay(order:order))) { shown=true }
                     }
                 }
@@ -136,8 +168,8 @@ private struct JournalContentReveal:ViewModifier {
 }
 
 extension View {
-    func journalReveal(_ phase:JournalRevealPhase,style:JournalRevealStyle,order:Int=0)->some View {
-        modifier(JournalContentReveal(phase:phase,style:style,order:order))
+    func journalReveal(_ phase:JournalRevealPhase,style:JournalRevealStyle,order:Int=0,recipe:JournalPageRevealRecipe?=nil,replay:UUID?=nil)->some View {
+        modifier(JournalContentReveal(phase:phase,style:style,order:order,recipe:recipe,replay:replay))
     }
 
     /// Native horizontal paging remains the sole gesture owner. The neighboring
