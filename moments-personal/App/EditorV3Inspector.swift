@@ -153,6 +153,7 @@ struct EditorV3Inspector: View {
     let finish: () -> Bool
     let discard: () -> Void
     var comparePhoto:(Bool)->Void={_ in}
+    var componentText:Binding<String>?=nil
     @GestureState private var comparingPhoto=false
     @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
     @State private var showRecentFilters=false
@@ -577,7 +578,7 @@ struct EditorV3Inspector: View {
                             }),in:0...9999) { Text(decor.kitText ?? "00") }
                             .accessibilityIdentifier("kit-component-number")
                         } else if spec.textKind == "text" {
-                            TextField("Text",text:Binding(get:{decor.kitText ?? ""},set:{ v in set { $0.decoration?.kitText=String(v.prefix(60)) } }))
+                            TextField("Text",text:componentText ?? Binding(get:{decor.kitText ?? ""},set:{ v in set { $0.decoration?.kitText=String(v.prefix(60)) } }))
                                 .textFieldStyle(.roundedBorder).accessibilityIdentifier("kit-component-text")
                         }
                     } else if decor.kind == .rectangle {

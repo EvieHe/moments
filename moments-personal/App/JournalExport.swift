@@ -233,6 +233,7 @@ struct JournalExportPreviewSheet: View {
     @State private var sendWorkOpen = false
     @Environment(\.dismiss) private var dismiss
     @State private var formatPDF = false
+    @State private var didInitializePreview=false
     @State private var splitImages = false
     @State private var sectionImages:[UIImage]=[]
     @State private var template:JournalShareTemplate = .original
@@ -388,6 +389,10 @@ struct JournalExportPreviewSheet: View {
         .foregroundStyle(ink)
         .background(ivory.ignoresSafeArea())
         .onAppear {
+            // Conditional preview content can rebuild when the segment changes.
+            // Initialize once for this immutable preview, never reset a user's choice.
+            guard !didInitializePreview else{return}
+            didInitializePreview=true
             formatPDF=preview.pdf
             if !preview.sectionRects.isEmpty {
                 do {sectionImages=try JournalExport.sectionImages(preview.image,rects:preview.sectionRects)}

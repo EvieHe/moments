@@ -4412,7 +4412,19 @@ struct PersonalRoot: View {
                         finish: { commitEditorProposal(day) },
                         discard: { editorSession.discardProposal() },comparePhoto:{active in
                             comparingPhotoID=active ? layer.id:nil
-                        })
+                        },componentText:Binding(get:{
+                            store.displayPage(day).items.first(where:{$0.id==layer.id})?.decoration?.kitText ?? ""
+                        },set:{ value in
+                            // Fast typing may deliver several callbacks before the inspector redraws.
+                            // Merge just this field into the current live layer, not a stale snapshot.
+                            guard capture.route == .paper(day),selection==layer.id,
+                                  editorSession.editorInspector == .decorStyle,
+                                  var current=store.displayPage(day).items.first(where:{$0.id==layer.id}),
+                                  current.locked != true,current.decoration?.kitComponentSpec?.textKind=="text" else{return}
+                            let before=current
+                            current.decoration?.kitText=String(value.prefix(60))
+                            _ = commitEditorStyle(current,day:day,expected:before)
+                        }))
                     if editorSession.inspectorFailed {
                         HStack {
                             Button("Retry") { commitEditorProposal(day) }
@@ -5174,7 +5186,7 @@ struct PersonalRoot: View {
                 if draft.hasChanges {
                     guard draft.art==nil else {applyPageStyle(day);return false}
                     do {try store.applyPageStyle(draft,day:day)}
-                    catch {show(error.localizedDescription);return false}
+                    catch {pageStyleFailure=error.localizedDescription;show(error.localizedDescription);return false}
                 }
                 cancelPageStyle()
             }
