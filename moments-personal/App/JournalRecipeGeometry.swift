@@ -3,10 +3,11 @@ import Foundation
 /// Pure geometry for deterministic fixed-paper layout recipes.
 /// Inputs and results use the same 340pt logical coordinate system.
 enum JournalRecipeGeometry {
-    enum Kind: String, CaseIterable { case cluster, grid, stack }
-    enum Alignment: String, CaseIterable { case center, top, bottom }
-    enum Direction: String, CaseIterable { case horizontal, vertical, diagonal }
-    struct Settings: Equatable {
+    enum Kind: String, Codable, CaseIterable { case cluster, grid, stack }
+    enum Alignment: String, Codable, CaseIterable { case center, top, bottom }
+    enum Direction: String, Codable, CaseIterable { case horizontal, vertical, diagonal }
+    enum Shape:String,Codable,CaseIterable {case natural="Natural",rectangle="Rectangle",circle="Circle",square="Square",rounded="Rounded",star="Star"}
+    struct Settings: Codable, Equatable {
         var kind:Kind = .grid
         var rows=2
         var columns=2
@@ -17,11 +18,18 @@ enum JournalRecipeGeometry {
         var alignment:Alignment = .center
         var direction:Direction = .diagonal
         var overlap:Double=0.35
+        var shape:Shape = .natural
+        var aspect:Double = 1
+        var corner:Double = 0.15
+        var valid:Bool {
+            (1...6).contains(rows) && (1...6).contains(columns) && [margin,gapX,gapY,size,overlap,aspect,corner].allSatisfy(\.isFinite) && (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (0.45...1).contains(size) && (0...0.8).contains(overlap) && (0.25...4).contains(aspect) && (0...0.5).contains(corner)
+        }
+        var targetAspect:Double {shape == .circle || shape == .square || shape == .star ? 1:aspect}
     }
 
     static func frames(sizes:[CGSize],paper:CGRect,settings:Settings)->[CGRect]? {
         let n=sizes.count
-        guard (1...36).contains(n),paper.width>0,paper.height>0,
+        guard settings.valid,(1...36).contains(n),paper.width>0,paper.height>0,
               [settings.margin,settings.gapX,settings.gapY,settings.size,settings.overlap].allSatisfy(\.isFinite),
               settings.margin>=0,settings.gapX>=0,settings.gapY>=0,
               (0.45...1).contains(settings.size),(0...0.8).contains(settings.overlap),
