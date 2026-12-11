@@ -152,6 +152,10 @@ struct EditorV3Inspector: View {
     let preview: (PersonalLayer) -> Void
     let finish: () -> Bool
     let discard: () -> Void
+    var comparePhoto:(Bool)->Void={_ in}
+    @GestureState private var comparingPhoto=false
+    @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
+    @State private var showRecentFilters=false
     @State private var subtab = 0
     @State private var photoGradeChannel:JournalGradeChannel = .brightness
     @AppStorage("moments.photo.filter-favorites.v1") private var favoriteFilters = ""
@@ -253,6 +257,9 @@ struct EditorV3Inspector: View {
     private func sample(_ value: PersonalLayer, label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
+                if value.isEmptyPhotoFrame {
+                    PaperObjectArt(layer:value,image:nil,unit:0.25).frame(width:44,height:36)
+                } else {
                 JournalThumbnail(store: store, key: value.sticker, tier: .small, showProgress: false) { image in
                     let size = value.logicalSize(aspect: image.size.width/max(1,image.size.height))
                     let unit = min(38/max(1,size.width), 34/max(1,size.height))
@@ -260,6 +267,7 @@ struct EditorV3Inspector: View {
                         .frame(width:size.width*unit,height:size.height*unit)
                         .frame(width:44,height:36)
                 }.frame(width:44,height:36)
+                }
                 Text(MomentL10n.text(label)).font(.system(size:9)).lineLimit(1)
             }
             .padding(2)
@@ -503,7 +511,10 @@ struct EditorV3Inspector: View {
                     knob(photoGradeChannel.rawValue,value:Double(grade[keyPath:photoGradeChannel.key]),range:photoGradeChannel.range,step:1) {
                         $0.photoGrade=($0.photoGrade ?? .init()).adjusting(photoGradeChannel,$1).nonNeutral
                     }
-                    chip("Reset",selected:grade.isNeutral){set{$0.photoGrade=nil}}
+                    HStack {
+                        chip("Reset",selected:grade[keyPath:photoGradeChannel.key]==0){set{$0.photoGrade=($0.photoGrade ?? .init()).adjusting(photoGradeChannel,0).nonNeutral}}
+                        chip("Reset all",selected:grade.isNeutral){set{$0.photoGrade=nil}}
+                    }
                     knob("Color",value:layer.photoSaturation ?? 1,range:0...2) { $0.photoSaturation=$1 }
                 }
                 else if subtab == 2 { knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity=$1 } }
@@ -511,8 +522,9 @@ struct EditorV3Inspector: View {
                     let active=layer.photoFilter ?? .init()
                     let favorites=Set(favoriteFilters.split(separator:"|").map(String.init))
                     HStack {
-                        chip("All",selected:!showFavoriteFilters){showFavoriteFilters=false}
-                        chip("Favorites",selected:showFavoriteFilters){showFavoriteFilters=true}
+                        chip("All",selected:!showFavoriteFilters && !showRecentFilters){showFavoriteFilters=false;showRecentFilters=false}
+                        chip("Recent",selected:showRecentFilters){showRecentFilters=true;showFavoriteFilters=false}
+                        chip("Favorites",selected:showFavoriteFilters){showFavoriteFilters=true;showRecentFilters=false}
                         chip(favorites.contains(active.preset.rawValue) ? "Unfavorite":"Favorite",selected:favorites.contains(active.preset.rawValue)){
                             var next=favorites
                             if next.contains(active.preset.rawValue){next.remove(active.preset.rawValue)}else{next.insert(active.preset.rawValue)}
@@ -521,15 +533,24 @@ struct EditorV3Inspector: View {
                     }
                     ScrollView(.horizontal) {
                         HStack(spacing:4) {
-                            ForEach(JournalPhotoFilter.Preset.allCases.filter{!showFavoriteFilters || favorites.contains($0.rawValue)}) {preset in
+                            ForEach(showRecentFilters ? recentFilters.split(separator:"|").compactMap{JournalPhotoFilter.Preset(rawValue:String($0))} : JournalPhotoFilter.Preset.allCases.filter{!showFavoriteFilters || favorites.contains($0.rawValue)}) {preset in
                                 let candidate = { var next=layer; next.photoFilter=JournalPhotoFilter(preset:preset,intensity:active.intensity); return next }()
-                                sample(candidate,label:preset.rawValue,selected:active.preset==preset) { _ = change(candidate) }
+                                sample(candidate,label:preset.rawValue,selected:active.preset==preset) {
+                                    if change(candidate) {recentFilters=([preset.rawValue]+recentFilters.split(separator:"|").map(String.init).filter{$0 != preset.rawValue}).prefix(12).joined(separator:"|")}
+                                }
                             }
                         }
                     }.scrollIndicators(.hidden)
                     knob("Intensity",value:Double(active.intensity),range:0...100,step:1){
                         var filter=$0.photoFilter ?? .init();filter.intensity=Int($1.rounded());$0.photoFilter=filter
                     }
+                }
+                if subtab==0 || subtab==1 || subtab==3 {
+                    Text("Compare").font(.caption).frame(maxWidth:.infinity,minHeight:44)
+                        .background(ink.opacity(comparingPhoto ? 0.15:0.04),in:Capsule())
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance:0).updating($comparingPhoto){_,state,_ in state=true})
+                        .accessibilityIdentifier("editor-photo-compare")
                 }
             case .decorStyle:
                 if let decor=layer.decoration {
@@ -608,6 +629,8 @@ struct EditorV3Inspector: View {
             case .paper, .layers, .decorLibrary, .pageStyle, .pageLayout: EmptyView()
             }
         }
+        .onChange(of:comparingPhoto){_,active in comparePhoto(active)}
+        .onDisappear{comparePhoto(false)}
         .sheet(isPresented:$customContourOpen){
             JournalContourEditor(image:store.image(layer.sticker),initial:layer.photoContour){contour in
                 var next=layer;next.photoContour=contour;next.photoShape = .original

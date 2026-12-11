@@ -125,6 +125,7 @@ struct PersonalRoot: View {
     @State private var boardViewport: CGSize = .zero
     @State private var paperWorkspaceSize: CGSize = .zero
     @State private var comparingPageGrade=false
+    @State private var comparingPhotoID:UUID?
     @State private var fitRequest = UUID()
     @StateObject private var boardScroll = PaperBoardScroll()
     @StateObject private var targetListScroll = PaperBoardScroll()
@@ -699,6 +700,8 @@ struct PersonalRoot: View {
             boardFitting = false
             stylePreview = nil
             cancelPageStyle()
+            comparingPhotoID=nil
+            refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
             inlineText = nil
             inlineFocused = false
@@ -3931,7 +3934,11 @@ struct PersonalRoot: View {
                     _=changeSticker(revised,previous:current,day:day)
                 }
             }
-        let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:selection==layer.id && !paperPinching ? store:nil,playDecoration:selection==layer.id && !paperPinching && capture.held==nil)
+        var visibleLayer=layer
+        if comparingPhotoID==layer.id && layer.isPhoto {
+            visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
+        }
+        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:selection==layer.id && !paperPinching ? store:nil,playDecoration:selection==layer.id && !paperPinching && capture.held==nil)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
@@ -4394,7 +4401,9 @@ struct PersonalRoot: View {
                         change: { commitEditorStyle($0, day: day) },
                         preview: { stageEditorStyle($0, day: day) },
                         finish: { commitEditorProposal(day) },
-                        discard: { editorSession.discardProposal() })
+                        discard: { editorSession.discardProposal() },comparePhoto:{active in
+                            comparingPhotoID=active ? layer.id:nil
+                        })
                     if editorSession.inspectorFailed {
                         HStack {
                             Button("Retry") { commitEditorProposal(day) }

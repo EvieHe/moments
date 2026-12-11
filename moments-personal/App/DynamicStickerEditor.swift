@@ -221,24 +221,25 @@ struct JournalDynamicStickerFrame:View {
     let layer:PersonalLayer
     let unit:CGFloat
     @State private var frame:UIImage?
+    @State private var frameKey:String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body:some View {
         let image=frame ?? still
         let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
-        let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement)
+        let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(frameKey ?? layer.sticker)+String(describing:layer.templateStickerTrim))
         PersonalCutout(image:visible,whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
             width:layer.displayEdgeWidth,hasShadow:layer.displayShadow,customTint:layer.customEdge?.color,
             backingTint:layer.backing?.color,raised:layer.raisedShadow==true,outlinePattern:layer.outlinePattern,
             outlineGap:layer.outlineGap ?? 0,outlineUnit:unit*layer.displayScale)
             .task(id:scenePhase == .active && !reducedMotion ? motion.frames:[]) {
-                guard scenePhase == .active,!reducedMotion,motion.valid else{frame=nil;return}
+                guard scenePhase == .active,!reducedMotion,motion.valid else{frame=nil;frameKey=nil;return}
                 let started=ProcessInfo.processInfo.systemUptime
                 while !Task.isCancelled {
                     let index=Int((ProcessInfo.processInfo.systemUptime-started)*Double(motion.fps))%motion.frames.count
                     let image=await store.paperImage(motion.frames[index],tier:.medium)
                     guard !Task.isCancelled else{return}
-                    frame=image
+                    frame=image;frameKey=image == nil ? nil:motion.frames[index]
                     try? await Task.sleep(nanoseconds:UInt64(1_000_000_000/motion.fps))
                 }
             }.onDisappear{frame=nil}.allowsHitTesting(false)
