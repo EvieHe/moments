@@ -16,7 +16,7 @@ final class MF20261211CalendarTests:XCTestCase {
                         XCTAssertEqual(decoded,recipe)
                         for ratio in JournalPaperRatio.allCases {
                             let slots=try XCTUnwrap(recipe.slots(in:ratio.extent))
-                            let expected=kind == .year ? 12:kind == .week ? 7:try XCTUnwrap(cal.range(of:.day,in:.month,for:date)).count
+                            let expected=kind == .year ? 12:kind == .week ? 7:(try XCTUnwrap(cal.range(of:.day,in:.month,for:date))).count
                             XCTAssertEqual(slots.count,expected)
                             XCTAssertEqual(Set(slots.map(\.key)).count,expected)
                             XCTAssertEqual(decoded.slots(in:ratio.extent),slots)
@@ -45,7 +45,7 @@ final class MF20261211CalendarTests:XCTestCase {
         let label=try XCTUnwrap(before.items.first{$0.calendarLabelDate==slot.calendarSlotDate})
         let format=UIGraphicsImageRendererFormat();format.scale=1
         let bytes=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:180,height:120),format:format).image {ctx in
-            UIColor.brown.setFill();ctx.fill(CGRect(x:0,y:0,width:180,height:120))
+            UIColor.brown.setFill();ctx.cgContext.fill(CGRect(x:0,y:0,width:180,height:120))
         }.pngData())
         store.beginHistory()
         try store.replacePhoto(bytes,objectID:slot.id,day:day)
