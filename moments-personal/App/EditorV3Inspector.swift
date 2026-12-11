@@ -627,7 +627,11 @@ struct EditorV3Inspector: View {
                         chip(layer.freeDecorationRatio ? "Free ratio":"Lock ratio",selected:!layer.freeDecorationRatio){set{$0.decorationFreeRatio = !layer.freeDecorationRatio}}
                         knob("Width",value:min(680,max(12,decor.width)),range:12...680,step:1){$0=$0.resizingDecoration(width:$1)}
                         knob("Height",value:min(680,max(12,decor.height)),range:12...680,step:1){$0=$0.resizingDecoration(height:$1)}
-                        if layer.freeDecorationRatio {chip("Equal sides",selected:abs(decor.width-decor.height)<1){set{$0=$0.resizingDecoration(height:decor.width)}}
+                        if layer.freeDecorationRatio {
+                            chip("Equal sides",selected:abs(decor.width-decor.height)<1) {
+                                set { $0=$0.resizingDecoration(height:decor.width) }
+                            }
+                        }
                     } else {
                         knob("Scale",value:layer.displayScale,range:0.25...2.5,step:0.05) { $0.scale=$1 }
                     }
