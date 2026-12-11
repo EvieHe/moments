@@ -143,6 +143,16 @@
     "previous_run": 48697855522,
     "build": "21.1 (reported by loop-1; exact Apple eligibility unverified)",
     "status": "archive_upload_job_success",
-    "next": "Read archive/upload log and Apple eligibility before announcing installation; no new release for unfinished cumulative scope."
+    "next": "Read archive/upload log and Apple eligibility before announcing installation; no new release for unfinished cumulative scope.",
+    "diagnostic": {
+      "batch": "ED-20261211-r6-personal-diagnostic",
+      "source": "132e383fbcfc1e2c64b0b95d8644f86151b400bc",
+      "request": "02bcdea81b079397b2e6ca7d32b60c59e7977395",
+      "run": 48721012634,
+      "ci_run": 48718331713,
+      "ci_scope": "focused passed, full regression pending",
+      "status": "requested; upload and eligibility unverified",
+      "next": "Check actual Archive/upload logs for exact version and source, verify Apple eligibility; do not duplicate request; fix real failures."
+    }
   }
 }
