@@ -199,13 +199,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
     func resizingDecoration(width:Double?=nil,height:Double?=nil)->PersonalLayer {
         guard supportsDecorationRatio,var decor=decoration else{return self}
-        var w=width ?? decor.width,h=height ?? decor.height
-        if !freeDecorationRatio {
-            let ratio=decor.width/max(0.01,decor.height)
-            if width != nil {h=w/ratio}else if height != nil {w=h*ratio}
-        }
-        guard w.isFinite,h.isFinite,(12...680).contains(w),(12...680).contains(h) else{return self}
-        decor.width=w;decor.height=h
+        guard let size=EditorR6Sizing.resize(current:.init(width:decor.width,height:decor.height),width:width,height:height,locked:!freeDecorationRatio) else{return self}
+        decor.width=size.width;decor.height=size.height
         guard VectorKitBundle.valid(decor) else{return self}
         var next=self;next.decoration=decor;return anchoredLayout(next)
     }
@@ -269,11 +264,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     func resizingPhotoFrame(width:Double?=nil,height:Double?=nil)->PersonalLayer {
         guard isPhoto else{return self}
         var next=self
-        var w=width ?? photoContentWidth,h=height ?? photoContentHeight
-        if photoRatioLocked != false {
-            if width != nil {h=w/logicalAspect} else if height != nil {w=h*logicalAspect}
-        }
-        guard [w,h].allSatisfy(\.isFinite), (12...680).contains(w),(12...680).contains(h) else{return self}
+        guard let size=EditorR6Sizing.resize(current:.init(width:photoContentWidth,height:photoContentHeight),width:width,height:height,locked:photoRatioLocked != false) else{return self}
+        let w=size.width,h=size.height
         next.photoFrameWidth=w;next.photoFrameHeight=h
         let old=effectivePhotoCrop
         guard let window=EditorV3Geometry.presetWindow(old,sourceAspect:photoAspect ?? 1,targetAspect:w/h) else{return self}
