@@ -94,7 +94,7 @@ enum JournalExport {
         let height = extent.height * (full ? 390:340) / max(1,extent.width)
         renderer.scale=renderScale(logicalHeight:height+(full ? 0:150))
         guard let image = renderer.uiImage else { throw PersonalStorageError.invalid }
-        return image
+        return try JournalGradeRaster.apply(image,grade:page.pageGrade)
     }
 
     static func make(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pdf: Bool) throws -> URL {

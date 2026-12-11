@@ -115,6 +115,7 @@ struct JournalCoverPreview: View {
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
                 JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:playBackground)
                     .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+                    .journalGrade(page.pageGrade)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
             } else {
             let scale = geometry.size.width / 390
@@ -140,6 +141,7 @@ struct JournalCoverPreview: View {
                 else if page.compositionPaper != nil || page.finish == .fine { Color.white }
                 else { PersonalPaper(theme: theme, finish: page.finish) }
             }
+            .journalGrade(page.pageGrade)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()

@@ -57,6 +57,7 @@ struct PageLayoutPanel:View {
             let board=PaperBoardGeometry(extent:extent,unit:unit)
             JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store)
                 .background(page.paperColor?.color ?? Color.white)
+                .journalGrade(page.pageGrade)
                 .frame(width:64,height:84)
                 .allowsHitTesting(false)
         } else {

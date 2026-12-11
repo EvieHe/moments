@@ -327,9 +327,10 @@ struct PersonalPage: Codable, Equatable {
     var paperColor: JournalRGB?
     var compositionPaper: CompositionPaperStyle?
     var paperBackground:PaperBackgroundAsset?
+    var pageGrade:ArtStudioColorGrade?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
-        guard paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
+        guard pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
         guard let style=compositionPaper else {return true}
         guard style.valid else {return false}
         guard let ratio=paperRatio else {return true}
@@ -337,7 +338,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil}
+        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil}
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -350,7 +351,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -359,6 +360,7 @@ struct PersonalPage: Codable, Equatable {
         paperColor=try c.decodeIfPresent(JournalRGB.self,forKey:.paperColor)
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
+        pageGrade=try c.decodeIfPresent(ArtStudioColorGrade.self,forKey:.pageGrade)?.nonNeutral
         if let objects = try c.decodeIfPresent([PersonalLayer].self, forKey: .items) {
             items = objects
         } else {
@@ -397,6 +399,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(paperColor,forKey:.paperColor)
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
+        try c.encodeIfPresent(pageGrade?.nonNeutral,forKey:.pageGrade)
     }
 
     var text: String {
@@ -456,7 +459,7 @@ struct PersonalPage: Codable, Equatable {
         }
     }
 
-    var hasContent: Bool { paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    var hasContent: Bool { pageGrade?.nonNeutral != nil || paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     var allText: String { items.filter(\.isText).compactMap(\.content).joined(separator: "\n") }
     var paperHeight: Double { max(340, bottom + 24, compositionPaper?.reserve.maxY ?? 0) }
     private var bottom: Double {
@@ -1759,7 +1762,8 @@ final class PersonalStore: ObservableObject {
         let source=draft.source,proposed=draft.page
         guard displayPage(day)==source,source.items.map(\.id)==proposed.items.map(\.id),
               source.representative==proposed.representative,source.paperRatio==proposed.paperRatio,
-              proposed.fitsPaper else {throw PersonalStorageError.invalid}
+              (draft.selected.isEmpty || proposed.pageGrade==source.pageGrade),
+              proposed.paperGeometryValid,proposed.fitsPaper else {throw PersonalStorageError.invalid}
         for (before,after) in zip(source.items,proposed.items) {
             guard before.sticker==after.sticker,before.artOriginal==after.artOriginal,before.artColorBase==after.artColorBase,
                   before.content==after.content,before.sourcePhoto==after.sourcePhoto,
@@ -1800,7 +1804,7 @@ final class PersonalStore: ObservableObject {
             guard current == source,
                   proposed.items.map(\.id) == source.items.map(\.id),
                   proposed.finish == source.finish, proposed.representative == source.representative,
-                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.fitsPaper else {
+                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
                 throw PersonalStorageError.invalid
             }
             for (before, after) in zip(source.items, proposed.items) {
@@ -1817,7 +1821,7 @@ final class PersonalStore: ObservableObject {
         let retained=Set(source.items.map(\.id))
         let after=Dictionary(grouping:proposed.items,by:\.id)
         guard after.values.allSatisfy({$0.count==1}),source.finish==proposed.finish,
-              source.representative==proposed.representative, proposed.compositionPaper?.valid ?? true, proposed.fitsPaper,
+              source.representative==proposed.representative,source.pageGrade==proposed.pageGrade, proposed.compositionPaper?.valid ?? true, proposed.fitsPaper,
               proposed.paperGeometryValid else {throw PersonalStorageError.invalid}
         let removed=source.items.filter{after[$0.id]==nil}
         guard removed.allSatisfy({$0.compositionGenerated==true && !$0.hasMedia && !$0.isPrimary && $0.locked != true}),
@@ -1873,7 +1877,7 @@ final class PersonalStore: ObservableObject {
               displayPage(day)==source,!selected.isEmpty,canOpen(day) else {throw PersonalStorageError.invalid}
         let proposed=layout ?? source
         guard proposed.items.map(\.id)==source.items.map(\.id),
-              proposed.finish==source.finish,proposed.representative==source.representative,proposed.paperColor==source.paperColor,proposed.paperRatio==source.paperRatio,proposed.compositionPaper==source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.fitsPaper else {throw PersonalStorageError.invalid}
+              proposed.finish==source.finish,proposed.representative==source.representative,proposed.paperColor==source.paperColor,proposed.paperRatio==source.paperRatio,proposed.compositionPaper==source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {throw PersonalStorageError.invalid}
         for (before,after) in zip(source.items,proposed.items) {
             var expected=before;expected.at=after.at;expected.scale=after.scale
             guard expected==after,before.locked != true || before==after else {throw PersonalStorageError.invalid}

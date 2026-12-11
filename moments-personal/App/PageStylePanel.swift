@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum PageStyleCategory:String,CaseIterable,Identifiable {
-    case look="Look",stickers="Stickers",text="Text",photos="Photos",paper="Paper",decor="Decor"
+    case look="Look",stickers="Stickers",text="Text",photos="Photos",paper="Paper",decor="Decor",adjust="Adjust"
     var id:String {rawValue}
     func accepts(_ layer:PersonalLayer)->Bool {
         switch self {
@@ -10,7 +10,7 @@ enum PageStyleCategory:String,CaseIterable,Identifiable {
         case .text:return layer.isText
         case .photos:return layer.isPhoto
         case .decor:return layer.isDecoration
-        case .paper:return false
+        case .paper,.adjust:return false
         }
     }
 }
@@ -83,6 +83,10 @@ struct PageStyleDraft {
             page.compositionPaper=style
         }
     }
+    mutating func grade(_ value:ArtStudioColorGrade?) {
+        guard selected.isEmpty,value?.journalValid ?? true else{return}
+        page.pageGrade=value?.nonNeutral
+    }
     mutating func reset() {page=source;art=nil}
     mutating func setArt(_ value:CanvasStickerArtDraft) {
         guard !value.selected.isEmpty,value.selected.isSubset(of:Set(targets(.stickers).map(\.id))) else {return}
@@ -110,13 +114,15 @@ struct PageStylePanel: View {
     var progress:String?=nil
     var backgroundStore:PersonalStore?=nil
     var importBackground:()->Void={}
+    var compareGrade:(Bool)->Void={_ in}
     @State private var category:PageStyleCategory = .stickers
     @State private var adjusting=false
+    @State private var pageGradeChannel:JournalGradeChannel = .brightness
     @State private var photoGradeChannel:JournalGradeChannel = .brightness
 
     private var categories:[PageStyleCategory] {
         PageStyleCategory.allCases.filter { c in
-            c != .look && ((c == .paper && draft.selected.isEmpty) || !draft.targets(c).isEmpty)
+            c != .look && (((c == .paper || c == .adjust) && draft.selected.isEmpty) || !draft.targets(c).isEmpty)
         }
     }
     private var activeCategory:PageStyleCategory {categories.contains(category) ? category : (categories.first ?? .stickers)}
@@ -281,6 +287,30 @@ struct PageStylePanel: View {
             }
             knob("Intensity",value:Double(layer?.photoFilter?.intensity ?? 100),range:0...100,mixed:draft.mixed(.photos){$0.photoFilter?.intensity ?? 100}){v in edit(.photos){var filter=$0.photoFilter ?? .init();filter.intensity=Int(v.rounded());$0.photoFilter=filter}}
             HStack {choice("Shadow"){edit(.photos){$0.shadow=true}};choice("None"){edit(.photos){$0.shadow=false}};choice("Reset"){edit(.photos){$0.photoGrade=nil;$0.photoFilter=nil;$0.photoBrightness=nil;$0.photoSaturation=nil}}}
+        case .adjust:
+            ScrollView(.horizontal) {
+                HStack(spacing:4) {
+                    ForEach(JournalGradeChannel.allCases,id:\.self){channel in
+                        Button {pageGradeChannel=channel} label:{
+                            Text(MomentL10n.text(channel.rawValue)).font(.caption2)
+                                .padding(.horizontal,9).frame(minHeight:44)
+                                .background(ink.opacity(pageGradeChannel==channel ? 0.14:0.03),in:Capsule())
+                        }.buttonStyle(.plain).accessibilityIdentifier("page-grade-"+channel.rawValue)
+                    }
+                }
+            }.scrollIndicators(.hidden)
+            let grade=draft.page.pageGrade ?? ArtStudioColorGrade()
+            knob(pageGradeChannel.rawValue,value:Double(grade[keyPath:pageGradeChannel.key]),range:pageGradeChannel.range){v in
+                var next=draft;next.grade(grade.adjusting(pageGradeChannel,v));publish(next)
+            }
+            HStack {
+                choice("Reset"){var next=draft;next.grade(grade.adjusting(pageGradeChannel,0));publish(next)}
+                choice("Reset all"){var next=draft;next.grade(nil);publish(next)}
+                Text(MomentL10n.text("Compare")).font(.caption2).padding(10)
+                    .frame(minHeight:44).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance:0).onChanged{_ in compareGrade(true)}.onEnded{_ in compareGrade(false)})
+                    .accessibilityIdentifier("page-grade-compare")
+            }.onDisappear{compareGrade(false)}
         case .paper:
             HStack {
                 ForEach(PaperFinish.allCases,id:\.self) {finish in
