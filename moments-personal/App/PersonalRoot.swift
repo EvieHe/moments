@@ -139,6 +139,7 @@ struct PersonalRoot: View {
     @State private var paperBackgroundImportDay:String?
     @State private var paperBackgroundImportTask:Task<Void,Never>?
     @GestureState private var paperMotionPressed=false
+    @GestureState private var motionPreviewLayerID:UUID?
     @State private var pageStyleArtRequest:CanvasStickerArtRequest?
     @State private var pageStyleSaveTask:Task<Void,Never>?
     @State private var pageStyleProgress:String?
@@ -3627,7 +3628,7 @@ struct PersonalRoot: View {
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:graded,framing:page.backgroundFraming ?? .initial)
+                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:graded,framing:page.backgroundFraming ?? .initial)
                         .zIndex(-1)
                 } else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
                 Color.clear.contentShape(Rectangle())
@@ -3990,7 +3991,7 @@ struct PersonalRoot: View {
                 .position(board.local(layer.at))
                 .accessibilityLabel("View original photo")
             } else {
-                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !paperPinching && readerTurn==nil && JournalPlaybackBudget.foregroundIDs(store.displayPage(day)).contains(layer.id) ? store:nil,playDecoration:capture.route == .paper(day) && !paperPinching && readerTurn==nil)
+                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && JournalPlaybackBudget.foregroundIDs(store.displayPage(day)).contains(layer.id) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil)
                     .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
@@ -4152,10 +4153,21 @@ struct PersonalRoot: View {
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
-        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:selection==layer.id && !paperPinching ? store:nil,playDecoration:selection==layer.id && !paperPinching && capture.held==nil,showCalendarSlots:true)
+        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:true)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
+            // Holding a dynamic object previews its own motion. This is
+            // simultaneous with the body drag: a moving finger still edits,
+            // while a stationary hold never changes the persisted layer.
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration:0.35,maximumDistance:12)
+                    .updating($motionPreviewLayerID) { value,state,_ in
+                        state = value && !paperTouches.blocked && !paperPinching && !reduceMotion && capture.held==nil ? layer.id:nil
+                    },
+                including:editing && layer.locked != true &&
+                    (layer.photoMovie != nil || layer.dynamicSticker != nil || layer.decorationMotion != nil) ? .all:.none
+            )
             // Artwork owns its body drag; corner handles are separate overlay
             // siblings so their higher-priority gestures remain independent.
             .highPriorityGesture(transform, including: editing && layer.locked != true ? .all : .none)
@@ -5413,8 +5425,8 @@ struct PersonalRoot: View {
         }
     }
     private func motionURL(_ layer:PersonalLayer,day:String)->URL? {
-        guard capture.route == .paper(day),!paperPinching,readerTurn==nil,capture.held==nil,
-              !editing || (selection==layer.id && editorSession.cropOriginal==nil),
+        guard capture.route == .paper(day),!reduceMotion,!paperPinching,readerTurn==nil,capture.held==nil,
+              !editing || (motionPreviewLayerID==layer.id && editorSession.cropOriginal?.id != layer.id),
               layer.motionPaused != true,let key=layer.photoMovie else{return nil}
         guard editing || JournalPlaybackBudget.foregroundIDs(store.displayPage(day)).contains(layer.id) else{return nil}
         return store.paperMovieURL(key)
