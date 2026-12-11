@@ -288,6 +288,8 @@ struct PersonalRoot: View {
     @State private var gallery = false
     @State private var picker: [PhotosPickerItem] = []
     @State private var pickerDay: String?
+    @State private var editorPhotoImportIntent:EditorPhotoImportIntent = .choose
+    private enum EditorPhotoImportIntent {case choose, originals, extract}
     @State private var photoBrowseDay: String?
     @State private var photoBrowseKey: String?
     @State private var camera = false
@@ -534,6 +536,8 @@ struct PersonalRoot: View {
                                         .accessibilityIdentifier("tray-stickers-tab")
                                     Menu {
                                         Button("Photo library"){beginTrayCapture(camera:false)}
+                                        Button("Add original photos"){beginTrayCapture(camera:false,intent:.originals)}
+                                        Button("Extract stickers"){beginTrayCapture(camera:false,intent:.extract)}
                                         Button("Empty frame"){guard commitEditorProposal(day) else{return};closePalette();perform{let layer=try store.addEmptyPhotoFrame(day:day);selection=layer.id;editorSession.editorInspector = .shape}}
                                     } label:{EditorV3DockGlyph(icon:"photo",title:"Photos",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
                                         .accessibilityIdentifier("tray-add-photo")
@@ -2863,12 +2867,12 @@ struct PersonalRoot: View {
         .onDisappear { librarySweep.abandon();selectingLibrary = false; librarySelection.removeAll() }
     }
 
-    private func beginTrayCapture(camera: Bool) {
+    private func beginTrayCapture(camera: Bool,intent:EditorPhotoImportIntent = .choose) {
         guard case .paper(let day) = capture.route else { return }
         palette = false
         confirmingSource = false
         if camera {beginPaperCapture(day)}
-        else {beginPaperCapture(day,fromLibrary:true)}
+        else {beginPaperCapture(day,fromLibrary:true,intent:intent)}
     }
 
     private var searchView: some View {
@@ -4400,8 +4404,8 @@ struct PersonalRoot: View {
             } else if let layer = selected, layer.locked != true {
                 EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) }) {
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
-                        change: { commitEditorStyle($0, day: day) },
-                        preview: { stageEditorStyle($0, day: day) },
+                        change: { commitEditorStyle($0, day: day,expected:layer) },
+                        preview: { stageEditorStyle($0, day: day,expected:layer) },
                         finish: { commitEditorProposal(day) },
                         discard: { editorSession.discardProposal() },comparePhoto:{active in
                             comparingPhotoID=active ? layer.id:nil
@@ -5145,10 +5149,11 @@ struct PersonalRoot: View {
         }
         if commitEditorProposal(day) { editorSession.editorInspector = nil }
     }
-    private func stageEditorStyle(_ value: PersonalLayer, day: String) {
+    private func stageEditorStyle(_ value: PersonalLayer, day: String,expected:PersonalLayer?=nil) {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
             ?? (value.isPrimary ? editorSession.primaryStyleTemplate ?? blankPrimaryNote() : inlineText) ?? value
         guard capture.route == .paper(day),previous.id==value.id else{return}
+        if let expected,expected != previous,expected != editorSession.inspectorProposal {return}
         if editorSession.inspectorProposal==nil {
             editorSession.inspectorBaseline=previous;editorSession.inspectorDay=day
         }
@@ -5175,10 +5180,13 @@ struct PersonalRoot: View {
         return commitEditorStyle(next, day: day)
     }
     @discardableResult
-    private func commitEditorStyle(_ value: PersonalLayer, day: String) -> Bool {
+    private func commitEditorStyle(_ value: PersonalLayer, day: String,expected:PersonalLayer?=nil) -> Bool {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
         let baseline = previous ?? (value.isPrimary ? editorSession.primaryStyleTemplate ?? blankPrimaryNote() : inlineText)
         guard capture.route == .paper(day),baseline?.id==value.id else {show("The object is no longer available.");return false}
+        if let expected,expected != baseline,expected != editorSession.inspectorProposal {
+            show("The object changed. Reopen its tools.");return false
+        }
         if let expected=editorSession.inspectorBaseline {
             guard editorSession.inspectorDay==day,baseline==expected else {
                 editorSession.inspectorFailed=true;show("The object changed. Discard the old preview and try again.");return false
@@ -6706,13 +6714,14 @@ struct PersonalRoot: View {
 
     /// All editor entry points freeze the same destination before requesting
     /// permission or opening the album. Replacements must never insert a layer.
-    private func beginPaperCapture(_ day:String,replacing:UUID?=nil,fromLibrary:Bool=false) {
+    private func beginPaperCapture(_ day:String,replacing:UUID?=nil,fromLibrary:Bool=false,intent:EditorPhotoImportIntent = .choose) {
         guard capture.route == .paper(day),!camera,!gallery,!cameraPermissionInFlight,
               !loadingPhoto,batchTask==nil,editorSession.cropOriginal==nil,
               commitEditorProposal(day),finishInline(day) else {return}
         if let replacing, !store.displayPage(day).items.contains(where:{$0.id==replacing && $0.isPhoto}) {return}
         libraryImportTarget=nil;globalCaptureDay=nil;picker=[]
         pickerDay=day;replacementID=replacing;typing=false
+        editorPhotoImportIntent=replacing == nil ? intent:.choose
         if fromLibrary {cameraContext=nil;gallery=true} else {takePhoto()}
     }
 
@@ -6756,7 +6765,13 @@ struct PersonalRoot: View {
             return
         }
         guard capture.route == .paper(day) else {replacementID=nil;return}
-        importPhotos(items,day:day)
+        let intent=editorPhotoImportIntent;editorPhotoImportIntent = .choose
+        if intent == .extract,replacementID == nil,items.count>1 {
+            startBatch(day:day,sourceID:nil,count:items.count){index in
+                guard let data=try await items[index].loadTransferable(type:Data.self) else{throw PersonalStorageError.invalid}
+                return data
+            }
+        } else {importPhotos(items,day:day,keepRaw:intent == .originals)}
     }
 
     private func importPhotos(_ items: [PhotosPickerItem], day: String, keepRaw: Bool = false) {
@@ -6779,7 +6794,7 @@ struct PersonalRoot: View {
                 }
                 guard capture.route == .paper(day), let first = photos.first else { return }
                 if let replacement { try store.replacePhoto(first, objectID: replacement, day: day) }
-                else if photos.count == 1 { openPhoto(first, day: day) }
+                else if photos.count == 1 && !keepRaw { openPhoto(first, day: day) }
                 else {
                     let added = try store.keepPhotos(photos, day: day)
                     if let item = added.last {
