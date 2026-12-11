@@ -125,6 +125,31 @@ struct PaperBackgroundPicker:UIViewControllerRepresentable {
     }
 }
 
+/// Foreground imports have their own ordered multi-select contract. Background
+/// selection remains single and uses the same immutable media loader.
+struct LiveForegroundPicker:UIViewControllerRepresentable {
+    let result:([NSItemProvider])->Void
+    func makeUIViewController(context:Context)->PHPickerViewController {
+        var config=PHPickerConfiguration(photoLibrary:.shared())
+        config.filter = .livePhotos
+        config.selectionLimit=9
+        config.selection = .ordered
+        config.preferredAssetRepresentationMode = .current
+        let picker=PHPickerViewController(configuration:config)
+        picker.delegate=context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller:PHPickerViewController,context:Context) {}
+    func makeCoordinator()->Coordinator {Coordinator(result)}
+    final class Coordinator:NSObject,PHPickerViewControllerDelegate {
+        let result:([NSItemProvider])->Void
+        init(_ result:@escaping([NSItemProvider])->Void){self.result=result}
+        func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]) {
+            result(Array(results.prefix(9)).map(\.itemProvider))
+        }
+    }
+}
+
 /// The still stays underneath the video, including during initial buffering
 /// and errors. An independent, muted looping player exists only while the
 /// host is visible/active; export never constructs a player.
