@@ -274,6 +274,46 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(reopened.dailyRepresentative(day)?.id,records[1].id)
     }
 
+    func testCalendarAssignmentPersistsAndMovesOutOfPeriodMediaWithoutDuplication() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar assignments",finish:.fine)
+        func png(_ color:UIColor)throws->Data {
+            let format=UIGraphicsImageRendererFormat();format.scale=1
+            return try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:90,height:120),format:format).image {context in
+                color.setFill();context.cgContext.fill(CGRect(x:0,y:0,width:90,height:120))
+            }.pngData())
+        }
+        let media=try store.keepPhotos([png(.red),png(.blue)],day:day)
+        let recipe=JournalCalendarRecipe(kind:.quiet,date:Date())
+        let slots=try XCTUnwrap(recipe.slots(in:try XCTUnwrap(store.displayPage(day).fixedBounds)))
+        let original=store.displayPage(day)
+        try store.applyCalendarRecipe(recipe,source:original,day:day,autoFill:false,
+            assignments:[slots[0].key:media[0].id,slots[1].key:media[1].id])
+        let applied=store.displayPage(day)
+        for (item,slot) in zip(media,slots.prefix(2)) {
+            let value=try XCTUnwrap(applied.items.first{$0.id==item.id})
+            XCTAssertEqual(value.calendarSlotDate,slot.key)
+            XCTAssertEqual(value.sticker,item.sticker)
+        }
+        let nextDate=try XCTUnwrap(recipe.calendar.date(byAdding:.month,value:1,to:try XCTUnwrap(recipe.date)))
+        let next=JournalCalendarRecipe(kind:.quiet,date:nextDate,timeZone:recipe.calendar.timeZone)
+        let nextSlot=try XCTUnwrap(next.slots(in:try XCTUnwrap(applied.fixedBounds))?.first)
+        try store.applyCalendarRecipe(next,source:applied,day:day,autoFill:false,rebuilding:true,
+            assignments:[nextSlot.key:media[0].id])
+        let rebuilt=store.displayPage(day)
+        let moved=try XCTUnwrap(rebuilt.items.first{$0.id==media[0].id})
+        let unassigned=try XCTUnwrap(rebuilt.items.first{$0.id==media[1].id})
+        XCTAssertEqual(moved.calendarSlotDate,nextSlot.key)
+        XCTAssertEqual(moved.sticker,media[0].sticker)
+        XCTAssertNil(unassigned.calendarSlotDate)
+        XCTAssertEqual(unassigned.sticker,media[1].sticker)
+        XCTAssertEqual(rebuilt.items.filter{$0.id==media[0].id}.count,1)
+        XCTAssertEqual(rebuilt.items.filter{$0.id==media[1].id}.count,1)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),rebuilt)
+    }
+
     func testCalendarRebuildCanReassignOutOfPeriodMediaWithoutLosingIdentity() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}
