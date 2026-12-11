@@ -46,7 +46,7 @@ enum BatchStickerImageExport {
                     let a=record.appearance
                     let style=StickerShareStyle(pattern:format == .outline && a.pattern == .none ? .solid : a.pattern,
                         color:a.color.color,thickness:a.thickness,gap:a.gap)
-                    data=try StickerShareExport.styledPNG(image:StickerShareExport.decode(bytes),style:style)
+                    data=try StickerShareExport.singleStickerPNG(bytes,style:style)
                 }
                 guard data.count<=maxBytes-total else { throw PersonalStorageError.invalid }
                 total+=data.count
