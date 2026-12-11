@@ -133,6 +133,7 @@ struct PaperBackgroundSurface:View {
     var store:PersonalStore?
     var image:UIImage?
     var play=false
+    var rasterFrames=false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
@@ -147,7 +148,8 @@ struct PaperBackgroundSurface:View {
                 }
                 if play,scenePhase == .active,!reduced,let movie=asset.movie,
                    let url=store?.paperMovieURL(movie) {
-                    PaperMovieView(url:url).id(movie)
+                    if rasterFrames {PaperRasterMovie(url:url).id(movie)}
+                    else {PaperMovieView(url:url).id(movie)}
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
         }.allowsHitTesting(false).accessibilityHidden(true)
@@ -187,5 +189,41 @@ private struct PaperMovieView:UIViewRepresentable {
     func updateUIView(_ view:PlayerView,context:Context) {}
     static func dismantleUIView(_ view:PlayerView,coordinator:Coordinator) {
         view.playerLayer.player=nil;coordinator.stop()
+    }
+}
+
+
+// SwiftUI-owned pixels allow page grading without filtering a UIKit video layer.
+struct PaperRasterMovie:View {
+    let url:URL
+    @State private var frame:UIImage?
+    var body:some View {
+        Group {
+            if let frame {Image(uiImage:frame).resizable().scaledToFill()}
+            else {Color.clear}
+        }.task(id:url) {
+            let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
+            defer {try? FileManager.default.removeItem(at:temp)}
+            do {
+                try FileManager.default.linkItem(at:url,to:temp)
+                let asset=AVURLAsset(url:temp)
+                let duration=try await asset.load(.duration).seconds
+                guard duration.isFinite,duration>0 else{return}
+                let generator=AVAssetImageGenerator(asset:asset)
+                generator.appliesPreferredTrackTransform=true
+                generator.maximumSize=CGSize(width:720,height:720)
+                generator.requestedTimeToleranceBefore=CMTime(seconds:0.08,preferredTimescale:600)
+                generator.requestedTimeToleranceAfter=CMTime(seconds:0.08,preferredTimescale:600)
+                defer {generator.cancelAllCGImageGeneration()}
+                let start=Date()
+                while !Task.isCancelled {
+                    let time=Date().timeIntervalSince(start).truncatingRemainder(dividingBy:duration)
+                    let result=try await generator.image(at:CMTime(seconds:time,preferredTimescale:600))
+                    try Task.checkCancellation()
+                    frame=UIImage(cgImage:result.image)
+                    try await Task.sleep(nanoseconds:83_333_333)
+                }
+            } catch {if !Task.isCancelled {frame=nil}}
+        }.onDisappear{frame=nil}.allowsHitTesting(false)
     }
 }

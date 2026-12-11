@@ -64,10 +64,11 @@ struct EditorV3TextInputStyle: ViewModifier {
     let active: Bool
     let ink: Color
     var showArtwork = false
+    var grade:ArtStudioColorGrade?=nil
     func body(content: Content) -> some View {
         content
             .font(layer.noteFont(size:layer.noteSize*layer.displayScale*unit))
-            .foregroundStyle(showArtwork ? Color.clear : layer.noteColor)
+            .foregroundStyle(showArtwork ? Color.clear : (grade?.transformedColor(layer.noteColor) ?? layer.noteColor))
             .underline(layer.underlined == true, pattern: .solid)
             .tracking((layer.letterSpacing ?? 0)*layer.displayScale*unit)
             .lineSpacing((layer.lineSpacing ?? 0)*layer.displayScale*unit)

@@ -117,6 +117,7 @@ struct PersonalRoot: View {
     @State private var boardReserve: CGRect?
     @State private var boardViewport: CGSize = .zero
     @State private var paperWorkspaceSize: CGSize = .zero
+    @State private var comparingPageGrade=false
     @State private var fitRequest = UUID()
     @StateObject private var boardScroll = PaperBoardScroll()
     @StateObject private var targetListScroll = PaperBoardScroll()
@@ -2882,6 +2883,7 @@ struct PersonalRoot: View {
 
     private func paper(_ day: String) -> AnyView {
         var page=pageStyleDraft?.previewPage ?? store.displayPage(day)
+        if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
             let draft = original.reflowingText(inlineDraft)
             if let index = page.items.firstIndex(where: { $0.id == original.id }) { page.items[index] = draft }
@@ -3009,6 +3011,7 @@ struct PersonalRoot: View {
         let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
         return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate)
             .background { if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)} }
+            .journalGrade(page.pageGrade)
             .frame(maxWidth:.infinity,alignment:.top)
             .padding(.top,16)
             .frame(width:viewport.width,height:viewport.height,alignment:.top)
@@ -3430,9 +3433,11 @@ struct PersonalRoot: View {
         AnyView(PaperLiveZoom(feedback:paperFeedback) {
         GeometryReader { geometry in
             let size = geometry.size
+            let graded=page.pageGrade?.nonNeutral != nil
             ZStack {
+              ZStack {
                 if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil)
+                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:graded)
                         .zIndex(-1)
                 } else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
                 Color.clear.contentShape(Rectangle())
@@ -3451,16 +3456,18 @@ struct PersonalRoot: View {
                     .accessibilityAction(named: Text("Fit all content")) { fitBoard(day) }
                 ForEach(Array(page.items.enumerated()), id: \.element.id) { index, layer in
                     if !(layer.isPrimary && editing && capture.held == nil) {
-                        if editing && inlineText?.id == layer.id {
+                        if graded && editing && (inlineText?.id == layer.id || editorSession.cropOriginal?.id == layer.id) {
+                            EmptyView()
+                        } else if editing && inlineText?.id == layer.id {
                             inlineField(layer, day: day, size: size, board: board).zIndex(Double(index))
                         } else {
                             if !layer.hasMedia {
-                                paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index).zIndex(Double(index))
+                                paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded).zIndex(Double(index))
                             } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
-                                paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index).zIndex(Double(index))
+                                paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded).zIndex(Double(index))
                             } else {
                                 JournalPaperMedia(store:store,key:layer.sticker,tier:editing && selection != layer.id ? .medium:.detail) {image in
-                                    paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index)
+                                    paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded)
                                 }.zIndex(Double(index))
                             }
                         }
@@ -3471,13 +3478,37 @@ struct PersonalRoot: View {
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
                     if !typing && page.items.contains(where: \.isPrimary) {
-                        paperLayer(primary, image: nil, day: day, size: size, board: board)
+                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
-                    } else {
+                    } else if !graded {
                         primaryField(primary, day: day, size: size, board: board)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
+              }
+              .background {
+                if graded && page.compositionPaper == nil {
+                    if let color=page.paperColor {color.color}
+                    else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
+                }
+              }
+              .journalGrade(page.pageGrade)
+              if graded && editing {
+                if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
+                    JournalPaperMedia(store:store,key:layer.sticker,tier:.detail){image in
+                        editorCropSurface(layer,image:image,board:board,grade:page.pageGrade)
+                    }.zIndex(9_991)
+                }
+                if let layer=page.items.first(where:{$0.id==inlineText?.id}) {
+                    inlineField(layer,day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_992)
+                }
+                if capture.held==nil && (typing || page.items.isEmpty) {
+                    primaryField(page.items.first(where:\.isPrimary) ?? emptyNote(),day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_992)
+                }
+                if pageStyleDraft?.hasChanges != true && pageStyleSaveTask == nil && editorSession.cropOriginal == nil {
+                    detachedSelectionChrome(page:page,day:day,size:size,board:board).zIndex(9_993)
+                }
+              }
                 if let art = pendingArt, art.day == day {
                     let fit = PersonalCapture.fit(art.image.size, max: 108.8 * board.unit)
                     PersonalCutout(image: art.image)
@@ -3510,7 +3541,7 @@ struct PersonalRoot: View {
         }
         .frame(width: board.size.width, height: board.size.height)
         .background {
-            if page.paperRatio != nil && page.compositionPaper == nil {
+            if page.pageGrade?.nonNeutral == nil && page.paperRatio != nil && page.compositionPaper == nil {
                 if let color = page.paperColor { color.color }
                 else { PersonalPaper(theme:theme,finish:paperPreview ?? page.finish) }
             }
@@ -3539,7 +3570,7 @@ struct PersonalRoot: View {
         return note
     }
 
-    private func primaryField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry) -> AnyView {
+    private func primaryField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry,grade:ArtStudioColorGrade?=nil) -> AnyView {
         let unit = board.unit
         let logical = layer.logicalSize()
         let showArtwork = !typing && !(layer.content ?? "").isEmpty
@@ -3555,7 +3586,7 @@ struct PersonalRoot: View {
                 }
             }
         ), axis: .vertical)
-        .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:typing, ink:theme.ink, showArtwork:showArtwork))
+        .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:typing, ink:theme.ink, showArtwork:showArtwork,grade:grade))
         .textFieldStyle(.plain)
         .focused($typing)
         .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
@@ -3632,7 +3663,7 @@ struct PersonalRoot: View {
         }
     }
 
-    private func inlineField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry) -> some View {
+    private func inlineField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry,grade:ArtStudioColorGrade?=nil) -> some View {
         let unit = board.unit
         let logical = layer.logicalSize()
         return TextField("Text", text: Binding(
@@ -3650,7 +3681,7 @@ struct PersonalRoot: View {
                 } catch { show(error.localizedDescription) }
             }
         ), axis: .vertical)
-            .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:true, ink:theme.ink))
+            .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:true, ink:theme.ink,grade:grade))
             .textFieldStyle(.plain)
             .focused($inlineFocused)
             .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
@@ -3708,7 +3739,7 @@ struct PersonalRoot: View {
         return .reveal
     }
 
-    @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0) -> some View {
+    @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
         if pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
             let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
             let logical=layer.logicalSize(aspect:aspect)
@@ -3749,7 +3780,7 @@ struct PersonalRoot: View {
             PaperObjectArt(layer:layer,image:image,unit:unit)
                 .frame(width:logical.width*unit,height:logical.height*unit,alignment:.top)
                 .overlay {
-                    if eligible {
+                    if eligible && !detachedChrome {
                         RoundedRectangle(cornerRadius:3)
                             .strokeBorder(theme.ink.opacity(selected.contains(layer.id) ? 0.8:0.22),
                                 style:StrokeStyle(lineWidth:1,dash:[3,3]))
@@ -3776,12 +3807,12 @@ struct PersonalRoot: View {
         } else if layer.id == editorSession.cropOriginal?.id, let image {
             editorCropSurface(layer, image: image, board: board)
         } else {
-            editableLayer(layer,image:image,day:day,size:size,board:board,revealOrder:revealOrder)
+            editableLayer(layer,image:image,day:day,size:size,board:board,revealOrder:revealOrder,detachedChrome:detachedChrome)
                 .allowsHitTesting(editorSession.cropOriginal == nil)
         }
     }
 
-    private func editableLayer(_ layer: PersonalLayer,image:UIImage?,day:String,size:CGSize,board:PaperBoardGeometry,revealOrder:Int=0) -> some View {
+    private func editableLayer(_ layer: PersonalLayer,image:UIImage?,day:String,size:CGSize,board:PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
         let chosen = selection == layer.id && editing
         let unit = board.unit
         let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
@@ -3861,7 +3892,7 @@ struct PersonalRoot: View {
             // siblings so their higher-priority gestures remain independent.
             .highPriorityGesture(transform, including: editing && layer.locked != true ? .all : .none)
             .overlay {
-                if chosen {
+                if chosen && !detachedChrome {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
                         style: StrokeStyle(lineWidth: 0.85, dash: layer.isText ? [4, 3] : [])).allowsHitTesting(false)
                     if layer.locked != true {
@@ -3924,6 +3955,30 @@ struct PersonalRoot: View {
                     else if !layer.isPrimary { beginInline(layer, day: day) }
                 }
             }
+    }
+
+    @ViewBuilder private func detachedSelectionChrome(page:PersonalPage,day:String,size:CGSize,board:PaperBoardGeometry)->some View {
+        ForEach(page.items,id:\.id){layer in
+            let multi=paperMultiSelection != nil
+            let chosen=multi ? paperMultiSelection?.contains(layer.id)==true : selection==layer.id
+            if chosen && (!multi || layer.locked != true) && layer.id != inlineText?.id && !(layer.isPrimary && typing) {
+                let aspect=layer.photoAspect ?? 1
+                let logical=layer.logicalSize(aspect:aspect)
+                let center=board.local(layer.at)
+                ZStack {
+                    RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.72),style:StrokeStyle(lineWidth:0.85,dash:multi || layer.isText ? [4,3]:[])).allowsHitTesting(false)
+                    if multi {
+                        Image(systemName:"checkmark.circle.fill").font(.system(size:18)).foregroundStyle(theme.ink).background(.white,in:Circle())
+                            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing).allowsHitTesting(false)
+                    } else if layer.locked != true {
+                        transformHandles(layer,day:day,size:size,aspect:aspect,center:center,board:board)
+                    }
+                }.frame(width:logical.width*board.unit,height:logical.height*board.unit)
+                    .scaleEffect(multi ? 1:liveScale)
+                    .rotationEffect(.degrees(layer.angle+(multi ? 0:liveRotation.degrees)))
+                    .position(x:center.x+(multi ? 0:move.width),y:center.y+(multi ? 0:move.height))
+            }
+        }
     }
 
     private func resetTransform() {
@@ -4252,7 +4307,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)})
+                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0})
                 }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
@@ -4461,7 +4516,7 @@ struct PersonalRoot: View {
         .foregroundStyle(theme.ink)
     }
 
-    private func editorCropSurface(_ layer: PersonalLayer, image: UIImage, board: PaperBoardGeometry) -> some View {
+    private func editorCropSurface(_ layer: PersonalLayer, image: UIImage, board: PaperBoardGeometry,grade:ArtStudioColorGrade?=nil) -> some View {
         let original = editorSession.cropOriginal ?? layer
         let source = layer.normalizedCrop
         let imageAspect: Double = Double(image.size.width / max(1, image.size.height))
@@ -4486,7 +4541,7 @@ struct PersonalRoot: View {
                            width: CGFloat(window.width) * full.width, height: CGFloat(window.height) * full.height)
         let angle: Double = original.angle * Double.pi / 180
         let artwork = AnyView(EditorV31CropArtwork(image: image, source: source, window: window, size: full,
-            shape: layer.displayPhotoShape, fraction: layer.cornerFraction).allowsHitTesting(false))
+            shape: layer.displayPhotoShape, fraction: layer.cornerFraction).journalGrade(grade).allowsHitTesting(false))
         let panSurface = AnyView(cropPanSurface(frame: frame, angle: angle))
         let outline = AnyView(JournalPhotoMask(shape: layer.displayPhotoShape, fraction: layer.cornerFraction)
             .stroke(.white, lineWidth: 1).frame(width: frame.width, height: frame.height)
@@ -4686,7 +4741,7 @@ struct PersonalRoot: View {
             if let draft=pageStyleDraft {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)})
+                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0})
                 }
             }
             // A second route to overlapping or offscreen objects. The same
@@ -4763,6 +4818,7 @@ struct PersonalRoot: View {
     }
 
     private func cancelPageStyle() {
+        comparingPageGrade=false
         pageStyleSaveTask?.cancel();pageStyleSaveTask=nil;pageStyleProgress=nil
         pageStyleArtRequest=nil;pageStyleDraft=nil
         if editorSession.editorInspector == .pageStyle {
