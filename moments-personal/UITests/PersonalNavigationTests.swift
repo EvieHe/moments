@@ -1824,16 +1824,17 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(options.waitForExistence(timeout:5));options.tap()
         let receive=app.buttons["library-receive-work"]
         XCTAssertTrue(receive.waitForExistence(timeout:5));receive.tap()
-        let chooseFile=app.buttons["work-receive-file"]
+        let fixture=app.buttons["work-receive-fixture"]
+        XCTAssertTrue(fixture.waitForExistence(timeout:5));fixture.tap()
+        let preview=app.staticTexts["work-receive-preview-count"]
+        XCTAssertTrue(preview.waitForExistence(timeout:10))
+        XCTAssertEqual(preview.label,"1 stickers · 1 pages")
+        let chooseFile=app.buttons["Choose another file"]
         XCTAssertTrue(chooseFile.waitForExistence(timeout:5));chooseFile.tap()
         let pickerCancel=app.buttons.matching(NSPredicate(format:"label == %@ AND identifier != %@", "Cancel","work-receive-cancel")).firstMatch
         XCTAssertTrue(pickerCancel.waitForExistence(timeout:10),"The document picker must be cancellable")
         pickerCancel.tap()
-        let fixture=app.buttons["work-receive-fixture"]
-        XCTAssertTrue(fixture.waitForExistence(timeout:5),"Cancelling a new selection must preserve the receive sheet")
-        fixture.tap()
-        let preview=app.staticTexts["work-receive-preview-count"]
-        XCTAssertTrue(preview.waitForExistence(timeout:10))
+        XCTAssertTrue(preview.waitForExistence(timeout:5),"Cancelling must preserve the previously staged package")
         XCTAssertEqual(preview.label,"1 stickers · 1 pages")
         XCTAssertTrue(app.textFields["Notebook name"].exists,"Receive must let the user choose a destination notebook")
         let confirm=app.buttons["work-receive-confirm"]
