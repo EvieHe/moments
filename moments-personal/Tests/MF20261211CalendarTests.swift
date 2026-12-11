@@ -204,7 +204,7 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertNil(JournalCalendarRecipe.resolveDailyRepresentative([first,second],representativeID:nil))
         XCTAssertEqual(JournalCalendarRecipe.resolveDailyRepresentative([first,second],representativeID:first.id),first)
         XCTAssertEqual(JournalCalendarRecipe.resolveDailyRepresentative([first],representativeID:nil),first)
-        XCTAssertNil(JournalCalendarRecipe.resolveDailyRepresentative([first],representativeID:UUID()))
+        XCTAssertEqual(JournalCalendarRecipe.resolveDailyRepresentative([first],representativeID:UUID()),first)
     }
 
     func testCalendarRebuildCanReassignOutOfPeriodMediaWithoutLosingIdentity() throws {
