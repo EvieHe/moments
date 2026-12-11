@@ -4592,7 +4592,7 @@ struct PersonalRoot: View {
     private func editorCropToolbar(_ day: String, layer: PersonalLayer, finish: PaperFinish) -> some View {
         let surface = EditorV3Surface(theme: theme, finish: finish)
         return VStack(spacing: 8) {
-            EditorV3Panel(title: "Crop", surface: surface, close: { cancelEditorCrop() }) {
+            EditorV3Panel(title: "Crop", surface: surface, close: { _ = commitEditorCrop(day) }) {
                 HStack(spacing: 3) {
                     if layer.displayPhotoShape.isRectangular && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
                         Text("Free").font(.caption.weight(.semibold)).frame(minHeight:44)
@@ -4681,10 +4681,10 @@ struct PersonalRoot: View {
             artwork
             panSurface
             outline
-            if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
+            if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original && !original.explicitPhotoFrame && layer.photoContour==nil {
                 cropGuideGrid(frame: frame)
             }
-            if layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
+            if layer.displayPhotoShape == .original && !original.explicitPhotoFrame && layer.photoContour==nil {
                 cropResizeHandles(frame: frame, full: full, angle: angle)
             }
         })
@@ -4710,7 +4710,10 @@ struct PersonalRoot: View {
                 let zoom: Double = Double(value.second?.magnification ?? 1)
                 updateCropPan(delta: delta, focus: focus, zoom: zoom, frame: frame, angle: angle)
             }
-            .onEnded { _ in editorSession.cropGestureStart = nil }
+            .onEnded { _ in
+                editorSession.cropGestureStart=nil
+                if let day=editorSession.cropDay {_ = commitEditorCrop(day)}
+            }
         let surface = AnyView(Rectangle().fill(.clear).contentShape(Rectangle())
             .frame(width: frame.width, height: frame.height).position(x: frame.midX, y: frame.midY))
         return surface.gesture(pan)
@@ -4762,7 +4765,10 @@ struct PersonalRoot: View {
             .onChanged { value in
                 updateCropResize(handle, delta: value.translation, full: full, angle: angle)
             }
-            .onEnded { _ in editorSession.cropGestureStart = nil; editorSession.cropGestureWindow = nil }
+            .onEnded { _ in
+                editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
+                if let day=editorSession.cropDay {_ = commitEditorCrop(day)}
+            }
         let artwork = AnyView(RoundedRectangle(cornerRadius: 2).fill(.white)
             .frame(width: width, height: height).shadow(color: .black.opacity(0.45), radius: 1)
             .frame(width: 32, height: 32).contentShape(Rectangle()).position(x: x, y: y))
@@ -4782,6 +4788,19 @@ struct PersonalRoot: View {
         let result = EditorV3Geometry.resizeCrop(source: start.normalizedCrop, window: initial, handle: handle, dx: dx, dy: dy)
         var next = start
         next.crop = result.source
+        // The crop workspace is anchored to the original logical frame.
+        // Its visible rect, not the auto-sized source ratio, defines the
+        // final paper geometry; keep the unmoved source pixels stationary.
+        let w=start.photoContentWidth*result.window.width/initial.width
+        let h=start.photoContentHeight*result.window.height/initial.height
+        guard (12...680).contains(w),(12...680).contains(h) else{return}
+        let dx=(result.window.x+result.window.width/2-initial.x-initial.width/2)*start.photoContentWidth/initial.width*start.displayScale
+        let dy=(result.window.y+result.window.height/2-initial.y-initial.height/2)*start.photoContentHeight/initial.height*start.displayScale
+        let shift=EditorV3Geometry.rotatedVector(CGPoint(x:dx,y:dy),angle:start.angle)
+        next.photoFrameWidth=w;next.photoFrameHeight=h;next.photoRatioLocked=false
+        next.at=LayerPoint(x:start.at.x+Double(shift.x)/340,y:start.at.y+Double(shift.y)/340)
+        if let day=editorSession.cropDay,let bounds=store.displayPage(day).fixedBounds,
+           !JournalRecipeGeometry.contains(bounds,PaperBoardGeometry.occupied([next])) {return}
         editorSession.cropDraft = next
         editorSession.cropDisplayWindow = result.window
     }
@@ -6651,7 +6670,7 @@ struct PersonalRoot: View {
     }
 
     private func leavePaper(_ day: String) {
-        if editorSession.cropOriginal != nil { cancelEditorCrop(); return }
+        if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
         guard commitEditorProposal(day), finishInline(day) else { return }
         perform {
             try store.finish(day)
@@ -6681,7 +6700,7 @@ struct PersonalRoot: View {
     }
 
     private func finishPaper(_ day: String) {
-        if editorSession.cropOriginal != nil { _ = commitEditorCrop(day); return }
+        if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
         // Custom book pages return to their selected cover. Keep the existing
         // daily reading-mode Done behavior and direct library/search routes.
         if PageRef.isCustom(day), activeBook != nil, !returnToSearch {
