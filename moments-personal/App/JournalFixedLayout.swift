@@ -212,4 +212,76 @@ enum JournalFixedLayout {
         return candidate
     }
 
+    enum BatchArrangement: String, CaseIterable {
+        case left = "Align left", centerX = "Align center", right = "Align right"
+        case top = "Align top", centerY = "Align middle", bottom = "Align bottom"
+        case horizontal = "Distribute horizontally", vertical = "Distribute vertically"
+        case sameWidth = "Same width", sameHeight = "Same height"
+        var minimumCount:Int { self == .horizontal || self == .vertical ? 3:2 }
+    }
+
+    /// A geometry-only transaction. Never move locked or unselected layers.
+    static func arrangeSelection(_ page:PersonalPage,ids:Set<UUID>,action:BatchArrangement)throws->PersonalPage {
+        let layers=page.items.filter{ids.contains($0.id) && $0.locked != true}
+        guard layers.count>=action.minimumCount else{throw PersonalStorageError.invalid}
+        let bounds=layers.map{PaperBoardGeometry.occupied([$0])}
+        guard bounds.allSatisfy({!$0.isNull && $0.width>0 && $0.height>0}) else {throw PersonalStorageError.invalid}
+        let union=bounds.reduce(CGRect.null){$0.union($1)}
+        var next=layers
+        func shift(_ i:Int,_ dx:CGFloat,_ dy:CGFloat) {
+            next[i].at.x+=Double(dx/340)
+            next[i].at.y+=Double(dy/340)
+        }
+        switch action {
+        case .left,.centerX,.right,.top,.centerY,.bottom:
+            for i in bounds.indices {
+                let b=bounds[i]
+                switch action {
+                case .left:shift(i,union.minX-b.minX,0)
+                case .centerX:shift(i,union.midX-b.midX,0)
+                case .right:shift(i,union.maxX-b.maxX,0)
+                case .top:shift(i,0,union.minY-b.minY)
+                case .centerY:shift(i,0,union.midY-b.midY)
+                case .bottom:shift(i,0,union.maxY-b.maxY)
+                default:break
+                }
+            }
+        case .horizontal,.vertical:
+            let xAxis=action == .horizontal
+            let order=bounds.indices.sorted {
+                let a=xAxis ? bounds[$0].minX:bounds[$0].minY
+                let b=xAxis ? bounds[$1].minX:bounds[$1].minY
+                return a==b ? $0<$1:a<b
+            }
+            let total=bounds.reduce(CGFloat(0)){$0+(xAxis ? $1.width:$1.height)}
+            let span=xAxis ? union.width:union.height
+            let gap=(span-total)/CGFloat(layers.count-1)
+            guard gap>=0 else{throw PersonalStorageError.paperOverflow}
+            var cursor=xAxis ? union.minX:union.minY
+            for i in order {
+                let b=bounds[i]
+                if xAxis {shift(i,cursor-b.minX,0)} else {shift(i,0,cursor-b.minY)}
+                cursor+=(xAxis ? b.width:b.height)+gap
+            }
+        case .sameWidth,.sameHeight:
+            // Text is reflowed by its own width controls, never stretched here.
+            guard layers.allSatisfy({!$0.isText}) else{throw PersonalStorageError.invalid}
+            let width=action == .sameWidth
+            let reference=width ? bounds[0].width:bounds[0].height
+            for i in next.indices {
+                let dimension=width ? bounds[i].width:bounds[i].height
+                let scale=next[i].displayScale*Double(reference/dimension)
+                guard scale.isFinite,(0.25...2.5).contains(scale) else{throw PersonalStorageError.paperOverflow}
+                next[i].scale=scale
+            }
+        }
+        let changed=Dictionary(uniqueKeysWithValues:next.map{($0.id,$0)})
+        var proposed=page
+        proposed.items=page.items.map{changed[$0.id] ?? $0}
+        guard proposed.fitsPaper,
+              next.allSatisfy({PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y)})
+        else{throw PersonalStorageError.paperOverflow}
+        return proposed
+    }
+
 }
