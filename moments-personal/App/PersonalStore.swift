@@ -1970,7 +1970,7 @@ final class PersonalStore: ObservableObject {
         }
         try write {
             var page = Self.openPage(day, in: $0)
-            guard let i = page.items.firstIndex(where: { $0.id == objectID && $0.isPhoto }) else { throw PersonalStorageError.invalid }
+            guard let i = page.items.firstIndex(where: { $0.id == objectID && $0.isPhoto && $0.locked != true }) else { throw PersonalStorageError.invalid }
             let original = page.items[i]
             let aspect = Double(image.size.width / image.size.height)
             var replacement = original
@@ -2210,6 +2210,10 @@ final class PersonalStore: ObservableObject {
             frame.scale=scale;frame.photoRatioLocked=true;frame.photoFrame = .original
             frame.photoShape=recipe.kind == .quiet ? .circle:recipe.kind == .blue ? .square:.original
             frame.cornerFraction=recipe.kind == .week || recipe.kind == .year ? 0.12:0
+            if let shape=recipe.shape,shape != .natural {
+                frame.photoShape=shape == .circle ? .circle:shape == .star ? .star:shape == .square ? .square:.original
+                frame.cornerFraction=shape == .rounded ? recipe.corner ?? 0.15:0
+            }
             frame.calendarSlotDate=slot.key
             if autoFill {
                 let matches=records.filter{recipe.kind == .year ? $0.day.hasPrefix(slot.key+"-"):$0.day==slot.key}
