@@ -962,9 +962,9 @@ struct PersonalRoot: View {
             }
         }
         .sheet(isPresented:$livePhotoImportOpen) {
-            PaperBackgroundPicker(liveOnly:true) {provider in
+            LiveForegroundPicker {providers in
                 let day=livePhotoImportDay;livePhotoImportDay=nil;livePhotoImportOpen=false
-                if let provider,let day {loadLivePhoto(provider,day:day)}
+                if let day,!providers.isEmpty {loadLivePhotos(providers,day:day)}
             }
         }
         .sheet(isPresented:$paperBackgroundImportOpen) {
@@ -4985,18 +4985,34 @@ struct PersonalRoot: View {
             livePhotoImportOpen=true
         }
     }
-    private func loadLivePhoto(_ provider:NSItemProvider,day:String) {
+    private func loadLivePhotos(_ providers:[NSItemProvider],day:String) {
         guard livePhotoImportTask==nil else{return}
         livePhotoImportTask=Task { @MainActor in
             defer {livePhotoImportTask=nil}
+            var loaded:[PickedPaperBackground]=[]
+            var failed=0,totalBytes=0
+            for provider in providers.prefix(9) {
+                guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
+                do {
+                    let picked=try await PaperBackgroundLoader.load(provider)
+                    try Task.checkCancellation()
+                    guard let movie=picked.movie,picked.still.count+movie.count<=128_000_000-totalBytes else {
+                        failed+=1;continue
+                    }
+                    totalBytes+=picked.still.count+movie.count
+                    loaded.append(picked)
+                } catch {
+                    if Task.isCancelled {return}
+                    failed+=1
+                }
+            }
+            guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
+            guard !loaded.isEmpty else{show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."));return}
             do {
-                let picked=try await PaperBackgroundLoader.load(provider)
-                try Task.checkCancellation()
-                guard editing,capture.route == .paper(day) else{return}
-                let layer=try store.keepLivePhoto(picked,day:day)
-                selection=layer.id
-                show(MomentL10n.text("Live Photo added."))
-            } catch {if !Task.isCancelled {show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."))}}
+                let added=try store.keepLivePhotos(loaded,day:day)
+                selection=added.count==1 ? added.first?.id:nil
+                show(failed==0 ? MomentL10n.text("Live Photo added.") : MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(failed)))
+            } catch {show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."))}
         }
     }
     private func motionURL(_ layer:PersonalLayer,day:String)->URL? {
