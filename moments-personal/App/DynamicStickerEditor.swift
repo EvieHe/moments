@@ -164,6 +164,129 @@ struct DynamicStickerResult {
         }
     }
 }
+/// Production multi-selection path. The same tracking session used by the
+/// manual editor processes one source at a time and rejects ambiguous tracks.
+struct DynamicStickerBatchEditor:View {
+    let save:([DynamicStickerResult])throws->Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var session=DynamicStickerSession()
+    @State private var picker=false
+    @State private var manual=false
+    @State private var started=false
+    @State private var task:Task<Void,Never>?
+    @State private var pending:[NSItemProvider]=[]
+    @State private var completed=0
+    @State private var count=0
+    @State private var message:String?
+
+    var body:some View {
+        NavigationStack {
+            VStack(spacing:18) {
+                if task != nil {
+                    ProgressView(value:Double(completed)+session.progress,total:Double(max(1,count)))
+                    Text("\(completed) / \(count)").font(.caption.monospacedDigit())
+                    Text("Extracting dynamic stickers locally").font(.footnote)
+                }
+                if let message {Text(message).font(.footnote).multilineTextAlignment(.center)}
+                Button("Choose Live Photos"){picker=true}.disabled(task != nil)
+                if !pending.isEmpty {
+                    Button("Retry failed"){process(pending)}.disabled(task != nil)
+                }
+                Button("Choose subject manually"){manual=true}.disabled(task != nil)
+            }.padding(24).navigationTitle("Dynamic Stickers")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {ToolbarItem(placement:.cancellationAction) {
+                    Button("Cancel"){stop();dismiss()}
+                }}
+        }
+        .sheet(isPresented:$picker) {
+            LiveForegroundPicker(limit:6) {providers in
+                picker=false
+                if !providers.isEmpty {process(providers)}
+            }
+        }
+        .sheet(isPresented:$manual) {
+            DynamicStickerEditor {result in try save([result])}
+        }
+        .onAppear {
+            if !started {started=true;picker=true}
+        }
+        .onChange(of:phase) {_,value in
+            if value == .background && task != nil {
+                stop()
+                message="Processing interrupted. Retry the selected Live Photos."
+            }
+        }
+        .onDisappear {stop()}
+    }
+
+    private func stop() {
+        task?.cancel()
+        task=nil
+        session.cancel()
+    }
+
+    private func waitForSession() async throws {
+        while session.working {
+            try Task.checkCancellation()
+            try await Task.sleep(for:.milliseconds(30))
+        }
+        try Task.checkCancellation()
+    }
+
+    private func process(_ providers:[NSItemProvider]) {
+        guard task==nil,!providers.isEmpty else{return}
+        pending=Array(providers.prefix(6));count=pending.count;completed=0;message=nil
+        let inputs=pending
+        task=Task { @MainActor in
+            defer {if !Task.isCancelled {task=nil;session.cancel()}}
+            var results:[DynamicStickerResult]=[],failed:[NSItemProvider]=[],totalBytes=0
+            for provider in inputs {
+                do {
+                    try Task.checkCancellation()
+                    session.load(provider)
+                    try await waitForSession()
+                    if session.candidates.isEmpty && session.duration>0.4 {
+                        session.seek(session.duration*0.25)
+                        try await waitForSession()
+                    }
+                    let ranked=session.candidates.sorted {
+                        let lhs=$0.bounds.width*$0.bounds.height,rhs=$1.bounds.width*$1.bounds.height
+                        return lhs == rhs ? $0.id<$1.id : lhs>rhs
+                    }
+                    guard let subject=ranked.first else{throw JournalLiftError.noSubjects}
+                    // Do not guess between two similarly prominent subjects.
+                    if ranked.count>1 {
+                        let runner=ranked[1].bounds.width*ranked[1].bounds.height
+                        guard subject.bounds.width*subject.bounds.height>=runner*1.2 else{throw JournalLiftError.noSubjects}
+                    }
+                    session.selected=subject.id
+                    session.generate(length:3)
+                    try await waitForSession()
+                    guard let result=session.result else{throw JournalLiftError.noSubjects}
+                    let bytes=result.still.count+result.movie.count+result.frames.reduce(0){$0+$1.count}
+                    guard bytes<=128_000_000-totalBytes else{throw JournalLiftError.invalidMask}
+                    results.append(result);totalBytes+=bytes
+                } catch {
+                    if Task.isCancelled {return}
+                    failed.append(provider)
+                }
+                completed+=1
+                session.cancel()
+            }
+            guard !Task.isCancelled else{return}
+            guard !results.isEmpty else{message="No unambiguous subject could be tracked. Retry or choose a subject manually.";return}
+            do {
+                try save(results)
+                pending=failed
+                if failed.isEmpty {dismiss()}
+                else {message="\(results.count) added; \(failed.count) could not be tracked. Retry or choose the subject manually."}
+            } catch {message=error.localizedDescription}
+        }
+    }
+}
+
 struct DynamicStickerEditor:View {
     let save:(DynamicStickerResult)throws->Void
     @Environment(\.dismiss) private var dismiss
