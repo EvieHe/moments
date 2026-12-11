@@ -86,7 +86,7 @@ private final class JournalCameraController:ObservableObject {
                         guard self.session.canAddOutput(self.output) else{throw PersonalStorageError.unavailable}
                         self.session.addOutput(self.output)
                         self.session.commitConfiguration()
-                    } catch {self.session.commitConfiguration();throw error}
+                    } catch {if let input=self.video {self.session.removeInput(input);self.video=nil};self.session.commitConfiguration();throw error}
                 }
                 if !self.session.isRunning {self.session.startRunning()}
                 DispatchQueue.main.async {self.ready=true;self.error=nil}
@@ -109,6 +109,7 @@ private final class JournalCameraController:ObservableObject {
         queue.async {
             self.session.beginConfiguration()
             self.output.isLivePhotoCaptureEnabled=false
+            if let input=self.audio {self.session.removeInput(input);self.audio=nil}
             var failed=false
             do {try self.installVideo(self.video?.device.position == .front ? .back:.front)}
             catch {failed=true}
@@ -122,7 +123,10 @@ private final class JournalCameraController:ObservableObject {
         if live {
             busy=true
             queue.async {
+                self.session.beginConfiguration()
                 self.output.isLivePhotoCaptureEnabled=false
+                if let input=self.audio {self.session.removeInput(input);self.audio=nil}
+                self.session.commitConfiguration()
                 DispatchQueue.main.async {self.live=false;self.busy=false}
             }
             return
@@ -138,6 +142,7 @@ private final class JournalCameraController:ObservableObject {
                 }
                 let supported=allowed && self.audio != nil && self.output.isLivePhotoCaptureSupported
                 self.output.isLivePhotoCaptureEnabled=supported
+                if !supported,let input=self.audio {self.session.beginConfiguration();self.session.removeInput(input);self.audio=nil;self.session.commitConfiguration()}
                 DispatchQueue.main.async {
                     self.live=supported;self.busy=false
                     if !supported {self.error=allowed ? "Live Photo is not supported on this camera. Still photos remain available." : "Microphone access is off. Still photos remain available."}
