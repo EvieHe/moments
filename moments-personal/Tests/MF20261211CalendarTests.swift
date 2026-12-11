@@ -159,4 +159,52 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(store.savedCalendars.first?.recipe,copy)
     }
 
+    func testCalendarExplicitAssignmentPreservesDynamicStickerAndLeavesOtherMediaUnassigned() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar",finish:.fine)
+        var source=store.displayPage(day)
+        let frameA=String(repeating:"a",count:64),frameB=String(repeating:"b",count:64)
+        let still=String(repeating:"c",count:64),movie=String(repeating:"d",count:64)
+        let dynamicID=UUID(),photoID=UUID()
+        var dynamic=PersonalLayer(id:dynamicID,sticker:frameA,at:.center,sourcePhoto:still)
+        dynamic.stickerAspect=1.25
+        dynamic.dynamicSticker=JournalDynamicSticker(frames:[frameA,frameB],fps:12,sourceMovie:movie)
+        var photo=PersonalLayer(id:photoID,sticker:String(repeating:"e",count:64),
+            at:LayerPoint(x:0.5,y:0.82),kind:.photo)
+        photo.photoAspect=1
+        source.items.append(contentsOf:[dynamic,photo])
+        let recipe=JournalCalendarRecipe(kind:.quiet,date:Date())
+        let paper=try XCTUnwrap(source.fixedBounds)
+        let slot=try XCTUnwrap(recipe.slots(in:paper)?.first)
+        let proposed=try store.calendarProposal(recipe,source:source,autoFill:false,
+            assignments:[slot.key:dynamicID])
+        let assigned=try XCTUnwrap(proposed.items.first{$0.id==dynamicID})
+        XCTAssertEqual(assigned.calendarSlotDate,slot.key)
+        XCTAssertTrue(assigned.isSticker)
+        XCTAssertEqual(assigned.dynamicSticker,dynamic.dynamicSticker)
+        XCTAssertEqual(proposed.items.filter{$0.id==dynamicID}.count,1)
+        XCTAssertNil(proposed.items.first{$0.id==photoID}?.calendarSlotDate)
+        XCTAssertTrue(proposed.items.contains(where:{$0.id==photoID}))
+        XCTAssertEqual(Set(proposed.items.map(\\.id)).count,proposed.items.count)
+        XCTAssertThrowsError(try store.calendarProposal(recipe,source:source,autoFill:false,
+            assignments:[slot.key:UUID()]))
+        let second=try XCTUnwrap(recipe.slots(in:paper)?.dropFirst().first)
+        XCTAssertThrowsError(try store.calendarProposal(recipe,source:source,autoFill:false,
+            assignments:[slot.key:dynamicID,second.key:dynamicID]))
+    }
+
+    func testCalendarDailyRepresentativeNeverGuessesAmongMultipleStickers() throws {
+        let metadata=DailyPhotoMetadata.camera(at:.now,zone:.current)
+        let first=DailyStickerRecord(id:UUID(),day:"2026-12-11",asset:String(repeating:"a",count:64),
+            source:String(repeating:"c",count:64),recorded:.now,metadata:metadata)
+        let second=DailyStickerRecord(id:UUID(),day:"2026-12-11",asset:String(repeating:"b",count:64),
+            source:String(repeating:"c",count:64),recorded:.now,metadata:metadata)
+        XCTAssertNil(JournalCalendarRecipe.resolveDailyRepresentative([first,second],representativeID:nil))
+        XCTAssertEqual(JournalCalendarRecipe.resolveDailyRepresentative([first,second],representativeID:first.id),first)
+        XCTAssertEqual(JournalCalendarRecipe.resolveDailyRepresentative([first],representativeID:nil),first)
+        XCTAssertNil(JournalCalendarRecipe.resolveDailyRepresentative([first],representativeID:UUID()))
+    }
+
 }
