@@ -2268,7 +2268,8 @@ final class PersonalStore: ObservableObject {
         let base=natural.logicalSize()
         let target=slot.logicalSize()
         let fit=min(target.width/max(1,base.width),target.height/max(1,base.height))
-        next.scale=max(0.25,min(source.displayScale,fit))
+        guard fit.isFinite,fit>=0.25 else{throw PersonalStorageError.paperOverflow}
+        next.scale=min(source.displayScale,fit)
         return next
     }
 
@@ -2284,8 +2285,9 @@ final class PersonalStore: ObservableObject {
               assignments.keys.allSatisfy({keys.contains($0)}),
               assignedIDs.allSatisfy({id in
                   guard let item=source.items.first(where:{$0.id==id}) else{return false}
+                  let unassignedDate=item.calendarSlotDate.map{rebuilding && !keys.contains($0)} ?? true
                   return item.hasMedia && !item.isEmptyPhotoFrame && item.locked != true &&
-                      item.calendarSlotDate==nil && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
+                      unassignedDate && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
               }) else{throw PersonalStorageError.invalid}
         var prior:[String:PersonalLayer]=[:]
         var preserved:[PersonalLayer]=[]
@@ -2303,9 +2305,11 @@ final class PersonalStore: ObservableObject {
                         continue
                     }
                     // A date outside the rebuilt interval is not a deletion.
+                    // Keep it assignable in this same draft; otherwise detach
+                    // it as ordinary paper media without changing its identity.
                     if original.isEmptyPhotoFrame {continue}
                     var detached=original;detached.calendarSlotDate=nil
-                    preserved.append(detached)
+                    if !assignedIDs.contains(original.id) {preserved.append(detached)}
                     continue
                 }
             }
