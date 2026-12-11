@@ -1730,7 +1730,7 @@ final class PersonalStore: ObservableObject {
 
     /// Stage all successfully loaded pairs, then insert in one page/undo transaction.
     /// A failure must not leave newly written unreferenced media.
-    func keepLivePhotos(_ picked:[PickedPaperBackground],day:String)throws->[PersonalLayer] {
+    func keepLivePhotos(_ picked:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil)throws->[PersonalLayer] {
         guard (1...9).contains(picked.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
         var created:[URL]=[]
         var committed=false
@@ -1753,6 +1753,9 @@ final class PersonalStore: ObservableObject {
             if newMovie {try movie.write(to:movieURL,options:.atomic);created.append(movieURL)}
             var layer=PersonalLayer(sticker:still,at:.center,kind:.photo)
             layer.photoAspect=Double(image.size.width/image.size.height)
+            if let cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
+                layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+            }
             layer.photoMovie=movieKey
             incoming.append(layer)
         }
@@ -1941,9 +1944,27 @@ final class PersonalStore: ObservableObject {
         return object
     }
 
-    func replacePhoto(_ data: Data, objectID: UUID, day: String) throws {
+    func replacePhoto(_ data: Data, objectID: UUID, day: String, movie:Data?=nil) throws {
         guard let image = UIImage(data: data), image.size.height > 0 else { throw PersonalStorageError.invalid }
+        guard movie.map(PaperBackgroundAsset.validMovie) ?? true else{throw PersonalStorageError.invalid}
+        let stillURL=mediaDirectory.appendingPathComponent(Self.digest(data))
+        var created:[URL]=[]
+        var committed=false
+        defer {
+            if !committed {
+                let retained=Self.referencedKeys(notebook)
+                for url in created where !retained.contains(url.lastPathComponent) {try? FileManager.default.removeItem(at:url)}
+            }
+        }
+        let newStill = !FileManager.default.fileExists(atPath:stillURL.path)
         let key = try stage(data)
+        if newStill {created.append(stillURL)}
+        var movieKey:String?
+        if let movie {
+            let digest=Self.digest(movie),url=mediaDirectory.appendingPathComponent(digest)
+            if !FileManager.default.fileExists(atPath:url.path) {try movie.write(to:url,options:.atomic);created.append(url)}
+            movieKey=digest
+        }
         try write {
             var page = Self.openPage(day, in: $0)
             guard let i = page.items.firstIndex(where: { $0.id == objectID && $0.isPhoto }) else { throw PersonalStorageError.invalid }
@@ -1952,7 +1973,7 @@ final class PersonalStore: ObservableObject {
             var replacement = original
             replacement.sticker = key
             replacement.emptyPhotoFrame=nil
-            replacement.photoMovie=nil;replacement.motionPaused=nil
+            replacement.photoMovie=movieKey;replacement.motionPaused=nil
             replacement.photoAspect = aspect
             let prior = original.effectivePhotoCrop
             let target = original.logicalAspect
@@ -1967,7 +1988,9 @@ final class PersonalStore: ObservableObject {
             }
             page.items[i] = replacement
             try Self.save(page, day: day, in: &$0)
+            try Self.validateNotebook($0)
         }
+        committed=true
     }
 
     func place(_ data: Data, original: Data?, day: String, at: LayerPoint, id: UUID = UUID()) throws -> Placement {
