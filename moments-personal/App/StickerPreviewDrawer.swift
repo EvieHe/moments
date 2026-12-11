@@ -58,6 +58,7 @@ struct StickerPreviewModal<Options: View>: View {
     @State private var colorRequest:ColorRequest?
     @State private var placements: [StickerExportFormat: StickerSharePlacement] = [:]
     @State private var defaultSharePlacement = StickerSharePlacement.initial
+    @State private var defaultPlacementInitialized=false
     @State private var appearances: [StickerExportFormat: StickerShareStyle] = [:]
     @State private var preferences = StickerSharePreferences()
     @State private var persistedPreferences = StickerSharePreferences()
@@ -203,7 +204,8 @@ struct StickerPreviewModal<Options: View>: View {
                 .animation(JournalMotion.panel(reduced: reduceMotion), value: tool != nil)
                 .onAppear {
                     let normalWidth=StickerShareLayout.previewWidth(viewport:geometry.size,expanded:false)
-                    guard normalWidth>1 else{return}
+                    guard normalWidth>1,!defaultPlacementInitialized else{return}
+                    defaultPlacementInitialized=true
                     defaultSharePlacement=StickerSharePlacement(baseWidthFraction:min(0.65,max(0.1,Double(geometry.size.width*0.29/normalWidth))))
                 }
             }
@@ -214,7 +216,7 @@ struct StickerPreviewModal<Options: View>: View {
             if !initialized {
                 framing=initialFraming;persisted=initialFraming
                 preferences=initialPreferences;persistedPreferences=initialPreferences
-                placements=Dictionary(uniqueKeysWithValues:initialPreferences.placements.compactMap { key,value in
+                placements=Dictionary(uniqueKeysWithValues:initialPreferences.placements.compactMap { key,value -> (StickerExportFormat,StickerSharePlacement)? in
                     guard value != StickerSharePlacement() else{return nil}
                     return StickerExportFormat(rawValue:key).map {($0,value)}
                 })
