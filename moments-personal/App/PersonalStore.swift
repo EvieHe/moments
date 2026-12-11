@@ -2182,7 +2182,7 @@ final class PersonalStore: ObservableObject {
 
     /// Calendar creation uses ordinary editable photo and text layers. The
     /// date identity is persisted independently of photo identity and slot fill.
-    func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool,rebuilding:Bool=false)throws->PersonalPage {
+    func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool,rebuilding:Bool=false,draftID:UUID=UUID())throws->PersonalPage {
         guard (source.calendarSheet != nil)==rebuilding,let paper=source.fixedBounds,
               let slots=recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
         let keys=Set(slots.map(\.key))
@@ -2224,6 +2224,7 @@ final class PersonalStore: ObservableObject {
         if source.items.isEmpty && page.paperBackground==nil && page.compositionPaper==nil && page.paperColor==nil {page.paperColor=paperTint}
         func label(_ value:String,center:CGPoint,width:Double,fontSize:Double,font:String?=nil,dateKey:String?=nil,opacity:Double=1,header:String?=nil)->PersonalLayer {
             var text=PersonalLayer(sticker:"",at:LayerPoint(x:center.x/340,y:center.y/340),kind:.text)
+            text.id=JournalDraftIdentity.id(seed:draftID,key:"calendar-label-"+(dateKey ?? header ?? value))
             text.content=value;text.primaryNote=false;text.templateCompactText=true;text.autoTextWidth=false
             text.typeface=fontSize>16 ? .serif:.mono;text.fontPostScriptName=font;text.customInk=ink;text.alignment = .center
             let size=max(11,min(36,fontSize));text.fontSize=size;text.scale=max(0.25,fontSize/size)
@@ -2263,6 +2264,7 @@ final class PersonalStore: ObservableObject {
                 frame.cornerFraction=shape == .rounded ? recipe.corner ?? 0.15:0
             }
             frame.calendarSlotDate=slot.key
+            frame.id=JournalDraftIdentity.id(seed:draftID,key:"calendar-slot-"+slot.key)
             if autoFill {
                 let matches=records.filter{recipe.kind == .year ? $0.day.hasPrefix(slot.key+"-"):$0.day==slot.key}
                 let keys=Set(matches.map(\.source))
@@ -2286,13 +2288,13 @@ final class PersonalStore: ObservableObject {
         // Calendar creation does not infer dates from undated page media.
         page.items.append(contentsOf:preserved)
         if let representative=page.representative,!page.items.contains(where:{$0.id==representative}) {page.representative=nil}
-        guard page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
+        guard Set(page.items.map(\.id)).count==page.items.count,page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
         return page
     }
 
-    func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool,rebuilding:Bool=false)throws {
+    func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool,rebuilding:Bool=false,draftID:UUID=UUID())throws {
         guard displayPage(day)==source else{throw PersonalStorageError.invalid}
-        let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding)
+        let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID)
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
             try Self.save(result,day:day,in:&value)
