@@ -177,6 +177,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var compositionGenerated: Bool?
     var compositionTextCurve: Double?
     var dailyPlacementEvent: DailyPlacementEvent?
+    var calendarSlotDate:String?
+    var calendarLabelDate:String?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -206,6 +208,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
     var isEmptyPhotoFrame:Bool {isPhoto && emptyPhotoFrame==true}
     var requiresEditorReader:Bool {
+        if calendarSlotDate != nil || calendarLabelDate != nil {return true}
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
         return refinement != nil || textAppearance != nil || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01"
@@ -380,10 +383,11 @@ struct PersonalPage: Codable, Equatable {
     var backgroundFraming:PaperBackgroundFraming?
     var revealRecipe:JournalPageRevealRecipe?
     var frozenLayout:JournalFrozenLayout?
+    var calendarSheet:JournalCalendarRecipe?
     var pageGrade:ArtStudioColorGrade?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
-        guard frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
+        guard calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
         guard let style=compositionPaper else {return true}
         guard style.valid else {return false}
         guard let ratio=paperRatio else {return true}
@@ -391,7 +395,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
+        calendarSheet != nil || frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -404,7 +408,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, calendarSheet }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -413,6 +417,7 @@ struct PersonalPage: Codable, Equatable {
         paperColor=try c.decodeIfPresent(JournalRGB.self,forKey:.paperColor)
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
+        calendarSheet=try c.decodeIfPresent(JournalCalendarRecipe.self,forKey:.calendarSheet)
         frozenLayout=try c.decodeIfPresent(JournalFrozenLayout.self,forKey:.frozenLayout)
         revealRecipe=try c.decodeIfPresent(JournalPageRevealRecipe.self,forKey:.revealRecipe)
         backgroundFraming=try c.decodeIfPresent(PaperBackgroundFraming.self,forKey:.backgroundFraming)
@@ -455,6 +460,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(paperColor,forKey:.paperColor)
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
+        try c.encodeIfPresent(calendarSheet,forKey:.calendarSheet)
         try c.encodeIfPresent(frozenLayout,forKey:.frozenLayout)
         try c.encodeIfPresent(revealRecipe,forKey:.revealRecipe)
         try c.encodeIfPresent(backgroundFraming,forKey:.backgroundFraming)
@@ -1057,6 +1063,7 @@ final class PersonalStore: ObservableObject {
     func undoEdit() throws {
         guard historyActive, var previous = undoHistory.last else { return }
         if let assets=notebook.paperBackgrounds {previous.paperBackgrounds=assets}
+        previous.savedLayouts=notebook.savedLayouts
         let current = notebook
         try persist(previous)
         undoHistory.removeLast()
@@ -1069,6 +1076,7 @@ final class PersonalStore: ObservableObject {
     func redoEdit() throws {
         guard historyActive, var next = redoHistory.last else { return }
         if let assets=notebook.paperBackgrounds {next.paperBackgrounds=assets}
+        next.savedLayouts=notebook.savedLayouts
         let current = notebook
         try persist(next)
         redoHistory.removeLast()
@@ -1486,6 +1494,14 @@ final class PersonalStore: ObservableObject {
         guard page.fitsPaper else {throw PersonalStorageError.paperOverflow}
         if case .notebook(let id,_)?=PageRef(key:day),let ratio=notebook.books?.first(where:{$0.id==id})?.paperRatio, page.paperRatio != ratio {throw PersonalStorageError.invalid}
         var page=page
+        if let recipe=page.calendarSheet {
+            let filled=Set(page.items.filter{$0.calendarSlotDate != nil && !$0.isEmptyPhotoFrame && $0.hasMedia}.compactMap(\.calendarSlotDate))
+            for i in page.items.indices {
+                if let key=page.items[i].calendarLabelDate {
+                    page.items[i].objectOpacity=filled.contains(key) ? recipe.kind.filledOpacity:0.9
+                }
+            }
+        }
         if let old=notebook.pages[day],old.requiresCompositionReader {
             let previous=Dictionary(grouping:old.items,by:\.id)
             for i in page.items.indices where page.items[i].compositionGenerated == true {
@@ -2090,6 +2106,88 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// Calendar creation uses ordinary editable photo and text layers. The
+    /// date identity is persisted independently of photo identity and slot fill.
+    func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool)throws->PersonalPage {
+        guard source.items.isEmpty,source.calendarSheet==nil,let paper=source.fixedBounds,
+              let slots=recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
+        var page=source
+        page.calendarSheet=recipe
+        let ink:JournalRGB
+        let paperTint:JournalRGB
+        switch recipe.kind {
+        case .quiet:ink=JournalRGB(r:0.231,g:0.282,b:0.251);paperTint=JournalRGB(r:0.929,g:0.941,b:0.914)
+        case .blue:ink=JournalRGB(r:1,g:0.973,b:0.925);paperTint=JournalRGB(r:0.396,g:0.353,b:0.302)
+        case .week:ink=JournalRGB(r:0.353,g:0.294,b:0.255);paperTint=JournalRGB(r:0.953,g:0.933,b:0.902)
+        case .year:ink=JournalRGB(r:0.322,g:0.282,b:0.235);paperTint=JournalRGB(r:0.945,g:0.929,b:0.898)
+        }
+        if page.paperBackground==nil && page.compositionPaper==nil && page.paperColor==nil {page.paperColor=paperTint}
+        func label(_ value:String,center:CGPoint,width:Double,fontSize:Double,font:String?=nil,dateKey:String?=nil,opacity:Double=1)->PersonalLayer {
+            var text=PersonalLayer(sticker:"",at:LayerPoint(x:center.x/340,y:center.y/340),kind:.text)
+            text.content=value;text.primaryNote=false;text.templateCompactText=true;text.autoTextWidth=false
+            text.typeface=fontSize>16 ? .serif:.mono;text.fontPostScriptName=font;text.customInk=ink;text.alignment = .center
+            let size=max(11,min(36,fontSize));text.fontSize=size;text.scale=max(0.25,fontSize/size)
+            text.textWidth=min(320,max(36,width/text.displayScale));text.objectOpacity=opacity
+            text.calendarLabelDate=dateKey
+            return text
+        }
+        let titleY=recipe.margin+22
+        let titleSize=recipe.kind == .blue ? 24.0:29.0
+        page.items.append(label(recipe.title,center:CGPoint(x:paper.midX,y:titleY),width:paper.width-2*recipe.margin,fontSize:titleSize,font:recipe.kind.titleFont))
+        page.items.append(label(recipe.subtitle,center:CGPoint(x:paper.midX,y:titleY+24),width:paper.width-2*recipe.margin,fontSize:8,font:recipe.kind == .year ? "CourierNewPSMT":nil,opacity:0.75))
+        if recipe.kind == .quiet || recipe.kind == .blue {
+            let labels=recipe.kind == .quiet ? ["MON","TUE","WED","THU","FRI","SAT","SUN"]:["SUN","MON","TUE","WED","THU","FRI","SAT"]
+            let safe=paper.insetBy(dx:recipe.margin,dy:recipe.margin)
+            let width=safe.width*recipe.size
+            let cw=(width-6*recipe.gapX)/7
+            let y=(slots.map{ $0.frame.minY }.min() ?? titleY+64)-7
+            for i in 0..<7 {
+                let x=safe.midX-width/2+Double(i)*(cw+recipe.gapX)+cw/2
+                page.items.append(label(labels[i],center:CGPoint(x:x,y:y),width:cw,fontSize:7,opacity:0.85))
+            }
+        }
+        let records=notebook.dailyStickers ?? []
+        var labels:[PersonalLayer]=[]
+        for slot in slots {
+            // Keep the true logical size even when a weekly/monthly slot is small.
+            let scale=min(1,max(0.25,min(slot.frame.width,slot.frame.height)/12))
+            let width=slot.frame.width/scale,height=slot.frame.height/scale
+            guard (12...680).contains(width),(12...680).contains(height) else{throw PersonalStorageError.paperOverflow}
+            var frame=PersonalLayer(sticker:"",at:LayerPoint(x:slot.frame.midX/340,y:slot.frame.midY/340),kind:.photo)
+            frame.emptyPhotoFrame=true;frame.photoAspect=width/height;frame.photoFrameWidth=width;frame.photoFrameHeight=height
+            frame.scale=scale;frame.photoRatioLocked=true;frame.photoFrame = .original
+            frame.photoShape=recipe.kind == .quiet ? .circle:recipe.kind == .blue ? .square:.original
+            frame.cornerFraction=recipe.kind == .week || recipe.kind == .year ? 0.12:0
+            frame.calendarSlotDate=slot.key
+            if autoFill {
+                let matches=records.filter{recipe.kind == .year ? $0.day.hasPrefix(slot.key+"-"):$0.day==slot.key}
+                let keys=Set(matches.map(\.source))
+                let chosen=recipe.kind == .year ? nil:matches.first{$0.id==notebook.dailyRepresentatives?[slot.key]}
+                if let key=chosen?.source ?? (keys.count==1 ? keys.first:nil),let data=bytes(key),let image=UIImage(data:data),image.size.height>0 {
+                    frame.sticker=key;frame.emptyPhotoFrame=nil;frame.photoAspect=Double(image.size.width/image.size.height)
+                }
+            }
+            page.items.append(frame)
+            let fontSize=recipe.kind == .week ? 9.0:recipe.kind == .year ? 8.0:7.0
+            let labelWidth=recipe.kind == .week ? 78.0:recipe.kind == .year ? 36.0:min(22,slot.frame.width)
+            let dateLabel=label(slot.label,center:slot.labelCenter,width:labelWidth,fontSize:fontSize,font:recipe.kind == .year ? "CourierNewPSMT":nil,dateKey:slot.key,opacity:frame.isEmptyPhotoFrame ? 0.9:recipe.kind.filledOpacity)
+            labels.append(dateLabel)
+        }
+        page.items.append(contentsOf:labels)
+        guard page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
+        return page
+    }
+
+    func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool)throws {
+        guard displayPage(day)==source else{throw PersonalStorageError.invalid}
+        let result=try calendarProposal(recipe,source:source,autoFill:autoFill)
+        try write {value in
+            guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+            try Self.save(result,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     func setPageReveal(_ recipe:JournalPageRevealRecipe,day:String) throws {
         try write {value in
             var page=Self.openPage(day,in:value)
@@ -2115,7 +2213,7 @@ final class PersonalStore: ObservableObject {
             guard current == source,
                   proposed.items.map(\.id) == source.items.map(\.id),
                   proposed.finish == source.finish, proposed.representative == source.representative,
-                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
+                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.calendarSheet==source.calendarSheet,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
                 throw PersonalStorageError.invalid
             }
             for (before, after) in zip(source.items, proposed.items) {
