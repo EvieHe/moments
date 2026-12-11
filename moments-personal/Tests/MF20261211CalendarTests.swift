@@ -224,9 +224,17 @@ final class MF20261211CalendarTests:XCTestCase {
                 color.setFill();context.cgContext.fill(CGRect(x:0,y:0,width:24,height:24))
             }.pngData())
         }
-        // A minimal bounded ISO-BMFF container exercises the local digest and
-        // reference path without claiming to decode or play a real Live Photo.
-        let movie=Data([0,0,0,8,109,111,111,118,0,0,0,16,109,100,97,116,0,0,0,0,0,0,0,0])
+        // Use the same structurally valid ISO-BMFF fixture as the media suite;
+        // keepDynamicStickers intentionally rejects malformed movie containers.
+        var movie=Data()
+        func atom(_ type:String,payload:[UInt8]=[]) {
+            let size=UInt32(payload.count+8)
+            movie.append(UInt8((size>>24)&0xff));movie.append(UInt8((size>>16)&0xff))
+            movie.append(UInt8((size>>8)&0xff));movie.append(UInt8(size&0xff))
+            movie.append(contentsOf:type.utf8);movie.append(contentsOf:payload)
+        }
+        atom("ftyp");atom("moov");atom("mdat",payload:[0])
+        XCTAssertTrue(PaperBackgroundAsset.validMovie(movie))
         let stillA=try png(.red),stillB=try png(.blue)
         let results=[
             DynamicStickerResult(frames:[stillA,try png(.orange)],still:stillA,movie:movie,fps:2),
