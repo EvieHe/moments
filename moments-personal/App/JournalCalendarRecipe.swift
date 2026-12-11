@@ -21,10 +21,15 @@ struct JournalCalendarRecipe: Codable, Equatable {
     var margin:Double=20
     var gapX:Double
     var gapY:Double
+    // Optional overrides preserve the four approved default designs and
+    // allow copies to be customized without altering stable date anchors.
+    var shape:JournalRecipeGeometry.Shape?
+    var aspect:Double?
+    var corner:Double?
     var valid:Bool {
         (1900...2200).contains(year) && (1...12).contains(month) && (1...31).contains(day) &&
         TimeZone(identifier:timeZoneID) != nil && (0.45...1).contains(size) &&
-        (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && date != nil
+        (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (aspect.map{(0.25...4).contains($0)} ?? true) && (corner.map{(0...0.5).contains($0)} ?? true) && date != nil
     }
     var calendar:Calendar {
         var value=Calendar(identifier:.gregorian)
@@ -135,6 +140,15 @@ struct JournalCalendarRecipe: Codable, Equatable {
                 let frame=CGRect(x:cx-edge/2,y:cy-edge/2,width:edge,height:edge)
                 let anchor=kind == .blue ? CGPoint(x:frame.minX+7,y:frame.minY+7):CGPoint(x:cx,y:cy+3)
                 slots.append(Slot(key:key(d),label:String(index+1),frame:frame,labelCenter:anchor))
+            }
+        }
+        if let shape,shape != .natural {
+            let target=shape == .circle || shape == .square || shape == .star ? 1:(aspect ?? 1)
+            slots=slots.map { slot in
+                let width=min(slot.frame.width,slot.frame.height*target)
+                let height=width/target
+                let frame=CGRect(x:slot.frame.midX-width/2,y:slot.frame.midY-height/2,width:width,height:height)
+                return Slot(key:slot.key,label:slot.label,frame:frame,labelCenter:slot.labelCenter)
             }
         }
         guard Set(slots.map(\.key)).count==slots.count,
