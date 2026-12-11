@@ -6096,95 +6096,40 @@ struct PersonalRoot: View {
             .accessibilityIdentifier("library-import-photos")
     }
 
-    private func libraryGrid(_ items: [PersonalSticker], pick: @escaping (PersonalSticker) -> Void) -> some View {
-        let columns = StickerCollectionDensity.clamp(libraryColumns)
-        return GeometryReader { geometry in
-            ScrollViewReader { proxy in
-                stickerGrid(items, columns: columns, inTray: false, pick: pick)
-                    .scrollPosition(id:$libraryAnchor)
-                    .accessibilityIdentifier("sticker-library-grid")
-                    .coordinateSpace(name:"stickerLibraryViewport")
-                    .onPreferenceChange(NotebookThumbnailFrames.self) { libraryFrameCache.values = $0 }
-                    .task(id: libraryFocus) {
-                        guard let request = libraryFocus, request.density == columns,
-                              (request.key == StickerLibraryScope.importKey || items.contains(where: { $0.id == request.key })) else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled, libraryFocus == request else { return }
-                        var transaction = Transaction(animation: nil)
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) { proxy.scrollTo(request.key,anchor:.center) }
-                        if let y=request.focalY,let fraction=request.focalFraction {
-                            for _ in 0..<8 {
-                                try? await Task.sleep(for:.milliseconds(16))
-                                guard !Task.isCancelled,libraryFocus==request else { return }
-                                if let frame=libraryFrameCache.values[request.key],
-                                   abs(frame.width-StickerGridMetrics.tileWidth(viewport:geometry.size.width,columns:columns))<4 {
-                                    libraryDensityScroll.align(frame:frame,fraction:fraction,at:y)
-                                    break
-                                }
-                            }
+    private func libraryGrid(_ items:[PersonalSticker],pick:@escaping(PersonalSticker)->Void)->some View {
+        let records=Dictionary(uniqueKeysWithValues:items.map{($0.id,$0)})
+        let keys=[StickerLibraryScope.importKey]+items.map(\.id)
+        let scope=(collectionID?.uuidString ?? "all")+"|"+libraryQuery+"|"+String(recentOnly)+"|"+String(libraryOldestFirst)
+        return SharedStickerGrid(keys:keys,scope:scope,columns:$libraryColumns,anchor:$libraryAnchor,settling:$libraryMorphing,
+            gate:libraryTouches,enabled:detail==nil && capture.route == .home,
+            cancelSweep:{if let restored=librarySweep.cancel(){librarySelection=restored}},
+            tile:{key,columns in
+                if key == StickerLibraryScope.importKey {libraryImportTile()}
+                else if let item=records[key] {
+                    stickerTile(item,columns:columns,inTray:false,pick:pick,
+                        reveal:selectingLibrary || libraryMorphing || libraryTouches.blocked ? .immediate:.reveal,
+                        revealOrder:0)
+                        .background {if selectingLibrary {StickerSweepFrame(id:key)}}
+                }
+            },morphTile:{key,frame in
+                if key == StickerLibraryScope.importKey {libraryImportTile(interactive:false)}
+                else {
+                    CollectionStickerArtwork(store:store,id:key,tier:.small)
+                        .padding(5).frame(width:100,height:100)
+                        .scaleEffect(max(0.01,frame.width/100))
+                        .frame(width:frame.width,height:frame.height)
+                        .overlay(alignment:.topTrailing){
+                            if librarySelection.contains(key){MomentIcon("checkmark.circle.fill",size:19).padding(3)}
                         }
-                        if libraryFocus==request { libraryFocus=nil }
-                    }
-                    .scrollDisabled(libraryMorphing)
-                    .opacity(libraryMorphing ? 0:1)
-                    .accessibilityHidden(libraryMorphing)
-                    .overlay {
-                        if libraryMorphing {
-                            DensityMorphOverlay(feedback:libraryMorph) { key,frame,_ in
-                                if key == StickerLibraryScope.importKey {
-                                    libraryImportTile(interactive:false)
-                                } else {
-                                    // Fixed raster geometry/tier while pinching: avoid
-                                    // rebuilding the alpha contour at every fractional size.
-                                    CollectionStickerArtwork(store:store,id:key,tier:.small)
-                                        .padding(5).frame(width:100,height:100)
-                                        .scaleEffect(max(0.01,frame.width/100))
-                                        .frame(width:frame.width,height:frame.height)
-                                        .overlay(alignment:.topTrailing) {
-                                        if librarySelection.contains(key) { MomentIcon("checkmark.circle.fill",size:19).padding(3) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .background {
-                        InteractionTouchProbe(gate:libraryTouches,enabled:detail==nil && capture.route == .home,
-                            begin:{ point in
-                                if let restored=librarySweep.cancel() { librarySelection=restored }
-                                guard let session=DensityMorphSession(kind:.stickers,keys:[StickerLibraryScope.importKey]+items.map(\.id),
-                                    viewport:geometry.size,start:columns,frames:libraryFrameCache.values,point:point) else { return }
-                                libraryMorphID=UUID();libraryFocus=nil
-                                libraryMorph.begin(session);libraryMorphing=true
-                            },
-                            changed:{ scale,translation in
-                                guard libraryMorphing else { return }
-                                libraryMorph.update(scale,translation:.zero)
-                            },
-                            ended:{ scale,translation,cancelled in
-                                guard libraryMorphing,let session=libraryMorph.snapshot?.session else { return }
-                                let next=cancelled ? session.start:session.snapped(scale)
-                                let token=UUID();libraryMorphID=token
-                                withAnimation(reduceMotion ? nil:.easeOut(duration:0.14)) { libraryMorph.settle(next,translation:.zero) }
-                                changeLibraryColumns(next,focus:session.key,focalY:session.focal.y,fraction:session.fraction.y)
-                                Task { @MainActor in
-                                    try? await Task.sleep(for:.milliseconds(reduceMotion ? 0:280))
-                                    guard libraryMorphID==token else { return }
-                                    libraryMorphing=false;libraryMorph.clear()
-                                }
-                            })
-                    }
-                    .onDisappear { libraryMorphID=UUID();libraryMorphing=false;libraryMorph.clear() }
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: changeLibraryColumns(columns - 1, focus: libraryAnchor)
-                        case .decrement: changeLibraryColumns(columns + 1, focus: libraryAnchor)
-                        @unknown default: break
-                        }
-                    }
+                }
+            },sweep:{
+                StickerSweepProbe(controller:librarySweep,selection:$librarySelection,
+                    enabled:selectingLibrary && !libraryMorphing && capture.held==nil)
+            })
+            .accessibilityIdentifier("sticker-library-grid")
+            .onPreferenceChange(StickerSweepFrames.self){frames in
+                if let changed=librarySweep.updateFrames(frames){librarySelection=changed}
             }
-            .clipped()
-        }
     }
 
     private func stickerGrid(_ items: [PersonalSticker], columns: Int, inTray: Bool,target:Bool=false,
