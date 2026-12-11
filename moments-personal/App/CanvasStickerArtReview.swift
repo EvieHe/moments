@@ -178,7 +178,10 @@ struct CanvasStickerArtReview:View {
                     }
                 }.padding(.horizontal,20)
             }.scrollIndicators(.hidden).disabled(saving)
-            StickerArtRecipeControls(recipe:recipe,ink:theme.ink,prefix:"canvas-art-",allowsRestore:true,disabled:saving) {next in
+            StickerArtRecipeControls(recipe:recipe,ink:theme.ink,prefix:"canvas-art-",allowsRestore:true,disabled:saving,previewIdentity:eligible.first(where:{selected.contains($0.id)})?.id.uuidString ?? "",renderPreview:{candidate,edge in
+                guard let layer=eligible.first(where:{selected.contains($0.id)}) else{throw PersonalStorageError.invalid}
+                return try await store.renderStickerArt(origin:layer.artInput(for:candidate),recipe:candidate,maxEdge:edge)
+            }) {next in
                 guard next != recipe else {return}
                 invalidate();recipe=next;attempt+=1
             }.padding(.horizontal,20)

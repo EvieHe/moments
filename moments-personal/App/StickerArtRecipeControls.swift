@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Shared, local-only recipe controls for detail, library and canvas/template review.
 @MainActor
@@ -8,8 +9,14 @@ struct StickerArtRecipeControls: View {
     let prefix:String
     let allowsRestore:Bool
     let disabled:Bool
+    var previewIdentity:String=""
+    var renderPreview:((StickerArtRecipe,Int) async throws -> Data)?=nil
     let change:(StickerArtRecipe?)->Void
     @State private var adjust=false
+    @State private var samples:[StickerArtStyle:UIImage]=[:]
+    @State private var sampleFailures:Set<StickerArtStyle>=[]
+    @State private var sampleGeneration=0
+    private var sampleID:String {previewIdentity+"|"+String(sampleGeneration)}
 
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
@@ -28,7 +35,7 @@ struct StickerArtRecipeControls: View {
                 HStack(spacing:5) {
                     if allowsRestore {chip("Original",selected:recipe==nil){emit(nil)}}
                     ForEach(StickerArtStyle.drawingCases,id:\.self) {style in
-                        chip(style.rawValue,selected:recipe?.style==style){choose(style)}
+                        styleCard(style)
                     }
                 }
             }.scrollIndicators(.hidden)
@@ -71,8 +78,45 @@ struct StickerArtRecipeControls: View {
                 }
             }
         }.foregroundStyle(ink).disabled(disabled)
+            .task(id:sampleID){await loadSamples()}
+            .onChange(of:previewIdentity){_,_ in samples=[:];sampleFailures=[]}
     }
 
+    private func styleCard(_ style:StickerArtStyle)->some View {
+        Button {choose(style)} label:{
+            VStack(spacing:3) {
+                if renderPreview != nil {
+                    ZStack {
+                        RoundedRectangle(cornerRadius:6).fill(ink.opacity(0.035))
+                        if let image=samples[style] {
+                            Image(uiImage:image).resizable().scaledToFit().padding(3)
+                        } else if sampleFailures.contains(style) {
+                            Image(systemName:"arrow.clockwise").font(.caption)
+                        } else {ProgressView().controlSize(.small)}
+                    }.frame(width:68,height:54)
+                }
+                Text(MomentL10n.text(style.rawValue)).font(.system(size:10,weight:.medium)).lineLimit(2)
+                    .multilineTextAlignment(.center).frame(width:70,minHeight:28)
+            }.padding(3).background(ink.opacity(recipe?.style==style ? 0.15:0.035),in:RoundedRectangle(cornerRadius:9))
+        }.buttonStyle(.plain)
+            .accessibilityIdentifier(prefix+style.rawValue)
+            .accessibilityAddTraits(recipe?.style==style ? .isSelected:[])
+            .contextMenu {if sampleFailures.contains(style){Button("Retry previews"){sampleGeneration+=1}}}
+    }
+    private func loadSamples() async {
+        guard let renderPreview else{return}
+        samples=[:];sampleFailures=[]
+        for style in StickerArtStyle.drawingCases {
+            if Task.isCancelled{return}
+            var next=StickerArtRecipe();next.style=style;next.tone = .natural;next.customGrade=nil
+            do {
+                let data=try await renderPreview(next,128)
+                try Task.checkCancellation()
+                guard let image=UIImage(data:data) else{sampleFailures.insert(style);continue}
+                samples[style]=image
+            } catch {if Task.isCancelled{return};sampleFailures.insert(style)}
+        }
+    }
     private var tones:[StickerArtTone] {
         guard let recipe,!StickerArtStyle.legacyCases.contains(recipe.style) else{return StickerArtTone.allCases}
         return [.natural]+StickerArtTone.allCases.filter{$0 != .natural}

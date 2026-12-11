@@ -54,7 +54,7 @@ struct StickerArtSheet: View {
                     // device the status and save action keep the same budget.
                     ScrollView {
                         VStack(alignment:.leading,spacing:12) {
-                            StickerArtRecipeControls(recipe:originalSelected ? nil:recipe,ink:ink,prefix:"sticker-art-",allowsRestore:true,disabled:saving) { next in
+                            StickerArtRecipeControls(recipe:originalSelected ? nil:recipe,ink:ink,prefix:"sticker-art-",allowsRestore:true,disabled:saving,previewIdentity:"detail",renderPreview:render) { next in
                                 guard next != (originalSelected ? nil:recipe) else {return}
                                 previewRecipe=nil;failure=nil;attempt+=1
                                 if let next {recipe=next;originalSelected=false} else {originalSelected=true}

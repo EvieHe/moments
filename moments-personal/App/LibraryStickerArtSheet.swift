@@ -48,7 +48,10 @@ struct LibraryStickerArtSheet:View {
                         }
                     }.padding(.horizontal,16)
                 }
-                StickerArtRecipeControls(recipe:originalSelected ? nil:recipe,ink:theme.ink,prefix:"library-art-",allowsRestore:true,disabled:saving) {next in
+                StickerArtRecipeControls(recipe:originalSelected ? nil:recipe,ink:theme.ink,prefix:"library-art-",allowsRestore:true,disabled:saving,previewIdentity:request.records.first?.id ?? "",renderPreview:{candidate,edge in
+                    guard let record=request.records.first else{throw PersonalStorageError.invalid}
+                    return try await store.renderStickerArt(origin:record.artInput(for:candidate),recipe:candidate,maxEdge:edge)
+                }) {next in
                     guard next != (originalSelected ? nil:recipe) else {return}
                     readyRecipe=nil;failure=nil;attempt+=1
                     if let next {recipe=next;originalSelected=false} else {originalSelected=true}
