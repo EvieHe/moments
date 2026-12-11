@@ -105,10 +105,11 @@ enum PaperBackgroundLoader {
 }
 
 struct PaperBackgroundPicker:UIViewControllerRepresentable {
+    var liveOnly=false
     let result:(NSItemProvider?)->Void
     func makeUIViewController(context:Context)->PHPickerViewController {
         var config=PHPickerConfiguration(photoLibrary:.shared())
-        config.filter = .any(of:[.images,.livePhotos]);config.selectionLimit=1
+        config.filter = liveOnly ? .livePhotos : .any(of:[.images,.livePhotos]);config.selectionLimit=1
         config.preferredAssetRepresentationMode = .current
         let picker=PHPickerViewController(configuration:config);picker.delegate=context.coordinator
         return picker

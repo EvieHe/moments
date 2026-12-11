@@ -30,6 +30,7 @@ struct PaperObjectArt: View {
     let image: UIImage?
     let unit: CGFloat
     var rasterGrade=false
+    var motionURL:URL?=nil
 
     var body: some View {
         switch layer.objectKind {
@@ -51,7 +52,7 @@ struct PaperObjectArt: View {
                               borderColor: layer.photoBorderColor?.color ?? .white,
                               brightness: layer.photoBrightness ?? 0,
                               saturation: layer.photoSaturation ?? 1,
-                              grade:layer.photoGrade,filter:layer.photoFilter,rasterGrade:rasterGrade)
+                              grade:layer.photoGrade,filter:layer.photoFilter,rasterGrade:rasterGrade,motionURL:motionURL)
                     .opacity(layer.displayOpacity)
                     .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
@@ -95,6 +96,9 @@ struct PaperPhotoArt: View {
     var grade:ArtStudioColorGrade?=nil
     var filter:JournalPhotoFilter?=nil
     var rasterGrade=false
+    var motionURL:URL?=nil
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body: some View {
         GeometryReader { geometry in
             let inset = style.padding.side * paddingScale
@@ -105,7 +109,12 @@ struct PaperPhotoArt: View {
             let fullHeight = height / max(0.00001, crop.height)
             ZStack(alignment: .topLeading) {
                 if inset > 0 { framePaper }
-                Image(uiImage: rasterImage).resizable()
+                ZStack {
+                    Image(uiImage:rasterImage).resizable()
+                    if let motionURL,scenePhase == .active,!reducedMotion,!rasterGrade {
+                        PaperRasterMovie(url:motionURL).id(motionURL)
+                    }
+                }
                     .journalGrade(rasterGrade ? nil:filter?.grade)
                     .journalGrade(rasterGrade ? nil:grade)
                     .brightness(brightness).saturation(saturation)

@@ -159,6 +159,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoSaturation: Double?
     var photoGrade:ArtStudioColorGrade?
     var photoFilter:JournalPhotoFilter?
+    var photoMovie:String?
     var photoBorderWidth: Double?
     var photoBorderColor: JournalRGB?
     // Small template folios use real glyph metrics, not the old 40pt note minimum.
@@ -338,7 +339,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil}
+        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil}
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -1587,6 +1588,26 @@ final class PersonalStore: ObservableObject {
         return next
     }
 
+    @discardableResult
+    func keepLivePhoto(_ picked:PickedPaperBackground,day:String)throws->PersonalLayer {
+        guard Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
+              let movie=picked.movie,PaperBackgroundAsset.validMovie(movie),
+              let image=UIImage(data:picked.still),image.size.height>0 else{throw PersonalStorageError.invalid}
+        let still=try stage(picked.still),key=Self.digest(movie),url=mediaDirectory.appendingPathComponent(key)
+        if !FileManager.default.fileExists(atPath:url.path){try movie.write(to:url,options:.atomic)}
+        var layer=PersonalLayer(sticker:still,at:.center,kind:.photo)
+        layer.photoAspect=Double(image.size.width/image.size.height)
+        layer.photoMovie=key
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            guard let next=try page.arrangedBatch([layer],columns:1).first else{throw PersonalStorageError.paperOverflow}
+            layer=next;page.items.append(layer)
+            try Self.save(page,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+        return layer
+    }
+
     func keepPhoto(_ data: Data, day: String) throws {
         _ = try keepPhotos([data], day: day)
     }
@@ -1675,6 +1696,7 @@ final class PersonalStore: ObservableObject {
             let aspect = Double(image.size.width / image.size.height)
             var replacement = original
             replacement.sticker = key
+            replacement.photoMovie=nil
             replacement.photoAspect = aspect
             let prior = original.effectivePhotoCrop
             let target = original.logicalAspect
@@ -1765,7 +1787,7 @@ final class PersonalStore: ObservableObject {
               (draft.selected.isEmpty || proposed.pageGrade==source.pageGrade),
               proposed.paperGeometryValid,proposed.fitsPaper else {throw PersonalStorageError.invalid}
         for (before,after) in zip(source.items,proposed.items) {
-            guard before.sticker==after.sticker,before.artOriginal==after.artOriginal,before.artColorBase==after.artColorBase,
+            guard before.sticker==after.sticker,before.photoMovie==after.photoMovie,before.artOriginal==after.artOriginal,before.artColorBase==after.artColorBase,
                   before.content==after.content,before.sourcePhoto==after.sourcePhoto,
                   before.locked==after.locked,before.at==after.at,before.angle==after.angle,
                   before.scale==after.scale,
@@ -2958,7 +2980,8 @@ final class PersonalStore: ObservableObject {
 
     nonisolated static func paperMovieKeys(_ notebook:PersonalNotebook)->Set<String> {
         let assets=(notebook.paperBackgrounds ?? [])+(Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)).compactMap(\.paperBackground)
-        return Set(assets.compactMap(\.movie))
+        let pages=Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)
+        return Set(assets.compactMap(\.movie)+pages.flatMap{$0.items.compactMap(\.photoMovie)})
     }
 
     nonisolated static func referencedKeys(_ notebook: PersonalNotebook) -> Set<String> {
@@ -2983,6 +3006,7 @@ final class PersonalStore: ObservableObject {
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
             if let asset=page.paperBackground {result.formUnion(asset.keys)}
             result.formUnion(page.items.filter(\.hasMedia).map(\.sticker))
+            result.formUnion(page.items.compactMap(\.photoMovie))
             result.formUnion(page.items.compactMap(\.sourcePhoto))
             result.formUnion(page.items.compactMap(\.artOriginal))
             result.formUnion(page.items.compactMap(\.artColorBase))
@@ -3008,7 +3032,7 @@ final class PersonalStore: ObservableObject {
         let books = value.books ?? []
         let records = value.dailyStickers ?? []
         let backgroundAssets=(value.paperBackgrounds ?? [])+pages.compactMap(\.paperBackground)
-        let movies=Set(backgroundAssets.compactMap(\.movie))
+        let movies=Self.paperMovieKeys(value)
         var imageKeys=Set(backgroundAssets.map(\.still));imageKeys.formUnion(value.stickers.keys)
         for page in pages {imageKeys.formUnion(page.items.filter(\.hasMedia).map(\.sticker));imageKeys.formUnion(page.items.compactMap(\.sourcePhoto));imageKeys.formUnion(page.items.compactMap(\.artOriginal));imageKeys.formUnion(page.items.compactMap(\.artColorBase))}
         imageKeys.formUnion(records.map(\.asset));imageKeys.formUnion(records.map(\.source))
@@ -3104,6 +3128,7 @@ final class PersonalStore: ObservableObject {
                       item.photoSaturation.map({ $0.isFinite && (0...2).contains($0) }) ?? true,
                       item.photoGrade.map({item.isPhoto && $0.journalValid}) ?? true,
                       item.photoFilter.map({item.isPhoto && $0.valid}) ?? true,
+                      item.photoMovie.map({item.isPhoto && WorkPackageCodec.validDigest($0) && $0 != item.sticker}) ?? true,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
                       item.photoBorderWidth.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
@@ -3147,6 +3172,7 @@ final class PersonalStore: ObservableObject {
                 page.items[index].id=id
                 if !includeSources { page.items[index].sourcePhoto=nil }
                 // Work v1 transfers rendered artwork, not the private undo source.
+                page.items[index].photoMovie=nil
                 page.items[index].artOriginal=nil
                 page.items[index].artColorBase=nil
                 page.items[index].collectionStickerID=nil

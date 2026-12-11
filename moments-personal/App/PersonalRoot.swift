@@ -100,6 +100,9 @@ struct PersonalRoot: View {
     @State private var editorSession = EditorV3Session()
     @State private var pageStyleDraft:PageStyleDraft?
     @State private var paperBackgroundImportOpen=false
+    @State private var livePhotoImportOpen=false
+    @State private var livePhotoImportDay:String?
+    @State private var livePhotoImportTask:Task<Void,Never>?
     @State private var paperBackgroundImportDay:String?
     @State private var paperBackgroundImportTask:Task<Void,Never>?
     @GestureState private var paperMotionPressed=false
@@ -524,6 +527,7 @@ struct PersonalRoot: View {
                                         .accessibilityAddTraits(.isSelected)
                                         .accessibilityIdentifier("tray-stickers-tab")
                                     editorDockButton("photo","Photos","Add photo") {beginTrayCapture(camera:false)}
+                                    editorDockButton("livephoto","Motion","Add Live Photo") {beginLivePhotoImport()}
                                         .accessibilityIdentifier("tray-add-photo")
                                     editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
                                         .accessibilityIdentifier("tray-take-photo")
@@ -666,6 +670,7 @@ struct PersonalRoot: View {
             resetTransform()
             resetReaderTurn()
             paperBackgroundImportTask?.cancel();paperBackgroundImportDay=nil
+            livePhotoImportTask?.cancel();livePhotoImportDay=nil
             paperPreview = nil
             paperPinchAnchor = nil
             paperPinching = false
@@ -912,6 +917,12 @@ struct PersonalRoot: View {
             }
         }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
+        .sheet(isPresented:$livePhotoImportOpen) {
+            PaperBackgroundPicker(liveOnly:true) {provider in
+                let day=livePhotoImportDay;livePhotoImportDay=nil;livePhotoImportOpen=false
+                if let provider,let day {loadLivePhoto(provider,day:day)}
+            }
+        }
         .sheet(isPresented:$paperBackgroundImportOpen) {
             PaperBackgroundPicker {provider in
                 let day=paperBackgroundImportDay
@@ -3756,7 +3767,7 @@ struct PersonalRoot: View {
                     guard !paperTouches.blocked,!paperPinching else { return }
                     readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)
                 } label: {
-                    PaperObjectArt(layer: layer, image: image, unit: unit)
+                    PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
                         .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
                 }
                 .buttonStyle(.plain)
@@ -3884,7 +3895,7 @@ struct PersonalRoot: View {
                     _=changeSticker(revised,previous:current,day:day)
                 }
             }
-        let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit)
+        let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
@@ -4824,6 +4835,38 @@ struct PersonalRoot: View {
         if editorSession.editorInspector == .pageStyle {
             withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector=nil}
         }
+    }
+
+    private func beginLivePhotoImport() {
+        guard case .paper(let day)=capture.route,editing,livePhotoImportTask==nil,
+              commitEditorProposal(day),finishInline(day) else{return}
+        livePhotoImportDay=day;palette=false
+        // Present only after the Content drawer has relinquished presentation.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds:300_000_000)
+            guard capture.route == .paper(day),livePhotoImportDay==day else{return}
+            livePhotoImportOpen=true
+        }
+    }
+    private func loadLivePhoto(_ provider:NSItemProvider,day:String) {
+        guard livePhotoImportTask==nil else{return}
+        livePhotoImportTask=Task { @MainActor in
+            defer {livePhotoImportTask=nil}
+            do {
+                let picked=try await PaperBackgroundLoader.load(provider)
+                try Task.checkCancellation()
+                guard editing,capture.route == .paper(day) else{return}
+                let layer=try store.keepLivePhoto(picked,day:day)
+                selection=layer.id
+                show(MomentL10n.text("Live Photo added."))
+            } catch {if !Task.isCancelled {show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."))}}
+        }
+    }
+    private func motionURL(_ layer:PersonalLayer,day:String)->URL? {
+        guard capture.route == .paper(day),!paperPinching,readerTurn==nil,capture.held==nil,
+              !editing || (selection==layer.id && editorSession.cropOriginal==nil),
+              let key=layer.photoMovie else{return nil}
+        return store.paperMovieURL(key)
     }
 
     private func beginPaperBackgroundImport(_ day:String) {
