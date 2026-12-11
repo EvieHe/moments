@@ -100,6 +100,7 @@ struct PersonalRoot: View {
     @State private var editorSession = EditorV3Session()
     @State private var pageStyleDraft:PageStyleDraft?
     @State private var paperStyleOnly=false
+    @State private var revealReplay:UUID?=nil
     @State private var paperBackgroundImportOpen=false
     @State private var livePhotoImportOpen=false
     @State private var dynamicStickerDay:String?
@@ -699,6 +700,7 @@ struct PersonalRoot: View {
             comparingPhotoID=nil
             refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
+            revealReplay=nil
             inlineText = nil
             inlineFocused = false
             if case .paper(let day) = next {
@@ -2957,7 +2959,10 @@ struct PersonalRoot: View {
             let reference = validReference && abs(paperWorkspaceSize.width-workspace.size.width)<1
                 ? paperWorkspaceSize : CGSize(width:max(1,workspace.size.width),
                     height:workspace.size.height>240 ? workspace.size.height:max(360,workspace.size.width*1.45))
-            let fitViewport = EditorV3Geometry.workspaceFitViewport(reference)
+            let baseFit = EditorV3Geometry.workspaceFitViewport(reference)
+            let panelOpen=editing && (editorSession.editorInspector != nil || editorSession.cropOriginal != nil)
+            // Only the panel tier changes the fitted paper, not its selected subtool.
+            let fitViewport = page.paperRatio == nil ? baseFit:CGSize(width:baseFit.width,height:max(100,baseFit.height-(panelOpen ? 208:0)))
             VStack(spacing: 0) {
                 paperHeader(day,page:page,activePaper:activePaper)
                 paperViewport(day,page:page,activePaper:activePaper,fitViewport:fitViewport)
@@ -3801,10 +3806,38 @@ struct PersonalRoot: View {
         }
     }
 
+    private func pageRevealControls(_ day:String,page:PersonalPage)->some View {
+        let recipe=page.revealRecipe ?? .initial
+        return VStack(alignment:.leading,spacing:4) {
+            ScrollView(.horizontal) {
+                HStack(spacing:6) {
+                    ForEach(JournalPageRevealRecipe.Effect.allCases,id:\.self) { effect in
+                        Button {
+                            var next=recipe;next.effect=effect
+                            perform {try store.setPageReveal(next,day:day)}
+                        } label:{Text(MomentL10n.text(effect.rawValue)).font(.caption).padding(.horizontal,10).frame(minHeight:44)
+                            .background(theme.ink.opacity(recipe.effect==effect ? 0.14:0.04),in:Capsule())}
+                        .buttonStyle(.plain).accessibilityAddTraits(recipe.effect==effect ? .isSelected:[])
+                    }
+                }
+            }.scrollIndicators(.hidden)
+            HStack {
+                Picker("Speed",selection:Binding(get:{recipe.speed},set:{speed in
+                    var next=recipe;next.speed=speed;perform {try store.setPageReveal(next,day:day)}
+                })) {ForEach(JournalPageRevealRecipe.Speed.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}
+                Picker("Order",selection:Binding(get:{recipe.order},set:{order in
+                    var next=recipe;next.order=order;perform {try store.setPageReveal(next,day:day)}
+                })) {ForEach(JournalPageRevealRecipe.Order.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}
+            }.pickerStyle(.menu).font(.caption)
+            Button {selection=nil;revealReplay=UUID()} label:{Label("Preview",systemImage:"play.fill").font(.caption).frame(minHeight:44)}
+                .buttonStyle(.plain).accessibilityIdentifier("page-motion-preview")
+        }
+    }
+
     private func paperReveal(_ layer:PersonalLayer,day:String)->JournalRevealPhase {
         guard capture.route == .paper(day),capture.held == nil,!paperPinching,
               !paperTouches.blocked,selection == nil,!typing,!layer.isDecoration else { return .immediate }
-        return .reveal
+        return editing && editorSession.editorInspector == .pageMotion && revealReplay != nil ? .arrival:.reveal
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
@@ -3825,7 +3858,7 @@ struct PersonalRoot: View {
                     readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)
                 } label: {
                     PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
-                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
+                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
                 }
                 .buttonStyle(.plain)
                 .frame(width: logical.width * unit, height: logical.height * unit)
@@ -3834,7 +3867,7 @@ struct PersonalRoot: View {
                 .accessibilityLabel("View original photo")
             } else {
                 PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !paperPinching && readerTurn==nil && JournalPlaybackBudget.foregroundIDs(store.displayPage(day)).contains(layer.id) ? store:nil,playDecoration:capture.route == .paper(day) && !paperPinching && readerTurn==nil)
-                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
+                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
                     .position(board.local(layer.at))
@@ -3957,7 +3990,7 @@ struct PersonalRoot: View {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
         let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:selection==layer.id && !paperPinching ? store:nil,playDecoration:selection==layer.id && !paperPinching && capture.held==nil)
-            .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
+            .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
             // Artwork owns its body drag; corner handles are separate overlay
@@ -4382,6 +4415,10 @@ struct PersonalRoot: View {
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
                         saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)},paperOnly:paperStyleOnly)
                 }
+            } else if section == .pageMotion {
+                EditorV3Panel(title:"Motion",surface:surface,close:{revealReplay=nil;closeEditorInspector(day)}) {
+                    pageRevealControls(day,page:page)
+                }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
                     ScrollView(.horizontal) {
@@ -4541,11 +4578,7 @@ struct PersonalRoot: View {
                     guard commitEditorProposal(day),finishInline(day) else {return}
                     typing=false;editorSession.editorInspector=nil;layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=true;palette=true
                 }.accessibilityIdentifier("editor-content-drawer")
-                editorDockButton("square.and.arrow.up", "Share", "Share journal") {
-                    guard commitEditorProposal(day), finishInline(day) else {return}
-                    typing=false;editorSession.editorInspector=nil
-                    exportJournal(day,pdf:false)
-                }
+                editorSectionButton(.pageMotion,icon:"waveform",label:"Motion",day:day)
             }
         }
         .padding(.horizontal, 4)
