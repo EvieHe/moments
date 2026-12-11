@@ -1743,9 +1743,12 @@ final class PersonalStore: ObservableObject {
     }
 
     func keepDynamicSticker(_ result:DynamicStickerResult,day:String)throws->PersonalLayer {
-        guard Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
-              (2...36).contains(result.frames.count),result.frames.reduce(0,{$0+$1.count})<=24_000_000,
-              PaperBackgroundAsset.validMovie(result.movie) else{throw PersonalStorageError.invalid}
+        guard let first=try keepDynamicStickers([result],day:day).first else{throw PersonalStorageError.invalid}
+        return first
+    }
+
+    func keepDynamicStickers(_ results:[DynamicStickerResult],day:String)throws->[PersonalLayer] {
+        guard (1...6).contains(results.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
         var created:[URL]=[]
         func staged(_ data:Data)throws->String {
             let key=Self.digest(data),url=mediaDirectory.appendingPathComponent(key)
@@ -1755,31 +1758,42 @@ final class PersonalStore: ObservableObject {
             return digest
         }
         do {
-            let keys=try result.frames.map(staged),still=try staged(result.still)
-            let movie=Self.digest(result.movie),url=mediaDirectory.appendingPathComponent(movie)
-            if !FileManager.default.fileExists(atPath:url.path){try result.movie.write(to:url,options:.atomic);created.append(url)}
-            let sequence=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:movie)
-            guard sequence.valid,let key=keys.first,let image=UIImage(data:result.frames[0]),image.size.height>0 else{throw PersonalStorageError.invalid}
-            var layer=PersonalLayer(sticker:key,at:.center,sourcePhoto:still)
-            layer.stickerAspect=Double(image.size.width/image.size.height);layer.dynamicSticker=sequence
+            var incoming:[PersonalLayer]=[]
+            var records:[(String,String,JournalDynamicSticker)]=[]
+            for result in results {
+                guard (2...36).contains(result.frames.count),
+                      result.frames.reduce(0,{$0+$1.count})<=24_000_000,
+                      PaperBackgroundAsset.validMovie(result.movie) else{throw PersonalStorageError.invalid}
+                let keys=try result.frames.map(staged),still=try staged(result.still)
+                let movie=Self.digest(result.movie),url=mediaDirectory.appendingPathComponent(movie)
+                if !FileManager.default.fileExists(atPath:url.path){try result.movie.write(to:url,options:.atomic);created.append(url)}
+                let sequence=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:movie)
+                guard sequence.valid,let key=keys.first,let image=UIImage(data:result.frames[0]),image.size.height>0 else{throw PersonalStorageError.invalid}
+                var layer=PersonalLayer(sticker:key,at:.center,sourcePhoto:still)
+                layer.stickerAspect=Double(image.size.width/image.size.height);layer.dynamicSticker=sequence
+                incoming.append(layer);records.append((key,still,sequence))
+            }
+            var added:[PersonalLayer]=[]
             try write {value in
                 var page=Self.openPage(day,in:value)
-                guard let next=try page.centeredMediaBatch([layer]).first else{throw PersonalStorageError.paperOverflow}
-                layer=next;page.items.append(layer)
-                // A first-frame digest can also belong to a static sticker or
-                // another clip. Never overwrite that record's provenance.
-                if let existing=value.stickers[key] {
-                    guard existing.dynamicSticker==sequence,existing.sourcePhoto==still else{throw PersonalStorageError.invalid}
-                    value.stickers[key]?.lastUsed = .now
-                } else {
-                    guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
-                    var record=PersonalSticker(id:key,sourcePhoto:still,day:day,created:.now)
-                    record.dynamicSticker=sequence;value.stickers[key]=record
+                added=try page.centeredMediaBatch(incoming)
+                page.items.append(contentsOf:added)
+                for (key,still,sequence) in records {
+                    // A first-frame digest can also belong to a static sticker
+                    // or another clip. Never overwrite that record's provenance.
+                    if let existing=value.stickers[key] {
+                        guard existing.dynamicSticker==sequence,existing.sourcePhoto==still else{throw PersonalStorageError.invalid}
+                        value.stickers[key]?.lastUsed = .now
+                    } else {
+                        guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
+                        var record=PersonalSticker(id:key,sourcePhoto:still,day:day,created:.now)
+                        record.dynamicSticker=sequence;value.stickers[key]=record
+                    }
                 }
                 try Self.save(page,day:day,in:&value)
                 try Self.validateNotebook(value)
             }
-            return layer
+            return added
         } catch {
             let retained=Self.referencedKeys(notebook)
             for url in created where !retained.contains(url.lastPathComponent) {try? FileManager.default.removeItem(at:url)}
