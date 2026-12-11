@@ -377,8 +377,6 @@ struct EditorV3Inspector: View {
                 knob("Background corners",value:layer.textEffects.corner,range:0...24,step:1){v,x in v.changeTextEffects{$0.corner=x}}
                 knob("Background opacity",value:layer.textEffects.opacity,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.opacity=x}}
                 chip("Reset effects",selected:layer.textAppearance==nil){set{$0.textAppearance=nil}}
-                HStack(spacing:0) {
-                }
             case .layout:
                 HStack {
                     ForEach(NoteAlignment.allCases,id: \.self) { align in
@@ -567,6 +565,18 @@ struct EditorV3Inspector: View {
                         }
                     }
                     knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity=$1 }
+                    ScrollView(.horizontal) {
+                        HStack {
+                            chip("Still",selected:layer.decorationMotion==nil){set{$0.decorationMotion=nil}}
+                            ForEach(JournalDecorationMotion.Effect.allCases,id:\.self){effect in
+                                chip(effect.rawValue,selected:layer.decorationMotion?.effect==effect){set{var motion=$0.decorationMotion ?? .init();motion.effect=effect;$0.decorationMotion=motion}}
+                            }
+                        }
+                    }.scrollIndicators(.hidden)
+                    if let motion=layer.decorationMotion {
+                        knob("Speed",value:motion.speed,range:0.5...2,step:0.1){$0.decorationMotion?.speed=$1}
+                        chip(motion.paused ? "Play":"Pause",selected:motion.paused){set{$0.decorationMotion?.paused.toggle()}}
+                    }
                 }
             case .decorStroke:
                 if let decor=layer.decoration {

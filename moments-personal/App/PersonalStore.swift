@@ -147,6 +147,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var outlinePattern: JournalStrokePattern?
     var outlineGap: Double?
     var decoration: JournalDecoration?
+    var decorationMotion:JournalDecorationMotion?
     var backing: JournalRGB?
     var raisedShadow: Bool?
     var letterSpacing: Double?
@@ -346,7 +347,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil || $0.emptyPhotoFrame==true || $0.refinement != nil || $0.textAppearance != nil}
+        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil || $0.emptyPhotoFrame==true || $0.refinement != nil || $0.textAppearance != nil || $0.decorationMotion != nil}
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -1697,10 +1698,11 @@ final class PersonalStore: ObservableObject {
         return added
     }
 
-    func addDecoration(_ value: JournalDecoration, day: String) throws -> PersonalLayer {
+    func addDecoration(_ value: JournalDecoration, day: String,motion:JournalDecorationMotion?=nil) throws -> PersonalLayer {
         guard VectorKitBundle.valid(value) else { throw PersonalStorageError.invalid }
         var object = PersonalLayer(sticker:"",at:.center,kind:.decoration)
-        object.decoration = value
+        guard motion?.valid ?? true else{throw PersonalStorageError.invalid}
+        object.decoration = value;object.decorationMotion=motion
         try write {
             var page = Self.openPage(day,in:$0)
             let requested = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
@@ -3213,6 +3215,7 @@ final class PersonalStore: ObservableObject {
                       item.dynamicSticker.map({item.isSticker && $0.valid}) ?? true,
                       item.refinement.map({item.isSticker && $0.valid}) ?? true,
                       item.textAppearance.map({item.isText && $0.valid}) ?? true,
+                      item.decorationMotion.map({item.isDecoration && $0.valid}) ?? true,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
                       item.photoBorderWidth.map({ $0.isFinite && (0...12).contains($0) }) ?? true,

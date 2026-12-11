@@ -538,6 +538,16 @@ struct PersonalRoot: View {
                                     Menu {
                                         Button("Dynamic Photo"){beginLivePhotoImport()}
                                         Button("Dynamic Sticker"){beginDynamicSticker()}
+                                        Menu("Animated decor") {
+                                            ForEach(JournalDecorationMotion.Effect.allCases,id:\.self){effect in
+                                                Button(effect.rawValue){
+                                                    guard commitEditorProposal(day) else{return}
+                                                    closePalette();perform {
+                                                        let layer=try store.addDecoration(.preset(.star,date:day),day:day,motion:.init(effect:effect));selection=layer.id
+                                                    }
+                                                }
+                                            }
+                                        }
                                     } label:{EditorV3DockGlyph(icon:"livephoto",title:"Motion",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
                                         .accessibilityIdentifier("tray-motion")
                                     editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
@@ -3802,7 +3812,7 @@ struct PersonalRoot: View {
                 .position(board.local(layer.at))
                 .accessibilityLabel("View original photo")
             } else {
-                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !paperPinching && readerTurn==nil ? store:nil)
+                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !paperPinching && readerTurn==nil ? store:nil,playDecoration:capture.route == .paper(day) && !paperPinching && readerTurn==nil)
                     .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
@@ -3921,7 +3931,7 @@ struct PersonalRoot: View {
                     _=changeSticker(revised,previous:current,day:day)
                 }
             }
-        let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:selection==layer.id && !paperPinching ? store:nil)
+        let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:selection==layer.id && !paperPinching ? store:nil,playDecoration:selection==layer.id && !paperPinching && capture.held==nil)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))

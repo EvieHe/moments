@@ -32,6 +32,7 @@ struct PaperObjectArt: View {
     var rasterGrade=false
     var motionURL:URL?=nil
     var dynamicStore:PersonalStore?=nil
+    var playDecoration=false
 
     var body: some View {
         switch layer.objectKind {
@@ -70,7 +71,9 @@ struct PaperObjectArt: View {
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .decoration:
             if let value = layer.decoration {
-                JournalDecorationArt(value:value,unit:unit*layer.displayScale).opacity(layer.displayOpacity)
+                JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade){
+                    JournalDecorationArt(value:value,unit:unit*layer.displayScale).opacity(layer.displayOpacity)
+                }
             }
         case .text:
             if layer.compositionTextCurve != nil {
