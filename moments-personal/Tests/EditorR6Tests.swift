@@ -30,6 +30,35 @@ final class EditorR6Tests:XCTestCase {
         XCTAssertNil(page.pageGrade)
         XCTAssertFalse(page.requiresEditorReader)
     }
+    func testBatchPhotoCompareAndChannelResetPreserveOtherLayersAndGlobalGrade() {
+        var first=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)
+        first.photoGrade=ArtStudioColorGrade().adjusting(.temperature,30).adjusting(.contrast,20)
+        first.photoFilter=JournalPhotoFilter(preset:.warm,intensity:80)
+        first.photoBrightness=0.1;first.photoSaturation=0.8
+        var other=first;other.id=UUID()
+        var locked=first;locked.id=UUID();locked.locked=true
+        var page=PersonalPage();page.items=[first,other,locked]
+        page.pageGrade=ArtStudioColorGrade().adjusting(.fade,40)
+        var draft=PageStyleDraft(source:page,selected:[first.id,locked.id])
+        let compared=draft.photoComparisonPage
+        XCTAssertNil(compared.items[0].photoGrade)
+        XCTAssertNil(compared.items[0].photoFilter)
+        XCTAssertNil(compared.items[0].photoBrightness)
+        XCTAssertNil(compared.items[0].photoSaturation)
+        XCTAssertEqual(compared.items[0].at,first.at)
+        XCTAssertEqual(compared.items[1],other)
+        XCTAssertEqual(compared.items[2],locked)
+        XCTAssertEqual(compared.pageGrade,page.pageGrade)
+        XCTAssertEqual(draft.page,page)
+        XCTAssertFalse(draft.hasChanges)
+        draft.resetPhotoGradeChannel(.temperature)
+        XCTAssertEqual(draft.page.items[0].photoGrade?.temperature,0)
+        XCTAssertEqual(draft.page.items[0].photoGrade?.contrast,20)
+        XCTAssertEqual(draft.page.items[0].photoFilter,first.photoFilter)
+        XCTAssertEqual(draft.page.items[1],other)
+        XCTAssertEqual(draft.page.items[2],locked)
+        XCTAssertEqual(draft.page.pageGrade,page.pageGrade)
+    }
     func testFilterStrengthAndChannelClamps() {
         let neutral=JournalPhotoFilter(preset:.warm,intensity:0)
         XCTAssertTrue(neutral.grade.isNeutral)

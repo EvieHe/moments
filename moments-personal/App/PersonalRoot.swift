@@ -126,6 +126,7 @@ struct PersonalRoot: View {
     @State private var boardViewport: CGSize = .zero
     @State private var paperWorkspaceSize: CGSize = .zero
     @State private var comparingPageGrade=false
+    @State private var comparingBatchPhotoGrade=false
     @State private var comparingPhotoID:UUID?
     @State private var fitRequest = UUID()
     @StateObject private var boardScroll = PaperBoardScroll()
@@ -2938,6 +2939,7 @@ struct PersonalRoot: View {
 
     private func paper(_ day: String) -> AnyView {
         var page=pageStyleDraft?.previewPage ?? store.displayPage(day)
+        if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
             let draft = original.reflowingText(inlineDraft)
@@ -4370,7 +4372,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
+                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
                 }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
@@ -4842,7 +4844,7 @@ struct PersonalRoot: View {
             if let draft=pageStyleDraft {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
+                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
                 }
             }
             if editorSession.editorInspector == .pageLayout,pageStyleDraft==nil {
@@ -4931,7 +4933,7 @@ struct PersonalRoot: View {
     }
 
     private func cancelPageStyle() {
-        comparingPageGrade=false
+        comparingPageGrade=false;comparingBatchPhotoGrade=false
         pageStyleSaveTask?.cancel();pageStyleSaveTask=nil;pageStyleProgress=nil;pageStyleFailure=nil
         pageStyleArtRequest=nil;pageStyleDraft=nil
         if editorSession.editorInspector == .pageStyle {
@@ -5003,7 +5005,7 @@ struct PersonalRoot: View {
 
     private func discardPageStyle(_ day:String) {
         guard let draft=pageStyleDraft,capture.route == .paper(day) else{return}
-        pageStyleSaveTask?.cancel();pageStyleSaveTask=nil;pageStyleProgress=nil;pageStyleFailure=nil;comparingPageGrade=false
+        pageStyleSaveTask?.cancel();pageStyleSaveTask=nil;pageStyleProgress=nil;pageStyleFailure=nil;comparingPageGrade=false;comparingBatchPhotoGrade=false
         pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
     }
     private func applyPageStyle(_ day:String) {

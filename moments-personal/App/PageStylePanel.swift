@@ -30,6 +30,22 @@ struct PageStyleDraft {
     private(set) var art:CanvasStickerArtDraft?
     var hasChanges:Bool {page != source || art != nil}
     var previewPage:PersonalPage {art?.preview(on:page) ?? page}
+    /// Compare is a rendering-only projection: never alter the draft,
+    /// global grade, geometry, locked layers, or unselected objects.
+    var photoComparisonPage:PersonalPage {
+        var visible=previewPage
+        let ids=Set(targets(.photos).map(\.id))
+        for index in visible.items.indices where ids.contains(visible.items[index].id) {
+            visible.items[index].photoGrade=nil
+            visible.items[index].photoFilter=nil
+            visible.items[index].photoBrightness=nil
+            visible.items[index].photoSaturation=nil
+        }
+        return visible
+    }
+    mutating func resetPhotoGradeChannel(_ channel:JournalGradeChannel) {
+        edit(.photos){$0.photoGrade=($0.photoGrade ?? .init()).adjusting(channel,0).nonNeutral}
+    }
     init(source:PersonalPage,selected:Set<UUID>) {self.source=source;self.selected=selected;page=source}
     func targets(_ category:PageStyleCategory)->[PersonalLayer] {
         page.items.filter { $0.locked != true && (selected.isEmpty || selected.contains($0.id)) && category.accepts($0) }
@@ -118,9 +134,11 @@ struct PageStylePanel: View {
     var backgroundStore:PersonalStore?=nil
     var importBackground:()->Void={}
     var compareGrade:(Bool)->Void={_ in}
+    var comparePhotos:(Bool)->Void={_ in}
     var failure:String?=nil
     var discard:()->Void={}
     @GestureState private var comparingGrade=false
+    @GestureState private var comparingPhotos=false
     @State private var category:PageStyleCategory = .stickers
     @State private var adjusting=false
     @State private var pageGradeChannel:JournalGradeChannel = .brightness
@@ -131,6 +149,9 @@ struct PageStylePanel: View {
     }
     @State private var paperSection:PaperSection = .all
     @State private var paperHex=""
+    @State private var paperColorOpen=false
+    @State private var paperColorDraft:Color = .white
+    @State private var paperColorBaseline:PersonalPage?
     @AppStorage("moments.editor.recent-colors") private var recentColorData=Data()
     private func includesPaper(_ section:PaperSection)->Bool {paperSection == .all || paperSection == section}
     private func choosePaperColor(_ color:JournalRGB) {
@@ -228,7 +249,28 @@ struct PageStylePanel: View {
                 Button(action:cancel){Image(systemName:"xmark").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("Close Style")
             }.frame(minHeight:44)
 
-        }.onChange(of:comparingGrade){_,active in compareGrade(active)}.onDisappear{compareGrade(false)}
+        }
+        .onChange(of:comparingGrade){_,active in compareGrade(active)}
+        .onChange(of:comparingPhotos){_,active in comparePhotos(active)}
+        .onChange(of:activeCategory){_,_ in compareGrade(false);comparePhotos(false)}
+        .onDisappear{compareGrade(false);comparePhotos(false)}
+        .sheet(isPresented:$paperColorOpen,onDismiss:{paperColorBaseline=nil}) {
+            VStack(spacing:12) {
+                HStack {
+                    Button("Cancel"){paperColorOpen=false}
+                    Spacer()
+                    Text(MomentL10n.text("Paper color")).font(.headline)
+                    Spacer()
+                    Button("Done"){
+                        guard draft.selected.isEmpty,draft.source==paperColorBaseline,
+                              let rgb=JournalRGB(color:paperColorDraft) else {paperColorOpen=false;return}
+                        choosePaperColor(rgb);paperHex=JournalColorPalette.hex(rgb);paperColorOpen=false
+                    }.fontWeight(.semibold)
+                }.frame(minHeight:44)
+                ColorPicker("Color",selection:$paperColorDraft,supportsOpacity:false).frame(minHeight:44)
+                RoundedRectangle(cornerRadius:10).fill(paperColorDraft).frame(height:44)
+            }.padding(20).presentationDetents([.height(220),.medium]).presentationDragIndicator(.visible)
+        }
     }
     @ViewBuilder private var controls:some View {
         let layer=draft.targets(activeCategory).first
@@ -316,7 +358,19 @@ struct PageStylePanel: View {
                 }
             }
             knob("Intensity",value:Double(layer?.photoFilter?.intensity ?? 100),range:0...100,mixed:draft.mixed(.photos){$0.photoFilter?.intensity ?? 100}){v in edit(.photos){var filter=$0.photoFilter ?? .init();filter.intensity=Int(v.rounded());$0.photoFilter=filter}}
-            HStack {choice("Shadow"){edit(.photos){$0.shadow=true}};choice("None"){edit(.photos){$0.shadow=false}};choice("Reset"){edit(.photos){$0.photoGrade=nil;$0.photoFilter=nil;$0.photoBrightness=nil;$0.photoSaturation=nil}}}
+            ScrollView(.horizontal) {
+                HStack {
+                    choice("Shadow"){edit(.photos){$0.shadow=true}}
+                    choice("None"){edit(.photos){$0.shadow=false}}
+                    choice("Reset channel"){var next=draft;next.resetPhotoGradeChannel(photoGradeChannel);publish(next)}
+                        .accessibilityIdentifier("batch-photo-reset-channel")
+                    choice("Reset"){edit(.photos){$0.photoGrade=nil;$0.photoFilter=nil;$0.photoBrightness=nil;$0.photoSaturation=nil}}
+                    Text(MomentL10n.text("Compare")).font(.caption2).padding(10)
+                        .frame(minHeight:44).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance:0).updating($comparingPhotos){_,state,_ in state=true})
+                        .accessibilityIdentifier("batch-photo-grade-compare")
+                }
+            }.scrollIndicators(.hidden).onDisappear{comparePhotos(false)}
         case .adjust:
             ScrollView(.horizontal) {
                 HStack(spacing:4) {
@@ -396,6 +450,14 @@ struct PageStylePanel: View {
                     }
                 }.scrollIndicators(.hidden)
                 HStack {
+                    Button {
+                        paperColorBaseline=draft.source
+                        paperColorDraft=(draft.page.paperColor ?? draft.page.compositionPaper?.color ?? JournalRGB(r:1,g:1,b:1)).color
+                        paperColorOpen=true
+                    } label:{
+                        Circle().strokeBorder(AngularGradient(colors:[.red,.orange,.yellow,.green,.cyan,.blue,.purple,.red],center:.center),lineWidth:3)
+                            .frame(width:28,height:28).frame(width:44,height:44)
+                    }.buttonStyle(.plain).accessibilityLabel("Custom paper color")
                     Text("HEX").font(.caption2)
                     TextField("#RRGGBB",text:$paperHex)
                         .textInputAutocapitalization(.characters).autocorrectionDisabled()
