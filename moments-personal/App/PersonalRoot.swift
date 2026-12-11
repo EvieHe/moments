@@ -2530,6 +2530,7 @@ struct PersonalRoot: View {
                     takePhoto()
                 }.accessibilityIdentifier("library-take-photo")
                 Button("Extract dynamic stickers from Live Photos") {beginLibraryDynamicSticker()}
+                    .disabled(!libraryImportEnabled)
                     .accessibilityIdentifier("library-extract-live-stickers")
                 Button("Receive work") { workReceive = true }.accessibilityIdentifier("library-receive-work")
                 Button("New collection") { collectionEditID = nil; collectionName = ""; collectionNameOpen = true }
