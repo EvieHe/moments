@@ -26,6 +26,7 @@ struct EditorV3Session {
     var cropGestureStart: PersonalLayer?
     var cropDisplayWindow: PhotoCrop?
     var cropGestureWindow: PhotoCrop?
+    var cropSaveFailed=false
 
     mutating func cancelCrop() {
         cropOriginal = nil
@@ -34,6 +35,7 @@ struct EditorV3Session {
         cropGestureStart = nil
         cropDisplayWindow = nil
         cropGestureWindow = nil
+        cropSaveFailed=false
     }
     mutating func reset() {
         self = Self()
