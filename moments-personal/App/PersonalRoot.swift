@@ -4830,17 +4830,24 @@ struct PersonalRoot: View {
     }
 
     @discardableResult
-    private func commitEditorCrop(_ day: String) -> Bool {
+    private func commitEditorCrop(_ day: String,close:Bool=true) -> Bool {
         guard let draft = editorSession.cropDraft else { return true }
         guard capture.route == .paper(day),editorSession.cropDay==day,let baseline=editorSession.cropOriginal,
               store.displayPage(day).items.first(where:{$0.id==draft.id})==baseline else {
-            show("The photo changed. Cancel crop and reopen it.");return false
+            editorSession.cropSaveFailed=true
+            show("The photo changed. Discard crop and reopen it.");return false
         }
         do {
-            try store.update(draft, day: day)
-            cancelEditorCrop()
+            if draft != baseline {try store.update(draft,day:day)}
+            if close {cancelEditorCrop()}
+            else {
+                editorSession.cropOriginal=draft;editorSession.cropDraft=draft
+                editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
+                editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(draft.normalizedCrop,sourceAspect:draft.photoAspect ?? 1)
+                editorSession.cropSaveFailed=false
+            }
             return true
-        } catch { show(error.localizedDescription); return false }
+        } catch {editorSession.cropSaveFailed=true;show(error.localizedDescription);return false}
     }
 
     private func editorCropToolbar(_ day: String, layer: PersonalLayer, finish: PaperFinish) -> some View {
@@ -4859,6 +4866,7 @@ struct PersonalRoot: View {
                                     next.crop = PhotoCrop(x:target.minX,y:target.minY,width:target.width,height:target.height)
                                     editorSession.cropDraft = next
                                     editorSession.cropDisplayWindow = EditorV3Geometry.cropDisplayWindow(next.normalizedCrop,sourceAspect:next.photoAspect ?? 1)
+                                    _=commitEditorCrop(day,close:false)
                                 } else { show(MomentL10n.text("This ratio is unavailable for the original photo.")) }
                             }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                         }
@@ -4878,15 +4886,23 @@ struct PersonalRoot: View {
                             }
                             editorSession.cropDraft = next
                             editorSession.cropDisplayWindow = EditorV3Geometry.cropDisplayWindow(next.normalizedCrop,sourceAspect:next.photoAspect ?? 1)
+                            _=commitEditorCrop(day,close:false)
                         }
                     }.font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:44)
                 }.buttonStyle(.plain)
             }
             HStack {
-                editorDockButton("xmark", "Cancel", "Cancel crop") { cancelEditorCrop() }
-                Spacer()
-                editorDockButton("checkmark", "Done", "Apply crop") { _ = commitEditorCrop(day) }
-            }
+                if editorSession.cropSaveFailed {
+                    Text("Crop not saved").font(.caption)
+                    Spacer()
+                    Button("Retry"){_=commitEditorCrop(day,close:false)}
+                    Button("Discard",role:.cancel){cancelEditorCrop()}
+                } else {
+                    Text("Crop changes save automatically").font(.caption2).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Close"){_=commitEditorCrop(day)}
+                }
+            }.font(.caption).padding(.horizontal,12)
             .frame(height:58)
             .background { surface.chrome(corner:24) }
         }
@@ -4948,7 +4964,20 @@ struct PersonalRoot: View {
             .accessibilityLabel("Crop photo on paper")
             .accessibilityIdentifier("editor-crop-surface")
             .onChange(of: cropGestureActive) { was, active in
-                if was && !active { editorSession.cropGestureStart = nil; editorSession.cropGestureWindow = nil }
+                if was && !active {
+                    Task { @MainActor in
+                        await Task.yield()
+                        // A cancelled recognizer must not leave an uncommitted
+                        // crop that later gets saved by closing the drawer.
+                        if !cropGestureActive,editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed {
+                            editorSession.cropDraft=editorSession.cropOriginal
+                            if let original=editorSession.cropOriginal {
+                                editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(original.normalizedCrop,sourceAspect:original.photoAspect ?? 1)
+                            }
+                            editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
+                        }
+                    }
+                }
             }
     }
 
@@ -4966,7 +4995,7 @@ struct PersonalRoot: View {
             }
             .onEnded { _ in
                 editorSession.cropGestureStart=nil
-                if let day=editorSession.cropDay {_ = commitEditorCrop(day)}
+                if let day=editorSession.cropDay {_ = commitEditorCrop(day,close:false)}
             }
         let surface = AnyView(Rectangle().fill(.clear).contentShape(Rectangle())
             .frame(width: frame.width, height: frame.height).position(x: frame.midX, y: frame.midY))
@@ -5021,7 +5050,7 @@ struct PersonalRoot: View {
             }
             .onEnded { _ in
                 editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
-                if let day=editorSession.cropDay {_ = commitEditorCrop(day)}
+                if let day=editorSession.cropDay {_ = commitEditorCrop(day,close:false)}
             }
         let artwork = AnyView(RoundedRectangle(cornerRadius: 2).fill(.white)
             .frame(width: width, height: height).shadow(color: .black.opacity(0.45), radius: 1)
@@ -5048,9 +5077,9 @@ struct PersonalRoot: View {
         let w=start.photoContentWidth*result.window.width/initial.width
         let h=start.photoContentHeight*result.window.height/initial.height
         guard (12...680).contains(w),(12...680).contains(h) else{return}
-        let dx=(result.window.x+result.window.width/2-initial.x-initial.width/2)*start.photoContentWidth/initial.width*start.displayScale
-        let dy=(result.window.y+result.window.height/2-initial.y-initial.height/2)*start.photoContentHeight/initial.height*start.displayScale
-        let shift=EditorV3Geometry.rotatedVector(CGPoint(x:dx,y:dy),angle:start.angle)
+        let centerDX=(result.window.x+result.window.width/2-initial.x-initial.width/2)*start.photoContentWidth/initial.width*start.displayScale
+        let centerDY=(result.window.y+result.window.height/2-initial.y-initial.height/2)*start.photoContentHeight/initial.height*start.displayScale
+        let shift=EditorV3Geometry.rotatedVector(CGPoint(x:centerDX,y:centerDY),angle:start.angle)
         next.photoFrameWidth=w;next.photoFrameHeight=h;next.photoRatioLocked=false
         next.at=LayerPoint(x:start.at.x+Double(shift.x)/340,y:start.at.y+Double(shift.y)/340)
         if let day=editorSession.cropDay,let bounds=store.displayPage(day).fixedBounds,
