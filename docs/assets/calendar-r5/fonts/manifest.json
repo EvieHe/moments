@@ -1,0 +1,26 @@
+[
+  {
+    "id": "Fraunces",
+    "gitBlobSha": "8210f9488d3c732359a9292dd09aca3f2bae830e",
+    "source": "https://github.com/google/fonts/tree/main/ofl/fraunces",
+    "sourceFile": "Fraunces[SOFT,WONK,opsz,wght].ttf",
+    "license": "OFL-1.1",
+    "file": "fonts/Fraunces.ttf"
+  },
+  {
+    "id": "BodoniModa",
+    "gitBlobSha": "c5d582f8003ae692761dd8e9ce69de23cb9fea53",
+    "source": "https://github.com/google/fonts/tree/main/ofl/bodonimoda",
+    "sourceFile": "BodoniModa[opsz,wght].ttf",
+    "license": "OFL-1.1",
+    "file": "fonts/BodoniModa.ttf"
+  },
+  {
+    "id": "IBMPlexMono",
+    "gitBlobSha": "0c9770d5183ba60dc4350d3e011b782a320761ae",
+    "source": "https://github.com/google/fonts/tree/main/ofl/ibmplexmono",
+    "sourceFile": "IBMPlexMono-Regular.ttf",
+    "license": "OFL-1.1",
+    "file": "fonts/IBMPlexMono.ttf"
+  }
+]
