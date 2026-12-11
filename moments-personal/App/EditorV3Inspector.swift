@@ -14,10 +14,14 @@ enum EditorV3Section: String, Hashable {
 struct EditorV3Session {
     var editorInspector: EditorV3Section?
     var inspectorProposal: PersonalLayer?
+    var inspectorBaseline:PersonalLayer?
+    var inspectorDay:String?
+    mutating func discardProposal(){inspectorProposal=nil;inspectorBaseline=nil;inspectorDay=nil;inspectorFailed=false}
     var inspectorFailed = false
     var inspectorReveal = UUID()
     var primaryStyleTemplate: PersonalLayer?
     var cropOriginal: PersonalLayer?
+    var cropDay:String?
     var cropDraft: PersonalLayer?
     var cropGestureStart: PersonalLayer?
     var cropDisplayWindow: PhotoCrop?
@@ -25,6 +29,7 @@ struct EditorV3Session {
 
     mutating func cancelCrop() {
         cropOriginal = nil
+        cropDay=nil
         cropDraft = nil
         cropGestureStart = nil
         cropDisplayWindow = nil
@@ -447,7 +452,7 @@ struct EditorV3Inspector: View {
                 }.scrollIndicators(.hidden)
                 HStack {
                     ForEach([JournalPhotoContour.Kind.flower,.ellipse,.rounded],id:\.self){kind in
-                        chip(kind.rawValue.capitalized,selected:layer.photoContour?.kind==kind){set{$0.photoContour=JournalPhotoContour(kind:kind);$0.photoShape = .original}}
+                        chip(kind.rawValue.capitalized,selected:layer.photoContour?.kind==kind){set{$0.photoContour=JournalPhotoContour(kind:kind);$0.photoShape = .original;if kind != .rounded && $0.photoFrame?.requiresRectangle==true {$0.photoFrame = .white}}}
                     }
                     chip("Custom",selected:layer.photoContour?.kind == .custom){customContourOpen=true}
                 }
@@ -468,7 +473,7 @@ struct EditorV3Inspector: View {
                         ForEach(PhotoFrameStyle.selectable,id: \.self) { frame in
                             let candidate = { var v=layer; v.photoFrame=frame; return v }()
                             sample(candidate,label:frame.rawValue,selected:(layer.photoFrame ?? .original) == frame) { _ = change(candidate) }
-                                .disabled(frame.requiresRectangle && !layer.displayPhotoShape.isRectangular)
+                                .disabled(frame.requiresRectangle && (!layer.displayPhotoShape.isRectangular || (layer.photoContour != nil && layer.photoContour?.kind != .rounded)))
                         }
                     }
                 }.scrollIndicators(.hidden)
@@ -605,7 +610,9 @@ struct EditorV3Inspector: View {
         }
         .sheet(isPresented:$customContourOpen){
             JournalContourEditor(image:store.image(layer.sticker),initial:layer.photoContour){contour in
-                set{$0.photoContour=contour;$0.photoShape = .original}
+                var next=layer;next.photoContour=contour;next.photoShape = .original
+                if next.photoFrame?.requiresRectangle == true {next.photoFrame = .white}
+                return change(next)
             }
         }
         .sheet(isPresented:$showDeviceFonts) { deviceFontPicker }

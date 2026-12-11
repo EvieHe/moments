@@ -65,12 +65,13 @@ struct JournalEditorPhotoMask:Shape {
 struct JournalContourEditor:View {
     let image:UIImage?
     let initial:JournalPhotoContour?
-    let apply:(JournalPhotoContour)->Void
+    let apply:(JournalPhotoContour)->Bool
     @Environment(\.dismiss) private var dismiss
     @State private var points:[JournalPhotoContour.Point]=[]
     @State private var checkpoints:[Int]=[]
     @State private var drawing=false
     @State private var error=false
+    @State private var saveFailed=false
     var contour:JournalPhotoContour {.init(kind:.custom,points:points)}
     var body:some View {
         NavigationStack {
@@ -106,12 +107,13 @@ struct JournalContourEditor:View {
                     Spacer()
                     Button("Reset"){points=[];checkpoints=[];error=false}
                 }.padding(.horizontal)
+                if saveFailed {Text("Could not save. Retry or cancel.").font(.footnote).foregroundStyle(.red)}
                 if error || (!points.isEmpty && !drawing && !contour.valid){Text("Draw a simple outline without crossed edges.").font(.footnote).foregroundStyle(.red)}
                 Spacer()
             }.navigationTitle("Custom shape").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction){Button("Cancel"){dismiss()}}
-                    ToolbarItem(placement:.confirmationAction){Button("Done"){guard contour.valid else{error=true;return};apply(contour);dismiss()}.disabled(!contour.valid)}
+                    ToolbarItem(placement:.confirmationAction){Button("Done"){guard contour.valid else{error=true;return};if apply(contour){dismiss()}else{saveFailed=true}}.disabled(!contour.valid)}
                 }
         }.onAppear{points=initial?.kind == .custom ? initial?.points ?? []:[]}
     }

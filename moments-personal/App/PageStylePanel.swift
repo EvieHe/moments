@@ -272,10 +272,10 @@ struct PageStylePanel: View {
             knob("Lines",value:layer?.lineSpacing ?? 0,range:0...12,mixed:draft.mixed(.text){$0.lineSpacing ?? 0}){v in edit(.text){$0.lineSpacing=v}}
         case .photos:
             ScrollView(.horizontal) {
-                HStack {ForEach(JournalPhotoShape.allCases,id:\.self){shape in choice(shape.rawValue){edit(.photos){$0.photoShape=shape;if !shape.isRectangular && $0.photoFrame?.requiresRectangle==true {$0.photoFrame = .white}}}}}
+                HStack {ForEach(JournalPhotoShape.allCases,id:\.self){shape in choice(shape.rawValue){edit(.photos){$0.photoShape=shape;$0.photoContour=nil;if !shape.isRectangular && $0.photoFrame?.requiresRectangle==true {$0.photoFrame = .white}}}}}
             }.scrollIndicators(.hidden)
             ScrollView(.horizontal) {
-                HStack {ForEach(PhotoFrameStyle.selectable,id:\.self){frame in choice(frame.rawValue){edit(.photos){if !frame.requiresRectangle || $0.displayPhotoShape.isRectangular {$0.photoFrame=frame}}}}}
+                HStack {ForEach(PhotoFrameStyle.selectable,id:\.self){frame in choice(frame.rawValue){edit(.photos){if !frame.requiresRectangle || ($0.displayPhotoShape.isRectangular && ($0.photoContour==nil || $0.photoContour?.kind == .rounded)) {$0.photoFrame=frame}}}}}
             }.scrollIndicators(.hidden)
             knob("Corners",value:layer?.cornerFraction ?? 0,range:0...0.5,mixed:draft.mixed(.photos){$0.cornerFraction ?? 0}){v in edit(.photos){if $0.displayPhotoShape.isRectangular {$0.cornerFraction=v}}}
             knob("Light",value:layer?.photoBrightness ?? 0,range:-0.25...0.25,mixed:draft.mixed(.photos){$0.photoBrightness ?? 0}){v in edit(.photos){$0.photoBrightness=v}}

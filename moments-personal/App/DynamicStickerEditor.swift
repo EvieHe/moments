@@ -225,7 +225,8 @@ struct JournalDynamicStickerFrame:View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body:some View {
         let image=frame ?? still
-        let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
+        let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
+        let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement)
         PersonalCutout(image:visible,whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
             width:layer.displayEdgeWidth,hasShadow:layer.displayShadow,customTint:layer.customEdge?.color,
             backingTint:layer.backing?.color,raised:layer.raisedShadow==true,outlinePattern:layer.outlinePattern,

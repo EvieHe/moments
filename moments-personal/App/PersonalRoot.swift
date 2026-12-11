@@ -4394,12 +4394,12 @@ struct PersonalRoot: View {
                         change: { commitEditorStyle($0, day: day) },
                         preview: { stageEditorStyle($0, day: day) },
                         finish: { commitEditorProposal(day) },
-                        discard: { editorSession.inspectorProposal=nil; editorSession.inspectorFailed=false })
+                        discard: { editorSession.discardProposal() })
                     if editorSession.inspectorFailed {
                         HStack {
                             Button("Retry") { commitEditorProposal(day) }
                             Spacer()
-                            Button("Discard") { editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false }
+                            Button("Discard") { editorSession.discardProposal() }
                         }.font(.caption).frame(minHeight: 44)
                     }
                 }
@@ -4448,9 +4448,9 @@ struct PersonalRoot: View {
                     editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:layer.id) }
                         .accessibilityIdentifier("editor-sticker-art")
                     editorDockButton("eraser","Refine","Refine sticker") {
-                        guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}),current.dynamicSticker==nil else{return}
+                        guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
                         refineDay=day;refineLayer=current
-                    }.disabled(layer.dynamicSticker != nil).accessibilityIdentifier("editor-sticker-refine")
+                    }.accessibilityIdentifier("editor-sticker-refine")
                     editorDockButton("checkmark.circle","Select","Select stickers") {enterPaperMulti(day)}
                         .accessibilityIdentifier("editor-sticker-select")
                     editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
@@ -4500,7 +4500,9 @@ struct PersonalRoot: View {
     private func beginEditorCrop(_ layer: PersonalLayer, day: String) {
         guard layer.isPhoto, layer.locked != true, commitEditorProposal(day) else { return }
         editorSession.editorInspector = nil
+        guard capture.route == .paper(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}),current==layer else{return}
         editorSession.cropOriginal = layer
+        editorSession.cropDay=day
         var draft = layer
         if layer.displayPhotoShape.squareAspect || layer.explicitPhotoFrame {
             let window = layer.effectivePhotoCrop
@@ -4521,6 +4523,10 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitEditorCrop(_ day: String) -> Bool {
         guard let draft = editorSession.cropDraft else { return true }
+        guard capture.route == .paper(day),editorSession.cropDay==day,let baseline=editorSession.cropOriginal,
+              store.displayPage(day).items.first(where:{$0.id==draft.id})==baseline else {
+            show("The photo changed. Cancel crop and reopen it.");return false
+        }
         do {
             try store.update(draft, day: day)
             cancelEditorCrop()
@@ -5103,8 +5109,7 @@ struct PersonalRoot: View {
     private func closeEditorInspector(_ day: String) {
         // Closing an unsuccessful edit discards only the uncommitted proposal.
         if editorSession.inspectorFailed {
-            editorSession.inspectorProposal=nil
-            editorSession.inspectorFailed=false
+            editorSession.discardProposal()
             editorSession.editorInspector=nil
             return
         }
@@ -5113,6 +5118,13 @@ struct PersonalRoot: View {
     private func stageEditorStyle(_ value: PersonalLayer, day: String) {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
             ?? (value.isPrimary ? editorSession.primaryStyleTemplate ?? blankPrimaryNote() : inlineText) ?? value
+        guard capture.route == .paper(day),previous.id==value.id else{return}
+        if editorSession.inspectorProposal==nil {
+            editorSession.inspectorBaseline=previous;editorSession.inspectorDay=day
+        }
+        guard editorSession.inspectorDay==day,editorSession.inspectorBaseline==previous else{
+            editorSession.inspectorFailed=true;return
+        }
         editorSession.inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
         editorSession.inspectorFailed = false
     }
@@ -5136,10 +5148,16 @@ struct PersonalRoot: View {
     private func commitEditorStyle(_ value: PersonalLayer, day: String) -> Bool {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
         let baseline = previous ?? (value.isPrimary ? editorSession.primaryStyleTemplate ?? blankPrimaryNote() : inlineText)
+        guard capture.route == .paper(day),baseline?.id==value.id else {show("The object is no longer available.");return false}
+        if let expected=editorSession.inspectorBaseline {
+            guard editorSession.inspectorDay==day,baseline==expected else {
+                editorSession.inspectorFailed=true;show("The object changed. Discard the old preview and try again.");return false
+            }
+        }
         let next = value.isText ? (baseline?.anchoredLayout(value) ?? value) : value
         if next.isPrimary && typing && previous == nil {
             editorSession.primaryStyleTemplate = next
-            editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false
+            editorSession.discardProposal()
             return true
         }
         do {
@@ -5151,9 +5169,10 @@ struct PersonalRoot: View {
                 try store.update(next, day: day)
             } else { throw PersonalStorageError.invalid }
             store.closeDraftGroup()
-            editorSession.inspectorProposal = nil; editorSession.inspectorFailed = false
+            editorSession.discardProposal()
             return true
         } catch {
+            if editorSession.inspectorBaseline==nil {editorSession.inspectorBaseline=baseline;editorSession.inspectorDay=day}
             editorSession.inspectorProposal = next; editorSession.inspectorFailed = true
             show(error.localizedDescription)
             return false
