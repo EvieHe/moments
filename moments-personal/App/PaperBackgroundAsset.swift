@@ -9,6 +9,29 @@ import ImageIO
 /// Immutable asset identity shared by the permanent local library and page
 /// snapshots. The paired movie is optional; the still is always authoritative
 /// for export, accessibility and playback failure.
+/// Page-local viewport; never changes library identity or source bytes.
+struct PaperBackgroundFraming: Codable, Equatable {
+    var zoom: Double = 1
+    var x: Double = 0
+    var y: Double = 0
+    static let initial = Self()
+    var valid: Bool { [zoom,x,y].allSatisfy(\.isFinite) && (1...4).contains(zoom) && (-1...1).contains(x) && (-1...1).contains(y) }
+    func offset(in size: CGSize) -> CGSize {
+        guard valid else {return .zero}
+        return CGSize(width:x*(zoom-1)*size.width/2,height:y*(zoom-1)*size.height/2)
+    }
+    func adjusted(in size:CGSize,delta:CGSize,magnification:Double,anchor:UnitPoint = .center)->Self {
+        guard valid,size.width>0,size.height>0,magnification.isFinite,magnification>0,delta.width.isFinite,delta.height.isFinite else{return self}
+        let next=min(4,max(1,zoom*magnification))
+        let old=offset(in:size)
+        let ratio=next/zoom
+        let dx=old.width*ratio+(0.5-anchor.x)*size.width*(ratio-1)+delta.width
+        let dy=old.height*ratio+(0.5-anchor.y)*size.height*(ratio-1)+delta.height
+        let mx=(next-1)*size.width/2,my=(next-1)*size.height/2
+        return Self(zoom:next,x:mx>0 ? min(1,max(-1,dx/mx)):0,y:my>0 ? min(1,max(-1,dy/my)):0)
+    }
+}
+
 struct PaperBackgroundAsset:Codable,Equatable,Hashable,Identifiable {
     let still:String
     var movie:String?
@@ -162,6 +185,7 @@ struct PaperBackgroundSurface:View {
     var image:UIImage?
     var play=false
     var rasterFrames=false
+    var framing:PaperBackgroundFraming = .initial
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
@@ -180,6 +204,9 @@ struct PaperBackgroundSurface:View {
                     else {PaperMovieView(url:url).id(movie)}
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
+                .scaleEffect(framing.valid ? framing.zoom:1)
+                .offset(framing.offset(in:geo.size))
+                .frame(width:geo.size.width,height:geo.size.height).clipped()
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
