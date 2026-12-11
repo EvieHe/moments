@@ -2373,6 +2373,16 @@ final class PersonalStore: ObservableObject {
             frame.calendarSlotDate=slot.key
             frame.id=JournalDraftIdentity.id(seed:draftID,key:"calendar-slot-"+slot.key)
             if let assignedID=assignments[slot.key],let assigned=source.items.first(where:{$0.id==assignedID}) {
+                // Replacing an occupied date slot is a swap, not a deletion:
+                // return its previous media to the position vacated by the
+                // explicitly assigned item. Empty placeholders carry no data.
+                if let previous=prior[slot.key],!previous.isEmptyPhotoFrame {
+                    var returned=previous
+                    returned.calendarSlotDate=nil
+                    returned.at=assigned.at
+                    returned.scale=assigned.scale
+                    preserved.append(returned)
+                }
                 frame=try calendarMedia(assigned,in:frame)
                 frame.id=assigned.id
             } else if let previous=prior[slot.key] {
