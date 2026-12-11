@@ -3919,7 +3919,30 @@ final class PersonalStore: ObservableObject {
 
     /// One durable additive transaction. Never invoke backup restore.
     /// No import while an editor history session could undo another person's work.
-    func receiveWork(_ staged: WorkPackageCodec.Staged, destination: WorkDestination) throws -> WorkReceipt {
+    func receiveWork(_ staged:WorkPackageCodec.Staged,destination:WorkDestination)throws->WorkReceipt {
+        try receiveWorkInternal(staged,destination:destination,assetsPrevalidated:false)
+    }
+
+    func receiveWorkAsync(_ staged:WorkPackageCodec.Staged,destination:WorkDestination)async throws->WorkReceipt {
+        guard openingError==nil,pendingPlacement==nil,!stagingPlacement,!historyActive else {
+            throw PersonalStorageError.unavailable
+        }
+        if (notebook.receivedWorkIDs ?? []).contains(staged.manifest.id) {
+            return WorkReceipt(alreadyReceived:true)
+        }
+        let encodedAssets=try JSONEncoder().encode(staged.manifest.assets)
+        let stagingDirectory=staged.directory,destinationDirectory=mediaDirectory
+        let worker=Task.detached(priority:.userInitiated) {
+            let assets=try JSONDecoder().decode([WorkAssetDescriptor].self,from:encodedAssets)
+            try WorkPackageCodec.validateStagedAssets(assets,stagingDirectory:stagingDirectory,mediaDirectory:destinationDirectory)
+        }
+        try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+        try Task.checkCancellation()
+        return try receiveWorkInternal(staged,destination:destination,assetsPrevalidated:true)
+    }
+
+    private func receiveWorkInternal(_ staged:WorkPackageCodec.Staged,destination:WorkDestination,
+                                     assetsPrevalidated:Bool)throws->WorkReceipt {
         guard openingError == nil, pendingPlacement == nil, !stagingPlacement, !historyActive
         else { throw PersonalStorageError.unavailable }
         let work=staged.manifest
@@ -3987,13 +4010,22 @@ final class PersonalStore: ObservableObject {
                 let attrs=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
                 guard attrs.fileSize==asset.bytes,attrs.isRegularFile==true,attrs.isSymbolicLink != true
                 else { throw PersonalStorageError.invalid }
-                let data=try Data(contentsOf:url,options:.mappedIfSafe)
-                guard try WorkPackageCodec.descriptor(data)==asset else { throw PersonalStorageError.invalid }
                 let target=mediaDirectory.appendingPathComponent(asset.digest)
                 if FileManager.default.fileExists(atPath:target.path) {
-                    guard let existing=bytes(asset.digest),Self.digest(existing)==asset.digest else { throw PersonalStorageError.invalid }
+                    if !assetsPrevalidated {
+                        guard let existing=bytes(asset.digest),Self.digest(existing)==asset.digest else {throw PersonalStorageError.invalid}
+                    }
                 } else {
-                    try data.write(to:target,options:.atomic); created.append(target)
+                    if assetsPrevalidated {
+                        // The staged file was digest- and descriptor-validated
+                        // on a worker. A same-volume hard link makes commit O(1).
+                        try FileManager.default.linkItem(at:url,to:target)
+                    } else {
+                        let data=try Data(contentsOf:url,options:.mappedIfSafe)
+                        guard try WorkPackageCodec.descriptor(data)==asset else {throw PersonalStorageError.invalid}
+                        try data.write(to:target,options:.atomic)
+                    }
+                    created.append(target)
                 }
             }
             try write(record:false) { $0=next }
