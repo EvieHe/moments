@@ -21,6 +21,9 @@
 - 全量 CI 已真实启动 run [48697660531](https://github.com/EvieHe/moments/actions/runs/48697660531)，截至检查运行中；内测请求提交 1c9bc6ea2cbdf51404cf0c824229398972cc2233，仅 TestFlightRequest.txt；source与CI同一SHA；TestFlight run [48697855522](https://github.com/EvieHe/moments/actions/runs/48697855522)，实际Apple记录检查成功、Archive/upload运行中，未确认上传/可安装。前一run 48676520298 实际只通知自检成功，Archive跳过，不能算上传。
 - 当前分支迁移门禁仍未完成；r5/r6 ED01–16整批实现必须在唯一产品分支迁移后继续；三个既有Loop按runbook接续实际CI/Archive错误修复、内测及验收，不另开分支，不重复发已有效候选。未经完整验收WS01–06均为candidate，不关闭历史失败。
 
+### r6 后续收尾检查点（f289370，2026-12-11）
+冻结内测产品源码仍为 132e383，TestFlight run 48721012634；本次后续代码不进入该候选。ED08 已增加 Paper 面板 All/Paper/Color/Pattern/Photos/Live 分类筛选，默认 All 保留既有入口，非适用类别隐藏；颜色类别复用 JournalColorPalette 近期色板与 HEX 解析，选色通过既有 draft/publish 路径，不增加 Apply。新增原生 UI 测试断言切分类不改变已选纸材。色轮交互、保存失败/撤销、近期颜色跨入口、背景资源与实际界面仍须验证；不将源码检查视为 ED08 完整通过。后续继续已批准范围的剩余缺口，按 ED01–16 和 WS01–06 完整回归；不重做已实现能力，不改变冻结内测候选。
+
 ## r6 收尾检查点（2026-12-11，接续 b277a00）
 实际回读 PR #9：产品分支 integration/ios-v1，HEAD a82b90bb874cc0c12a6b25e2de4062aac15c03cb，未合并。相对 b277a00 累计13个提交、14个文件变更（本轮11个业务/测试提交，另2个并发CI修复）。用户要求集中收尾、及时推送，不以CI等待阻塞开发。并发Agent推进4d2ec12 / f0d7bce，后者修复ED10 Inspector作用域原生语法失败；本轮两次原子更新因HEAD变化未落地，后续按最新HEAD及文件blob分拆提交，保留并发成果，无force。
 - 77f2fbf ED03/04/05/06：裁剪与属性预览绑定page及对象baseline，过期或已删对象拒绝保存；自定义轮廓失败保留modal；动态贴纸应用逐帧修边。
