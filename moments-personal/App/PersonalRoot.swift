@@ -99,6 +99,7 @@ struct PersonalRoot: View {
     @State private var stylePreview: PersonalLayer?
     @State private var editorSession = EditorV3Session()
     @State private var pageStyleDraft:PageStyleDraft?
+    @State private var paperStyleOnly=false
     @State private var paperBackgroundImportOpen=false
     @State private var livePhotoImportOpen=false
     @State private var dynamicStickerDay:String?
@@ -3155,6 +3156,10 @@ struct PersonalRoot: View {
                                     deleteDay=day
                                 }.accessibilityIdentifier("editor-delete-page")
                             }
+                            tool("square.and.arrow.up", "Share journal") {
+                                guard commitEditorProposal(day),finishInline(day) else{return}
+                                exportJournal(day,pdf:false)
+                            }.accessibilityIdentifier("journal-share-editing")
                             Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
                                 .frame(minHeight: 44).accessibilityIdentifier("journal-done")
                         }
@@ -3493,7 +3498,7 @@ struct PersonalRoot: View {
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:graded)
+                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:graded,framing:page.backgroundFraming ?? .initial)
                         .zIndex(-1)
                 } else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
                 Color.clear.contentShape(Rectangle())
@@ -4372,10 +4377,10 @@ struct PersonalRoot: View {
                     })
                 }
             } else if section == .pageStyle,let draft=pageStyleDraft {
-                EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
+                EditorV3Panel(title:paperStyleOnly ? "Paper":"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
+                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)},paperOnly:paperStyleOnly)
                 }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
@@ -4520,6 +4525,8 @@ struct PersonalRoot: View {
                 }
                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
             } else {
+                editorDockButton("doc","Paper","Paper") {beginPageStyle(day,selected:[],paperOnly:true)}
+                    .accessibilityIdentifier("editor-paper-style")
                 Button {
                     if editorSession.editorInspector == .pageLayout {closeEditorInspector(day)}
                     else {requestAutoLayout(day)}
@@ -4953,10 +4960,11 @@ struct PersonalRoot: View {
             .foregroundStyle(theme.ink)
     }
 
-    private func beginPageStyle(_ day:String,selected:Set<UUID>) {
+    private func beginPageStyle(_ day:String,selected:Set<UUID>,paperOnly:Bool=false) {
         guard commitEditorProposal(day),finishInline(day),capture.held==nil else {return}
         typing=false
         pageStyleFailure=nil
+        paperStyleOnly=paperOnly
         pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:selected)
         withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector = .pageStyle}
     }
@@ -4964,7 +4972,7 @@ struct PersonalRoot: View {
     private func cancelPageStyle() {
         comparingPageGrade=false;comparingBatchPhotoGrade=false
         pageStyleSaveTask?.cancel();pageStyleSaveTask=nil;pageStyleProgress=nil;pageStyleFailure=nil
-        pageStyleArtRequest=nil;pageStyleDraft=nil
+        pageStyleArtRequest=nil;pageStyleDraft=nil;paperStyleOnly=false
         if editorSession.editorInspector == .pageStyle {
             withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector=nil}
         }
