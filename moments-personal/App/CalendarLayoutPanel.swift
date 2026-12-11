@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A calendar is a normal journal layout, not a separate demo. Until Start
 /// calendar is pressed, merely opening the Layout panel changes no data.
