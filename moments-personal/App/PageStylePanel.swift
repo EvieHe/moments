@@ -195,7 +195,7 @@ struct PageStylePanel: View {
             .accessibilityAddTraits(selected ? .isSelected:[])
     }
     private enum PaperSection:String,CaseIterable,Identifiable {
-        case all="All",finish="Paper",colors="Color",patterns="Pattern",photos="Photos",live="Live"
+        case all="All",colors="Color",patterns="Pattern",photos="Photos",live="Live"
         var id:String {rawValue}
     }
     @State private var paperSection:PaperSection = .all
@@ -527,15 +527,6 @@ struct PageStylePanel: View {
                     }
                 }
             }.scrollIndicators(.hidden)
-            if includesPaper(.finish) {
-            HStack {
-                ForEach(PaperFinish.allCases,id:\.self) {finish in
-                    choice(finish.rawValue){var next=draft;next.finish(finish);publish(next)}
-                        .accessibilityIdentifier("paper-"+finish.rawValue)
-                        .accessibilityAddTraits(draft.page.finish==finish ? .isSelected:[])
-                }
-            }
-            }
             if includesPaper(.colors) {
             ScrollView(.horizontal) {
                 HStack(spacing:8) {
