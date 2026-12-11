@@ -4153,7 +4153,7 @@ struct PersonalRoot: View {
         let fixedBounds = store.displayPage(day).fixedBounds
         let sx: CGFloat = corner.isMultiple(of: 2) ? -1 : 1
         let sy: CGFloat = corner < 2 ? -1 : 1
-        if original.isDecoration, let decor = original.decoration, !decor.isKitArtwork {
+        if original.isDecoration, let decor = original.decoration, original.freeDecorationRatio {
             let local = EditorV3Geometry.rotatedVector(CGPoint(x: delta.width, y: delta.height), angle: -original.angle)
             let factor = max(0.01, original.displayScale)
             let targetW = min(680, max(12, decor.width + sx * local.x / factor))

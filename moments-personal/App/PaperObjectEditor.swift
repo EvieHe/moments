@@ -72,7 +72,7 @@ struct PaperObjectArt: View {
         case .decoration:
             if let value = layer.decoration {
                 JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade){
-                    JournalDecorationArt(value:value,unit:unit*layer.displayScale).opacity(layer.displayOpacity)
+                    JournalDecorationArt(value:value,unit:unit*layer.displayScale,reflow:layer.decorationFreeRatio==true).opacity(layer.displayOpacity)
                 }
             }
         case .text:
@@ -424,9 +424,10 @@ struct JournalDecorationShape: Shape {
 struct JournalDecorationArt: View {
     let value: JournalDecoration
     let unit: CGFloat
+    var reflow=false
     var body: some View {
         if value.kind == .kitComponent {
-            VectorKitComponentArt(value:value)
+            VectorKitComponentArt(value:value,reflow:reflow)
         } else if value.kitAssetID == "c-42", value.kitStretchRule == true {
             // The source line runs (12,60) to (288,60) inside viewBox
             // (9.8,57.8,280.4,4.4). This is the sole stretchable template rule.

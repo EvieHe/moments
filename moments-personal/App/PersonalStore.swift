@@ -148,6 +148,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var outlineGap: Double?
     var decoration: JournalDecoration?
     var decorationMotion:JournalDecorationMotion?
+    var decorationFreeRatio:Bool?
     var backing: JournalRGB?
     var raisedShadow: Bool?
     var letterSpacing: Double?
@@ -183,11 +184,30 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var isText: Bool { objectKind == .text }
     var isPhoto: Bool { objectKind == .photo }
     var isDecoration: Bool { objectKind == .decoration }
+    var supportsDecorationRatio:Bool {
+        guard let value=decoration,isDecoration else{return false}
+        if !value.isKitArtwork {return true}
+        guard let spec=value.kitComponentSpec,spec.textKind=="text",spec.multiFields==nil else{return false}
+        switch spec.family {case .box,.pill,.ellipse,.smallEllipse:return true;default:return false}
+    }
+    var freeDecorationRatio:Bool {supportsDecorationRatio && (decorationFreeRatio ?? (decoration?.isKitArtwork != true))}
+    func resizingDecoration(width:Double?=nil,height:Double?=nil)->PersonalLayer {
+        guard supportsDecorationRatio,var decor=decoration else{return self}
+        var w=width ?? decor.width,h=height ?? decor.height
+        if !freeDecorationRatio {
+            let ratio=decor.width/max(0.01,decor.height)
+            if width != nil {h=w/ratio}else if height != nil {w=h*ratio}
+        }
+        guard w.isFinite,h.isFinite,(12...680).contains(w),(12...680).contains(h) else{return self}
+        decor.width=w;decor.height=h
+        guard VectorKitBundle.valid(decor) else{return self}
+        var next=self;next.decoration=decor;return anchoredLayout(next)
+    }
     var isEmptyPhotoFrame:Bool {isPhoto && emptyPhotoFrame==true}
     var requiresEditorReader:Bool {
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
-        return refinement != nil || textAppearance != nil || decorationMotion != nil || decoration?.kitAssetID == "moments-headphones-01"
+        return refinement != nil || textAppearance != nil || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01"
     }
     var editorPropertiesValid:Bool {
         guard (photoFrameWidth == nil) == (photoFrameHeight == nil),
@@ -202,7 +222,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               motionPaused == nil || photoMovie != nil || dynamicSticker != nil,
               refinement.map({isSticker && $0.valid}) ?? true,
               textAppearance.map({isText && $0.valid}) ?? true,
-              decorationMotion.map({isDecoration && $0.valid}) ?? true else{return false}
+              decorationMotion.map({isDecoration && $0.valid}) ?? true,
+              decorationFreeRatio == nil || supportsDecorationRatio else{return false}
         return emptyPhotoFrame.map{$0 && isPhoto && sticker.isEmpty && photoMovie==nil && sourcePhoto==nil && artOriginal==nil && artColorBase==nil} ?? true
     }
     var hasMedia: Bool { (isPhoto && !isEmptyPhotoFrame) || isSticker }
@@ -3261,6 +3282,7 @@ final class PersonalStore: ObservableObject {
                       item.refinement.map({item.isSticker && $0.valid}) ?? true,
                       item.textAppearance.map({item.isText && $0.valid}) ?? true,
                       item.decorationMotion.map({item.isDecoration && $0.valid}) ?? true,
+                      item.decorationFreeRatio == nil || item.supportsDecorationRatio,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
                       item.photoBorderWidth.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
