@@ -28,11 +28,13 @@ struct VectorKitLibrary: View {
         let name=asset.name.lowercased()
         if ["b-06","b-07","b-05","a-31","e-17"].contains(asset.id) || name.contains("date") || name.contains("calendar") {return "calendar date month week 日历 日期 月历 周历"}
         if name.contains("frame") || name.contains("stamp") || name.contains("border") {return "frame stamp border photo 相框 邮票 邮戳 边框"}
-        if name.contains("music") || name.contains("headphone") || name.contains("flower") {return "everyday music headphone flower 生活 音乐 耳机 花朵 手绘"}
+        if name.contains("headphone") {return "everyday headphone headphones 生活 耳机"}
+        if name.contains("music") {return "everyday music 生活 音乐"}
+        if name.contains("flower") {return "everyday flower 生活 花朵 手绘"}
         return ""
     }
     private var assets: [VectorKitCatalog.Asset] {
-        let catalog=(VectorKitBundle.bundledCatalog?.assets ?? []).filter(VectorKitBundle.isSupported)
+        let catalog=VectorKitBundle.editorAssets.filter(VectorKitBundle.isSupported)
         let filtered=catalog.filter { asset in
             let tag=tags(asset)
             let matchesCategory:Bool

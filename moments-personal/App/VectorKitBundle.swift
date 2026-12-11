@@ -3,8 +3,15 @@ import Foundation
 /// Uses only the shipped original vector source catalog and JSON resources.
 enum VectorKitBundle {
     static let bundledCatalog = try? catalog()
+    // The original 187-item contract stays frozen. Supplemental first-party
+    // artwork uses a separate namespace and the same production renderer.
+    static let originalHeadphones = VectorKitCatalog.Asset(
+        id:"moments-headphones-01",name:"Headphones",category:"shared",kind:"vector",
+        svg:"vectors/moments-headphones-01.svg",xcodeAssetName:"moments-decoration-moments-headphones-01",
+        colorMode:"original",aspectRatio:1,viewBox:[0,0,100,100],layout:nil,editableFields:[],transparent:true)
+    static var editorAssets:[VectorKitCatalog.Asset] {(bundledCatalog?.assets ?? [])+[originalHeadphones]}
     static func asset(_ id: String) -> VectorKitCatalog.Asset? {
-        bundledCatalog?.assets.first { $0.id == id }
+        editorAssets.first { $0.id == id }
     }
     static func isVectorArtwork(_ asset: VectorKitCatalog.Asset) -> Bool {
         asset.kind == "vector" || asset.kind == "text-style"
