@@ -51,6 +51,7 @@ private final class JournalCaptureProcessor:NSObject,AVCapturePhotoCaptureDelega
             movie=data
         } catch {failure=error}
     }
+    func discardTemporaryMovie() {if let url {try? FileManager.default.removeItem(at:url)}}
     func photoOutput(_ output:AVCapturePhotoOutput,didFinishCaptureFor resolvedSettings:AVCaptureResolvedPhotoSettings,error:Error?) {
         defer {if let url {try? FileManager.default.removeItem(at:url)}}
         if let error=error ?? failure {completion(.failure(error));return}
@@ -69,13 +70,68 @@ private final class JournalCameraController:ObservableObject {
     private var audio:AVCaptureDeviceInput?
     private var processor:JournalCaptureProcessor?
     private var generation=0
+    /// Owned exclusively by the serial session queue. Interruption recovery
+    /// must never restart a camera after its presentation has been dismissed.
+    private var wantsRunning=false
+    private var observers:[NSObjectProtocol]=[]
     @Published private(set) var ready=false
     @Published private(set) var busy=false
     @Published private(set) var live=false
     @Published private(set) var front=false
     @Published var error:String?
+    init() {
+        let center=NotificationCenter.default
+        observers.append(center.addObserver(forName:AVCaptureSession.wasInterruptedNotification,object:session,queue:nil){[weak self] _ in
+            guard let self else{return}
+            self.queue.async {
+                guard self.wantsRunning else{return}
+                self.generation+=1;self.processor?.discardTemporaryMovie();self.processor=nil
+                self.disableLiveCapture()
+                DispatchQueue.main.async {
+                    self.ready=false;self.live=false;self.busy=false
+                    self.error="Camera temporarily unavailable. It will resume when the interruption ends."
+                }
+            }
+        })
+        observers.append(center.addObserver(forName:AVCaptureSession.interruptionEndedNotification,object:session,queue:nil){[weak self] _ in
+            guard let self else{return}
+            self.queue.async {
+                guard self.wantsRunning else{return}
+                if !self.session.isRunning {self.session.startRunning()}
+                let resumed=self.session.isRunning
+                DispatchQueue.main.async {
+                    self.ready=resumed;self.live=false;self.busy=false
+                    self.error=resumed ? nil:"Camera could not resume. Retry or choose a photo."
+                }
+            }
+        })
+        observers.append(center.addObserver(forName:AVCaptureSession.runtimeErrorNotification,object:session,queue:nil){[weak self] note in
+            guard let self else{return}
+            let detail=(note.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription
+            self.queue.async {
+                guard self.wantsRunning else{return}
+                self.generation+=1;self.processor?.discardTemporaryMovie();self.processor=nil
+                self.disableLiveCapture()
+                if self.session.isRunning {self.session.stopRunning()}
+                self.session.startRunning()
+                let resumed=self.session.isRunning
+                DispatchQueue.main.async {
+                    self.ready=resumed;self.live=false;self.busy=false
+                    self.error=resumed ? nil:"Camera stopped unexpectedly. \\(detail ?? "Retry or choose a photo.")"
+                }
+            }
+        })
+    }
+    deinit {observers.forEach(NotificationCenter.default.removeObserver)}
+    private func disableLiveCapture() {
+        session.beginConfiguration()
+        if session.outputs.contains(output) {output.isLivePhotoCaptureEnabled=false}
+        if let input=audio {session.removeInput(input);audio=nil}
+        session.commitConfiguration()
+    }
     func start() {
         queue.async {
+            self.wantsRunning=true
             self.generation+=1
             do {
                 if self.video==nil {
@@ -107,6 +163,7 @@ private final class JournalCameraController:ObservableObject {
         guard ready,!busy else{return}
         busy=true
         queue.async {
+            guard self.wantsRunning,self.session.isRunning else {DispatchQueue.main.async{self.busy=false};return}
             self.session.beginConfiguration()
             self.output.isLivePhotoCaptureEnabled=false
             if let input=self.audio {self.session.removeInput(input);self.audio=nil}
@@ -134,7 +191,7 @@ private final class JournalCameraController:ObservableObject {
         busy=true
         let configure:(Bool)->Void={allowed in
             self.queue.async {
-                guard self.session.isRunning else{DispatchQueue.main.async{self.busy=false};return}
+                guard self.wantsRunning,self.session.isRunning else{DispatchQueue.main.async{self.busy=false};return}
                 if allowed,self.audio==nil,let mic=AVCaptureDevice.default(for:.audio),let input=try? AVCaptureDeviceInput(device:mic) {
                     self.session.beginConfiguration()
                     if self.session.canAddInput(input) {self.session.addInput(input);self.audio=input}
@@ -156,7 +213,7 @@ private final class JournalCameraController:ObservableObject {
         busy=true;error=nil
         let wantsLive=live
         queue.async {
-            guard self.session.isRunning,self.processor==nil else {
+            guard self.wantsRunning,self.session.isRunning,self.processor==nil else {
                 DispatchQueue.main.async{self.busy=false};return
             }
             let token=self.generation
@@ -196,7 +253,10 @@ private final class JournalCameraController:ObservableObject {
     func stop() {
         ready=false;live=false;busy=false
         queue.async {
+            self.wantsRunning=false
             self.generation+=1
+            self.processor?.discardTemporaryMovie();self.processor=nil
+            self.disableLiveCapture()
             if self.session.isRunning {self.session.stopRunning()}
         }
     }
@@ -262,7 +322,14 @@ struct JournalCaptureCamera:View {
                             .accessibilityAddTraits(aspect==value ? .isSelected:[])
                     }
                 }
-                if let error=controller.error {Text(error).font(.caption2).multilineTextAlignment(.center)}
+                if let error=controller.error {
+                    Text(error).font(.caption2).multilineTextAlignment(.center)
+                    if !controller.ready {
+                        Button("Retry camera"){controller.start()}
+                            .font(.caption.weight(.medium)).frame(minHeight:44)
+                            .accessibilityIdentifier("camera-retry")
+                    }
+                }
                 Spacer(minLength:0)
                 HStack {
                     Button(action:onGallery){Image(systemName:"photo.on.rectangle").frame(width:62,height:62)}
