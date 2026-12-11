@@ -224,7 +224,7 @@ enum WorkPackageCodec {
               (32...512).contains(maximumPixelSize) else {throw PersonalStorageError.invalid}
         let data=try Data(contentsOf:url,options:.mappedIfSafe)
         guard let source=CGImageSourceCreateWithData(data as CFData,nil),
-              CGImageSourceGetCount(source)==1,CGImageSourceGetStatus(source)==.statusComplete,
+              CGImageSourceGetCount(source) == 1,CGImageSourceGetStatus(source) == .statusComplete,
               let image=CGImageSourceCreateThumbnailAtIndex(source,0,[
                 kCGImageSourceCreateThumbnailFromImageAlways:true,
                 kCGImageSourceCreateThumbnailWithTransform:true,
