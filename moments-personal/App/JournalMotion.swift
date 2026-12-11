@@ -85,7 +85,7 @@ struct JournalPageRevealRecipe: Codable, Equatable {
     static let initial=Self()
     func rank(_ item:PersonalLayer,in page:PersonalPage)->Int {
         let ordered=order == .layers ? page.items:page.items.sorted {
-            let a=Int(($0.at.y*340/24).rounded(.down)),b=Int(($1.at.y*340/24).rounded(.down))
+            let a=($0.at.y*340/24).rounded(.down),b=($1.at.y*340/24).rounded(.down)
             if a != b {return a<b}
             if $0.at.x != $1.at.x {return $0.at.x<$1.at.x}
             return $0.id.uuidString<$1.id.uuidString
@@ -133,7 +133,7 @@ private struct JournalContentReveal:ViewModifier {
     private struct Trigger:Equatable {let phase:JournalRevealPhase;let replay:UUID?}
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var shown=false
-    private var visible:Bool { reduced || recipe?.effect == .none || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
+    private var visible:Bool { reduced || recipe?.effect == JournalPageRevealRecipe.Effect.none || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
     func body(content:Content)->some View {
         content
             .opacity(visible ? 1:0)
@@ -155,7 +155,7 @@ private struct JournalContentReveal:ViewModifier {
                     guard !shown else { return }
                     await Task.yield()
                     guard !Task.isCancelled else { return }
-                    if reduced || recipe?.effect == .none { shown=true }
+                    if reduced || recipe?.effect == JournalPageRevealRecipe.Effect.none { shown=true }
                     else if let recipe {
                         let animation:Animation = recipe.effect == .pop ? .spring(response:recipe.duration,dampingFraction:0.68) : .easeOut(duration:recipe.duration)
                         withAnimation(animation.delay(recipe.delay(order))) {shown=true}
