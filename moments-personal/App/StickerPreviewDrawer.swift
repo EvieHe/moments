@@ -157,7 +157,7 @@ struct StickerPreviewModal<Options: View>: View {
                         studioTools.frame(height: 44)
                         if let tool {
                             ScrollView {
-                                if currentFormat == .transparent && tool != .outline {
+                                if currentFormat == .transparent && tool == .background {
                                     Text(MomentL10n.text("PNG"))
                                         .font(.caption).foregroundStyle(ink.opacity(0.6))
                                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -323,7 +323,7 @@ struct StickerPreviewModal<Options: View>: View {
 
     private var studioTools: some View {
         HStack(spacing: 6) {
-            if currentFormat != .transparent { toolButton(.size, icon: "arrow.up.left.and.arrow.down.right") }
+            toolButton(.size, icon: "arrow.up.left.and.arrow.down.right")
             toolButton(.outline, icon: "scribble")
             if allowsArt {
                 Button { artOpen=true } label: {
@@ -478,7 +478,10 @@ struct StickerPreviewModal<Options: View>: View {
             PersonalCutout(image:image,edge:.original,width:style.thickness,hasShadow:false,
                 customTint:style.color,outlinePattern:style.pattern,outlineGap:style.gap,
                 outlineUnit:width/320)
-                .frame(width:width*0.65,height:width*0.65)
+                .frame(width:placement(choice).frame(in:CGSize(width:width,height:width)).width,
+                       height:placement(choice).frame(in:CGSize(width:width,height:width)).height)
+                .position(x:placement(choice).frame(in:CGSize(width:width,height:width)).midX,
+                          y:placement(choice).frame(in:CGSize(width:width,height:width)).midY)
                 .frame(width:width,height:width)
                 .accessibilityLabel("Transparent sticker preview")
         } else {
