@@ -242,7 +242,7 @@
     },
     {
       "id": "ci-48727976460-grade-slider",
-      "status": "verification_pending",
+      "status": "verified_passed",
       "failed_source": "6e308def830a532943b6d9c52056faad6bb38e25",
       "failed_run": 48727976460,
       "job": 149792776152,
@@ -251,7 +251,14 @@
       "repair_source": "e1869d9364b0047cfe572758e380ff58142054c4",
       "verification_run": 48731125844,
       "repair": "Fixed 208pt Style content, explicit background card hit region, chrome independent of paper finish; preserve assertion and wait for actual value change.",
-      "next": "Read exact focused UI and Release compiler result. Check remaining full shards from 48727976460; preserve all remaining failures."
+      "next": "Run full regression on latest cumulative candidate; do not duplicate focused repair.",
+      "evidence": {
+        "source": "e1869d9364b0047cfe572758e380ff58142054c4",
+        "run": 48731125844,
+        "native_job": 149800451837,
+        "arm64_job": 149800451501,
+        "result": "Native build job runs focus mode inline: testPaperChoiceCommitsUndoAndRestart and testR6GlobalGradePersistsAndUndoDoesNotResizePaper passed; 2 executed, 0 failures. Matrix skipped by design."
+      }
     }
   ],
   "audit": {
