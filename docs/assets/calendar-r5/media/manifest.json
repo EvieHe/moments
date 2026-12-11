@@ -1,0 +1,46 @@
+[
+  {
+    "id": "coffee",
+    "file": "media/coffee.png",
+    "gitBlobSha": "f8350bf7e6e22734667f8c86fd230a741370fbcb",
+    "source": "scikit-image/scikit-image",
+    "ref": "v0.25.2",
+    "sourcePath": "skimage/data/coffee.png",
+    "author": "Rachel Michetti",
+    "licenseURL": "https://scikit-image.org/docs/0.25.x/api/skimage.data.html#skimage.data.coffee",
+    "license": "CC0"
+  },
+  {
+    "id": "cat",
+    "file": "media/cat.png",
+    "gitBlobSha": "fae212d2befa8926f05d7cf06c799f06b81545ab",
+    "source": "scikit-image/scikit-image",
+    "ref": "v0.25.2",
+    "sourcePath": "skimage/data/chelsea.png",
+    "author": "Stefan van der Walt",
+    "licenseURL": "https://scikit-image.org/docs/0.25.x/api/skimage.data.html#skimage.data.chelsea",
+    "license": "CC0"
+  },
+  {
+    "id": "flower",
+    "file": "media/flower.jpg",
+    "gitBlobSha": "1f29c14077442897133842c067b58f9554d907f8",
+    "source": "AlexandreAlvesDB/open-reference-board-format",
+    "ref": "main",
+    "sourcePath": "examples/comprehensive/assets/flower.jpg",
+    "author": "Raajan Angathevar",
+    "licenseURL": "https://commons.wikimedia.org/wiki/File:Flower_(152544041).jpeg",
+    "license": "CC0-1.0"
+  },
+  {
+    "id": "arch",
+    "file": "media/arch.jpg",
+    "gitBlobSha": "5d82b41bbbf1e510b5bec16cca4e930e13808437",
+    "source": "AlexandreAlvesDB/open-reference-board-format",
+    "ref": "main",
+    "sourcePath": "examples/comprehensive/assets/delicate-arch.jpg",
+    "author": "skeeze",
+    "licenseURL": "https://github.com/AlexandreAlvesDB/open-reference-board-format/blob/main/examples/ASSETS.md",
+    "license": "CC0-1.0 (historical record)"
+  }
+]
