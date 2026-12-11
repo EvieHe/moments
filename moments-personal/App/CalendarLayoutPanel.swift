@@ -97,7 +97,7 @@ struct CalendarLayoutPanel:View {
             if !unassignedMedia.isEmpty {
                 VStack(alignment:.leading,spacing:5) {
                     Text("Unassigned media · \\(unassignedMedia.count)").font(.caption)
-                    Text("Choose a date slot for existing photos or stickers. Items left unassigned stay on the paper.")
+                    Text("Choose a date slot for existing photos or stickers. Items left unassigned stay on the paper. Replacing an occupied slot swaps its previous media to the selected item's former position.")
                         .font(.caption2).foregroundStyle(.secondary)
                     ScrollView(.horizontal) {
                         HStack(spacing:7) {
