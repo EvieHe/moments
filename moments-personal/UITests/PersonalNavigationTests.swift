@@ -300,8 +300,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(outline.waitForExistence(timeout:8))
         XCTAssertFalse(app.buttons["sticker-art-open"].exists)
         outline.tap()
-        let dash=app.buttons["sticker-outline-Dashed"]
+        let dash=app.buttons["sticker-outline-Dash"]
         XCTAssertTrue(dash.waitForExistence(timeout:5));dash.tap()
+        XCTAssertTrue(dash.isSelected,"The daily-only sticker must visibly accept the dashed outline")
         app.buttons["sticker-actions"].tap()
         app.buttons["Restore default"].tap()
         XCTAssertTrue(tile.waitForExistence(timeout:5));tile.tap()

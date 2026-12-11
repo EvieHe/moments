@@ -181,7 +181,7 @@ struct CanvasStickerArtReview:View {
             if recipe != nil && eligible.contains(where:{selected.contains($0.id) && $0.dynamicSticker != nil}) {
                 Text("Art uses the still frame. Original restores motion.").font(.caption2).foregroundStyle(.secondary).padding(.horizontal,20)
             }
-            StickerArtRecipeControls(recipe:recipe,ink:theme.ink,prefix:"canvas-art-",allowsRestore:true,disabled:saving,previewIdentity:eligible.first(where:{selected.contains($0.id)})?.id.uuidString ?? "",renderPreview:{candidate,edge in
+            StickerArtRecipeControls(recipe:recipe,ink:theme.ink,prefix:"canvas-art-",allowsRestore:true,disabled:saving,previewPaused:busy || saving || readyRevision != revision,previewIdentity:eligible.first(where:{selected.contains($0.id)})?.id.uuidString ?? "",renderPreview:{candidate,edge in
                 guard let layer=eligible.first(where:{selected.contains($0.id)}) else{throw PersonalStorageError.invalid}
                 return try await store.renderStickerArt(origin:layer.artInput(for:candidate),recipe:candidate,maxEdge:edge)
             }) {next in
@@ -189,7 +189,12 @@ struct CanvasStickerArtReview:View {
                 invalidate();recipe=next;attempt+=1
             }.padding(.horizontal,20)
             HStack {
-                if busy || saving {ProgressView();Text("\(done) / \(total)").monospacedDigit()}
+                if busy || saving {
+                    // A determinate counter keeps the accessibility tree stable during rendering.
+                    Text("\(done) / \(total)").monospacedDigit()
+                        .accessibilityIdentifier("canvas-art-render-progress")
+                    ProgressView(value:Double(done),total:Double(max(1,total)))
+                }
                 else if let failure {
                     Text(failure).lineLimit(2)
                     Button(MomentL10n.text("Try again")) {invalidate();attempt+=1}
@@ -206,6 +211,7 @@ struct CanvasStickerArtReview:View {
     }
     private func invalidate() {readyRevision=nil;failure=nil}
     private func refresh() async {
+        guard !Task.isCancelled else {return}
         let token=revision,ids=selected,current=recipe
         readyRevision=nil;failure=nil;busy=true;done=0
         let sources=Set(eligible.filter{ids.contains($0.id)}.map{$0.artInput(for:current)}).sorted()
@@ -236,10 +242,15 @@ struct CanvasStickerArtReview:View {
             }
             try Task.checkCancellation()
             guard token==revision else {return}
-            withAnimation(reduced ? nil:.easeInOut(duration:0.20)) {images=bitmaps;preview=page}
-            readyRevision=token;busy=false
+            // Publish the matching preview and readiness together, without animating
+            // the complete canvas/accessibility hierarchy during rapid recipe changes.
+            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+            withTransaction(transaction) {
+                images=bitmaps;preview=page;readyRevision=token;busy=false
+            }
         } catch {
-            guard token==revision else {return}
+            // A cancelled appearance task must never overwrite a newer preview's state.
+            guard !Task.isCancelled,token==revision else {return}
             busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
         }
     }

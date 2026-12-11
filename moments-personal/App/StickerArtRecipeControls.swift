@@ -9,6 +9,7 @@ struct StickerArtRecipeControls: View {
     let prefix:String
     let allowsRestore:Bool
     let disabled:Bool
+    var previewPaused:Bool=false
     var previewIdentity:String=""
     var renderPreview:((StickerArtRecipe,Int) async throws -> Data)?=nil
     let change:(StickerArtRecipe?)->Void
@@ -16,7 +17,7 @@ struct StickerArtRecipeControls: View {
     @State private var samples:[StickerArtStyle:UIImage]=[:]
     @State private var sampleFailures:Set<StickerArtStyle>=[]
     @State private var sampleGeneration=0
-    private var sampleID:String {previewIdentity+"|"+String(sampleGeneration)}
+    private var sampleID:String {previewIdentity+"|"+String(sampleGeneration)+"|"+String(previewPaused)}
 
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
@@ -92,7 +93,7 @@ struct StickerArtRecipeControls: View {
                             Image(uiImage:image).resizable().scaledToFit().padding(3)
                         } else if sampleFailures.contains(style) {
                             Image(systemName:"arrow.clockwise").font(.caption)
-                        } else {ProgressView().controlSize(.small)}
+                        } else {Image(systemName:"photo").font(.caption).foregroundStyle(ink.opacity(0.35))}
                     }.frame(width:68,height:54)
                 }
                 Text(MomentL10n.text(style.rawValue)).font(.system(size:10,weight:.medium)).lineLimit(2)
@@ -101,13 +102,16 @@ struct StickerArtRecipeControls: View {
         }.buttonStyle(.plain)
             .accessibilityIdentifier(prefix+style.rawValue)
             .accessibilityAddTraits(recipe?.style==style ? .isSelected:[])
-            .contextMenu {if sampleFailures.contains(style){Button("Retry previews"){sampleGeneration+=1}}}
+            .contextMenu {if sampleFailures.contains(style){Button("Retry previews"){sampleFailures=[];sampleGeneration+=1}}}
     }
     private func loadSamples() async {
-        guard let renderPreview else{return}
-        samples=[:];sampleFailures=[]
+        guard !previewPaused,let renderPreview else{return}
+        // Decorative samples are opportunistic. Let the actual selected recipe
+        // finish first, and reuse samples across foreground recipe changes.
+        do {try await Task.sleep(for:.milliseconds(250))} catch {return}
         for style in StickerArtStyle.drawingCases {
             if Task.isCancelled{return}
+            if samples[style] != nil || sampleFailures.contains(style) {continue}
             var next=StickerArtRecipe();next.style=style;next.tone = .natural;next.customGrade=nil
             do {
                 let data=try await renderPreview(next,128)
