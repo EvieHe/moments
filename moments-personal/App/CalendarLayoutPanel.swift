@@ -16,6 +16,8 @@ struct CalendarLayoutPanel:View {
     @State private var autoFill=true
     @State private var started=false
     @State private var initialized=false
+    @State private var splitGap=false
+    @State private var splitMargins=false
     @State private var draftID=UUID()
     @State private var error:String?
     private enum TemplateAction {case save,rename(UUID)}
@@ -41,6 +43,15 @@ struct CalendarLayoutPanel:View {
                 }
             }
         } label:{Label("My templates",systemImage:"square.grid.2x2").font(.caption).frame(minHeight:44)}
+    }
+    private func edgeMargin(_ title:String,keyPath:WritableKeyPath<JournalRecipeGeometry.Margins,Double>)->some View {
+        HStack {
+            Text(title).font(.caption)
+            Slider(value:Binding(get:{(recipe.margins ?? .init(recipe.margin))[keyPath:keyPath]},set:{value in
+                var next=recipe.margins ?? .init(recipe.margin)
+                next[keyPath:keyPath]=value;recipe.margins=next
+            }),in:0...48)
+        }
     }
     private func preview() {
         guard started else{return}
@@ -69,6 +80,7 @@ struct CalendarLayoutPanel:View {
             }.scrollIndicators(.hidden)
             DatePicker("Period",selection:$period,displayedComponents:.date)
                 .datePickerStyle(.compact).font(.caption)
+                .environment(\.timeZone,TimeZone(identifier:recipe.timeZoneID) ?? .current)
                 .onChange(of:period){_,value in
                     let next=JournalCalendarRecipe(kind:recipe.kind,date:value,timeZone:TimeZone(identifier:recipe.timeZoneID) ?? .current)
                     recipe.year=next.year;recipe.month=next.month;recipe.day=next.day;preview()
@@ -101,11 +113,23 @@ struct CalendarLayoutPanel:View {
             }
             HStack {
                 Text("Margin").font(.caption)
-                Slider(value:$recipe.margin,in:0...48,onEditingChanged:{active in if !active {preview()}})
+                Slider(value:Binding(get:{recipe.margin},set:{recipe.margin=$0;recipe.margins=nil}),in:0...48)
+                Button("More"){splitMargins.toggle()}.font(.caption2).frame(minHeight:44)
             }
-            if recipe.kind != .blue {
-                HStack {Text("Horizontal gap").font(.caption);Slider(value:$recipe.gapX,in:0...30,onEditingChanged:{active in if !active {preview()}})}
-                HStack {Text("Vertical gap").font(.caption);Slider(value:$recipe.gapY,in:0...30,onEditingChanged:{active in if !active {preview()}})}
+            if splitMargins || recipe.margins != nil {
+                edgeMargin("Top",keyPath:\.top)
+                edgeMargin("Right",keyPath:\.right)
+                edgeMargin("Bottom",keyPath:\.bottom)
+                edgeMargin("Left",keyPath:\.left)
+            }
+            HStack {
+                Text("Gap").font(.caption)
+                Slider(value:Binding(get:{(recipe.gapX+recipe.gapY)/2},set:{recipe.gapX=$0;recipe.gapY=$0}),in:0...30)
+                Button("More"){splitGap.toggle()}.font(.caption2).frame(minHeight:44)
+            }
+            if splitGap || recipe.gapX != recipe.gapY {
+                HStack {Text("Horizontal").font(.caption);Slider(value:$recipe.gapX,in:0...30)}
+                HStack {Text("Vertical").font(.caption);Slider(value:$recipe.gapY,in:0...30)}
             }
             Text("Preview uses plain paper and available local fonts. Final background and exact licensed title font are not included.").font(.caption2).foregroundStyle(.secondary)
             if let error {Text(error).font(.caption2).foregroundStyle(.secondary)}
