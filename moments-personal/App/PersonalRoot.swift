@@ -3680,7 +3680,7 @@ struct PersonalRoot: View {
     private func addTextOnPaper(_ day: String) {
         guard capture.route == .paper(day), capture.held == nil, commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
-        if page.items.isEmpty {
+        if page.items.isEmpty && page.fixedBounds == nil {
             selection = nil
             typing = true
             return
@@ -3692,8 +3692,14 @@ struct PersonalRoot: View {
         note.primaryNote = false
         note.content = ""
         note.autoTextWidth = true
-        note.at = page.nextPosition(size: note.logicalSize(), topIfEmpty: true)
-        note.at.x = (30 + note.logicalSize().width/2)/340
+        if let board=page.fixedBounds {
+            let center=LayerPoint(x:0.5,y:Double(board.midY)/340)
+            guard let point=page.clampedFixedPosition(for:note,near:center) else{return}
+            note.at=point
+        } else {
+            note.at = page.nextPosition(size: note.logicalSize(), topIfEmpty: true)
+            note.at.x = (30 + note.logicalSize().width/2)/340
+        }
         inlineIndex = page.items.count
         inlineDraft = ""
         selection = note.id
