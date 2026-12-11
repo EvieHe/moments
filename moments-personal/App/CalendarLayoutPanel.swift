@@ -96,7 +96,7 @@ struct CalendarLayoutPanel:View {
         Group {
             if !unassignedMedia.isEmpty {
                 VStack(alignment:.leading,spacing:5) {
-                    Text("Unassigned media · \\(unassignedMedia.count)").font(.caption)
+                    Text("Unassigned media · \(unassignedMedia.count)").font(.caption)
                     Text("Choose a date slot for existing photos or stickers. Items left unassigned stay on the paper. Replacing an occupied slot swaps its previous media to the selected item's former position.")
                         .font(.caption2).foregroundStyle(.secondary)
                     ScrollView(.horizontal) {
@@ -105,7 +105,7 @@ struct CalendarLayoutPanel:View {
                                 let assigned=assignments.first(where:{$0.value==item.id})?.key
                                 Menu {
                                     ForEach(slots,id:\.key) { slot in
-                                        Button("Assign to \\(slot.label)") {
+                                        Button("Assign to \(slot.label)") {
                                             var next=assignments.filter { $0.value != item.id }.reduce(into:[String:UUID]()) { result,pair in result[pair.key]=pair.value }
                                             next[slot.key]=item.id
                                             assignments=next
@@ -162,7 +162,7 @@ struct CalendarLayoutPanel:View {
                                 } label: {
                                     HStack(spacing:9) {
                                         mediaThumbnail(record.asset,size:38,fallback:"sparkles")
-                                        Text("Sticker \\(index+1)").font(.caption)
+                                        Text("Sticker \(index+1)").font(.caption)
                                         Spacer()
                                         if store.notebook.dailyRepresentatives?[choice.slot.key]==record.id {
                                             Image(systemName:"checkmark.circle.fill").foregroundStyle(.tint)
@@ -174,7 +174,7 @@ struct CalendarLayoutPanel:View {
                             HStack {
                                 Text(choice.slot.label).font(.caption)
                                 Spacer()
-                                Text("\\(choice.records.count) choices").font(.caption2).foregroundStyle(.secondary)
+                                Text("\(choice.records.count) choices").font(.caption2).foregroundStyle(.secondary)
                             }.frame(minHeight:38)
                         }
                     }
