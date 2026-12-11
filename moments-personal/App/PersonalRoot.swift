@@ -1589,6 +1589,47 @@ struct PersonalRoot: View {
         .background(Color.white,in:RoundedRectangle(cornerRadius:22))
     }
 
+    private func dailyRibbonTile(_ key:String, width:CGFloat) -> some View {
+        let entries=store.dailyRecords(key)
+        let selected=key==dailyDay
+        let dateLabel=String(key.suffix(5)).replacingOccurrences(of:"-",with:".")
+        let caption=dateLabel+"  ·  "+String(entries.count)
+        return Button {
+            if !selected {
+                withAnimation(reduceMotion ? nil:.easeOut(duration:0.24)){ribbonPosition=key;dailyDay=key}
+            } else if entries.isEmpty {beginDailyCapture(key)}
+            else {openDailyCollection()}
+        } label:{
+            VStack(spacing:2) {
+                if entries.isEmpty {
+                    Image(systemName:"plus").font(.system(size:21,weight:.light))
+                        .foregroundStyle(browseInk.opacity(0.42))
+                        .frame(maxWidth:.infinity,minHeight:74)
+                } else {
+                    HStack(spacing:2) {
+                        ForEach(Array(entries.prefix(3))) {record in
+                            DailyStickerTile(store:store,record:record,showTime:dailyBannerTime,showPlace:dailyBannerPlace,height:64)
+                                .frame(maxWidth:.infinity)
+                        }
+                    }.frame(height:74)
+                }
+                Text(caption)
+                    .font(.system(size:11,weight:.medium,design:.monospaced))
+                    .foregroundStyle(browseInk.opacity(selected ? 0.88:0.52))
+            }.frame(width:width,height:98).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityIdentifier(selected && entries.isEmpty ? "daily-add-empty":"daily-ribbon-"+key)
+            .accessibilityAddTraits(selected ? .isSelected:[])
+            .scrollTransition(.interactive,axis:.horizontal) {content,phase in
+                let distance=CGFloat(min(1,abs(phase.value)))
+                let scale:CGFloat=reduceMotion ? 1:1-0.22*distance
+                let opacity:Double=reduceMotion ? 1:1-0.35*Double(distance)
+                let offset:CGFloat=reduceMotion ? 0:6*distance
+                content.scaleEffect(scale).opacity(opacity).offset(y:offset)
+            }
+            .id(key)
+    }
+
     private var dailyBanner: some View {
         let records = store.dailyRecords(dailyDay)
         return VStack(alignment: .trailing, spacing: 3) {
@@ -1597,39 +1638,7 @@ struct PersonalRoot: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing:8) {
                         ForEach(ribbonDays,id:\.self) { key in
-                            let entries=store.dailyRecords(key)
-                            Button {
-                                if key != dailyDay {
-                                    withAnimation(reduceMotion ? nil:.easeOut(duration:0.24)){ribbonPosition=key;dailyDay=key}
-                                } else if entries.isEmpty {beginDailyCapture(key)}
-                                else {openDailyCollection()}
-                            } label:{
-                                VStack(spacing:2) {
-                                    if entries.isEmpty {
-                                        Image(systemName:"plus").font(.system(size:21,weight:.light)).foregroundStyle(browseInk.opacity(0.42))
-                                            .frame(maxWidth:.infinity,minHeight:74)
-                                    } else {
-                                        HStack(spacing:2) {
-                                            ForEach(Array(entries.prefix(3))) {record in
-                                                DailyStickerTile(store:store,record:record,showTime:dailyBannerTime,showPlace:dailyBannerPlace,height:64)
-                                                    .frame(maxWidth:.infinity)
-                                            }
-                                        }.frame(height:74)
-                                    }
-                                    Text("\(key.suffix(5).replacingOccurrences(of:"-",with:"."))  ·  \(entries.count)")
-                                        .font(.system(size:11,weight:.medium,design:.monospaced))
-                                        .foregroundStyle(browseInk.opacity(key==dailyDay ? 0.88:0.52))
-                                }.frame(width:tileWidth,height:98).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                                .accessibilityIdentifier(key==dailyDay && entries.isEmpty ? "daily-add-empty":"daily-ribbon-"+key)
-                                .accessibilityAddTraits(key==dailyDay ? .isSelected:[])
-                                .scrollTransition(.interactive,axis:.horizontal) {content,phase in
-                                    let distance=min(1,abs(phase.value))
-                                    content.scaleEffect(reduceMotion ? 1:1-0.22*distance)
-                                        .opacity(reduceMotion ? 1:1-0.35*distance)
-                                        .offset(y:reduceMotion ? 0:6*distance)
-                                }
-                                .id(key)
+                            dailyRibbonTile(key, width:tileWidth)
                         }
                     }.scrollTargetLayout()
                 }.contentMargins(.horizontal,max(0,(geometry.size.width-tileWidth)/2),for:.scrollContent)
