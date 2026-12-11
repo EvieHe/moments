@@ -56,6 +56,21 @@ struct VectorKitLibrary: View {
         return filtered
     }
 
+    private var matchingNative:[JournalDecorationKind] {
+        if searchTerm.isEmpty {return category == "native" ? JournalDecorationKind.nativePresets:[]}
+        return JournalDecorationKind.nativePresets.filter {shape in
+            let words:String
+            switch shape {
+            case .rectangle:words="rectangle square rounded box 矩形 方块 圆角 方形"
+            case .ellipse:words="ellipse circle round oval 椭圆 圆形 圆"
+            case .star:words="star 星星 五角星"
+            case .curve:words="line curve 线条 曲线 手绘"
+            case .stamp:words="stamp seal 邮戳 印章 邮票"
+            default:words=""
+            }
+            return (shape.rawValue+" "+words).localizedCaseInsensitiveContains(searchTerm)
+        }
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:5) {
             HStack(spacing:7) {
@@ -86,10 +101,10 @@ struct VectorKitLibrary: View {
                     }
                 }
             }.scrollIndicators(.hidden)
-            if category == "native" && searchTerm.isEmpty {
+            if !matchingNative.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing:8) {
-                        ForEach(JournalDecorationKind.nativePresets,id:\.self) { shape in
+                        ForEach(matchingNative,id:\.self) { shape in
                             let value=JournalDecoration.preset(shape,date:day)
                             Button { add(value) } label: {
                                 VStack(spacing:4) {
@@ -100,7 +115,8 @@ struct VectorKitLibrary: View {
                         }
                     }
                 }.scrollIndicators(.hidden)
-            } else {
+            }
+            if category != "native" || !searchTerm.isEmpty {
                 HStack(spacing:14) {
                     ForEach(["all","vector","text-style","component"],id:\.self) { filter in
                         Button { kind=filter } label: {
