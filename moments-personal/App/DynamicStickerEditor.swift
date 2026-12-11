@@ -189,6 +189,7 @@ struct DynamicStickerBatchEditor:View {
     @State private var started=false
     @State private var task:Task<Void,Never>?
     @State private var pending:[NSItemProvider]=[]
+    @State private var manualSource:PickedPaperBackground?
     @State private var completed=0
     @State private var count=0
     @State private var message:String?
@@ -220,7 +221,7 @@ struct DynamicStickerBatchEditor:View {
             }
         }
         .sheet(isPresented:$manual) {
-            DynamicStickerEditor {result in try save([result])}
+            DynamicStickerEditor(initialSource:manualSource) {result in try save([result])}
         }
         .onAppear {
             if !started {
@@ -265,11 +266,12 @@ struct DynamicStickerBatchEditor:View {
     }
     private func process(_ inputs:[Input],retryProviders:[NSItemProvider]) {
         guard task==nil,!inputs.isEmpty else{return}
-        pending=retryProviders;count=inputs.count;completed=0;message=nil
+        pending=retryProviders;manualSource=nil;count=inputs.count;completed=0;message=nil
         task=Task { @MainActor in
             defer {if !Task.isCancelled {task=nil;session.cancel()}}
             var results:[DynamicStickerResult]=[],failed:[NSItemProvider]=[],totalBytes=0
             for input in inputs {
+                var fallback:PickedPaperBackground?
                 do {
                     try Task.checkCancellation()
                     let picked:PickedPaperBackground
@@ -277,6 +279,7 @@ struct DynamicStickerBatchEditor:View {
                     case .provider(let provider):picked=try await PaperBackgroundLoader.load(provider)
                     case .picked(let value):picked=value
                     }
+                    fallback=picked
                     try Task.checkCancellation()
                     session.load(picked)
                     try await waitForSession()
@@ -303,6 +306,7 @@ struct DynamicStickerBatchEditor:View {
                     results.append(result);totalBytes+=bytes
                 } catch {
                     if Task.isCancelled {return}
+                    if manualSource==nil {manualSource=fallback}
                     if case .provider(let provider)=input {failed.append(provider)}
                 }
                 completed+=1
@@ -321,6 +325,7 @@ struct DynamicStickerBatchEditor:View {
 }
 
 struct DynamicStickerEditor:View {
+    var initialSource:PickedPaperBackground?=nil
     let save:(DynamicStickerResult)throws->Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var session=DynamicStickerSession()
@@ -328,6 +333,7 @@ struct DynamicStickerEditor:View {
     @State private var time=0.0
     @State private var length=2.0
     @State private var saveError:String?
+    @State private var didLoadInitialSource=false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body:some View {
@@ -378,6 +384,10 @@ struct DynamicStickerEditor:View {
             }.navigationTitle("Dynamic Sticker").navigationBarTitleDisplayMode(.inline)
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("Cancel"){session.cancel();dismiss()}}}
         }.sheet(isPresented:$picker){PaperBackgroundPicker(liveOnly:true){provider in picker=false;if let provider{time=0;session.load(provider)}}}
+            .onAppear {
+                guard !didLoadInitialSource,let initialSource else{return}
+                didLoadInitialSource=true;session.load(initialSource)
+            }
             .onChange(of:scenePhase){_,phase in
                 if phase == .background && session.working {
                     session.cancel();saveError="Processing interrupted. Choose the Live Photo again."
