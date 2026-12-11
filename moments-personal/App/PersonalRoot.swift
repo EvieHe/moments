@@ -4785,6 +4785,10 @@ struct PersonalRoot: View {
             } else {
                 editorDockButton("doc","Paper","Paper") {beginPageStyle(day,selected:[],paperOnly:true)}
                     .accessibilityIdentifier("editor-paper-style")
+                editorDockButton("plus.circle","Content","Content") {
+                    guard commitEditorProposal(day),finishInline(day) else {return}
+                    typing=false;editorSession.editorInspector=nil;layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=true;palette=true
+                }.accessibilityIdentifier("editor-content-drawer")
                 Button {
                     if editorSession.editorInspector == .pageLayout {closeEditorInspector(day)}
                     else {requestAutoLayout(day)}
@@ -4795,10 +4799,6 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("editor-layout-menu")
                 editorDockButton("paintbrush", "Style", "Style") {beginPageStyle(day,selected:[])}
                     .accessibilityIdentifier("editor-page-style")
-                editorDockButton("plus.circle","Content","Content") {
-                    guard commitEditorProposal(day),finishInline(day) else {return}
-                    typing=false;editorSession.editorInspector=nil;layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=true;palette=true
-                }.accessibilityIdentifier("editor-content-drawer")
                 editorSectionButton(.pageMotion,icon:"waveform",label:"Motion",day:day)
             }
         }
