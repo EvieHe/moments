@@ -1698,28 +1698,48 @@ final class PersonalStore: ObservableObject {
 
     @discardableResult
     func keepLivePhoto(_ picked:PickedPaperBackground,day:String)throws->PersonalLayer {
-        guard Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
-              let movie=picked.movie,PaperBackgroundAsset.validMovie(movie),
-              let image=UIImage(data:picked.still),image.size.height>0 else{throw PersonalStorageError.invalid}
-        let stillKey=Self.digest(picked.still),stillURL=mediaDirectory.appendingPathComponent(stillKey)
-        let key=Self.digest(movie),url=mediaDirectory.appendingPathComponent(key)
-        let newStill = !FileManager.default.fileExists(atPath:stillURL.path),newMovie = !FileManager.default.fileExists(atPath:url.path)
+        guard let first=try keepLivePhotos([picked],day:day).first else{throw PersonalStorageError.invalid}
+        return first
+    }
+
+    /// Stage all successfully loaded pairs, then insert in one page/undo transaction.
+    /// A failure must not leave newly written unreferenced media.
+    func keepLivePhotos(_ picked:[PickedPaperBackground],day:String)throws->[PersonalLayer] {
+        guard (1...9).contains(picked.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
+        var created:[URL]=[]
         var committed=false
-        defer {if !committed {if newStill {try? FileManager.default.removeItem(at:stillURL)};if newMovie{try? FileManager.default.removeItem(at:url)}}}
-        let still=try stage(picked.still)
-        if newMovie {try movie.write(to:url,options:.atomic)}
-        var layer=PersonalLayer(sticker:still,at:.center,kind:.photo)
-        layer.photoAspect=Double(image.size.width/image.size.height)
-        layer.photoMovie=key
+        defer {
+            if !committed {
+                let retained=Self.referencedKeys(notebook)
+                for url in created where !retained.contains(url.lastPathComponent) {try? FileManager.default.removeItem(at:url)}
+            }
+        }
+        var incoming:[PersonalLayer]=[]
+        for pair in picked {
+            guard let movie=pair.movie,PaperBackgroundAsset.validMovie(movie),
+                  let image=UIImage(data:pair.still),image.size.height>0 else{throw PersonalStorageError.invalid}
+            let stillKey=Self.digest(pair.still),stillURL=mediaDirectory.appendingPathComponent(stillKey)
+            let movieKey=Self.digest(movie),movieURL=mediaDirectory.appendingPathComponent(movieKey)
+            let newStill = !FileManager.default.fileExists(atPath:stillURL.path)
+            let newMovie = !FileManager.default.fileExists(atPath:movieURL.path)
+            let still=try stage(pair.still)
+            if newStill {created.append(stillURL)}
+            if newMovie {try movie.write(to:movieURL,options:.atomic);created.append(movieURL)}
+            var layer=PersonalLayer(sticker:still,at:.center,kind:.photo)
+            layer.photoAspect=Double(image.size.width/image.size.height)
+            layer.photoMovie=movieKey
+            incoming.append(layer)
+        }
+        var added:[PersonalLayer]=[]
         try write {value in
             var page=Self.openPage(day,in:value)
-            guard let next=try page.centeredMediaBatch([layer]).first else{throw PersonalStorageError.paperOverflow}
-            layer=next;page.items.append(layer)
+            added=try page.centeredMediaBatch(incoming)
+            page.items.append(contentsOf:added)
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }
         committed=true
-        return layer
+        return added
     }
 
     func keepDynamicSticker(_ result:DynamicStickerResult,day:String)throws->PersonalLayer {
