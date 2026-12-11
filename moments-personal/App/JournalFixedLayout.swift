@@ -30,8 +30,14 @@ enum JournalFixedLayout {
     /// Fit all unlocked media on one real page, preserving their relative
     /// scale, angle, ID, appearance and order. A locked object or authored
     /// decoration is an obstacle, not something a template can discard.
+    enum Composition: String, CaseIterable {
+        case grid = "Grid", hero = "Hero", scrapbook = "Scrapbook", editorial = "Editorial"
+    }
+
     struct Options: Equatable {
         var variant = 0
+        var composition: Composition = .grid
+        var selected: Set<UUID>? = nil
         var spread = 0.5
         var margin = 16.0
         var allowsOverlap = false
@@ -44,7 +50,7 @@ enum JournalFixedLayout {
     static func arrange(_ page:PersonalPage,ratio:JournalPaperRatio,options:Options) throws -> PersonalPage {
         var base=page
         base.paperRatio=ratio
-        let movable=page.items.filter { $0.hasMedia && $0.locked != true }
+        let movable=page.items.filter { $0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true) }
         let ids=Set(movable.map(\.id))
         let obstacles=page.items.filter {!ids.contains($0.id)}.map {PaperBoardGeometry.occupied([$0])}
         guard !movable.isEmpty else {
@@ -54,6 +60,9 @@ enum JournalFixedLayout {
         guard options.spread.isFinite,options.margin.isFinite else {throw PersonalStorageError.invalid}
         let margin=CGFloat(min(48,max(8,options.margin)))
         let target=ratio.extent.insetBy(dx:margin,dy:margin)
+        if options.composition != .grid, let composed=try? composedCandidate(base, movable:movable, target:target, obstacles:obstacles, options:options) {
+            return composed
+        }
         let sizes=movable.map {$0.rotatedSize($0.logicalSize())}
         guard target.width>0,target.height>0,
               sizes.allSatisfy({$0.width.isFinite && $0.height.isFinite && $0.width>0 && $0.height>0}),
@@ -129,4 +138,78 @@ enum JournalFixedLayout {
         guard !ordered.isEmpty else {throw PersonalStorageError.paperOverflow}
         return ordered[max(0,options.variant)%ordered.count].page
     }
+    /// Real alternative compositions. Keep IDs, order and authored objects;
+    /// fit actual rotated bounds into independently sized slots.
+    private static func composedCandidate(_ base:PersonalPage,movable:[PersonalLayer],target:CGRect,
+                                          obstacles:[CGRect],options:Options)throws->PersonalPage {
+        guard target.width>0,target.height>0, !movable.isEmpty else {throw PersonalStorageError.paperOverflow}
+        let n=movable.count
+        if n==1 && options.composition != .scrapbook {throw PersonalStorageError.paperOverflow}
+        let gap=CGFloat(4+14*min(1,max(0,options.spread)))
+        let order=movable.indices.sorted { a,b in
+            let sa=movable[a].logicalSize(),sb=movable[b].logicalSize()
+            let aa=sa.width*sa.height,bb=sb.width*sb.height
+            return aa==bb ? a<b:aa>bb
+        }
+        // Layout is deterministic for a stable selection and variant.
+        var slots:[CGRect]=[]
+        func rows(_ count:Int,in rect:CGRect,columns:Int)->[CGRect] {
+            guard count>0,rect.width>0,rect.height>0 else{return []}
+            let cols=max(1,min(count,columns)),rowCount=(count+cols-1)/cols
+            let h=(rect.height-CGFloat(rowCount-1)*gap)/CGFloat(rowCount)
+            guard h>0 else{return []}
+            return (0..<count).compactMap { i in
+                let row=i/cols,col=i%cols,k=min(cols,count-row*cols)
+                let w=(rect.width-CGFloat(k-1)*gap)/CGFloat(k)
+                guard w>0 else{return nil}
+                return CGRect(x:rect.minX+CGFloat(col)*(w+gap),y:rect.minY+CGFloat(row)*(h+gap),width:w,height:h)
+            }
+        }
+        switch options.composition {
+        case .grid: throw PersonalStorageError.invalid
+        case .hero:
+            let h=max(1,target.height*0.54-gap/2)
+            slots=[CGRect(x:target.minX,y:target.minY,width:target.width,height:h)]
+            slots+=rows(n-1,in:CGRect(x:target.minX,y:target.minY+h+gap,width:target.width,height:target.height-h-gap),columns:max(1,Int(ceil(sqrt(Double(n-1))))))
+        case .editorial:
+            let w=max(1,target.width*0.57-gap/2)
+            slots=[CGRect(x:target.minX,y:target.minY,width:w,height:target.height)]
+            slots+=rows(n-1,in:CGRect(x:target.minX+w+gap,y:target.minY,width:target.width-w-gap,height:target.height),columns:n>5 ? 2:1)
+        case .scrapbook:
+            let cols=max(1,Int(ceil(sqrt(Double(n)))))
+            slots=rows(n,in:target,columns:cols)
+            slots=slots.enumerated().map { i,rect in
+                let shift:CGFloat=(i.isMultiple(of:2) ? -1:1)*min(gap/4,rect.height*0.04)
+                let size=rect.insetBy(dx:0,dy:abs(shift))
+                return size.offsetBy(dx:0,dy:shift)
+            }
+        }
+        guard slots.count==n else {throw PersonalStorageError.paperOverflow}
+        // A different variant rotates slot assignments without replacing IDs.
+        let rotatedOrder=options.variant%2==0 ? order:Array(order.reversed())
+        var changed:[UUID:PersonalLayer]=[:]
+        var placed:[CGRect]=[]
+        for (index,slot) in zip(rotatedOrder,slots) {
+            let original=movable[index]
+            let size=original.rotatedSize(original.logicalSize())
+            guard size.width>0,size.height>0 else{throw PersonalStorageError.invalid}
+            let fit=min(slot.width/size.width,slot.height/size.height)
+            let targetScale=min(2.5,original.displayScale*Double(fit))
+            guard targetScale>=0.25,targetScale.isFinite else{throw PersonalStorageError.paperOverflow}
+            var layer=original
+            layer.scale=targetScale
+            layer.at=LayerPoint(x:Double(slot.midX/340),y:Double(slot.midY/340))
+            let bounds=PaperBoardGeometry.occupied([layer])
+            guard target.insetBy(dx:-0.01,dy:-0.01).contains(bounds),
+                  !obstacles.contains(where:{$0.intersects(bounds)}),
+                  options.allowsOverlap || !placed.contains(where:{$0.intersection(bounds).width>0.01 && $0.intersection(bounds).height>0.01})
+            else{throw PersonalStorageError.paperOverflow}
+            changed[layer.id]=layer;placed.append(bounds)
+        }
+        var candidate=base
+        candidate.items=base.items.map{changed[$0.id] ?? $0}
+        guard candidate.fitsPaper else{throw PersonalStorageError.paperOverflow}
+        return candidate
+    }
+
 }
