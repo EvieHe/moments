@@ -124,6 +124,8 @@ struct WorkReceiveSheet: View {
     @State private var picker=false
     @State private var nearbyOpen=false
     @State private var task:Task<Void,Never>?
+    @State private var previewTask:Task<Void,Never>?
+    @State private var previews:[String:Data]=[:]
     @State private var staged:WorkPackageCodec.Staged?
     @State private var collectionID:UUID?
     @State private var bookID:UUID?
@@ -138,9 +140,9 @@ struct WorkReceiveSheet: View {
                 VStack(alignment:.leading,spacing:18) {
                     if let receipt {
                         Image(systemName:"checkmark.circle").font(.system(size:46,weight:.light)).frame(maxWidth:.infinity)
-                        Text(receipt.alreadyReceived ? "Already received" : "Received").font(.title2.weight(.medium))
+                        Text(receipt.alreadyReceived ? "Already received" : "Received").font(.title2.weight(.medium)).accessibilityIdentifier("work-receive-status")
                         if !receipt.alreadyReceived {
-                            Text("\(receipt.stickers) stickers · \(receipt.pages) pages")
+                            Text("\(receipt.stickers) stickers · \(receipt.pages) pages").accessibilityIdentifier("work-receive-receipt-count")
                             if receipt.skippedStickers>0 {
                                 Text("\(receipt.skippedStickers) existing stickers kept unchanged.").font(.footnote).foregroundStyle(.secondary)
                             }
@@ -148,13 +150,14 @@ struct WorkReceiveSheet: View {
                         Button("Done") { dismiss() }.buttonStyle(.borderedProminent).tint(.black)
                     } else if let staged {
                         let work=staged.manifest
-                        Text("\(work.stickers.count) stickers · \(work.pages.count) pages").font(.title3.weight(.medium))
+                        Text("\(work.stickers.count) stickers · \(work.pages.count) pages").accessibilityIdentifier("work-receive-preview-count").font(.title3.weight(.medium))
                         Text("Import a copy without replacing your journals or existing stickers.").font(.footnote).foregroundStyle(.secondary)
                         HStack(spacing:8) {
                             ForEach(Array(work.stickers.prefix(4))) { item in
-                                if let data=try? Data(contentsOf:staged.directory.appendingPathComponent(item.asset),options:.mappedIfSafe),
-                                   let image=PersonalStore.previewImage(data) {
+                                if let data=previews[item.id],let image=UIImage(data:data) {
                                     PersonalCutout(image:image,edge:.original,hasShadow:false).frame(width:56,height:56)
+                                } else {
+                                    RoundedRectangle(cornerRadius:12).fill(.secondary.opacity(0.08)).frame(width:56,height:56)
                                 }
                             }
                         }
@@ -191,7 +194,7 @@ struct WorkReceiveSheet: View {
                         Button("Choose file") { picker=true }.buttonStyle(.borderedProminent).tint(.black)
                             .accessibilityIdentifier("work-receive-file").disabled(busy)
                     }
-                    if busy { ProgressView("Checking work…").frame(maxWidth:.infinity) }
+                    if busy { ProgressView(staged == nil ? "Checking work…" : "Receiving work…").frame(maxWidth:.infinity) }
                     if let error { Text(error).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("work-receive-error") }
                 }.padding(24)
             }
@@ -210,38 +213,65 @@ struct WorkReceiveSheet: View {
             case .failure(let e): error=e.localizedDescription
             }
         }
-        .onChange(of:phase) { _,p in if p == .background { task?.cancel() } }
+        .onChange(of:phase) { _,p in if p == .background {task?.cancel();previewTask?.cancel()} }
         .onAppear {
             if !openedInitial,let initialURL { openedInitial=true;open(initialURL) }
         }
-        .onDisappear { task?.cancel(); clearStage() }
+        .onDisappear {task?.cancel();previewTask?.cancel();clearStage()}
     }
 
-    private func clearStage() { staged?.discard(); staged=nil }
+    private func clearStage() {previewTask?.cancel();previewTask=nil;previews=[:];staged?.discard();staged=nil}
+
+    private func loadPreviews(_ value:WorkPackageCodec.Staged) {
+        previewTask?.cancel();previews=[:]
+        let manifestID=value.manifest.id
+        let entries=Array(value.manifest.stickers.prefix(4)).map{($0.id,$0.asset)}
+        let directory=value.directory
+        previewTask=Task { @MainActor in
+            let worker=Task.detached(priority:.userInitiated) {
+                var output:[String:Data]=[:]
+                for (id,asset) in entries {
+                    try Task.checkCancellation()
+                    output[id]=try WorkPackageCodec.previewPNG(at:directory.appendingPathComponent(asset))
+                }
+                return output
+            }
+            do {
+                let output=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+                guard !Task.isCancelled,staged?.manifest.id==manifestID else{return}
+                previews=output
+            } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
+        }
+    }
 
     private func open(_ url:URL) {
-        guard !busy else { return }
-        error=nil; receipt=nil; clearStage()
+        guard !busy else {return}
+        error=nil;receipt=nil;clearStage()
         task=Task { @MainActor in
-            defer { task=nil }
+            defer {task=nil}
             let worker=Task.detached(priority:.userInitiated) {
                 let scoped=url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                defer {if scoped {url.stopAccessingSecurityScopedResource()}}
                 return try WorkPackageCodec.read(url,stagingRoot:FileManager.default.temporaryDirectory)
             }
             do {
                 let value=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
-                if Task.isCancelled { value.discard(); return }
-                staged=value
-            } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
+                if Task.isCancelled {value.discard();return}
+                staged=value;loadPreviews(value)
+            } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
         }
     }
 
     private func receive(_ staged:WorkPackageCodec.Staged) {
-        do {
-            receipt=try store.receiveWork(staged,destination:WorkDestination(collectionID:collectionID,
-                bookID:bookID,newBookName:newBookName))
-            clearStage(); error=nil
-        } catch { self.error=error.localizedDescription }
+        guard !busy else{return}
+        task=Task { @MainActor in
+            defer {task=nil}
+            do {
+                let value=try await store.receiveWorkAsync(staged,destination:WorkDestination(collectionID:collectionID,
+                    bookID:bookID,newBookName:newBookName))
+                guard !Task.isCancelled else{return}
+                receipt=value;clearStage();error=nil
+            } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
+        }
     }
 }
