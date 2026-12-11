@@ -51,7 +51,7 @@ struct PaperObjectArt: View {
                     .scaleEffect(x: layer.flippedX == true ? -1 : 1, y: layer.flippedY == true ? -1 : 1)
                     .opacity(layer.displayOpacity)
                 }
-            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
+            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
         case .photo:
             if layer.isEmptyPhotoFrame && layer.calendarSlotDate != nil && !showCalendarSlots {
                 Color.clear
@@ -71,7 +71,7 @@ struct PaperObjectArt: View {
                               grade:layer.photoGrade,filter:layer.photoFilter,rasterGrade:rasterGrade,motionURL:motionURL)
                     .opacity(layer.displayOpacity)
                     .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
-            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
+            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
         case .decoration:
             if let value = layer.decoration {
                 JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade){
