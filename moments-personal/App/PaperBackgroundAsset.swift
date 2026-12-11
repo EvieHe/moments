@@ -112,6 +112,7 @@ enum PaperBackgroundLoader {
             let asset=AVURLAsset(url:movieURL)
             let duration=try await asset.load(.duration).seconds
             let tracks=try await asset.loadTracks(withMediaType:.video)
+            guard duration.isFinite,duration>0,duration<=10,!tracks.isEmpty,validStill,validMotion else {throw PersonalStorageError.invalid}
             return PickedPaperBackground(still:still,movie:motion)
         }
         // Ordinary images use the provider's original bytes, with a bounded
