@@ -128,11 +128,12 @@ struct PaperBackgroundPicker:UIViewControllerRepresentable {
 /// Foreground imports have their own ordered multi-select contract. Background
 /// selection remains single and uses the same immutable media loader.
 struct LiveForegroundPicker:UIViewControllerRepresentable {
+    var limit=9
     let result:([NSItemProvider])->Void
     func makeUIViewController(context:Context)->PHPickerViewController {
         var config=PHPickerConfiguration(photoLibrary:.shared())
         config.filter = .livePhotos
-        config.selectionLimit=9
+        config.selectionLimit=min(9,max(1,limit))
         config.selection = .ordered
         config.preferredAssetRepresentationMode = .current
         let picker=PHPickerViewController(configuration:config)
@@ -140,12 +141,13 @@ struct LiveForegroundPicker:UIViewControllerRepresentable {
         return picker
     }
     func updateUIViewController(_ controller:PHPickerViewController,context:Context) {}
-    func makeCoordinator()->Coordinator {Coordinator(result)}
+    func makeCoordinator()->Coordinator {Coordinator(limit,result)}
     final class Coordinator:NSObject,PHPickerViewControllerDelegate {
+        let limit:Int
         let result:([NSItemProvider])->Void
-        init(_ result:@escaping([NSItemProvider])->Void){self.result=result}
+        init(_ limit:Int,_ result:@escaping([NSItemProvider])->Void){self.limit=limit;self.result=result}
         func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]) {
-            result(Array(results.prefix(9)).map(\.itemProvider))
+            result(Array(results.prefix(min(9,max(1,limit)))).map(\.itemProvider))
         }
     }
 }
