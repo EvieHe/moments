@@ -37,6 +37,7 @@ struct JournalStaticCanvas: View {
     var previewPixelScale: CGFloat? = nil
     var revealPhase:JournalRevealPhase = .immediate
     var playBackground=false
+    var rasterGrade=false
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -86,7 +87,7 @@ struct JournalStaticCanvas: View {
         let size = item.logicalSize(aspect: aspect)
         var rendered=item
         if alreadyTrimmed { rendered.templateStickerTrim=nil }
-        return PaperObjectArt(layer: rendered,image:image,unit:board.unit)
+        return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .rotationEffect(.degrees(item.angle))

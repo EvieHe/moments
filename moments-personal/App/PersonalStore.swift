@@ -157,6 +157,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var flippedY: Bool?
     var photoBrightness: Double?
     var photoSaturation: Double?
+    var photoGrade:ArtStudioColorGrade?
+    var photoFilter:JournalPhotoFilter?
     var photoBorderWidth: Double?
     var photoBorderColor: JournalRGB?
     // Small template folios use real glyph metrics, not the old 40pt note minimum.
@@ -335,7 +337,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil}
+        items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil}
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -3096,6 +3098,8 @@ final class PersonalStore: ObservableObject {
                       item.lineSpacing.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
                       item.photoBrightness.map({ $0.isFinite && (-0.25...0.25).contains($0) }) ?? true,
                       item.photoSaturation.map({ $0.isFinite && (0...2).contains($0) }) ?? true,
+                      item.photoGrade.map({item.isPhoto && $0.journalValid}) ?? true,
+                      item.photoFilter.map({item.isPhoto && $0.valid}) ?? true,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
                       item.photoBorderWidth.map({ $0.isFinite && (0...12).contains($0) }) ?? true,

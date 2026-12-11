@@ -62,14 +62,14 @@ private struct JournalExportPaper: View {
         let full=page.paperRatio != nil || page.compositionPaper != nil
         let board = PaperBoardGeometry(extent: extent, unit: (full ? 390:340) / max(1, extent.width))
         if page.compositionPaper != nil {
-            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages).frame(width:390,alignment:.leading)
+            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages,rasterGrade:true).frame(width:390,alignment:.leading)
         } else if page.paperRatio != nil {
-            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages)
+            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages,rasterGrade:true)
                 .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
         } else {
         VStack(alignment: .leading, spacing: 12) {
             JournalPaperHeader(day: day, theme: theme, finish: page.finish, pageTitle: pageTitle)
-            JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height, images: images,trimmedImages:trimmedImages)
+            JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height, images: images,trimmedImages:trimmedImages,rasterGrade:true)
         }
         .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
         .frame(width: 390, alignment: .leading)

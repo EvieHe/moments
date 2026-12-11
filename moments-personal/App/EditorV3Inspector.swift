@@ -147,6 +147,9 @@ struct EditorV3Inspector: View {
     let finish: () -> Bool
     let discard: () -> Void
     @State private var subtab = 0
+    @State private var photoGradeChannel:JournalGradeChannel = .brightness
+    @AppStorage("moments.photo.filter-favorites.v1") private var favoriteFilters = ""
+    @State private var showFavoriteFilters=false
     @State private var fontSearch = ""
     @State private var fontFilter = "Chinese"
     @State private var showDeviceFonts = false
@@ -467,14 +470,42 @@ struct EditorV3Inspector: View {
                     chip("Shadow",selected:layer.shadow == true) { set { $0.shadow = !($0.shadow ?? false) } }
                 }
                 if subtab == 0 { knob("Light",value:layer.photoBrightness ?? 0,range:-0.25...0.25) { $0.photoBrightness=$1 } }
-                else if subtab == 1 { knob("Color",value:layer.photoSaturation ?? 1,range:0...2) { $0.photoSaturation=$1 } }
+                else if subtab == 1 {
+                    ScrollView(.horizontal) {
+                        HStack {ForEach(JournalGradeChannel.allCases) {channel in
+                            chip(channel.rawValue,selected:photoGradeChannel==channel){photoGradeChannel=channel}
+                        }}
+                    }.scrollIndicators(.hidden)
+                    let grade=layer.photoGrade ?? .init()
+                    knob(photoGradeChannel.rawValue,value:Double(grade[keyPath:photoGradeChannel.key]),range:photoGradeChannel.range,step:1) {
+                        $0.photoGrade=($0.photoGrade ?? .init()).adjusting(photoGradeChannel,$1).nonNeutral
+                    }
+                    chip("Reset",selected:grade.isNeutral){set{$0.photoGrade=nil}}
+                    knob("Color",value:layer.photoSaturation ?? 1,range:0...2) { $0.photoSaturation=$1 }
+                }
                 else if subtab == 2 { knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity=$1 } }
                 else {
-                    HStack(spacing:4) {
-                        ForEach([("Original",0.0,1.0),("Soft",0.08,0.75),("Vivid",0.02,1.35),("Mono",0.0,0.0)],id: \.0) { preset in
-                            let candidate = { var next=layer; next.photoBrightness=preset.1; next.photoSaturation=preset.2; return next }()
-                            sample(candidate,label:preset.0,selected:abs((layer.photoBrightness ?? 0)-preset.1)<0.005 && abs((layer.photoSaturation ?? 1)-preset.2)<0.005) { _ = change(candidate) }
+                    let active=layer.photoFilter ?? .init()
+                    let favorites=Set(favoriteFilters.split(separator:"|").map(String.init))
+                    HStack {
+                        chip("All",selected:!showFavoriteFilters){showFavoriteFilters=false}
+                        chip("Favorites",selected:showFavoriteFilters){showFavoriteFilters=true}
+                        chip(favorites.contains(active.preset.rawValue) ? "Unfavorite":"Favorite",selected:favorites.contains(active.preset.rawValue)){
+                            var next=favorites
+                            if next.contains(active.preset.rawValue){next.remove(active.preset.rawValue)}else{next.insert(active.preset.rawValue)}
+                            favoriteFilters=next.sorted().joined(separator:"|")
                         }
+                    }
+                    ScrollView(.horizontal) {
+                        HStack(spacing:4) {
+                            ForEach(JournalPhotoFilter.Preset.allCases.filter{!showFavoriteFilters || favorites.contains($0.rawValue)}) {preset in
+                                let candidate = { var next=layer; next.photoFilter=JournalPhotoFilter(preset:preset,intensity:active.intensity); return next }()
+                                sample(candidate,label:preset.rawValue,selected:active.preset==preset) { _ = change(candidate) }
+                            }
+                        }
+                    }.scrollIndicators(.hidden)
+                    knob("Intensity",value:Double(active.intensity),range:0...100,step:1){
+                        var filter=$0.photoFilter ?? .init();filter.intensity=Int($1.rounded());$0.photoFilter=filter
                     }
                 }
             case .decorStyle:

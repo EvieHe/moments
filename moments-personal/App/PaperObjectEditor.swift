@@ -29,6 +29,7 @@ struct PaperObjectArt: View {
     let layer: PersonalLayer
     let image: UIImage?
     let unit: CGFloat
+    var rasterGrade=false
 
     var body: some View {
         switch layer.objectKind {
@@ -49,7 +50,8 @@ struct PaperObjectArt: View {
                               borderWidth: layer.photoBorderWidth ?? 0,
                               borderColor: layer.photoBorderColor?.color ?? .white,
                               brightness: layer.photoBrightness ?? 0,
-                              saturation: layer.photoSaturation ?? 1)
+                              saturation: layer.photoSaturation ?? 1,
+                              grade:layer.photoGrade,filter:layer.photoFilter,rasterGrade:rasterGrade)
                     .opacity(layer.displayOpacity)
                     .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
@@ -90,6 +92,9 @@ struct PaperPhotoArt: View {
     var borderColor: Color = .white
     var brightness: Double = 0
     var saturation: Double = 1
+    var grade:ArtStudioColorGrade?=nil
+    var filter:JournalPhotoFilter?=nil
+    var rasterGrade=false
     var body: some View {
         GeometryReader { geometry in
             let inset = style.padding.side * paddingScale
@@ -100,7 +105,9 @@ struct PaperPhotoArt: View {
             let fullHeight = height / max(0.00001, crop.height)
             ZStack(alignment: .topLeading) {
                 if inset > 0 { framePaper }
-                Image(uiImage: image).resizable()
+                Image(uiImage: rasterImage).resizable()
+                    .journalGrade(rasterGrade ? nil:filter?.grade)
+                    .journalGrade(rasterGrade ? nil:grade)
                     .brightness(brightness).saturation(saturation)
                     .frame(width: fullWidth, height: fullHeight)
                     .offset(x: -crop.minX * fullWidth, y: -crop.minY * fullHeight)
@@ -136,6 +143,11 @@ struct PaperPhotoArt: View {
                     .allowsHitTesting(false)
             }
         }.shadow(color: style == .original ? .clear : .black.opacity(0.12), radius: 2, y: 2)
+    }
+    private var rasterImage:UIImage {
+        guard rasterGrade else{return image}
+        let filtered=(try? JournalGradeRaster.apply(image,grade:filter?.grade)) ?? image
+        return (try? JournalGradeRaster.apply(filtered,grade:grade)) ?? filtered
     }
     private var framePaper: Color {
         switch style {

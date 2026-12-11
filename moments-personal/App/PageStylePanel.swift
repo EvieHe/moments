@@ -112,6 +112,7 @@ struct PageStylePanel: View {
     var importBackground:()->Void={}
     @State private var category:PageStyleCategory = .stickers
     @State private var adjusting=false
+    @State private var photoGradeChannel:JournalGradeChannel = .brightness
 
     private var categories:[PageStyleCategory] {
         PageStyleCategory.allCases.filter { c in
@@ -266,15 +267,20 @@ struct PageStylePanel: View {
             knob("Corners",value:layer?.cornerFraction ?? 0,range:0...0.5,mixed:draft.mixed(.photos){$0.cornerFraction ?? 0}){v in edit(.photos){if $0.displayPhotoShape.isRectangular {$0.cornerFraction=v}}}
             knob("Light",value:layer?.photoBrightness ?? 0,range:-0.25...0.25,mixed:draft.mixed(.photos){$0.photoBrightness ?? 0}){v in edit(.photos){$0.photoBrightness=v}}
             knob("Color",value:layer?.photoSaturation ?? 1,range:0...2,mixed:draft.mixed(.photos){$0.photoSaturation ?? 1}){v in edit(.photos){$0.photoSaturation=v}}
+            ScrollView(.horizontal) {
+                HStack {ForEach(JournalGradeChannel.allCases) {channel in choice(channel.rawValue){photoGradeChannel=channel}}}
+            }.scrollIndicators(.hidden)
+            knob(photoGradeChannel.rawValue,value:Double((layer?.photoGrade ?? .init())[keyPath:photoGradeChannel.key]),range:photoGradeChannel.range,mixed:draft.mixed(.photos){($0.photoGrade ?? .init())[keyPath:photoGradeChannel.key]}){v in edit(.photos){$0.photoGrade=($0.photoGrade ?? .init()).adjusting(photoGradeChannel,v).nonNeutral}}
             knob("Border",value:layer?.photoBorderWidth ?? 0,range:0...12,mixed:draft.mixed(.photos){$0.photoBorderWidth ?? 0}){v in edit(.photos){$0.photoBorderWidth=v}}
             colors("Border color",current:layer?.photoBorderColor,mixed:draft.mixed(.photos){$0.photoBorderColor}){v in edit(.photos){$0.photoBorderColor=v}}
             knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(activeCategory){$0.displayOpacity}){v in edit(.photos){$0.objectOpacity=v}}
             HStack {
-                ForEach([("Original",0.0,1.0),("Soft",0.08,0.75),("Vivid",0.02,1.35),("Mono",0.0,0.0)],id:\.0) {preset in
-                    choice(preset.0){edit(.photos){$0.photoBrightness=preset.1;$0.photoSaturation=preset.2}}
+                ForEach(JournalPhotoFilter.Preset.allCases) {preset in
+                    choice(preset.rawValue){edit(.photos){$0.photoFilter=JournalPhotoFilter(preset:preset,intensity:$0.photoFilter?.intensity ?? 100)}}
                 }
             }
-            HStack {choice("Shadow"){edit(.photos){$0.shadow=true}};choice("None"){edit(.photos){$0.shadow=false}}}
+            knob("Intensity",value:Double(layer?.photoFilter?.intensity ?? 100),range:0...100,mixed:draft.mixed(.photos){$0.photoFilter?.intensity ?? 100}){v in edit(.photos){var filter=$0.photoFilter ?? .init();filter.intensity=Int(v.rounded());$0.photoFilter=filter}}
+            HStack {choice("Shadow"){edit(.photos){$0.shadow=true}};choice("None"){edit(.photos){$0.shadow=false}};choice("Reset"){edit(.photos){$0.photoGrade=nil;$0.photoFilter=nil;$0.photoBrightness=nil;$0.photoSaturation=nil}}}
         case .paper:
             HStack {
                 ForEach(PaperFinish.allCases,id:\.self) {finish in
