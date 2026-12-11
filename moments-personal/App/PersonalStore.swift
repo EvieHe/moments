@@ -179,6 +179,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var dailyPlacementEvent: DailyPlacementEvent?
     var calendarSlotDate:String?
     var calendarLabelDate:String?
+    // Identifies only generated calendar headers, never authored text.
+    var calendarHeaderRole:String?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -208,7 +210,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
     var isEmptyPhotoFrame:Bool {isPhoto && emptyPhotoFrame==true}
     var requiresEditorReader:Bool {
-        if calendarSlotDate != nil || calendarLabelDate != nil {return true}
+        if calendarSlotDate != nil || calendarLabelDate != nil || calendarHeaderRole != nil {return true}
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
         return refinement != nil || textAppearance != nil || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01"
@@ -228,6 +230,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               textAppearance.map({isText && $0.valid}) ?? true,
               decorationMotion.map({isDecoration && $0.valid}) ?? true,
               decorationFreeRatio == nil || supportsDecorationRatio else{return false}
+        guard calendarHeaderRole.map({isText && ["title","subtitle","weekday-0","weekday-1","weekday-2","weekday-3","weekday-4","weekday-5","weekday-6"].contains($0)}) ?? true else{return false}
         return emptyPhotoFrame.map{$0 && isPhoto && sticker.isEmpty && photoMovie==nil && sourcePhoto==nil && artOriginal==nil && artColorBase==nil} ?? true
     }
     var hasMedia: Bool { (isPhoto && !isEmptyPhotoFrame) || isSticker }
@@ -2158,12 +2161,57 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    private func calendarMedia(_ source:PersonalLayer,in slot:PersonalLayer)throws->PersonalLayer {
+        var next=slot
+        next.sticker=source.sticker;next.emptyPhotoFrame=source.emptyPhotoFrame
+        next.sourcePhoto=source.sourcePhoto;next.artOriginal=source.artOriginal
+        next.artColorBase=source.artColorBase;next.collectionStickerID=source.collectionStickerID
+        next.photoMovie=source.photoMovie;next.motionPaused=source.motionPaused
+        next.photoBrightness=source.photoBrightness;next.photoSaturation=source.photoSaturation
+        next.photoGrade=source.photoGrade;next.photoFilter=source.photoFilter
+        next.flippedX=source.flippedX;next.flippedY=source.flippedY
+        if source.isEmptyPhotoFrame {
+            next.photoAspect=slot.logicalAspect;next.crop=nil
+        } else {
+            next.photoAspect=source.photoAspect
+            guard let window=EditorV3Geometry.replacementWindow(source.effectivePhotoCrop,sourceAspect:source.photoAspect ?? 1,targetAspect:slot.logicalAspect) else{throw PersonalStorageError.invalid}
+            next.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+        }
+        return next
+    }
+
     /// Calendar creation uses ordinary editable photo and text layers. The
     /// date identity is persisted independently of photo identity and slot fill.
-    func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool)throws->PersonalPage {
-        guard source.calendarSheet==nil,let paper=source.fixedBounds,
+    func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool,rebuilding:Bool=false)throws->PersonalPage {
+        guard (source.calendarSheet != nil)==rebuilding,let paper=source.fixedBounds,
               let slots=recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
+        let keys=Set(slots.map(\.key))
+        var prior:[String:PersonalLayer]=[:]
+        var preserved:[PersonalLayer]=[]
+        for original in source.items {
+            if rebuilding {
+                if original.calendarHeaderRole != nil || original.calendarLabelDate != nil {
+                    guard original.locked != true else{throw PersonalStorageError.invalid}
+                    continue
+                }
+                if let date=original.calendarSlotDate {
+                    guard original.isPhoto,original.locked != true else{throw PersonalStorageError.invalid}
+                    if keys.contains(date) {
+                        guard prior[date]==nil else{throw PersonalStorageError.invalid}
+                        prior[date]=original
+                        continue
+                    }
+                    // A date outside the rebuilt interval is not a deletion.
+                    if original.isEmptyPhotoFrame {continue}
+                    var detached=original;detached.calendarSlotDate=nil
+                    preserved.append(detached)
+                    continue
+                }
+            }
+            preserved.append(original)
+        }
         var page=source
+        page.items=[]
         page.calendarSheet=recipe
         let ink:JournalRGB
         let paperTint:JournalRGB
@@ -2174,19 +2222,19 @@ final class PersonalStore: ObservableObject {
         case .year:ink=JournalRGB(r:0.322,g:0.282,b:0.235);paperTint=JournalRGB(r:0.945,g:0.929,b:0.898)
         }
         if source.items.isEmpty && page.paperBackground==nil && page.compositionPaper==nil && page.paperColor==nil {page.paperColor=paperTint}
-        func label(_ value:String,center:CGPoint,width:Double,fontSize:Double,font:String?=nil,dateKey:String?=nil,opacity:Double=1)->PersonalLayer {
+        func label(_ value:String,center:CGPoint,width:Double,fontSize:Double,font:String?=nil,dateKey:String?=nil,opacity:Double=1,header:String?=nil)->PersonalLayer {
             var text=PersonalLayer(sticker:"",at:LayerPoint(x:center.x/340,y:center.y/340),kind:.text)
             text.content=value;text.primaryNote=false;text.templateCompactText=true;text.autoTextWidth=false
             text.typeface=fontSize>16 ? .serif:.mono;text.fontPostScriptName=font;text.customInk=ink;text.alignment = .center
             let size=max(11,min(36,fontSize));text.fontSize=size;text.scale=max(0.25,fontSize/size)
             text.textWidth=min(320,max(36,width/text.displayScale));text.objectOpacity=opacity
-            text.calendarLabelDate=dateKey
+            text.calendarLabelDate=dateKey;text.calendarHeaderRole=header
             return text
         }
         let titleY=recipe.margin+22
         let titleSize=recipe.kind == .blue ? 24.0:29.0
-        page.items.append(label(recipe.title,center:CGPoint(x:paper.midX,y:titleY),width:paper.width-2*recipe.margin,fontSize:titleSize,font:recipe.kind.titleFont))
-        page.items.append(label(recipe.subtitle,center:CGPoint(x:paper.midX,y:titleY+24),width:paper.width-2*recipe.margin,fontSize:8,font:recipe.kind == .year ? "CourierNewPSMT":nil,opacity:0.75))
+        page.items.append(label(recipe.title,center:CGPoint(x:paper.midX,y:titleY),width:paper.width-2*recipe.margin,fontSize:titleSize,font:recipe.kind.titleFont,header:"title"))
+        page.items.append(label(recipe.subtitle,center:CGPoint(x:paper.midX,y:titleY+24),width:paper.width-2*recipe.margin,fontSize:8,font:recipe.kind == .year ? "CourierNewPSMT":nil,opacity:0.75,header:"subtitle"))
         if recipe.kind == .quiet || recipe.kind == .blue {
             let labels=recipe.kind == .quiet ? ["MON","TUE","WED","THU","FRI","SAT","SUN"]:["SUN","MON","TUE","WED","THU","FRI","SAT"]
             let safe=paper.insetBy(dx:recipe.margin,dy:recipe.margin)
@@ -2195,7 +2243,7 @@ final class PersonalStore: ObservableObject {
             let y=(slots.map{ $0.frame.minY }.min() ?? titleY+64)-7
             for i in 0..<7 {
                 let x=safe.midX-width/2+Double(i)*(cw+recipe.gapX)+cw/2
-                page.items.append(label(labels[i],center:CGPoint(x:x,y:y),width:cw,fontSize:7,opacity:0.85))
+                page.items.append(label(labels[i],center:CGPoint(x:x,y:y),width:cw,fontSize:7,opacity:0.85,header:"weekday-\(i)"))
             }
         }
         let records=notebook.dailyStickers ?? []
@@ -2223,6 +2271,10 @@ final class PersonalStore: ObservableObject {
                     frame.sticker=key;frame.emptyPhotoFrame=nil;frame.photoAspect=Double(image.size.width/image.size.height)
                 }
             }
+            if let previous=prior[slot.key] {
+                frame.id=previous.id
+                frame=try calendarMedia(previous,in:frame)
+            }
             page.items.append(frame)
             let fontSize=recipe.kind == .week ? 9.0:recipe.kind == .year ? 8.0:7.0
             let labelWidth=recipe.kind == .week ? 78.0:recipe.kind == .year ? 36.0:min(22,slot.frame.width)
@@ -2232,16 +2284,15 @@ final class PersonalStore: ObservableObject {
         page.items.append(contentsOf:labels)
         // Keep existing artwork, ordering, group membership, and resource IDs.
         // Calendar creation does not infer dates from undated page media.
-        if !source.items.isEmpty {
-            page.items=Array(page.items.dropFirst(source.items.count))+source.items
-        }
+        page.items.append(contentsOf:preserved)
+        if let representative=page.representative,!page.items.contains(where:{$0.id==representative}) {page.representative=nil}
         guard page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
         return page
     }
 
-    func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool)throws {
+    func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool,rebuilding:Bool=false)throws {
         guard displayPage(day)==source else{throw PersonalStorageError.invalid}
-        let result=try calendarProposal(recipe,source:source,autoFill:autoFill)
+        let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding)
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
             try Self.save(result,day:day,in:&value)
@@ -2302,26 +2353,8 @@ final class PersonalStore: ObservableObject {
             let lhs=page.items[a],rhs=page.items[b]
             guard lhs.locked != true,rhs.locked != true else{throw PersonalStorageError.invalid}
             if lhs.calendarSlotDate != nil && rhs.calendarSlotDate != nil && lhs.isPhoto && rhs.isPhoto {
-                func content(_ source:PersonalLayer,in slot:PersonalLayer)throws->PersonalLayer {
-                    var next=slot
-                    next.sticker=source.sticker;next.emptyPhotoFrame=source.emptyPhotoFrame
-                    next.sourcePhoto=source.sourcePhoto;next.artOriginal=source.artOriginal
-                    next.artColorBase=source.artColorBase;next.collectionStickerID=source.collectionStickerID
-                    next.photoMovie=source.photoMovie;next.motionPaused=source.motionPaused
-                    next.photoBrightness=source.photoBrightness;next.photoSaturation=source.photoSaturation
-                    next.photoGrade=source.photoGrade;next.photoFilter=source.photoFilter
-                    next.flippedX=source.flippedX;next.flippedY=source.flippedY
-                    if source.isEmptyPhotoFrame {
-                        next.photoAspect=slot.logicalAspect;next.crop=nil
-                    } else {
-                        next.photoAspect=source.photoAspect
-                        guard let window=EditorV3Geometry.replacementWindow(source.effectivePhotoCrop,sourceAspect:source.photoAspect ?? 1,targetAspect:slot.logicalAspect) else{throw PersonalStorageError.invalid}
-                        next.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
-                    }
-                    return next
-                }
-                page.items[a]=try content(rhs,in:lhs)
-                page.items[b]=try content(lhs,in:rhs)
+                page.items[a]=try calendarMedia(rhs,in:lhs)
+                page.items[b]=try calendarMedia(lhs,in:rhs)
             } else {
                 guard let group=page.frozenLayout,group.members.contains(first),group.members.contains(second),
                       lhs.hasMedia || lhs.isEmptyPhotoFrame,rhs.hasMedia || rhs.isEmptyPhotoFrame else{throw PersonalStorageError.invalid}
@@ -3121,7 +3154,7 @@ final class PersonalStore: ObservableObject {
         copy.locked = false
         copy.primaryNote = false
         copy.compositionGenerated=nil
-        copy.calendarSlotDate=nil;copy.calendarLabelDate=nil
+        copy.calendarSlotDate=nil;copy.calendarLabelDate=nil;copy.calendarHeaderRole=nil
         copy.at = LayerPoint(x: PaperBoardGeometry.clamp(layer.at.x + 0.04), y: PaperBoardGeometry.clamp(layer.at.y + 0.04))
         try write {
             var page = Self.openPage(day, in: $0)
