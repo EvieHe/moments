@@ -271,7 +271,7 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(store.dailyRepresentative(day)?.id,records[1].id)
         let reopened=PersonalStore(root:root)
         XCTAssertNil(reopened.openingError)
-        XCTAssertEqual(reopened.dailyRecords(day).map(\\.id),records.map(\\.id))
+        XCTAssertEqual(reopened.dailyRecords(day).map { $0.id },records.map { $0.id })
         XCTAssertEqual(reopened.dailyRepresentative(day)?.id,records[1].id)
     }
 
