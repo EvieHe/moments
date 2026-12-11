@@ -29,7 +29,7 @@ struct PageLayoutPanel:View {
         let previous=options.composition
         options.composition=composition
         do {let result=try proposal(0);options.variant=0;error=nil;apply(result)}
-        catch {options.composition=previous;error=MomentL10n.text("The stickers need more space")}
+        catch {options.composition=previous;self.error=MomentL10n.text("The stickers need more space")}
     }
     private var compositionStrip:some View {
         ScrollView(.horizontal) {
