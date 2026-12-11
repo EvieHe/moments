@@ -206,6 +206,8 @@ struct DynamicStickerBatchEditor:View {
                 Button("Choose Live Photos"){picker=true}.disabled(task != nil)
                 if !pending.isEmpty {
                     Button("Retry failed"){process(pending)}.disabled(task != nil)
+                } else if let manualSource {
+                    Button("Retry Live Photo"){process(sources:[manualSource])}.disabled(task != nil)
                 }
                 Button("Choose subject manually"){manual=true}.disabled(task != nil)
             }.padding(24).navigationTitle("Dynamic Stickers")
@@ -262,7 +264,9 @@ struct DynamicStickerBatchEditor:View {
         process(selected.map(Input.provider),retryProviders:selected)
     }
     private func process(sources:[PickedPaperBackground]) {
-        process(Array(sources.prefix(6)).map(Input.picked),retryProviders:[])
+        let selected=Array(sources.prefix(6))
+        process(selected.map(Input.picked),retryProviders:[])
+        manualSource=selected.first
     }
     private func process(_ inputs:[Input],retryProviders:[NSItemProvider]) {
         guard task==nil,!inputs.isEmpty else{return}
@@ -306,7 +310,7 @@ struct DynamicStickerBatchEditor:View {
                     results.append(result);totalBytes+=bytes
                 } catch {
                     if Task.isCancelled {return}
-                    if manualSource==nil {manualSource=fallback}
+                    if let fallback {manualSource=fallback}
                     if case .provider(let provider)=input {failed.append(provider)}
                 }
                 completed+=1
