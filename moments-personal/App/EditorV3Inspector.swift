@@ -3,7 +3,7 @@ import UIKit
 
 enum EditorV3Section: String, Hashable {
     case font = "Font", color = "Color", style = "Style", layout = "Layout"
-    case pageStyle = "Page style", pageLayout = "Page layout"
+    case pageStyle = "Page style", pageLayout = "Page layout", pageMotion = "Page motion"
     case outline = "Outline", effect = "Effect", flip = "Flip"
     case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper", layers = "Layers"
     case decorLibrary = "Decor", decorStyle = "Decoration style", decorStroke = "Stroke", decorSize = "Size"
@@ -112,6 +112,8 @@ struct EditorV3Panel<Content: View>: View {
     let close: () -> Void
     var compactContent:Bool=false
     @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var panelHeight:CGFloat {typeSize.isAccessibilitySize ? 224:192}
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if compactContent {
@@ -119,7 +121,7 @@ struct EditorV3Panel<Content: View>: View {
                 // propagates it to descendant controls, shadowing Apply/Cancel.
                 // The 44pt category and footer rows leave enough room for a full
                 // channel row and slider; keep one fixed height across categories.
-                content().frame(height:208)
+                content().frame(height:panelHeight)
             } else {
             HStack {
                 Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))
@@ -138,7 +140,7 @@ struct EditorV3Panel<Content: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.hidden)
-                .frame(height: title == "Decor" ? 248 : title == "Layout" ? 208 : 118)
+                .frame(height: max(80,panelHeight-47))
             }
         }
         .padding(.horizontal, 12).padding(.bottom, 8)
@@ -641,7 +643,7 @@ struct EditorV3Inspector: View {
                         knob("Scale",value:layer.displayScale,range:0.25...2.5,step:0.05) { $0.scale=$1 }
                     }
                 }
-            case .paper, .layers, .decorLibrary, .pageStyle, .pageLayout: EmptyView()
+            case .paper, .layers, .decorLibrary, .pageStyle, .pageLayout, .pageMotion: EmptyView()
             }
         }
         .onChange(of:comparingPhoto){_,active in comparePhoto(active)}
