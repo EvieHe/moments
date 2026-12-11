@@ -80,6 +80,18 @@ struct CalendarLayoutPanel:View {
         }
     }
     private func slotLabel(_ key:String)->String {slots.first{$0.key==key}?.label ?? key}
+    @ViewBuilder
+    private func mediaThumbnail(_ key:String,size:CGFloat,fallback:String)->some View {
+        if let image=store.cachedPaperImage(key) {
+            Image(uiImage:image).resizable().scaledToFill()
+                .frame(width:size,height:size).clipped()
+                .clipShape(RoundedRectangle(cornerRadius:8))
+        } else {
+            Image(systemName:fallback).font(.system(size:size*0.34,weight:.medium))
+                .frame(width:size,height:size)
+                .background(ink.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
+        }
+    }
     private var assignmentControls:some View {
         Group {
             if !unassignedMedia.isEmpty {
@@ -107,14 +119,26 @@ struct CalendarLayoutPanel:View {
                                         }
                                     }
                                 } label: {
-                                    VStack(spacing:4) {
-                                        Image(systemName:item.isSticker ? "sparkles":"photo").font(.system(size:15))
-                                        Text(assigned.map(slotLabel) ?? (item.isSticker ? "Sticker":"Photo"))
-                                            .font(.caption2).lineLimit(1)
+                                    HStack(spacing:8) {
+                                        ZStack(alignment:.topTrailing) {
+                                            mediaThumbnail(item.sticker,size:48,fallback:item.isSticker ? "sparkles":"photo")
+                                            if assigned != nil {
+                                                Image(systemName:"checkmark.circle.fill")
+                                                    .font(.system(size:13)).symbolRenderingMode(.palette)
+                                                    .foregroundStyle(.white,.green)
+                                                    .offset(x:3,y:-3)
+                                            }
+                                        }
+                                        VStack(alignment:.leading,spacing:3) {
+                                            Text(item.isSticker ? "Sticker":"Photo").font(.caption.weight(.medium))
+                                            Text(assigned.map(slotLabel) ?? "Unassigned")
+                                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        }
                                     }
-                                    .frame(width:74,minHeight:52)
+                                    .padding(6).frame(minWidth:112,minHeight:60,alignment:.leading)
                                     .background(ink.opacity(assigned == nil ? 0.06:0.14),in:RoundedRectangle(cornerRadius:11))
                                 }.buttonStyle(.plain)
+                                    .accessibilityLabel("Assign \\(item.isSticker ? "sticker":"photo") to a calendar date")
                             }
                         }
                     }.scrollIndicators(.hidden)
@@ -136,9 +160,14 @@ struct CalendarLayoutPanel:View {
                                     do {try store.setDailyRepresentative(record.id,day:choice.slot.key);preview()}
                                     catch {self.error=error.localizedDescription}
                                 } label: {
-                                    if store.notebook.dailyRepresentatives?[choice.slot.key]==record.id {
-                                        Label("Sticker \\(index+1) · Selected",systemImage:"checkmark")
-                                    } else {Text("Sticker \\(index+1)")}
+                                    HStack(spacing:9) {
+                                        mediaThumbnail(record.asset,size:38,fallback:"sparkles")
+                                        Text("Sticker \\(index+1)").font(.caption)
+                                        Spacer()
+                                        if store.notebook.dailyRepresentatives?[choice.slot.key]==record.id {
+                                            Image(systemName:"checkmark.circle.fill").foregroundStyle(.tint)
+                                        }
+                                    }
                                 }
                             }
                         } label: {
