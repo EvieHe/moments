@@ -8,7 +8,12 @@ struct PageLayoutPanel:View {
     let store:PersonalStore
     let theme:PaperTheme
     var selectedIDs:Set<UUID>?=nil
-    let apply:(PersonalPage)->Void
+    let apply:(PersonalPage,JournalFixedLayout.Options)->Void
+    @State private var rebuilding=false
+    @State private var confirmRebuild=false
+    @State private var templateName=""
+    @State private var templateAction:TemplateAction?
+    private enum TemplateAction:Identifiable {case save,rename(UUID);var id:String {switch self {case .save:return "save";case .rename(let id):return id.uuidString}}}
     @State private var options=JournalFixedLayout.Options()
     @State private var recipe=JournalRecipeGeometry.Settings()
     @State private var recipeEnabled=false
@@ -21,26 +26,30 @@ struct PageLayoutPanel:View {
         let recipe:JournalRecipeGeometry.Settings?
     }
 
+    private var targetIDs:Set<UUID>? {selectedIDs ?? source.frozenLayout.map{Set($0.members)}}
     private var ratio:JournalPaperRatio {source.paperRatio ?? .portrait}
-    private var candidateIDs:[Int] {Array(0..<max(1,min(6,source.items.filter{$0.hasMedia && $0.locked != true && (selectedIDs?.contains($0.id) ?? true)}.count)))}
+    private var candidateIDs:[Int] {Array(0..<max(1,min(6,source.items.filter{$0.hasMedia && $0.locked != true && (targetIDs?.contains($0.id) ?? true)}.count)))}
     private var variantIDs:[Int] {previews.isEmpty ? candidateIDs:previews.keys.sorted()}
-    private func proposal(_ variant:Int)throws->PersonalPage {
-        var settings=options;settings.variant=variant;settings.selected=selectedIDs
+    private func settings(_ variant:Int)->JournalFixedLayout.Options {
+        var settings=options;settings.variant=variant;settings.selected=targetIDs
         settings.recipe=recipeEnabled ? recipe:nil
-        return try JournalFixedLayout.arrange(source,ratio:ratio,options:settings)
+        return settings
+    }
+    private func proposal(_ variant:Int)throws->PersonalPage {
+        try JournalFixedLayout.arrange(source,ratio:ratio,options:settings(variant))
     }
     private func chooseComposition(_ composition:JournalFixedLayout.Composition) {
         let previous=options.composition,wasRecipe=recipeEnabled,previousRecipe=recipe
         options.composition=composition
         recipeEnabled = composition == .grid || composition == .cluster || composition == .stack
         if composition == .grid {
-            let count=source.items.filter{$0.hasMedia && $0.locked != true && (selectedIDs?.contains($0.id) ?? true)}.count
+            let count=source.items.filter{$0.hasMedia && $0.locked != true && (targetIDs?.contains($0.id) ?? true)}.count
             if recipe.rows*recipe.columns<count {
                 recipe.columns=min(6,max(1,Int(ceil(sqrt(Double(count))))))
                 recipe.rows=min(6,max(1,(count+recipe.columns-1)/recipe.columns))
             }
         }
-        do {let result=try proposal(0);options.variant=0;error=nil;apply(result)}
+        do {let result=try proposal(0);options.variant=0;error=nil;apply(result,settings(0))}
         catch {options.composition=previous;recipeEnabled=wasRecipe;recipe=previousRecipe;self.error=MomentL10n.text("The stickers need more space")}
     }
     private var compositionStrip:some View {
@@ -60,7 +69,7 @@ struct PageLayoutPanel:View {
     }
     private func commit(_ variant:Int) {
         options.variant=variant
-        do {let result=try proposal(variant);error=nil;apply(result)}
+        do {let result=try proposal(variant);error=nil;apply(result,settings(variant))}
         catch {self.error=MomentL10n.text("The stickers need more space")}
     }
 
@@ -107,6 +116,17 @@ struct PageLayoutPanel:View {
 
     private var recipeControls:some View {
         VStack(alignment:.leading,spacing:6) {
+            HStack {
+                Picker("Shape",selection:$recipe.shape) {ForEach(JournalRecipeGeometry.Shape.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}
+                if recipe.shape == .rectangle || recipe.shape == .rounded {
+                    Picker("Ratio",selection:$recipe.aspect) {
+                        ForEach([1.0,0.75,4.0/3,9.0/16,16.0/9],id:\.self){v in Text(v==1 ? "1:1":v==0.75 ? "3:4":v==4.0/3 ? "4:3":v==9.0/16 ? "9:16":"16:9").tag(v)}
+                    }
+                }
+            }.pickerStyle(.menu).onChange(of:recipe.shape){_,_ in commit(0)}.onChange(of:recipe.aspect){_,_ in commit(0)}
+            if recipe.shape == .rounded {
+                HStack {Text("Corners").font(.caption);Slider(value:$recipe.corner,in:0...0.5,onEditingChanged:{if !$0 {commit(0)}})}
+            }
             if options.composition == .grid {
                 HStack {
                     Picker("Rows",selection:$recipe.rows) {ForEach(1...6,id:\.self){Text(String($0)).tag($0)}}
@@ -151,8 +171,36 @@ struct PageLayoutPanel:View {
         }
     }
 
+    private func loadTemplate(_ saved:JournalSavedLayout) {
+        recipe=saved.settings
+        recipeEnabled=true
+        switch recipe.kind {case .grid:options.composition = .grid;case .cluster:options.composition = .cluster;case .stack:options.composition = .stack}
+        commit(0)
+    }
+
+    private var templateMenu:some View {
+        Menu {
+            if recipeEnabled && error==nil {
+                Button("Save as template"){templateName="";templateAction = .save}
+            }
+            ForEach(store.savedLayouts) {saved in
+                Menu(saved.name) {
+                    Button("Use template"){loadTemplate(saved)}
+                    Button("Copy to draft"){loadTemplate(saved)}
+                    Button("Rename"){templateName=saved.name;templateAction = .rename(saved.id)}
+                    Button("Delete",role:.destructive){do {try store.removeLayout(saved.id)}catch {self.error=error.localizedDescription}}
+                }
+            }
+        } label:{Label("My templates",systemImage:"square.grid.2x2").font(.caption).frame(minHeight:44)}
+    }
+
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
+            if source.frozenLayout != nil && !rebuilding {
+                Text("Layout saved. Individual media remain editable.").font(.caption).foregroundStyle(.secondary)
+                Button("Rebuild layout"){confirmRebuild=true}.frame(minHeight:44)
+            } else {
+            templateMenu
             compositionStrip
             if recipeEnabled {
                 recipeControls
@@ -182,15 +230,38 @@ struct PageLayoutPanel:View {
                     .accessibilityIdentifier("fixed-layout-margin")
             }
             }
+            }
             if let error {Text(error).font(.caption2).foregroundStyle(.secondary)}
         }.foregroundStyle(theme.ink)
+            .confirmationDialog("Rebuild this layout?",isPresented:$confirmRebuild,titleVisibility:.visible) {
+                Button("Rebuild") {
+                    rebuilding=true
+                    if let saved=source.frozenLayout {
+                        recipe=saved.settings;recipeEnabled=true
+                        switch recipe.kind {case .grid:options.composition = .grid;case .cluster:options.composition = .cluster;case .stack:options.composition = .stack}
+                    }
+                }
+            } message:{Text("Only this layout's existing media will be rearranged. Other objects stay in place.")}
+            .alert("Template name",isPresented:Binding(get:{templateAction != nil},set:{if !$0 {templateAction=nil}})) {
+                TextField("Name",text:$templateName)
+                Button("Save") {
+                    do {
+                        switch templateAction {case .save:var settings=recipe;switch options.composition {case .cluster:settings.kind = .cluster;case .stack:settings.kind = .stack;default:settings.kind = .grid};try store.saveLayout(name:templateName,settings:settings)
+                        case .rename(let id):try store.renameLayout(id,name:templateName)
+                        case nil:break}
+                        error=nil
+                    } catch {self.error=error.localizedDescription}
+                    templateAction=nil
+                }
+                Button("Cancel",role:.cancel){templateAction=nil}
+            }
             .task(id:PreviewKey(page:source,options:options,selection:selectedIDs,recipe:recipeEnabled ? recipe:nil)) {
                 var result:[Int:PersonalPage]=[:]
                 var signatures=Set<String>()
                 for id in candidateIDs {
                     guard !Task.isCancelled else {return}
                     if let page=try? proposal(id) {
-                        let frames=page.items.filter{$0.hasMedia && $0.locked != true && (selectedIDs?.contains($0.id) ?? true)}.map{PaperBoardGeometry.occupied([$0])}
+                        let frames=page.items.filter{$0.hasMedia && $0.locked != true && (targetIDs?.contains($0.id) ?? true)}.map{PaperBoardGeometry.occupied([$0])}
                         if signatures.insert(JournalRecipeGeometry.signature(frames)).inserted {result[id]=page}
                     }
                     await Task.yield()
