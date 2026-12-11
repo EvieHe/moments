@@ -125,6 +125,18 @@ struct PageStylePanel: View {
     @State private var adjusting=false
     @State private var pageGradeChannel:JournalGradeChannel = .brightness
     @State private var photoGradeChannel:JournalGradeChannel = .brightness
+    private enum PaperSection:String,CaseIterable,Identifiable {
+        case all="All",finish="Paper",colors="Color",patterns="Pattern",photos="Photos",live="Live"
+        var id:String {rawValue}
+    }
+    @State private var paperSection:PaperSection = .all
+    @State private var paperHex=""
+    @AppStorage("moments.editor.recent-colors") private var recentColorData=Data()
+    private func includesPaper(_ section:PaperSection)->Bool {paperSection == .all || paperSection == section}
+    private func choosePaperColor(_ color:JournalRGB) {
+        var next=draft;next.background(color);publish(next)
+        recentColorData=JournalColorPalette.remember(color,in:recentColorData)
+    }
 
     private var categories:[PageStyleCategory] {
         PageStyleCategory.allCases.filter { c in
@@ -330,6 +342,25 @@ struct PageStylePanel: View {
                     .accessibilityIdentifier("page-grade-compare")
             }.onDisappear{compareGrade(false)}
         case .paper:
+            ScrollView(.horizontal) {
+                HStack(spacing:4) {
+                    ForEach(PaperSection.allCases.filter { section in
+                        switch section {
+                        case .patterns:return draft.page.paperRatio == .portrait
+                        case .photos,.live:return backgroundStore != nil
+                        default:return true
+                        }
+                    }) {section in
+                        Button {paperSection=section} label:{
+                            Text(MomentL10n.text(section.rawValue)).font(.caption2)
+                                .padding(.horizontal,9).frame(minWidth:44,minHeight:44)
+                                .background(ink.opacity(paperSection==section ? 0.14:0.04),in:Capsule())
+                        }.buttonStyle(.plain).accessibilityIdentifier("paper-section-"+section.rawValue)
+                            .accessibilityAddTraits(paperSection==section ? .isSelected:[])
+                    }
+                }
+            }.scrollIndicators(.hidden)
+            if includesPaper(.finish) {
             HStack {
                 ForEach(PaperFinish.allCases,id:\.self) {finish in
                     choice(finish.rawValue){var next=draft;next.finish(finish);publish(next)}
@@ -337,11 +368,13 @@ struct PageStylePanel: View {
                         .accessibilityAddTraits(draft.page.finish==finish ? .isSelected:[])
                 }
             }
+            }
+            if includesPaper(.colors) {
             ScrollView(.horizontal) {
                 HStack(spacing:8) {
                     ForEach([UInt32(0xFFFFFF),0xF7F3E8,0xE5D9CE,0xDCE5D8,0xDCE5E9,0xC9B9C7,0x9D8173,0x47584C,0x363B46,0x2547C7],id:\.self){hex in
                         let color=CompositionPaperStyle.rgb(hex)
-                        Button {var next=draft;next.background(color);publish(next)} label:{
+                        Button {choosePaperColor(color)} label:{
                             Circle().fill(color.color).frame(width:29,height:29)
                                 .overlay{Circle().strokeBorder(ink.opacity(draft.page.paperColor==color ? 0.85:0.15),lineWidth:draft.page.paperColor==color ? 2:1)}
                                 .frame(width:44,height:44)
@@ -349,7 +382,33 @@ struct PageStylePanel: View {
                     }
                 }
             }.scrollIndicators(.hidden)
-            if draft.page.paperRatio == .portrait {
+            if paperSection == .colors {
+                ScrollView(.horizontal) {
+                    HStack(spacing:4) {
+                        ForEach(Array(JournalColorPalette.colors(recentColorData).enumerated()),id:\.offset) {_,color in
+                            Button {choosePaperColor(color)} label:{
+                                Circle().fill(color.color).frame(width:25,height:25)
+                                    .overlay {Circle().strokeBorder(ink.opacity(draft.page.paperColor==color ? 0.85:0.15),lineWidth:draft.page.paperColor==color ? 2:1)}
+                                    .frame(width:44,height:44)
+                            }.buttonStyle(.plain).accessibilityLabel(JournalColorPalette.hex(color))
+                                .accessibilityAddTraits(draft.page.paperColor==color ? .isSelected:[])
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+                HStack {
+                    Text("HEX").font(.caption2)
+                    TextField("#RRGGBB",text:$paperHex)
+                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        .font(.system(.caption,design:.monospaced))
+                        .accessibilityIdentifier("paper-custom-hex")
+                        .onSubmit {if let color=JournalColorPalette.parse(paperHex) {choosePaperColor(color)}}
+                    choice("Set"){if let color=JournalColorPalette.parse(paperHex){choosePaperColor(color)}}
+                        .disabled(JournalColorPalette.parse(paperHex)==nil)
+                        .accessibilityIdentifier("paper-custom-hex-set")
+                }.frame(minHeight:44)
+            }
+            }
+            if includesPaper(.patterns),draft.page.paperRatio == .portrait {
                 HStack {
                     ForEach([CompositionPaperStyle.Background.ocean,.forest]) {background in
                         Button {var next=draft;next.paperArtwork(background);publish(next)} label:{
@@ -362,13 +421,15 @@ struct PageStylePanel: View {
                     }
                 }
             }
-            if let store=backgroundStore {
+            if let store=backgroundStore,includesPaper(.photos) || includesPaper(.live) {
                 ScrollView(.horizontal) {
                     HStack(spacing:8) {
                         Button(action:importBackground) {
                             VStack(spacing:4) {Image(systemName:"plus").frame(width:58,height:54).background(ink.opacity(0.08),in:RoundedRectangle(cornerRadius:5));Text("Import").font(.caption2)}
                         }.buttonStyle(.plain).accessibilityIdentifier("paper-import-background")
-                        ForEach(store.paperBackgroundAssets) {asset in
+                        ForEach(store.paperBackgroundAssets.filter {asset in
+                            paperSection == .all || (paperSection == .live ? asset.movie != nil : asset.movie == nil)
+                        }) {asset in
                             Button {var next=draft;next.customPaper(asset);publish(next)} label:{
                                 VStack(spacing:4) {
                                     PaperBackgroundSurface(asset:asset,store:store)

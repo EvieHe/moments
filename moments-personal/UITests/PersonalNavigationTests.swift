@@ -2341,6 +2341,15 @@ final class PersonalNavigationTests: XCTestCase {
         tapEditorTool(reopened, "Paper finish")
         XCTAssertTrue(reopened.buttons["paper-Rough paper"].waitForExistence(timeout: 5))
         XCTAssertTrue(reopened.buttons["paper-Rough paper"].isSelected)
+        let colorSection=reopened.buttons["paper-section-Color"]
+        XCTAssertTrue(colorSection.waitForExistence(timeout:5))
+        colorSection.tap()
+        XCTAssertTrue(colorSection.isSelected)
+        XCTAssertTrue(reopened.textFields["paper-custom-hex"].waitForExistence(timeout:5))
+        XCTAssertFalse(reopened.buttons["paper-Rough paper"].exists)
+        reopened.buttons["paper-section-All"].tap()
+        XCTAssertTrue(reopened.buttons["paper-Rough paper"].waitForExistence(timeout:5))
+        XCTAssertTrue(reopened.buttons["paper-Rough paper"].isSelected,"Switching filters must not modify the paper")
     }
 
     @MainActor
