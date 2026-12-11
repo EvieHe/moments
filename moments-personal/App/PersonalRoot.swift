@@ -106,6 +106,8 @@ struct PersonalRoot: View {
         let options:JournalFixedLayout.Options
     }
     @State private var layoutDraft:LayoutDraft?
+    private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage}
+    @State private var calendarDraft:CalendarDraft?
     @State private var layoutFailure:String?
     @State private var paperStyleOnly=false
     @State private var revealReplay:UUID?=nil
@@ -708,7 +710,7 @@ struct PersonalRoot: View {
             comparingPhotoID=nil
             refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
-            layoutDraft=nil;layoutFailure=nil
+            layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
             revealReplay=nil
             inlineText = nil
             inlineFocused = false
@@ -2940,7 +2942,7 @@ struct PersonalRoot: View {
     }
 
     private func paper(_ day: String) -> AnyView {
-        var page=pageStyleDraft?.previewPage ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? store.displayPage(day)
+        var page=pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? store.displayPage(day)
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
@@ -3851,10 +3853,10 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
-        if layoutDraft?.day==day || pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
+        if calendarDraft?.day==day || layoutDraft?.day==day || pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
             let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
             let logical=layer.logicalSize(aspect:aspect)
-            PaperObjectArt(layer:layer,image:image,unit:board.unit)
+            PaperObjectArt(layer:layer,image:image,unit:board.unit,showCalendarSlots:editing)
                 .frame(width:logical.width*board.unit,height:logical.height*board.unit,alignment:.top)
                 .rotationEffect(.degrees(layer.angle)).position(board.local(layer.at))
                 .allowsHitTesting(false)
@@ -4411,9 +4413,23 @@ struct PersonalRoot: View {
         AnyView(Group {
             if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
-                    PageLayoutPanel(source:layoutDraft?.source ?? store.displayPage(day),store:store,theme:theme,apply:{ proposed,options in
-                        stageLayout(proposed,options:options,day:day)
-                    })
+                    let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
+                    if source.items.isEmpty && source.paperRatio != nil && source.calendarSheet==nil {
+                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,stage:{recipe,autoFill,proposed in
+                            guard capture.route == .paper(day),store.displayPage(day)==source else{return}
+                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed)
+                            layoutFailure=nil
+                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{
+                            calendarDraft=nil;layoutFailure=nil;editorSession.editorInspector=nil
+                            layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+                        })
+                    } else if source.calendarSheet != nil {
+                        Text("Calendar structure is saved. Tap an individual photo frame to replace its contents.").font(.caption)
+                    } else {
+                        PageLayoutPanel(source:source,store:store,theme:theme,apply:{proposed,options in
+                            stageLayout(proposed,options:options,day:day)
+                        })
+                    }
                     layoutRecovery(day)
                 }
             } else if section == .pageStyle,let draft=pageStyleDraft {
@@ -5270,7 +5286,7 @@ struct PersonalRoot: View {
             Text(failure).font(.caption2).foregroundStyle(.secondary)
             HStack {
                 Button("Retry"){_ = commitEditorProposal(day)}
-                Button("Discard",role:.cancel){layoutDraft=nil;layoutFailure=nil}
+                Button("Discard",role:.cancel){layoutDraft=nil;calendarDraft=nil;layoutFailure=nil}
             }.font(.caption).frame(minHeight:44)
         }
     }
@@ -5300,6 +5316,13 @@ struct PersonalRoot: View {
     }
     @discardableResult
     private func commitEditorProposal(_ day: String) -> Bool {
+        if let draft=calendarDraft {
+            guard draft.day==day,store.displayPage(day)==draft.source else {layoutFailure="Page changed. Discard the calendar preview.";return false}
+            do {
+                try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill)
+                calendarDraft=nil;layoutFailure=nil
+            } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
+        }
         if let draft=layoutDraft {
             guard draft.day==day,store.displayPage(day)==draft.source else {
                 layoutFailure="Page changed. Discard the previous layout preview.";return false
