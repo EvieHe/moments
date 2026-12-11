@@ -2457,6 +2457,44 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testR6GlobalGradePersistsAndUndoDoesNotResizePaper() throws {
+        let run=UUID().uuidString
+        let app=app(run:run)
+        tapWriteToday(app)
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout:5))
+        let width=paper.frame.width
+        XCTAssertGreaterThan(width,0)
+        tapEditorTool(app,"Paper finish")
+        let adjust=app.buttons["page-style-Adjust"]
+        XCTAssertTrue(adjust.waitForExistence(timeout:5))
+        adjust.tap()
+        let slider=app.sliders["Brightness"]
+        XCTAssertTrue(slider.waitForExistence(timeout:5))
+        let original=slider.value as? String
+        slider.adjust(toNormalizedSliderPosition:0.75)
+        let changed=slider.value as? String
+        XCTAssertNotEqual(changed,original)
+        XCTAssertEqual(paper.frame.width,width,accuracy:1)
+        app.buttons["Close Style"].tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        app.buttons["Redo edit"].tap()
+        app.buttons["journal-done"].tap()
+        app.terminate()
+        let reopened=self.app(run:run)
+        tapWriteToday(reopened)
+        tapEditorTool(reopened,"Paper finish")
+        let nextAdjust=reopened.buttons["page-style-Adjust"]
+        XCTAssertTrue(nextAdjust.waitForExistence(timeout:5))
+        nextAdjust.tap()
+        let nextSlider=reopened.sliders["Brightness"]
+        XCTAssertTrue(nextSlider.waitForExistence(timeout:5))
+        XCTAssertEqual(nextSlider.value as? String,changed)
+    }
+
+    @MainActor
     func testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel() throws {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
@@ -2471,7 +2509,8 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Empty frame"].tap()
         let shape=app.buttons["Shape"]
         XCTAssertTrue(shape.waitForExistence(timeout:5))
-        for _ in 0..<3 {
+        // Ten opens and ten closes exercise the approved 20-transition contract.
+        for _ in 0..<10 {
             if !app.buttons["Close Shape"].exists {shape.tap()}
             let close=app.buttons["Close Shape"]
             XCTAssertTrue(close.waitForExistence(timeout:5))
