@@ -43,6 +43,7 @@ enum JournalFixedLayout {
         var margin = 16.0
         var allowsOverlap = false
         var recipe:JournalRecipeGeometry.Settings? = nil
+        var draftID=UUID()
     }
 
     static func generate(_ page:PersonalPage,ratio:JournalPaperRatio) throws -> PersonalPage {
@@ -78,6 +79,8 @@ enum JournalFixedLayout {
                 inputs.append(contentsOf:oldEmpty.prefix(capacity-inputs.count))
                 while inputs.count<capacity {
                     var frame=PersonalLayer(sticker:"",at:.center,kind:.photo)
+                    frame.id=JournalDraftIdentity.id(seed:options.draftID,key:"grid-slot-\(inputs.count)")
+                    guard !base.items.contains(where:{$0.id==frame.id}) else{throw PersonalStorageError.invalid}
                     frame.emptyPhotoFrame=true;frame.photoAspect=recipe.shape == .natural ? 1:recipe.targetAspect
                     inputs.append(frame)
                 }
