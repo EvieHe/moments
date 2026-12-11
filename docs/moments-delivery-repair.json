@@ -58,6 +58,18 @@
       "verification_run": 48716777545,
       "repair": "Qualify self.error inside catch; preserve composition rollback and user error text.",
       "next": "Check actual new native build and exact UI test results; no closure before pass."
+    },
+    {
+      "id": "ci-48716777545-refine-typecheck",
+      "status": "verification_pending",
+      "failed_source": "750e271b8455a2fef012daa61e6958da63b38d90",
+      "failed_run": 48716777545,
+      "job": 149753138579,
+      "observed": "JournalStickerRefine.swift:29 compiler unable to type-check cache key expression in reasonable time",
+      "repair_source": "f4d6e51450eb59eacf3956aef12e64096f9bc838",
+      "repair": "Split key construction into typed intermediate strings and joined separator; remote source readback matched.",
+      "verification_run": null,
+      "next": "Read push run for repair SHA; verify native/arm64 and both exact UI tests. No duplicate trigger while pending."
     }
   ],
   "audit": {
