@@ -1,0 +1,83 @@
+import Foundation
+
+/// Pure geometry for deterministic fixed-paper layout recipes.
+/// Inputs and results use the same 340pt logical coordinate system.
+enum JournalRecipeGeometry {
+    enum Kind: String, CaseIterable { case cluster, grid, stack }
+    enum Alignment: String, CaseIterable { case center, top, bottom }
+    enum Direction: String, CaseIterable { case horizontal, vertical, diagonal }
+    struct Settings: Equatable {
+        var kind:Kind = .grid
+        var rows=2
+        var columns=2
+        var margin:Double=20
+        var gapX:Double=8
+        var gapY:Double=8
+        var size:Double=0.85
+        var alignment:Alignment = .center
+        var direction:Direction = .diagonal
+        var overlap:Double=0.35
+    }
+
+    static func frames(sizes:[CGSize],paper:CGRect,settings:Settings)->[CGRect]? {
+        let n=sizes.count
+        guard (1...36).contains(n),paper.width>0,paper.height>0,
+              [settings.margin,settings.gapX,settings.gapY,settings.size,settings.overlap].allSatisfy(\.isFinite),
+              settings.margin>=0,settings.gapX>=0,settings.gapY>=0,
+              (0.45...1).contains(settings.size),(0...0.8).contains(settings.overlap),
+              sizes.allSatisfy({$0.width.isFinite && $0.height.isFinite && $0.width>0 && $0.height>0}) else{return nil}
+        let safe=paper.insetBy(dx:settings.margin,dy:settings.margin)
+        guard safe.width>0,safe.height>0 else{return nil}
+        let w=safe.width*settings.size,h=safe.height*settings.size
+        let y=settings.alignment == .top ? safe.minY : settings.alignment == .bottom ? safe.maxY-h : safe.midY-h/2
+        let target=CGRect(x:safe.midX-w/2,y:y,width:w,height:h)
+        let gx=CGFloat(settings.gapX),gy=CGFloat(settings.gapY)
+        func fit(_ s:CGSize,_ slot:CGRect,anchorX:CGFloat=0.5,anchorY:CGFloat=0.5)->CGRect {
+            let factor=min(slot.width/s.width,slot.height/s.height)
+            let a=s.width*factor,b=s.height*factor
+            return CGRect(x:slot.minX+(slot.width-a)*anchorX,y:slot.minY+(slot.height-b)*anchorY,width:a,height:b)
+        }
+        var result:[CGRect]=[]
+        switch settings.kind {
+        case .cluster:
+            guard n==4,target.width>gx,target.height>gy else{return nil}
+            let cw=(target.width-gx)/2,ch=(target.height-gy)/2
+            for i in 0..<4 {
+                let col=i%2,row=i/2
+                let slot=CGRect(x:target.minX+CGFloat(col)*(cw+gx),y:target.minY+CGFloat(row)*(ch+gy),width:cw,height:ch)
+                result.append(fit(sizes[i],slot,anchorX:col==0 ? 1:0,anchorY:row==0 ? 1:0))
+            }
+        case .grid:
+            guard (1...6).contains(settings.rows),(1...6).contains(settings.columns),
+                  settings.rows*settings.columns>=n else{return nil}
+            let cols=settings.columns,rows=settings.rows
+            let cw=(target.width-CGFloat(cols-1)*gx)/CGFloat(cols)
+            let ch=(target.height-CGFloat(rows-1)*gy)/CGFloat(rows)
+            guard cw>0,ch>0 else{return nil}
+            for i in 0..<n {
+                let slot=CGRect(x:target.minX+CGFloat(i%cols)*(cw+gx),y:target.minY+CGFloat(i/cols)*(ch+gy),width:cw,height:ch)
+                result.append(fit(sizes[i],slot))
+            }
+        case .stack:
+            let dx:CGFloat=settings.direction == .vertical ? 0:1
+            let dy:CGFloat=settings.direction == .horizontal ? 0:1
+            let stride=1-settings.overlap
+            let cw=target.width/(1+CGFloat(n-1)*stride*dx)
+            let ch=target.height/(1+CGFloat(n-1)*stride*dy)
+            guard cw>0,ch>0 else{return nil}
+            for i in 0..<n {
+                let slot=CGRect(x:target.minX+CGFloat(i)*cw*stride*dx,y:target.minY+CGFloat(i)*ch*stride*dy,width:cw,height:ch)
+                result.append(fit(sizes[i],slot))
+            }
+        }
+        guard result.count==n,result.allSatisfy({target.insetBy(dx:-0.01,dy:-0.01).contains($0)}) else{return nil}
+        return result
+    }
+
+    /// Structural signature intentionally ignores layer IDs and media order.
+    static func signature(_ frames:[CGRect])->String {
+        frames.map { frame in
+            [frame.minX,frame.minY,frame.width,frame.height].map { String(Int(($0*10).rounded())) }.joined(separator:",")
+        }.sorted().joined(separator:";")
+    }
+}
