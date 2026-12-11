@@ -26,10 +26,11 @@ struct JournalCalendarRecipe: Codable, Equatable {
     var shape:JournalRecipeGeometry.Shape?
     var aspect:Double?
     var corner:Double?
+    var margins:JournalRecipeGeometry.Margins?
     var valid:Bool {
         (1900...2200).contains(year) && (1...12).contains(month) && (1...31).contains(day) &&
         TimeZone(identifier:timeZoneID) != nil && (0.45...1).contains(size) &&
-        (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (aspect.map{(0.25...4).contains($0)} ?? true) && (corner.map{(0...0.5).contains($0)} ?? true) && date != nil
+        (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (aspect.map{(0.25...4).contains($0)} ?? true) && (corner.map{(0...0.5).contains($0)} ?? true) && (margins?.valid ?? true) && date != nil
     }
     var calendar:Calendar {
         var value=Calendar(identifier:.gregorian)
@@ -91,11 +92,13 @@ struct JournalCalendarRecipe: Codable, Equatable {
         }
     }
 
+    func safeRect(in paper:CGRect)->CGRect {(margins ?? .init(margin)).inset(paper)}
+
     /// Logical 340-point paper geometry. Empty and filled slots have exactly
     /// the same label anchor. Dates are never shifted to make room for media.
     func slots(in paper:CGRect)->[Slot]? {
         guard valid,let date,paper.width>0,paper.height>0 else{return nil}
-        let safe=paper.insetBy(dx:margin,dy:margin)
+        let safe=safeRect(in:paper)
         let top=safe.minY+min(72,safe.height*0.2)
         let available=CGRect(x:safe.minX,y:top,width:safe.width,height:safe.maxY-top)
         guard available.width>0,available.height>0 else{return nil}
