@@ -67,9 +67,31 @@ enum JournalFixedLayout {
             case .stack: recipe.kind = .stack
             default: throw PersonalStorageError.invalid
             }
+            // Existing empty slots are part of a frozen grid, but arbitrary
+            // standalone authored empty frames are not layout input.
+            let oldMembers=Set(page.frozenLayout?.members ?? [])
+            let oldEmpty=page.items.filter{$0.isEmptyPhotoFrame && $0.locked != true && oldMembers.contains($0.id) && (options.selected?.contains($0.id) ?? true)}
+            var inputs=movable
+            if recipe.kind == .grid {
+                let capacity=recipe.rows*recipe.columns
+                guard capacity>=inputs.count else{throw PersonalStorageError.paperOverflow}
+                inputs.append(contentsOf:oldEmpty.prefix(capacity-inputs.count))
+                while inputs.count<capacity {
+                    var frame=PersonalLayer(sticker:"",at:.center,kind:.photo)
+                    frame.emptyPhotoFrame=true;frame.photoAspect=recipe.shape == .natural ? 1:recipe.targetAspect
+                    inputs.append(frame)
+                }
+            }
+            let retained=Set(inputs.map(\.id))
+            // Drop only unused, unlocked, previously generated empty frames;
+            // filled media, arbitrary authored frames, and locked objects survive.
+            let unused=Set(oldEmpty.map(\.id)).subtracting(retained)
+            base.items.removeAll{unused.contains($0.id)}
+            let existing=Set(base.items.map(\.id))
+            base.items.append(contentsOf:inputs.filter{!existing.contains($0.id)})
             // Derive shaped photos from the immutable draft baseline. Stickers
             // retain their cutout alpha instead of acquiring a rectangular crop.
-            let prepared=movable.map { original -> PersonalLayer in
+            let prepared=inputs.map { original -> PersonalLayer in
                 guard original.isPhoto,recipe.shape != .natural else{return original}
                 var layer=original
                 let aspect=recipe.targetAspect
@@ -86,12 +108,29 @@ enum JournalFixedLayout {
             let sizes=prepared.map{$0.rotatedSize($0.logicalSize())}
             guard let frames=JournalRecipeGeometry.frames(sizes:sizes,paper:ratio.extent,settings:recipe) else {throw PersonalStorageError.paperOverflow}
             var changes:[UUID:PersonalLayer]=[:]
-            for i in movable.indices {
+            for i in prepared.indices {
                 var layer=prepared[i]
                 let frame=frames[i],size=sizes[i]
                 let scale=layer.displayScale*Double(min(frame.width/size.width,frame.height/size.height))
-                guard scale.isFinite,scale>=0.25 else {throw PersonalStorageError.paperOverflow}
-                layer.scale=min(2.5,scale)
+                guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
+                if scale<0.25 && layer.isPhoto && (recipe.shape != .natural || layer.isEmptyPhotoFrame) {
+                    // At high grid densities, the logical frame can be smaller
+                    // than the default photo object. Keep a legal layer scale
+                    // by adjusting the explicit frame, not the original pixels.
+                    let angle=layer.angle
+                    guard abs(angle.truncatingRemainder(dividingBy:360))<0.001 else{throw PersonalStorageError.paperOverflow}
+                    let pad=layer.photoPadding
+                    let w=frame.width/0.25-2*pad.side,h=frame.height/0.25-pad.side-pad.bottom
+                    guard (12...680).contains(w),(12...680).contains(h) else{throw PersonalStorageError.paperOverflow}
+                    layer.photoFrameWidth=Double(w);layer.photoFrameHeight=Double(h);layer.scale=0.25
+                    layer.photoRatioLocked=true
+                    if let window=EditorV3Geometry.presetWindow(layer.effectivePhotoCrop,sourceAspect:layer.photoAspect ?? 1,targetAspect:Double(w/h)) {
+                        layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+                    }
+                } else {
+                    guard scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+                    layer.scale=min(2.5,scale)
+                }
                 let actual=layer.rotatedSize(layer.logicalSize())
                 // Cluster anchors inner edges to a shared cross even when a
                 // very small source reaches the maximum permitted scale.
