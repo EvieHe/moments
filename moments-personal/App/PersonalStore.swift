@@ -142,6 +142,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var customInk: JournalRGB?
     var highlight: JournalRGB?
     var textBackground: JournalRGB?
+    var textAppearance:JournalTextAppearance?
     var customEdge: JournalRGB?
     var outlinePattern: JournalStrokePattern?
     var outlineGap: Double?
@@ -263,7 +264,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
             } else {
                 curvedHeight = measuredHeight
             }
-            return CGSize(width:CGFloat(noteWidth * displayScale), height:CGFloat(curvedHeight * displayScale))
+            let margin=textEffects.extent*2
+            return CGSize(width:CGFloat((noteWidth+margin) * displayScale), height:CGFloat((curvedHeight+margin) * displayScale))
         }
     }
 
@@ -344,7 +346,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil || $0.emptyPhotoFrame==true || $0.refinement != nil}
+        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil || $0.emptyPhotoFrame==true || $0.refinement != nil || $0.textAppearance != nil}
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -3210,6 +3212,7 @@ final class PersonalStore: ObservableObject {
                       item.emptyPhotoFrame.map({$0 && item.isPhoto && item.sticker.isEmpty && item.photoMovie==nil && item.sourcePhoto==nil && item.artOriginal==nil && item.artColorBase==nil}) ?? true,
                       item.dynamicSticker.map({item.isSticker && $0.valid}) ?? true,
                       item.refinement.map({item.isSticker && $0.valid}) ?? true,
+                      item.textAppearance.map({item.isText && $0.valid}) ?? true,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
                       item.photoBorderWidth.map({ $0.isFinite && (0...12).contains($0) }) ?? true,

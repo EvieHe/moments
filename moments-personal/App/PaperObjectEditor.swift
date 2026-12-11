@@ -75,20 +75,12 @@ struct PaperObjectArt: View {
         case .text:
             if layer.compositionTextCurve != nil {
                 CompositionArcTextArt(layer:layer,unit:unit)
+                    .modifier(JournalTextBackground(layer:layer,unit:unit))
             } else if layer.templateCompactText==true {
                 JournalCompactTextArt(layer:layer,unit:unit)
+                    .modifier(JournalTextBackground(layer:layer,unit:unit))
             } else {
-            Text(layer.content ?? "")
-                .underline(layer.underlined == true)
-                .tracking((layer.letterSpacing ?? 0) * layer.displayScale * unit)
-                .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
-                .foregroundStyle(layer.noteColor)
-                .lineSpacing((layer.lineSpacing ?? 0) * layer.displayScale * unit)
-                .background(layer.highlight?.color.opacity(0.35) ?? .clear)
-                .multilineTextAlignment(layer.noteTextAlignment)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: layer.noteTextAlignment == .leading ? .leading : layer.noteTextAlignment == .trailing ? .trailing : .center)
-                .background(layer.textBackground?.color ?? .clear)
+            JournalStyledText(layer:layer,unit:unit)
             }
         }
     }

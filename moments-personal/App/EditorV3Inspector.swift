@@ -74,7 +74,7 @@ struct EditorV3TextInputStyle: ViewModifier {
             .lineSpacing((layer.lineSpacing ?? 0)*layer.displayScale*unit)
             .multilineTextAlignment(layer.noteTextAlignment)
             .background(showArtwork ? Color.clear : layer.highlight?.color.opacity(0.35) ?? .clear)
-            .background(showArtwork ? Color.clear : layer.textBackground?.color ?? .clear)
+            .modifier(JournalTextBackground(layer:layer,unit:unit,showArtwork:showArtwork,grade:grade))
 
     }
 }
@@ -362,11 +362,22 @@ struct EditorV3Inspector: View {
                     Menu {
                         Button("Highlight") { subtab = 0 }
                         Button("Background") { subtab = 1 }
+                        Button("Outline") {subtab=2}
                     } label: { Image(systemName: subtab == 0 ? "highlighter" : "rectangle.fill").frame(width:44,height:44) }
                     .accessibilityLabel(MomentL10n.text(subtab == 0 ? "Highlight color" : "Text background color"))
-                    swatches(selected:subtab == 0 ? layer.highlight : layer.textBackground,allowNone:true) { value,color in
-                        if subtab == 0 { value.highlight=color } else { value.textBackground=color }
+                    swatches(selected:subtab == 0 ? layer.highlight : subtab == 1 ? layer.textBackground:layer.textEffects.strokeColor,allowNone:true) { value,color in
+                        if subtab == 0 { value.highlight=color } else if subtab == 1 {value.textBackground=color} else {value.changeTextEffects{$0.strokeColor=color}}
                     }
+                }
+                if layer.templateCompactText != true && layer.compositionTextCurve == nil {
+                    knob("Text outline",value:layer.textEffects.stroke,range:0...3,step:0.25){v,x in v.changeTextEffects{$0.stroke=x}}
+                    knob("Text shadow",value:layer.textEffects.shadow,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.shadow=x}}
+                }
+                knob("Background padding",value:layer.textEffects.padding,range:0...16,step:1){v,x in v.changeTextEffects{$0.padding=x}}
+                knob("Background corners",value:layer.textEffects.corner,range:0...24,step:1){v,x in v.changeTextEffects{$0.corner=x}}
+                knob("Background opacity",value:layer.textEffects.opacity,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.opacity=x}}
+                chip("Reset effects",selected:layer.textAppearance==nil){set{$0.textAppearance=nil}}
+                HStack(spacing:0) {
                 }
             case .layout:
                 HStack {
