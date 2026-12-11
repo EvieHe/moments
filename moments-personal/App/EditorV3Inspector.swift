@@ -44,7 +44,8 @@ struct EditorV3Surface {
     let theme: PaperTheme
     let finish: PaperFinish
     var paper: Color {
-        finish == .fine ? Color(red: 0.985, green: 0.973, blue: 0.946) : theme.tint
+        // Editor chrome is workspace UI, never a property of the sheet.
+        Color(red: 0.985, green: 0.973, blue: 0.946)
     }
     func chrome(corner: CGFloat) -> some View { EditorV3Chrome(surface:self,corner:corner) }
 }
@@ -116,7 +117,9 @@ struct EditorV3Panel<Content: View>: View {
             if compactContent {
                 // Do not attach an identifier to the container: SwiftUI
                 // propagates it to descendant controls, shadowing Apply/Cancel.
-                content().frame(height:165)
+                // The 44pt category and footer rows leave enough room for a full
+                // channel row and slider; keep one fixed height across categories.
+                content().frame(height:208)
             } else {
             HStack {
                 Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))

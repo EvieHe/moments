@@ -2471,8 +2471,11 @@ final class PersonalNavigationTests: XCTestCase {
         adjust.tap()
         let slider=app.sliders["Brightness"]
         XCTAssertTrue(slider.waitForExistence(timeout:5))
+        XCTAssertTrue(slider.isHittable,"The whole adjustment control must be reachable within the bounded drawer")
         let original=slider.value as? String
         slider.adjust(toNormalizedSliderPosition:0.75)
+        let changedValue=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value != %@",original ?? "0.00"),object:slider)
+        XCTAssertEqual(XCTWaiter.wait(for:[changedValue],timeout:5),.completed)
         let changed=slider.value as? String
         XCTAssertNotEqual(changed,original)
         XCTAssertEqual(paper.frame.width,width,accuracy:1)

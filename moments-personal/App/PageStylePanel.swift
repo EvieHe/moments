@@ -572,8 +572,9 @@ struct PageStylePanel: View {
                                         .frame(width:58,height:54).clipShape(RoundedRectangle(cornerRadius:5))
                                         .overlay {RoundedRectangle(cornerRadius:5).strokeBorder(draft.page.paperBackground==asset ? ink:Color.clear,lineWidth:2)}
                                     Text(asset.movie==nil ? "Photo":"Live").font(.caption2)
-                                }
-                            }.buttonStyle(.plain).accessibilityAddTraits(draft.page.paperBackground==asset ? .isSelected:[])
+                                }.frame(width:64).frame(minHeight:76).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityIdentifier("paper-asset-"+asset.id)
+                                .accessibilityAddTraits(draft.page.paperBackground==asset ? .isSelected:[])
                                 .contextMenu {
                                     Button(role:.destructive) {removeBackground=asset} label:{Label("Remove from library",systemImage:"trash")}
                                         .disabled(!store.canRemovePaperBackground(asset) || draft.page.paperBackground==asset)
