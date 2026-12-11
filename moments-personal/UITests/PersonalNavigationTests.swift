@@ -2613,6 +2613,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching:.any)["paper-missing-media"].exists,
+                       "A newly created blank page must not render a missing-media placeholder")
+        captureScreenshot(app,name:"New-notebook-page-empty")
         app.buttons["journal-done"].tap()
         app.buttons["Page layout"].tap()
         app.buttons["3 columns"].tap()
