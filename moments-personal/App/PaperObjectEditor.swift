@@ -72,7 +72,7 @@ struct PaperObjectArt: View {
         case .decoration:
             if let value = layer.decoration {
                 JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade){
-                    JournalDecorationArt(value:value,unit:unit*layer.displayScale,reflow:layer.decorationFreeRatio==true).opacity(layer.displayOpacity)
+                    JournalDecorationArt(value:value,unit:unit*layer.displayScale,reflow:layer.usesReflowedDecoration).opacity(layer.displayOpacity)
                 }
             }
         case .text:

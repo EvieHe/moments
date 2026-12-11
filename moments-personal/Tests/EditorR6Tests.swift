@@ -117,6 +117,60 @@ final class EditorR6Tests:XCTestCase {
         XCTAssertTrue(filled.hasMedia);XCTAssertFalse(filled.isEmptyPhotoFrame)
         XCTAssertEqual(store.bytes(filled.sticker),image)
     }
+    func testDecorationRatioLockAndFreeResizeRetainAnchor() throws {
+        var layer=PersonalLayer(sticker:"",at:.center,kind:.decoration)
+        layer.decoration=JournalDecoration.preset(.rectangle,date:"")
+        layer.angle=25
+        let initial=try XCTUnwrap(layer.decoration)
+        let width=max(20,min(180,initial.width*0.8))
+        let locked=layer.resizingDecoration(width:width)
+        // Legacy native shapes resize freely; explicitly locking keeps ratio.
+        layer.decorationFreeRatio=false
+        let proportional=layer.resizingDecoration(width:width)
+        let p=try XCTUnwrap(proportional.decoration)
+        XCTAssertEqual(p.width/p.height,initial.width/initial.height,accuracy:0.001)
+        layer.decorationFreeRatio=true
+        let free=layer.resizingDecoration(width:width,height:65)
+        XCTAssertEqual(free.decoration?.height,65)
+        XCTAssertEqual(free.decoration?.width,width)
+        XCTAssertEqual(free.at,layer.anchoredLayout(free).at)
+        XCTAssertEqual(free.id,layer.id)
+        XCTAssertTrue(free.editorPropertiesValid)
+        XCTAssertEqual(locked.decoration?.height,initial.height)
+    }
+    func testEditableLabelRatioLockDoesNotResetArtwork() throws {
+        let asset=try XCTUnwrap(VectorKitBundle.editorAssets.first { asset in
+            guard VectorKitBundle.isNativeComponent(asset) else{return false}
+            var layer=PersonalLayer(sticker:"",at:.center,kind:.decoration)
+            layer.decoration=VectorKitBundle.decoration(asset)
+            return layer.supportsDecorationRatio
+        })
+        var layer=PersonalLayer(sticker:"",at:.center,kind:.decoration)
+        layer.decoration=VectorKitBundle.decoration(asset)
+        XCTAssertFalse(layer.freeDecorationRatio)
+        XCTAssertFalse(layer.usesReflowedDecoration)
+        layer.decorationFreeRatio=true
+        let h=try XCTUnwrap(layer.decoration?.height)
+        layer=layer.resizingDecoration(width:120,height:h<80 ? 130:60)
+        XCTAssertTrue(layer.usesReflowedDecoration)
+        let size=layer.logicalSize()
+        layer.decorationFreeRatio=false
+        XCTAssertTrue(layer.usesReflowedDecoration)
+        XCTAssertEqual(layer.logicalSize(),size)
+        XCTAssertEqual(try JSONDecoder().decode(PersonalLayer.self,from:JSONEncoder().encode(layer)),layer)
+    }
+    func testBatchTextEffectsAnchorAndPreserveUnselected() throws {
+        var page=PersonalPage()
+        let first=PersonalLayer(sticker:"",at:LayerPoint(x:0.4,y:0.3),kind:.text,content:"A")
+        let second=PersonalLayer(sticker:"",at:LayerPoint(x:0.4,y:0.6),kind:.text,content:"B")
+        page.items=[first,second]
+        var draft=PageStyleDraft(source:page,selected:[first.id])
+        draft.edit(.text){$0.changeTextEffects{$0.padding=6}}
+        let edited=try XCTUnwrap(draft.page.items.first)
+        XCTAssertEqual(edited.at,first.anchoredLayout(edited).at)
+        XCTAssertEqual(draft.page.items.last,second)
+        XCTAssertEqual(edited.content,first.content)
+    }
     func testPageGradeRasterIdentityAndFullResolution() throws {
         let format=UIGraphicsImageRendererFormat();format.scale=1
         let image=UIGraphicsImageRenderer(size:CGSize(width:1800,height:32),format:format).image{ctx in UIColor.blue.setFill();ctx.fill(CGRect(x:0,y:0,width:1800,height:32))}

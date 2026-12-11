@@ -2990,7 +2990,8 @@ struct PersonalRoot: View {
             if previous != next,pageStyleDraft != nil {
                 if !commitEditorProposal(day) {selection=previous;return}
             }
-            if editorSession.editorInspector != .layers || next == nil {editorSession.editorInspector=nil}
+            let fillingNewFrame=editorSession.editorInspector == .shape && page.items.contains{$0.id==next && $0.isEmptyPhotoFrame}
+            if !fillingNewFrame && (editorSession.editorInspector != .layers || next == nil) {editorSession.editorInspector=nil}
         }
         .onChange(of: editing) { _, active in
             if !active {

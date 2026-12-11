@@ -2447,6 +2447,34 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel() throws {
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout:5))
+        let initial=paper.frame
+        XCTAssertGreaterThan(initial.width,0)
+        app.buttons["Content"].tap()
+        let photos=app.buttons["tray-add-photo"]
+        XCTAssertTrue(photos.waitForExistence(timeout:5))
+        photos.tap()
+        app.buttons["Empty frame"].tap()
+        let shape=app.buttons["Shape"]
+        XCTAssertTrue(shape.waitForExistence(timeout:5))
+        for _ in 0..<3 {
+            if !app.buttons["Close Shape"].exists {shape.tap()}
+            let close=app.buttons["Close Shape"]
+            XCTAssertTrue(close.waitForExistence(timeout:5))
+            XCTAssertEqual(paper.frame.width,initial.width,accuracy:1)
+            XCTAssertEqual(paper.frame.height,initial.height,accuracy:1)
+            close.tap()
+            XCTAssertEqual(paper.frame.width,initial.width,accuracy:1)
+        }
+        XCTAssertTrue(app.buttons["Replace photo"].exists)
+        captureScreenshot(app,name:"R6-fixed-workspace-empty-frame")
+    }
+
+    @MainActor
     func testPhotoReaderPreviewAndStyleCancelPreserveOriginal() throws {
         continueAfterFailure = false
         let run = UUID().uuidString

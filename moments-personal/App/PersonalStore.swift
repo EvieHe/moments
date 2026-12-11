@@ -191,6 +191,12 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         switch spec.family {case .box,.pill,.ellipse,.smallEllipse:return true;default:return false}
     }
     var freeDecorationRatio:Bool {supportsDecorationRatio && (decorationFreeRatio ?? (decoration?.isKitArtwork != true))}
+    var usesReflowedDecoration:Bool {
+        guard supportsDecorationRatio,decorationFreeRatio != nil,let value=decoration,value.isKitArtwork,
+              let id=value.kitAssetID,let asset=VectorKitBundle.asset(id) else{return false}
+        let original=VectorKitBundle.decoration(asset)
+        return abs(value.width/max(0.01,value.height)-original.width/max(0.01,original.height))>0.01
+    }
     func resizingDecoration(width:Double?=nil,height:Double?=nil)->PersonalLayer {
         guard supportsDecorationRatio,var decor=decoration else{return self}
         var w=width ?? decor.width,h=height ?? decor.height
