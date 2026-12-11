@@ -14,6 +14,13 @@
 ### 3. 横向/技术
 现有 PersonalRoot.readerPaperWidth 根据实时viewport.height重新fit，paper() VStack中footer改变viewport；editorCropSurface另用boardViewport推导大方形；updateObjectCorner对非基础装饰沿中心径向缩放。均为已核实代码原因，不等同真机复现。先独立修复现有批准N05/N07/N10/V31体验缺陷，完整r5新功能仍遵runbook迁移门禁。统一稳定fit参考、锚点计算纯函数、原位crop显示映射、面板高度/揭示策略，现有store/历史不变；完整r5 T02/T03承接进一步统一PanelHost及独立框宽高。六项独立记录代码/自测/文档符合，纳入ED01/04/10/11门禁且不可被旧48项通过率掩盖。
 
+### 本轮实现与交付证据（WS01–WS06，2026-12-11）
+- 现有批准交互修复已提交 integration/ios-v1 产品源码 477d8c0c27f10a45d6f4a2ddafd787a59ae4f8f7；原子更新 7 文件：PersonalRoot、EditorV3Geometry、EditorV3Inspector、PaperBoardGeometry、WorkspaceGeometryTests、PersonalNavigationTests、MF r4 验收记录。未启动未迁移的新批次代码。
+- WS01–03 源码候选：固定工作区fit reference、原位crop显示尺寸、对角投影/旋转/边界限制、取消手势清draft。WS04 固定纸面已有独立工作台背景，保持；legacy自由页视觉不强改。WS05/06 面板开关动画、固定属性高度、Decor也滚动、最小竖向revealing与Reduce Motion。未完成r5统一PanelHost/独立媒体frame模型及完整新功能。对极端窄屏/键盘/抽屉遮挡、所有裁剪比例及边界、实际控点/动画仍需原生与设备复验；不要把几何测试当真实触摸验收。
+- 本轮实际执行 Linux Swift 移植的同一新增纯几何函数：60断言通过（16组四角/旋转的scale及固定角，边界，横/竖/方形crop，稳定fit）；新native XCTest 3方法与现有UI回归扩展已提交、未执行通过。原UI照片fixture是legacy页；其固定页宽度断言有条件，后续必须补真实固定页开关抽屉与四角拖拽/截图证据。
+- 全量 CI 已真实启动 run [48697660531](https://github.com/EvieHe/moments/actions/runs/48697660531)，截至检查运行中；内测请求提交 1c9bc6ea2cbdf51404cf0c824229398972cc2233，仅 TestFlightRequest.txt；source与CI同一SHA；TestFlight run [48697855522](https://github.com/EvieHe/moments/actions/runs/48697855522)，实际Apple记录检查成功、Archive/upload运行中，未确认上传/可安装。前一run 48676520298 实际只通知自检成功，Archive跳过，不能算上传。
+- 当前分支迁移门禁仍未完成；r5/r6 ED01–16整批实现必须在唯一产品分支迁移后继续；三个既有Loop按runbook接续实际CI/Archive错误修复、内测及验收，不另开分支，不重复发已有效候选。未经完整验收WS01–06均为candidate，不关闭历史失败。
+
 ## r5 技术实施冻结：r4 产品确认 + 全局基础调色 ED16（2026-12-11）
 审批/时序：用户明确确认 r4 其余设计，增加全局基础调色，并要求本轮梳理技术重点、下一轮集中编写全部代码。不重复审批同一产品范围。以下技术设计为自主实现决策，不扩大到未确认的专业HSL/曲线/AI/自由笔刷、Group、GIF/普通视频、动态输出、外部发行等。r4 对 P2 提出的空框填图、局部修边、Live前景/装饰动画/真实动态取贴纳入实现任务，不得用可行性探针冒充生产功能；真实动态取贴质量不达标则明确失败/阻塞、其余完成，不默默删需求。原有批准缺陷无需等待本批。当前实际 PR #9 仍 draft、未合并、mergeable=false，HEAD 6fe0e3a5e878e69aee7ac9ca091204a3139951b6；09–11北京时间租约 holder=loop-2（候选记录非最新HEAD）。runbook 要求先完成该一次性迁移再开启新批；不要抢租约或在旧分支开新范围，不另外开分支。迁移后唯一开发及发布分支 feat/moments-personal。此文档是协调/实施契约，不是代码已完成，不自行假定下一轮会启动或异步执行。用户本轮要求技术方案，暂不改产品代码。
 ### ED16 产品规范（纵向、路径、横向）
