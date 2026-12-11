@@ -46,7 +46,7 @@ struct PaperObjectArt: View {
         case .photo:
             if let image {
                 PaperPhotoArt(image: image, crop: layer.effectivePhotoCrop, style: layer.photoFrame ?? .original,
-                              shape: layer.displayPhotoShape, cornerFraction: layer.cornerFraction,
+                              shape: layer.displayPhotoShape, cornerFraction: layer.cornerFraction,contour:layer.photoContour,
                               paddingScale: unit * layer.displayScale,
                               borderWidth: layer.photoBorderWidth ?? 0,
                               borderColor: layer.photoBorderColor?.color ?? .white,
@@ -88,6 +88,7 @@ struct PaperPhotoArt: View {
     let style: PhotoFrameStyle
     var shape: JournalPhotoShape = .original
     var cornerFraction: Double? = nil
+    var contour:JournalPhotoContour?=nil
     var paddingScale: CGFloat = 1
     var borderWidth: Double = 0
     var borderColor: Color = .white
@@ -122,7 +123,7 @@ struct PaperPhotoArt: View {
                     .offset(x: -crop.minX * fullWidth, y: -crop.minY * fullHeight)
                     .frame(width: width, height: height, alignment: .topLeading)
                     .clipped()
-                    .clipShape(JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0))
+                    .clipShape(JournalEditorPhotoMask(shape:shape,fraction:cornerFraction,legacyRadius:style == .rounded ? 12:0,contour:contour))
                     .offset(x: inset, y: inset)
             }
             .overlay {
@@ -137,12 +138,12 @@ struct PaperPhotoArt: View {
                     }.padding(.horizontal,3*paddingScale).allowsHitTesting(false)
                 }
                 if borderWidth > 0 {
-                    JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0)
+                    JournalEditorPhotoMask(shape:shape,fraction:cornerFraction,legacyRadius:style == .rounded ? 12:0,contour:contour)
                         .stroke(borderColor, lineWidth: 2 * min(12, max(0, borderWidth)) * paddingScale)
                         .allowsHitTesting(false)
                 }
             }
-            .clipShape(JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0))
+            .clipShape(JournalEditorPhotoMask(shape:shape,fraction:cornerFraction,legacyRadius:style == .rounded ? 12:0,contour:contour))
         }.overlay(alignment:.top) {
             if style == .tape {
                 Rectangle().fill(Color(red:0.79,green:0.71,blue:0.53).opacity(0.78))

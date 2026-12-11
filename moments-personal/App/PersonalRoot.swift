@@ -4554,7 +4554,7 @@ struct PersonalRoot: View {
         let artwork = AnyView(EditorV31CropArtwork(image: image, source: source, window: window, size: full,
             shape: layer.displayPhotoShape, fraction: layer.cornerFraction).journalGrade(grade).allowsHitTesting(false))
         let panSurface = AnyView(cropPanSurface(frame: frame, angle: angle))
-        let outline = AnyView(JournalPhotoMask(shape: layer.displayPhotoShape, fraction: layer.cornerFraction)
+        let outline = AnyView(JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour)
             .stroke(.white, lineWidth: 1).frame(width: frame.width, height: frame.height)
             .position(x: frame.midX, y: frame.midY).allowsHitTesting(false))
         let content = AnyView(ZStack(alignment: .topLeading) {

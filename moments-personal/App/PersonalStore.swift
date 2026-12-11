@@ -151,6 +151,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var letterSpacing: Double?
     var lineSpacing: Double?
     var photoShape: JournalPhotoShape?
+    var photoContour:JournalPhotoContour?
     var cornerFraction: Double?
     var objectOpacity: Double?
     var flippedX: Bool?
@@ -339,7 +340,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil}
+        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil}
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -3129,6 +3130,7 @@ final class PersonalStore: ObservableObject {
                       item.photoGrade.map({item.isPhoto && $0.journalValid}) ?? true,
                       item.photoFilter.map({item.isPhoto && $0.valid}) ?? true,
                       item.photoMovie.map({item.isPhoto && WorkPackageCodec.validDigest($0) && $0 != item.sticker}) ?? true,
+                      item.photoContour.map({item.isPhoto && $0.valid}) ?? true,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
                       item.photoBorderWidth.map({ $0.isFinite && (0...12).contains($0) }) ?? true,

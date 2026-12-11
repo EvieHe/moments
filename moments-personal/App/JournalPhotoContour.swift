@@ -1,0 +1,118 @@
+import SwiftUI
+
+/// Optional normalized contour; old JournalPhotoShape remains readable.
+struct JournalPhotoContour:Codable,Equatable {
+    enum Kind:String,Codable,CaseIterable {case flower,ellipse,rounded,custom}
+    struct Point:Codable,Equatable {
+        var x:Double,y:Double
+        var valid:Bool{x.isFinite && y.isFinite && (0...1).contains(x) && (0...1).contains(y)}
+    }
+    var kind:Kind
+    var points:[Point]=[]
+    var valid:Bool {
+        guard kind == .custom else{return points.isEmpty}
+        guard (3...256).contains(points.count),points.allSatisfy(\.valid) else{return false}
+        var area=0.0
+        func cross(_ a:Point,_ b:Point,_ c:Point)->Double {(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)}
+        for i in points.indices {
+            let j=(i+1)%points.count
+            if hypot(points[i].x-points[j].x,points[i].y-points[j].y)<0.0001{return false}
+            area+=points[i].x*points[j].y-points[j].x*points[i].y
+            for k in points.indices where k>i {
+                let l=(k+1)%points.count
+                if k==j || l==i {continue}
+                let a=points[i],b=points[j],c=points[k],d=points[l]
+                let p=cross(a,b,c),q=cross(a,b,d),u=cross(c,d,a),v=cross(c,d,b)
+                if p*q<0 && u*v<0 {return false}
+                func on(_ x:Point,_ y:Point,_ z:Point,_ cross:Double)->Bool {
+                    abs(cross)<1e-9 && z.x>=min(x.x,y.x)-1e-9 && z.x<=max(x.x,y.x)+1e-9 && z.y>=min(x.y,y.y)-1e-9 && z.y<=max(x.y,y.y)+1e-9
+                }
+                if on(a,b,c,p)||on(a,b,d,q)||on(c,d,a,u)||on(c,d,b,v){return false}
+            }
+        }
+        return abs(area)>0.015
+    }
+}
+struct JournalEditorPhotoMask:Shape {
+    var shape:JournalPhotoShape
+    var fraction:Double?
+    var legacyRadius:CGFloat=0
+    var contour:JournalPhotoContour?=nil
+    func path(in rect:CGRect)->Path {
+        guard let contour,contour.valid else{return JournalPhotoMask(shape:shape,fraction:fraction,legacyRadius:legacyRadius).path(in:rect)}
+        switch contour.kind {
+        case .ellipse:return Path(ellipseIn:rect)
+        case .rounded:return RoundedRectangle(cornerRadius:min(rect.width,rect.height)*CGFloat(fraction ?? 0.16)).path(in:rect)
+        case .flower:
+            var p=Path()
+            for i in 0...180 {
+                let t=Double(i)*2*Double.pi/180
+                let radius=0.40+0.095*cos(t*5)
+                let point=CGPoint(x:rect.midX+rect.width*radius*cos(t),y:rect.midY+rect.height*radius*sin(t))
+                if i==0 {p.move(to:point)}else{p.addLine(to:point)}
+            }
+            p.closeSubpath();return p
+        case .custom:
+            var p=Path()
+            for (i,v) in contour.points.enumerated() {
+                let point=CGPoint(x:rect.minX+rect.width*v.x,y:rect.minY+rect.height*v.y)
+                if i==0{p.move(to:point)}else{p.addLine(to:point)}
+            }
+            p.closeSubpath();return p
+        }
+    }
+}
+struct JournalContourEditor:View {
+    let image:UIImage?
+    let initial:JournalPhotoContour?
+    let apply:(JournalPhotoContour)->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var points:[JournalPhotoContour.Point]=[]
+    @State private var checkpoints:[Int]=[]
+    @State private var drawing=false
+    @State private var error=false
+    var contour:JournalPhotoContour {.init(kind:.custom,points:points)}
+    var body:some View {
+        NavigationStack {
+            VStack(spacing:12) {
+                Text("Trace a closed outline. The original photo is preserved.").font(.footnote).foregroundStyle(.secondary)
+                GeometryReader {geo in
+                    ZStack {
+                        Color.secondary.opacity(0.08)
+                        if let image {Image(uiImage:image).resizable().scaledToFill().opacity(0.5).frame(width:geo.size.width,height:geo.size.height).clipped()}
+                        if contour.valid {
+                            if let image {Image(uiImage:image).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipShape(JournalEditorPhotoMask(shape:.original,fraction:nil,contour:contour))}
+                        }
+                        Path {p in
+                            for (i,v) in points.enumerated() {
+                                let pt=CGPoint(x:geo.size.width*v.x,y:geo.size.height*v.y)
+                                if i==0{p.move(to:pt)}else{p.addLine(to:pt)}
+                            }
+                            if !drawing && points.count>2{p.closeSubpath()}
+                        }.stroke(.white,style:StrokeStyle(lineWidth:2,lineJoin:.round))
+                    }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged {v in
+                        if !drawing{drawing=true;checkpoints.append(points.count);error=false}
+                        guard geo.size.width>0,geo.size.height>0,points.count<256 else{return}
+                        let pt=JournalPhotoContour.Point(x:min(1,max(0,Double(v.location.x/geo.size.width))),y:min(1,max(0,Double(v.location.y/geo.size.height))))
+                        if let last=points.last,hypot(last.x-pt.x,last.y-pt.y)<0.012{return}
+                        points.append(pt)
+                    }.onEnded{_ in
+                        drawing=false
+                        if points.count>3,let a=points.first,let b=points.last,hypot(a.x-b.x,a.y-b.y)<0.012 {points.removeLast()}
+                    })
+                }.aspectRatio(1,contentMode:.fit).padding()
+                HStack {
+                    Button("Undo"){if let count=checkpoints.popLast(){points=Array(points.prefix(count))}else if !points.isEmpty{points.removeLast()}}
+                    Spacer()
+                    Button("Reset"){points=[];checkpoints=[];error=false}
+                }.padding(.horizontal)
+                if error || (!points.isEmpty && !drawing && !contour.valid){Text("Draw a simple outline without crossed edges.").font(.footnote).foregroundStyle(.red)}
+                Spacer()
+            }.navigationTitle("Custom shape").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction){Button("Cancel"){dismiss()}}
+                    ToolbarItem(placement:.confirmationAction){Button("Done"){guard contour.valid else{error=true;return};apply(contour);dismiss()}.disabled(!contour.valid)}
+                }
+        }.onAppear{points=initial?.kind == .custom ? initial?.points ?? []:[]}
+    }
+}

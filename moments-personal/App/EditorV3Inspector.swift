@@ -158,6 +158,7 @@ struct EditorV3Inspector: View {
     @AppStorage("moments.editor.favorite-fonts") private var favoriteFontData = Data()
     @State private var sliderTracking = false
     @State private var pendingShape: JournalPhotoShape?
+    @State private var customContourOpen=false
     @State private var customColor: Color = .white
     @State private var customColorMutation: ((inout PersonalLayer, JournalRGB) -> Void)?
     @State private var customColorBaseline: PersonalLayer?
@@ -427,14 +428,20 @@ struct EditorV3Inspector: View {
                 ScrollView(.horizontal) {
                     HStack(spacing:3) {
                         ForEach(JournalPhotoShape.allCases,id: \.self) { shape in
-                            let candidate = { var v=layer; v.photoShape=shape; if !shape.isRectangular && v.photoFrame?.requiresRectangle == true { v.photoFrame = .white }; return v }()
-                            sample(candidate,label:shape.rawValue,selected:layer.displayPhotoShape == shape) {
+                            let candidate = { var v=layer; v.photoShape=shape;v.photoContour=nil; if !shape.isRectangular && v.photoFrame?.requiresRectangle == true { v.photoFrame = .white }; return v }()
+                            sample(candidate,label:shape.rawValue,selected:layer.displayPhotoShape == shape && layer.photoContour==nil) {
                                 if !shape.isRectangular && layer.photoFrame?.requiresRectangle == true { pendingShape=shape }
                                 else { _ = change(candidate) }
                             }
                         }
                     }
                 }.scrollIndicators(.hidden)
+                HStack {
+                    ForEach([JournalPhotoContour.Kind.flower,.ellipse,.rounded],id:\.self){kind in
+                        chip(kind.rawValue.capitalized,selected:layer.photoContour?.kind==kind){set{$0.photoContour=JournalPhotoContour(kind:kind);$0.photoShape = .original}}
+                    }
+                    chip("Custom",selected:layer.photoContour?.kind == .custom){customContourOpen=true}
+                }
                 if layer.displayPhotoShape.isRectangular {
                     knob("Corners",value:layer.cornerFraction ?? (layer.photoFrame == .rounded ? 0.08 : 0),range:0...0.5) { $0.cornerFraction = $1 }
                 }
@@ -575,6 +582,11 @@ struct EditorV3Inspector: View {
             case .paper, .layers, .decorLibrary, .pageStyle, .pageLayout: EmptyView()
             }
         }
+        .sheet(isPresented:$customContourOpen){
+            JournalContourEditor(image:store.image(layer.sticker),initial:layer.photoContour){contour in
+                set{$0.photoContour=contour;$0.photoShape = .original}
+            }
+        }
         .sheet(isPresented:$showDeviceFonts) { deviceFontPicker }
         .sheet(isPresented:$customColorOpen,onDismiss:{
             if !customColorApplied { discard() }
@@ -617,7 +629,7 @@ struct EditorV3Inspector: View {
                 .presentationDragIndicator(.visible)
         }
         .confirmationDialog("Use a white frame with this shape?",isPresented:Binding(get:{pendingShape != nil},set:{if !$0 { pendingShape=nil }})) {
-            Button("Use white frame") { if let shape=pendingShape { set { $0.photoShape=shape; $0.photoFrame = .white } }; pendingShape=nil }
+            Button("Use white frame") { if let shape=pendingShape { set { $0.photoShape=shape; $0.photoContour=nil; $0.photoFrame = .white } }; pendingShape=nil }
             Button("Cancel",role:.cancel) { pendingShape=nil }
         } message: { Text("This frame needs a rectangular photo.") }
     }
