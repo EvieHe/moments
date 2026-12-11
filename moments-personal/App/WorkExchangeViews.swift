@@ -126,6 +126,8 @@ struct WorkReceiveSheet: View {
     @State private var task:Task<Void,Never>?
     @State private var previewTask:Task<Void,Never>?
     @State private var previews:[String:Data]=[:]
+    @State private var fixtureURL:URL?
+    @State private var fixtureDirectory:URL?
     @State private var staged:WorkPackageCodec.Staged?
     @State private var collectionID:UUID?
     @State private var bookID:UUID?
@@ -147,6 +149,12 @@ struct WorkReceiveSheet: View {
                                 Text("\(receipt.skippedStickers) existing stickers kept unchanged.").font(.footnote).foregroundStyle(.secondary)
                             }
                         }
+                        #if DEBUG
+                        if fixtureURL != nil {
+                            Button("Stage same sample again") {if let fixtureURL {open(fixtureURL)}}
+                                .accessibilityIdentifier("work-receive-duplicate-fixture")
+                        }
+                        #endif
                         Button("Done") { dismiss() }.buttonStyle(.borderedProminent).tint(.black)
                     } else if let staged {
                         let work=staged.manifest
@@ -190,6 +198,8 @@ struct WorkReceiveSheet: View {
                         #if DEBUG
                         Button("Receive nearby") { nearbyOpen=true }.buttonStyle(.borderedProminent).tint(.black)
                             .accessibilityIdentifier("work-receive-nearby").disabled(busy)
+                        Button("Load sample file") {loadFixture()}
+                            .accessibilityIdentifier("work-receive-fixture").disabled(busy)
                         #endif
                         Button("Choose file") { picker=true }.buttonStyle(.borderedProminent).tint(.black)
                             .accessibilityIdentifier("work-receive-file").disabled(busy)
@@ -217,8 +227,30 @@ struct WorkReceiveSheet: View {
         .onAppear {
             if !openedInitial,let initialURL { openedInitial=true;open(initialURL) }
         }
-        .onDisappear {task?.cancel();previewTask?.cancel();clearStage()}
+        .onDisappear {task?.cancel();previewTask?.cancel();clearStage();if let fixtureDirectory {try? FileManager.default.removeItem(at:fixtureDirectory)}}
     }
+
+    #if DEBUG
+    private func loadFixture() {
+        guard !busy else{return}
+        if let fixtureURL {open(fixtureURL);return}
+        do {
+            let root=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsReceiveFixture-"+UUID().uuidString,isDirectory:true)
+            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
+            let sender=PersonalStore(root:root.appendingPathComponent("Sender",isDirectory:true))
+            let day=PersonalDay.today
+            let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+            let image=UIGraphicsImageRenderer(size:CGSize(width:96,height:96),format:format).image {context in
+                UIColor.systemPink.setFill();context.cgContext.fillEllipse(in:CGRect(x:8,y:8,width:80,height:80))
+            }
+            guard let bytes=image.pngData() else {throw PersonalStorageError.invalid}
+            let placed=try sender.place(bytes,original:nil,day:day,at:.center).layer
+            let selection=try sender.workSelection(stickerIDs:[placed.sticker],pageKeys:[day])
+            let url=try WorkPackageBuilder.build(selection,in:root)
+            fixtureDirectory=root;fixtureURL=url;open(url)
+        } catch {self.error=error.localizedDescription}
+    }
+    #endif
 
     private func clearStage() {previewTask?.cancel();previewTask=nil;previews=[:];staged?.discard();staged=nil}
 
