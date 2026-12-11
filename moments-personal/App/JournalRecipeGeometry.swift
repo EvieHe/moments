@@ -1,5 +1,24 @@
 import Foundation
 
+/// A draft keeps its preview object identities through parameter changes and
+/// final commit without putting page-specific IDs into reusable templates.
+enum JournalDraftIdentity {
+    static func id(seed:UUID,key:String)->UUID {
+        var hash:UInt64=14695981039346656037
+        for byte in key.utf8 {hash=(hash ^ UInt64(byte)) &* 1099511628211}
+        var bytes=seed.uuid
+        bytes.8=UInt8(truncatingIfNeeded:hash >> 56)
+        bytes.9=UInt8(truncatingIfNeeded:hash >> 48)
+        bytes.10=UInt8(truncatingIfNeeded:hash >> 40)
+        bytes.11=UInt8(truncatingIfNeeded:hash >> 32)
+        bytes.12=UInt8(truncatingIfNeeded:hash >> 24)
+        bytes.13=UInt8(truncatingIfNeeded:hash >> 16)
+        bytes.14=UInt8(truncatingIfNeeded:hash >> 8)
+        bytes.15=UInt8(truncatingIfNeeded:hash)
+        return UUID(uuid:bytes)
+    }
+}
+
 /// Pure geometry for deterministic fixed-paper layout recipes.
 /// Inputs and results use the same 340pt logical coordinate system.
 enum JournalRecipeGeometry {
