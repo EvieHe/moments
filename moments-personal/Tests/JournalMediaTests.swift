@@ -4,6 +4,17 @@ import UIKit
 
 @MainActor
 final class JournalMediaTests: XCTestCase {
+    func testLivePhotoStillValidationIsBoundedAndRejectsIncompleteData() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:120,height:160),format:format).image {context in
+            UIColor.systemTeal.setFill();context.cgContext.fill(CGRect(x:0,y:0,width:120,height:160))
+        }
+        let data=try XCTUnwrap(image.pngData())
+        XCTAssertTrue(PaperBackgroundAsset.validImage(data))
+        XCTAssertFalse(PaperBackgroundAsset.validImage(Data([1,2,3,4])))
+        XCTAssertFalse(PaperBackgroundAsset.validImage(Data()))
+    }
+
     func testDailyForegroundNoiseFloorUsesMaskPixels() {
         XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:3,totalPixels:10000))
         XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:4,totalPixels:10000))
