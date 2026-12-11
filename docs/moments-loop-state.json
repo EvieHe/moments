@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "window": "2026-12-11T11:00:00+08:00",
+  "window": "2026-12-11T13:00:00+08:00",
   "status": "in_progress",
-  "holder": "loop-1",
-  "lease_until": "2026-12-11T13:00:00+08:00",
-  "candidate_sha": "4db98223487b7c1bf093b8baca7e0bd3bdde80d3",
+  "holder": "manual-feedback-1443",
+  "lease_until": "2026-12-11T15:00:00+08:00",
+  "candidate_sha": "6e308def830a532943b6d9c52056faad6bb38e25",
   "last_ci_run": 48535874551
 }
