@@ -138,7 +138,7 @@ struct CalendarLayoutPanel:View {
                                     .padding(6).frame(minWidth:112,minHeight:60,alignment:.leading)
                                     .background(ink.opacity(assigned == nil ? 0.06:0.14),in:RoundedRectangle(cornerRadius:11))
                                 }.buttonStyle(.plain)
-                                    .accessibilityLabel("Assign \\(item.isSticker ? "sticker":"photo") to a calendar date")
+                                    .accessibilityLabel("Assign \(item.isSticker ? "sticker":"photo") to a calendar date")
                             }
                         }
                     }.scrollIndicators(.hidden)
