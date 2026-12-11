@@ -187,7 +187,7 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(proposed.items.filter{$0.id==dynamicID}.count,1)
         XCTAssertNil(proposed.items.first{$0.id==photoID}?.calendarSlotDate)
         XCTAssertTrue(proposed.items.contains(where:{$0.id==photoID}))
-        XCTAssertEqual(Set(proposed.items.map(\\.id)).count,proposed.items.count)
+        XCTAssertEqual(Set(proposed.items.map(\.id)).count,proposed.items.count)
         XCTAssertThrowsError(try store.calendarProposal(recipe,source:source,autoFill:false,
             assignments:[slot.key:UUID()]))
         let second=try XCTUnwrap(recipe.slots(in:paper)?.dropFirst().first)
