@@ -3522,7 +3522,7 @@ final class PersonalStore: ObservableObject {
 
     func dailyRepresentative(_ day:String)->DailyStickerRecord? {
         let records=dailyRecords(day)
-        return records.first{$0.id==notebook.dailyRepresentatives?[day]} ?? records.first
+        return JournalCalendarRecipe.resolveDailyRepresentative(records,representativeID:notebook.dailyRepresentatives?[day])
     }
 
     func setDailyRepresentative(_ id:UUID,day:String) throws {
