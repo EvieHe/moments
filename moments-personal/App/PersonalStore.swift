@@ -2161,7 +2161,7 @@ final class PersonalStore: ObservableObject {
     /// Calendar creation uses ordinary editable photo and text layers. The
     /// date identity is persisted independently of photo identity and slot fill.
     func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool)throws->PersonalPage {
-        guard source.items.isEmpty,source.calendarSheet==nil,let paper=source.fixedBounds,
+        guard source.calendarSheet==nil,let paper=source.fixedBounds,
               let slots=recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
         var page=source
         page.calendarSheet=recipe
@@ -2173,7 +2173,7 @@ final class PersonalStore: ObservableObject {
         case .week:ink=JournalRGB(r:0.353,g:0.294,b:0.255);paperTint=JournalRGB(r:0.953,g:0.933,b:0.902)
         case .year:ink=JournalRGB(r:0.322,g:0.282,b:0.235);paperTint=JournalRGB(r:0.945,g:0.929,b:0.898)
         }
-        if page.paperBackground==nil && page.compositionPaper==nil && page.paperColor==nil {page.paperColor=paperTint}
+        if source.items.isEmpty && page.paperBackground==nil && page.compositionPaper==nil && page.paperColor==nil {page.paperColor=paperTint}
         func label(_ value:String,center:CGPoint,width:Double,fontSize:Double,font:String?=nil,dateKey:String?=nil,opacity:Double=1)->PersonalLayer {
             var text=PersonalLayer(sticker:"",at:LayerPoint(x:center.x/340,y:center.y/340),kind:.text)
             text.content=value;text.primaryNote=false;text.templateCompactText=true;text.autoTextWidth=false
@@ -2226,6 +2226,11 @@ final class PersonalStore: ObservableObject {
             labels.append(dateLabel)
         }
         page.items.append(contentsOf:labels)
+        // Keep existing artwork, ordering, group membership, and resource IDs.
+        // Calendar creation does not infer dates from undated page media.
+        if !source.items.isEmpty {
+            page.items=Array(page.items.dropFirst(source.items.count))+source.items
+        }
         guard page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
         return page
     }
