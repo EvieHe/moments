@@ -26,7 +26,11 @@ struct JournalStickerRefinement:Codable,Equatable {
         guard let recipe,recipe.valid,!recipe.strokes.isEmpty,image.size.width>0,image.size.height>0 else{return image}
         let token:NSString?=key.flatMap {key in
             guard let data=try? JSONEncoder().encode(recipe) else{return nil}
-            return (key+"-"+String(image.size.width)+"-"+String(image.size.height)+"-"+data.base64EncodedString()) as NSString
+            let width = String(describing: image.size.width)
+            let height = String(describing: image.size.height)
+            let encodedRecipe = data.base64EncodedString()
+            let cacheKey = [key, width, height, encodedRecipe].joined(separator: "-")
+            return cacheKey as NSString
         }
         if let token,let cached=cache.object(forKey:token){return cached}
         let size=image.size,format=UIGraphicsImageRendererFormat()
