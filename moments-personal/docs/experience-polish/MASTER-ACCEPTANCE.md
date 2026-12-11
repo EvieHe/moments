@@ -886,3 +886,7 @@ See [batch requirements and live acceptance ledger](MF-20261210-01.md). New prod
 - Do not classify an intentionally unfinished feature as a code defect. Do not classify a test gap as a reproduced runtime failure. Do not close an issue using an ancestor SHA's CI result.
 - Each future review pass must re-read this register, re-check the current product HEAD and update existing IDs in place. Add a new ID only for a distinct finding; preserve the original evidence and closure history.
 - Review baseline is historical. If the branch advances, re-check affected findings against the new HEAD before claiming they still reproduce. No product code was changed by this review-register update.
+
+### Native compile repair verification (2026-12-12)
+
+- Run 48807062707, job 150060189398: `PersonalRoot.swift:1623:14: error: type '()' cannot conform to 'VisualEffect'`. The failed source c125d86 omitted the explicit return in the multi-statement scrollTransition closure; current source at 2f729e3 already has `return content.scaleEffect(scale).opacity(opacity).offset(y:offset)`. Preserve the concurrent fix. Request focused native verification; status pending, not a full acceptance gate.
