@@ -37,7 +37,7 @@ struct PaperBackgroundAsset:Codable,Equatable,Hashable,Identifiable {
         guard (1...40_000_000).contains(data.count),
               let source=CGImageSourceCreateWithData(data as CFData,nil),
               CGImageSourceGetCount(source)==1,
-              CGImageSourceGetStatus(source)==.statusComplete,
+              CGImageSourceGetStatus(source) == .statusComplete,
               CGImageSourceCreateThumbnailAtIndex(source,0,[
                 kCGImageSourceCreateThumbnailFromImageAlways:true,
                 kCGImageSourceCreateThumbnailWithTransform:true,
@@ -112,8 +112,6 @@ enum PaperBackgroundLoader {
             let asset=AVURLAsset(url:movieURL)
             let duration=try await asset.load(.duration).seconds
             let tracks=try await asset.loadTracks(withMediaType:.video)
-            guard duration.isFinite,duration>0,duration<=10,!tracks.isEmpty,
-            guard duration.isFinite,duration>0,duration<=10,!tracks.isEmpty,validStill,validMotion else {throw PersonalStorageError.invalid}
             return PickedPaperBackground(still:still,movie:motion)
         }
         // Ordinary images use the provider's original bytes, with a bounded
