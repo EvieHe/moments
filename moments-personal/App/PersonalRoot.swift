@@ -115,6 +115,7 @@ struct PersonalRoot: View {
     @State private var layoutDraft:LayoutDraft?
     private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage}
     @State private var calendarDraft:CalendarDraft?
+    @State private var calendarLayoutDay:String?
     @State private var layoutFailure:String?
     @State private var paperStyleOnly=false
     @State private var revealReplay:UUID?=nil
@@ -723,7 +724,7 @@ struct PersonalRoot: View {
             comparingPhotoID=nil
             refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
-            layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
+            layoutDraft=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
             revealReplay=nil
             inlineText = nil
             inlineFocused = false
@@ -4589,14 +4590,17 @@ struct PersonalRoot: View {
             if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
-                    if source.items.isEmpty && source.paperRatio != nil && source.calendarSheet==nil {
+                    if (source.items.isEmpty || calendarLayoutDay==day) && source.paperRatio != nil && source.calendarSheet==nil {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,stage:{recipe,autoFill,proposed in
                             guard capture.route == .paper(day),store.displayPage(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed)
                             layoutFailure=nil
                         },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{
-                            calendarDraft=nil;layoutFailure=nil;editorSession.editorInspector=nil
-                            layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+                            calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
+                            if source.items.isEmpty {
+                                editorSession.editorInspector=nil
+                                layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+                            }
                         })
                     } else if source.calendarSheet != nil {
                         VStack(alignment:.leading,spacing:8) {
@@ -4618,6 +4622,12 @@ struct PersonalRoot: View {
                             }
                         }
                     } else {
+                        if source.paperRatio != nil {
+                            Button("Calendar layouts") {
+                                guard commitEditorProposal(day) else{return}
+                                calendarLayoutDay=day
+                            }.font(.caption).frame(minHeight:44)
+                        }
                         if source.frozenLayout != nil {
                             Button("Move group") {
                                 guard commitEditorProposal(day) else{return}
@@ -5525,7 +5535,7 @@ struct PersonalRoot: View {
             editorSession.editorInspector=nil
             return
         }
-        if commitEditorProposal(day) { editorSession.editorInspector = nil }
+        if commitEditorProposal(day) { editorSession.editorInspector = nil;calendarLayoutDay=nil }
     }
     private func stageEditorStyle(_ value: PersonalLayer, day: String,expected:PersonalLayer?=nil) {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
@@ -5547,7 +5557,7 @@ struct PersonalRoot: View {
             guard draft.day==day,store.displayPage(day)==draft.source else {layoutFailure="Page changed. Discard the calendar preview.";return false}
             do {
                 try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill)
-                calendarDraft=nil;layoutFailure=nil
+                calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=layoutDraft {
