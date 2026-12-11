@@ -2117,10 +2117,16 @@ final class PersonalStore: ObservableObject {
         case .stack:recipe.kind = .stack
         default:throw PersonalStorageError.invalid
         }
-        let ids=source.items.filter{$0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true)}.map(\.id)
+        let originals=Set(source.items.map(\.id))
+        let priorMembers=Set(source.frozenLayout?.members ?? [])
+        var next=try JournalFixedLayout.arrange(source,ratio:ratio,options:options)
+        let ids=next.items.filter {item in
+            let selected=options.selected?.contains(item.id) ?? true
+            return item.locked != true && ((item.hasMedia && selected) ||
+                (item.isEmptyPhotoFrame && ((priorMembers.contains(item.id) && selected) || !originals.contains(item.id))))
+        }.map(\.id)
         let instance=JournalFrozenLayout(settings:recipe,members:ids)
         guard instance.valid else{throw PersonalStorageError.invalid}
-        var next=try JournalFixedLayout.arrange(source,ratio:ratio,options:options)
         next.frozenLayout=instance
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
@@ -2228,6 +2234,28 @@ final class PersonalStore: ObservableObject {
         let proposed=try JournalFixedLayout.fit(source,ratio:ratio)
         guard proposed.paperGeometryValid,proposed.fitsPaper else{throw PersonalStorageError.paperOverflow}
         try applyAutoLayout(proposed,source:source,day:day)
+    }
+
+    /// Translate the frozen group as one transaction, clamping only the
+    /// common displacement. Individual frame geometry and spacing are stable.
+    func moveLayoutGroup(day:String,delta:CGSize)throws {
+        guard delta.width.isFinite,delta.height.isFinite else{throw PersonalStorageError.invalid}
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            guard let group=page.frozenLayout,let bounds=page.fixedBounds else{throw PersonalStorageError.invalid}
+            let ids=Set(group.members)
+            let members=page.items.filter{ids.contains($0.id)}
+            guard !members.isEmpty,members.allSatisfy({$0.locked != true}) else{throw PersonalStorageError.invalid}
+            let occupied=PaperBoardGeometry.occupied(members)
+            guard !occupied.isNull,occupied.width<=bounds.width,occupied.height<=bounds.height else{throw PersonalStorageError.paperOverflow}
+            let dx=min(bounds.maxX-occupied.maxX,max(bounds.minX-occupied.minX,delta.width))
+            let dy=min(bounds.maxY-occupied.maxY,max(bounds.minY-occupied.minY,delta.height))
+            for i in page.items.indices where ids.contains(page.items[i].id) {
+                page.items[i].at.x+=Double(dx/340);page.items[i].at.y+=Double(dy/340)
+            }
+            guard page.fitsPaper else{throw PersonalStorageError.paperOverflow}
+            try Self.save(page,day:day,in:&value)
+        }
     }
 
     /// Swap within an existing frozen instance without re-running its recipe.
