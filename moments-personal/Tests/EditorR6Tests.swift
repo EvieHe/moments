@@ -117,6 +117,24 @@ final class EditorR6Tests:XCTestCase {
         XCTAssertTrue(filled.hasMedia);XCTAssertFalse(filled.isEmptyPhotoFrame)
         XCTAssertEqual(store.bytes(filled.sticker),image)
     }
+    func testSharedSizePolicyClampsWithoutChangingLockedAspect() throws {
+        let dimensions:[Double]=[12,13,25,60,120,190,340,679,680]
+        let inputs:[Double]=[-10,0,12,25,60,120,190,340,679,680,1000]
+        for w in dimensions {for h in dimensions {
+            let original=EditorR6Sizing.Size(width:w,height:h)
+            for request in inputs {for vertical in [false,true] {
+                let locked=try XCTUnwrap(EditorR6Sizing.resize(current:original,width:vertical ? nil:request,height:vertical ? request:nil,locked:true))
+                XCTAssertTrue((12...680).contains(locked.width))
+                XCTAssertTrue((12...680).contains(locked.height))
+                XCTAssertEqual(locked.width/locked.height,w/h,accuracy:1e-9)
+                let free=try XCTUnwrap(EditorR6Sizing.resize(current:original,width:vertical ? nil:request,height:vertical ? request:nil,locked:false))
+                XCTAssertEqual(vertical ? free.width:free.height,vertical ? w:h)
+                XCTAssertEqual(vertical ? free.height:free.width,min(680,max(12,request)))
+            }}
+        }}
+        XCTAssertNil(EditorR6Sizing.resize(current:.init(width:120,height:80),width:.nan,locked:true))
+        XCTAssertNil(EditorR6Sizing.resize(current:.init(width:1000,height:1),locked:true))
+    }
     func testDecorationRatioLockAndFreeResizeRetainAnchor() throws {
         var layer=PersonalLayer(sticker:"",at:.center,kind:.decoration)
         layer.decoration=JournalDecoration.preset(.rectangle,date:"")
