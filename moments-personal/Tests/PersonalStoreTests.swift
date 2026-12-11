@@ -300,6 +300,31 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(work.manifest.pages.first?.page.items.first?.sticker,photo.sticker)
     }
 
+    func testDuplicateDynamicImportKeepsTwoPlacementsButOneDailyRecord() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        var movie=Data()
+        func atom(_ type:String,payload:[UInt8]=[]) {
+            let size=UInt32(payload.count+8)
+            movie.append(UInt8((size>>24)&0xff));movie.append(UInt8((size>>16)&0xff))
+            movie.append(UInt8((size>>8)&0xff));movie.append(UInt8(size&0xff))
+            movie.append(contentsOf:type.utf8);movie.append(contentsOf:payload)
+        }
+        atom("ftyp");atom("moov");atom("mdat",payload:[0])
+        XCTAssertTrue(PaperBackgroundAsset.validMovie(movie))
+        let still=try png(.brown),frames=[try png(.red),try png(.blue)]
+        let result=DynamicStickerResult(frames:frames,still:still,movie:movie,fps:2)
+        let added=try store.keepDynamicStickers([result,result],day:day)
+        XCTAssertEqual(added.count,2,"An explicit duplicate import creates two placements")
+        XCTAssertEqual(store.displayPage(day).items.filter{$0.dynamicSticker != nil}.count,2)
+        XCTAssertEqual(store.dailyRecords(day).count,1,"The same source is represented once in the daily collection")
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day),store.displayPage(day))
+        XCTAssertEqual(reopened.dailyRecords(day).map{$0.id},store.dailyRecords(day).map{$0.id})
+    }
+
     func testDynamicStickerProbeMatchesSubjectNotInstanceNumber() {
         let previous=CGRect(x:0.1,y:0.1,width:0.5,height:0.5)
         let near=CGRect(x:0.15,y:0.1,width:0.5,height:0.5)
