@@ -207,4 +207,34 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertNil(JournalCalendarRecipe.resolveDailyRepresentative([first],representativeID:UUID()))
     }
 
+    func testCalendarRebuildCanReassignOutOfPeriodMediaWithoutLosingIdentity() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar",finish:.fine)
+        let calendar=Calendar(identifier:.gregorian)
+        let oldDate=try XCTUnwrap(calendar.date(from:DateComponents(year:2026,month:11,day:1,hour:12)))
+        let nextDate=try XCTUnwrap(calendar.date(from:DateComponents(year:2026,month:12,day:1,hour:12)))
+        let oldRecipe=JournalCalendarRecipe(kind:.quiet,date:oldDate)
+        try store.applyCalendarRecipe(oldRecipe,source:store.displayPage(day),day:day,autoFill:false)
+        var source=store.displayPage(day)
+        let oldSlot=try XCTUnwrap(oldRecipe.slots(in:try XCTUnwrap(source.fixedBounds))?.first)
+        let mediaID=UUID()
+        var media=PersonalLayer(id:mediaID,sticker:String(repeating:"a",count:64),at:.center)
+        media.calendarSlotDate=oldSlot.key
+        source.items.append(media)
+        let nextRecipe=JournalCalendarRecipe(kind:.quiet,date:nextDate)
+        let target=try XCTUnwrap(nextRecipe.slots(in:try XCTUnwrap(source.fixedBounds))?.first)
+        let assigned=try store.calendarProposal(nextRecipe,source:source,autoFill:false,
+            rebuilding:true,assignments:[target.key:mediaID])
+        let moved=try XCTUnwrap(assigned.items.first{$0.id==mediaID})
+        XCTAssertEqual(moved.calendarSlotDate,target.key)
+        XCTAssertEqual(assigned.items.filter{$0.id==mediaID}.count,1)
+        let unassigned=try store.calendarProposal(nextRecipe,source:source,autoFill:false,rebuilding:true)
+        let detached=try XCTUnwrap(unassigned.items.first{$0.id==mediaID})
+        XCTAssertNil(detached.calendarSlotDate)
+        XCTAssertEqual(detached.sticker,media.sticker)
+        XCTAssertEqual(detached.id,mediaID)
+    }
+
 }
