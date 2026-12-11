@@ -7,6 +7,7 @@ struct CalendarLayoutPanel:View {
     let source:PersonalPage
     let store:PersonalStore
     let ink:Color
+    var rebuilding=false
     let stage:(JournalCalendarRecipe,Bool,PersonalPage)->Void
     let discard:()->Void
     let chooseMedia:()->Void
@@ -14,6 +15,7 @@ struct CalendarLayoutPanel:View {
     @State private var period=Date()
     @State private var autoFill=true
     @State private var started=false
+    @State private var initialized=false
     @State private var error:String?
     private enum TemplateAction {case save,rename(UUID)}
     @State private var templateAction:TemplateAction?
@@ -41,13 +43,15 @@ struct CalendarLayoutPanel:View {
     }
     private func preview() {
         guard started else{return}
-        do {let page=try store.calendarProposal(recipe,source:source,autoFill:autoFill);stage(recipe,autoFill,page);error=nil}
+        do {let page=try store.calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding);stage(recipe,autoFill,page);error=nil}
         catch {self.error=error.localizedDescription;discard()}
     }
     var body:some View {
         VStack(alignment:.leading,spacing:5) {
             templateMenu
-            if !source.items.isEmpty {
+            if rebuilding {
+                Text("Matching dates keep their media. Photos outside the new period remain on the paper as unassigned items.").font(.caption2).foregroundStyle(.secondary)
+            } else if !source.items.isEmpty {
                 Text("Existing artwork stays in place. New date slots are added behind it.").font(.caption2).foregroundStyle(.secondary)
             }
             ScrollView(.horizontal) {
@@ -108,12 +112,19 @@ struct CalendarLayoutPanel:View {
                 if started {
                     Button("Discard",role:.cancel){started=false;discard()}.frame(minHeight:44)
                 } else {
-                    Button("Start calendar"){started=true;preview()}.frame(minHeight:44)
+                    Button(rebuilding ? "Preview rebuild":"Start calendar"){started=true;preview()}.frame(minHeight:44)
                 }
                 Spacer()
                 Button(source.items.isEmpty ? "Choose media":"Back to layouts"){started=false;discard();chooseMedia()}.frame(minHeight:44)
             }.font(.caption)
         }.foregroundStyle(ink)
+            .onAppear {
+                guard !initialized else{return}
+                initialized=true
+                if rebuilding,let previous=source.calendarSheet {
+                    recipe=previous;period=previous.date ?? .now
+                }
+            }
             .alert("Template name",isPresented:Binding(get:{templateAction != nil},set:{if !$0 {templateAction=nil}})) {
                 TextField("Name",text:$templateName)
                 Button("Save") {
