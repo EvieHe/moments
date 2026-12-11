@@ -57,6 +57,7 @@ struct StickerPreviewModal<Options: View>: View {
     }
     @State private var colorRequest:ColorRequest?
     @State private var placements: [StickerExportFormat: StickerSharePlacement] = [:]
+    @State private var defaultSharePlacement = StickerSharePlacement.initial
     @State private var appearances: [StickerExportFormat: StickerShareStyle] = [:]
     @State private var preferences = StickerSharePreferences()
     @State private var persistedPreferences = StickerSharePreferences()
@@ -111,7 +112,7 @@ struct StickerPreviewModal<Options: View>: View {
         })
     }
     private func placement(_ choice: StickerExportFormat) -> StickerSharePlacement {
-        placements[choice] ?? .initial
+        placements[choice] ?? defaultSharePlacement
     }
     @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.23))) private var pageDrag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -200,6 +201,11 @@ struct StickerPreviewModal<Options: View>: View {
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(JournalMotion.panel(reduced: reduceMotion), value: tool != nil)
+                .onAppear {
+                    let normalWidth=StickerShareLayout.previewWidth(viewport:geometry.size,expanded:false)
+                    guard normalWidth>1 else{return}
+                    defaultSharePlacement=StickerSharePlacement(baseWidthFraction:min(0.65,max(0.1,Double(geometry.size.width*0.29/normalWidth))))
+                }
             }
         }
         .accessibilityAction(.escape) { requestClose() }
@@ -209,7 +215,8 @@ struct StickerPreviewModal<Options: View>: View {
                 framing=initialFraming;persisted=initialFraming
                 preferences=initialPreferences;persistedPreferences=initialPreferences
                 placements=Dictionary(uniqueKeysWithValues:initialPreferences.placements.compactMap { key,value in
-                    StickerExportFormat(rawValue:key).map {($0,value)}
+                    guard value != StickerSharePlacement() else{return nil}
+                    return StickerExportFormat(rawValue:key).map {($0,value)}
                 })
                 if let raw=initialPreferences.lastFormat,let choice=StickerExportFormat(rawValue:raw),formats.contains(choice) {format=choice}
                 initialized=true
@@ -343,7 +350,7 @@ struct StickerPreviewModal<Options: View>: View {
                 Image(systemName:"gift").frame(width:44,height:44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Send work").accessibilityIdentifier("sticker-send-work")
             Button {
-                placements[currentFormat] = .initial
+                placements[currentFormat] = defaultSharePlacement
                 preferences.backgrounds.removeValue(forKey:currentFormat.rawValue)
                 if var style=appearances[currentFormat] {style.background=StickerShareStyle().background;appearances[currentFormat]=style}
                 if currentFormat == .composite { framing = .initial; commitFraming() }
@@ -475,15 +482,16 @@ struct StickerPreviewModal<Options: View>: View {
     private func preview(_ image: UIImage, choice: StickerExportFormat, width: CGFloat) -> some View {
         if choice == .transparent {
             let style = appearance(choice)
-            PersonalCutout(image:image,edge:.original,width:style.thickness,hasShadow:false,
-                customTint:style.color,outlinePattern:style.pattern,outlineGap:style.gap,
-                outlineUnit:width/320)
-                .frame(width:placement(choice).frame(in:CGSize(width:width,height:width)).width,
-                       height:placement(choice).frame(in:CGSize(width:width,height:width)).height)
-                .position(x:placement(choice).frame(in:CGSize(width:width,height:width)).midX,
-                          y:placement(choice).frame(in:CGSize(width:width,height:width)).midY)
-                .frame(width:width,height:width)
-                .accessibilityLabel("Transparent sticker preview")
+            let area=CGSize(width:width,height:width)
+            let rect=placement(choice).frame(in:area)
+            ZStack(alignment:.topLeading) {
+                PersonalCutout(image:image,edge:.original,width:style.thickness,hasShadow:false,
+                    customTint:style.color,outlinePattern:style.pattern,outlineGap:style.gap,
+                    outlineUnit:width/320)
+                    .frame(width:rect.width,height:rect.height)
+                    .position(x:rect.midX,y:rect.midY)
+                    .accessibilityLabel("Transparent sticker preview")
+            }.frame(width:width,height:width)
         } else {
             let source = choice == .composite ? original : nil
             StickerShareArtwork(image: image, original: source, caption: caption,
@@ -504,7 +512,7 @@ struct StickerPreviewModal<Options: View>: View {
                 placements[choice] = placement(choice).adjusted(in:area,delta:delta,multiplier:multiplier,anchor:anchor)
             },
             onTap: {},
-            onReset: { placements[choice] = .initial;commitPreferences() },
+            onReset: { placements[choice] = defaultSharePlacement;commitPreferences() },
             identifier: "sticker-hero-transform",
             label: "Size",
             hint: "Drag or pinch to adjust the sticker.",
