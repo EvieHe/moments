@@ -65,8 +65,12 @@ struct CalendarLayoutPanel:View {
         return recipe.slots(in:paper) ?? []
     }
     private var unassignedMedia:[PersonalLayer] {
-        source.items.filter{$0.hasMedia && !$0.isEmptyPhotoFrame && $0.calendarSlotDate==nil &&
-            $0.calendarLabelDate==nil && $0.calendarHeaderRole==nil && $0.locked != true}
+        let keys=Set(slots.map(\.key))
+        return source.items.filter { item in
+            let dateIsAvailable=item.calendarSlotDate.map{rebuilding && !keys.contains($0)} ?? true
+            return item.hasMedia && !item.isEmptyPhotoFrame && item.locked != true &&
+                dateIsAvailable && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
+        }
     }
     private var representativeChoices:[RepresentativeChoice] {
         guard recipe.kind != .year else{return []}
