@@ -1848,8 +1848,8 @@ final class PersonalStore: ObservableObject {
                 }
                 if recordDaily,PersonalDay.date(day) != nil {
                     var daily=value.dailyStickers ?? []
-                    var seen=Set(daily.filter{$0.day==day}.map{$0.asset+":"+ $0.source})
-                    for (key,still,_) in records where seen.insert(key+":"+still).inserted {
+                    var seen=Set(daily.filter{$0.day==day}.map{"\($0.asset):\($0.source)"})
+                    for (key,still,_) in records where seen.insert("\(key):\(still)").inserted {
                         daily.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:still,
                             recorded:.now,metadata:DailyPhotoMetadata.camera(at:.now,zone:.current)))
                     }
