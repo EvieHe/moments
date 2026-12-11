@@ -10,12 +10,15 @@ struct PageLayoutPanel:View {
     var selectedIDs:Set<UUID>?=nil
     let apply:(PersonalPage)->Void
     @State private var options=JournalFixedLayout.Options()
+    @State private var recipe=JournalRecipeGeometry.Settings()
+    @State private var recipeEnabled=false
     @State private var previews:[Int:PersonalPage]=[:]
     @State private var error:String?
     private struct PreviewKey:Equatable {
         let page:PersonalPage
         let options:JournalFixedLayout.Options
         let selection:Set<UUID>?
+        let recipe:JournalRecipeGeometry.Settings?
     }
 
     private var ratio:JournalPaperRatio {source.paperRatio ?? .portrait}
@@ -23,13 +26,22 @@ struct PageLayoutPanel:View {
     private var variantIDs:[Int] {previews.isEmpty ? candidateIDs:previews.keys.sorted()}
     private func proposal(_ variant:Int)throws->PersonalPage {
         var settings=options;settings.variant=variant;settings.selected=selectedIDs
+        settings.recipe=recipeEnabled ? recipe:nil
         return try JournalFixedLayout.arrange(source,ratio:ratio,options:settings)
     }
     private func chooseComposition(_ composition:JournalFixedLayout.Composition) {
-        let previous=options.composition
+        let previous=options.composition,wasRecipe=recipeEnabled,previousRecipe=recipe
         options.composition=composition
+        recipeEnabled = composition == .grid || composition == .cluster || composition == .stack
+        if composition == .grid {
+            let count=source.items.filter{$0.hasMedia && $0.locked != true && (selectedIDs?.contains($0.id) ?? true)}.count
+            if recipe.rows*recipe.columns<count {
+                recipe.columns=min(6,max(1,Int(ceil(sqrt(Double(count))))))
+                recipe.rows=min(6,max(1,(count+recipe.columns-1)/recipe.columns))
+            }
+        }
         do {let result=try proposal(0);options.variant=0;error=nil;apply(result)}
-        catch {options.composition=previous;self.error=MomentL10n.text("The stickers need more space")}
+        catch {options.composition=previous;recipeEnabled=wasRecipe;recipe=previousRecipe;self.error=MomentL10n.text("The stickers need more space")}
     }
     private var compositionStrip:some View {
         ScrollView(.horizontal) {
@@ -93,9 +105,58 @@ struct PageLayoutPanel:View {
         }.scrollIndicators(.hidden)
     }
 
+    private var recipeControls:some View {
+        VStack(alignment:.leading,spacing:6) {
+            if options.composition == .grid {
+                HStack {
+                    Picker("Rows",selection:$recipe.rows) {ForEach(1...6,id:\.self){Text(String($0)).tag($0)}}
+                        .accessibilityIdentifier("recipe-rows")
+                    Picker("Columns",selection:$recipe.columns) {ForEach(1...6,id:\.self){Text(String($0)).tag($0)}}
+                        .accessibilityIdentifier("recipe-columns")
+                }.pickerStyle(.menu).onChange(of:recipe.rows){_,_ in commit(0)}
+                    .onChange(of:recipe.columns){_,_ in commit(0)}
+            }
+            if options.composition == .stack {
+                Picker("Direction",selection:$recipe.direction) {
+                    ForEach(JournalRecipeGeometry.Direction.allCases,id:\.self) {Text($0.rawValue.capitalized).tag($0)}
+                }.pickerStyle(.segmented).onChange(of:recipe.direction){_,_ in commit(0)}
+                HStack {
+                    Text("Overlap").font(.caption)
+                    Slider(value:$recipe.overlap,in:0...0.8,onEditingChanged:{if !$0 {commit(0)}})
+                }
+            } else {
+                HStack {
+                    Text("Horizontal gap").font(.caption)
+                    Slider(value:$recipe.gapX,in:0...30,onEditingChanged:{if !$0 {commit(0)}})
+                }
+                HStack {
+                    Text("Vertical gap").font(.caption)
+                    Slider(value:$recipe.gapY,in:0...30,onEditingChanged:{if !$0 {commit(0)}})
+                }
+            }
+            HStack {
+                Text("Size").font(.caption)
+                Slider(value:$recipe.size,in:0.45...1,onEditingChanged:{if !$0 {commit(0)}})
+                    .accessibilityIdentifier("recipe-size")
+                Text("\(Int(recipe.size*100))%").font(.caption2.monospacedDigit())
+            }
+            HStack {
+                Text("Margin").font(.caption)
+                Slider(value:$recipe.margin,in:0...48,onEditingChanged:{if !$0 {commit(0)}})
+                    .accessibilityIdentifier("recipe-margin")
+            }
+            Picker("Alignment",selection:$recipe.alignment) {
+                ForEach(JournalRecipeGeometry.Alignment.allCases,id:\.self){Text($0.rawValue.capitalized).tag($0)}
+            }.pickerStyle(.segmented).onChange(of:recipe.alignment){_,_ in commit(0)}
+        }
+    }
+
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
             compositionStrip
+            if recipeEnabled {
+                recipeControls
+            } else {
             HStack {
                 Button {
                     let current=variantIDs.firstIndex(of:options.variant) ?? -1
@@ -120,13 +181,18 @@ struct PageLayoutPanel:View {
                 Slider(value:$options.margin,in:8...48,onEditingChanged:{if !$0 {commit(options.variant)}})
                     .accessibilityIdentifier("fixed-layout-margin")
             }
+            }
             if let error {Text(error).font(.caption2).foregroundStyle(.secondary)}
         }.foregroundStyle(theme.ink)
-            .task(id:PreviewKey(page:source,options:options,selection:selectedIDs)) {
+            .task(id:PreviewKey(page:source,options:options,selection:selectedIDs,recipe:recipeEnabled ? recipe:nil)) {
                 var result:[Int:PersonalPage]=[:]
+                var signatures=Set<String>()
                 for id in candidateIDs {
                     guard !Task.isCancelled else {return}
-                    if let page=try? proposal(id),!result.values.contains(page){result[id]=page}
+                    if let page=try? proposal(id) {
+                        let frames=page.items.filter{$0.hasMedia && $0.locked != true && (selectedIDs?.contains($0.id) ?? true)}.map{PaperBoardGeometry.occupied([$0])}
+                        if signatures.insert(JournalRecipeGeometry.signature(frames)).inserted {result[id]=page}
+                    }
                     await Task.yield()
                 }
                 guard !Task.isCancelled else {return}
