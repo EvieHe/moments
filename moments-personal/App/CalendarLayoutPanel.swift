@@ -65,11 +65,30 @@ struct CalendarLayoutPanel:View {
             DatePicker("Period",selection:$period,displayedComponents:.date)
                 .datePickerStyle(.compact).font(.caption)
                 .onChange(of:period){_,value in
-                    let next=JournalCalendarRecipe(kind:recipe.kind,date:value)
+                    let next=JournalCalendarRecipe(kind:recipe.kind,date:value,timeZone:TimeZone(identifier:recipe.timeZoneID) ?? .current)
                     recipe.year=next.year;recipe.month=next.month;recipe.day=next.day;preview()
                 }
             Toggle("Fill unambiguous daily photos",isOn:$autoFill).font(.caption)
                 .onChange(of:autoFill){_,_ in preview()}
+            Menu {
+                Button("Template default"){recipe.shape=nil;recipe.aspect=nil;recipe.corner=nil;preview()}
+                ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self) {shape in
+                    Button(shape.rawValue){recipe.shape=shape;preview()}
+                }
+            } label:{Label(recipe.shape?.rawValue ?? "Template default",systemImage:"square.on.circle").font(.caption).frame(minHeight:44)}
+            if recipe.shape == .rectangle || recipe.shape == .rounded {
+                HStack {
+                    Text("Ratio").font(.caption)
+                    Slider(value:Binding(get:{recipe.aspect ?? 1},set:{recipe.aspect=$0}),in:0.25...4,onEditingChanged:{active in if !active {preview()}})
+                    Text(String(format:"%.2f",recipe.aspect ?? 1)).font(.caption2.monospacedDigit())
+                }
+            }
+            if recipe.shape == .rounded {
+                HStack {
+                    Text("Corner").font(.caption)
+                    Slider(value:Binding(get:{recipe.corner ?? 0.15},set:{recipe.corner=$0}),in:0...0.5,onEditingChanged:{active in if !active {preview()}})
+                }
+            }
             HStack {
                 Text("Size").font(.caption)
                 Slider(value:$recipe.size,in:0.45...1,onEditingChanged:{active in if !active {preview()}})
