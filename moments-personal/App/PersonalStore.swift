@@ -379,10 +379,11 @@ struct PersonalPage: Codable, Equatable {
     var paperBackground:PaperBackgroundAsset?
     var backgroundFraming:PaperBackgroundFraming?
     var revealRecipe:JournalPageRevealRecipe?
+    var frozenLayout:JournalFrozenLayout?
     var pageGrade:ArtStudioColorGrade?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
-        guard backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
+        guard frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
         guard let style=compositionPaper else {return true}
         guard style.valid else {return false}
         guard let ratio=paperRatio else {return true}
@@ -390,7 +391,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
+        frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -403,7 +404,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -412,6 +413,7 @@ struct PersonalPage: Codable, Equatable {
         paperColor=try c.decodeIfPresent(JournalRGB.self,forKey:.paperColor)
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
+        frozenLayout=try c.decodeIfPresent(JournalFrozenLayout.self,forKey:.frozenLayout)
         revealRecipe=try c.decodeIfPresent(JournalPageRevealRecipe.self,forKey:.revealRecipe)
         backgroundFraming=try c.decodeIfPresent(PaperBackgroundFraming.self,forKey:.backgroundFraming)
         pageGrade=try c.decodeIfPresent(ArtStudioColorGrade.self,forKey:.pageGrade)?.nonNeutral
@@ -453,6 +455,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(paperColor,forKey:.paperColor)
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
+        try c.encodeIfPresent(frozenLayout,forKey:.frozenLayout)
         try c.encodeIfPresent(revealRecipe,forKey:.revealRecipe)
         try c.encodeIfPresent(backgroundFraming,forKey:.backgroundFraming)
         try c.encodeIfPresent(pageGrade?.nonNeutral,forKey:.pageGrade)
@@ -824,8 +827,9 @@ struct PersonalNotebook: Codable, Equatable {
     // A removed library item can still be referenced by an independent day.
     var retainedDailyStickers:[String:PersonalSticker]? = nil
     var paperBackgrounds:[PaperBackgroundAsset]?
+    var savedLayouts:[JournalSavedLayout]?
     var requiresEditorReader:Bool {
-        (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(where: \.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
+        !(savedLayouts ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(where: \.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
     }
     var requiresPaperBackgroundReader:Bool {
         !(paperBackgrounds ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains{$0.paperBackground != nil}
@@ -2045,6 +2049,47 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    var savedLayouts:[JournalSavedLayout] {notebook.savedLayouts ?? []}
+    func saveLayout(name:String,settings:JournalRecipeGeometry.Settings)throws {
+        let item=JournalSavedLayout(name:name.trimmingCharacters(in:.whitespacesAndNewlines),settings:settings)
+        guard item.valid,savedLayouts.count<200 else{throw PersonalStorageError.invalid}
+        try write(record:false) {value in
+            var entries=value.savedLayouts ?? [];entries.append(item);value.savedLayouts=entries
+        }
+    }
+    func renameLayout(_ id:UUID,name:String)throws {
+        try write(record:false) {value in
+            guard var entries=value.savedLayouts,let index=entries.firstIndex(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
+            entries[index].name=name.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard entries[index].valid else{throw PersonalStorageError.invalid}
+            value.savedLayouts=entries
+        }
+    }
+    func removeLayout(_ id:UUID)throws {
+        try write(record:false) {value in value.savedLayouts=(value.savedLayouts ?? []).filter{$0.id != id}}
+    }
+    /// Regenerate from the exact baseline rather than trusting a UI-authored
+    /// proposal; the only permitted changed layers are the recipe's targets.
+    func applyLayoutRecipe(_ options:JournalFixedLayout.Options,source:PersonalPage,day:String)throws {
+        guard var recipe=options.recipe,let ratio=source.paperRatio,displayPage(day)==source else{throw PersonalStorageError.invalid}
+        switch options.composition {
+        case .grid:recipe.kind = .grid
+        case .cluster:recipe.kind = .cluster
+        case .stack:recipe.kind = .stack
+        default:throw PersonalStorageError.invalid
+        }
+        let ids=source.items.filter{$0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true)}.map(\.id)
+        let instance=JournalFrozenLayout(settings:recipe,members:ids)
+        guard instance.valid else{throw PersonalStorageError.invalid}
+        var next=try JournalFixedLayout.arrange(source,ratio:ratio,options:options)
+        next.frozenLayout=instance
+        try write {value in
+            guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+            try Self.save(next,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     func setPageReveal(_ recipe:JournalPageRevealRecipe,day:String) throws {
         try write {value in
             var page=Self.openPage(day,in:value)
@@ -2070,7 +2115,7 @@ final class PersonalStore: ObservableObject {
             guard current == source,
                   proposed.items.map(\.id) == source.items.map(\.id),
                   proposed.finish == source.finish, proposed.representative == source.representative,
-                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
+                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
                 throw PersonalStorageError.invalid
             }
             for (before, after) in zip(source.items, proposed.items) {
@@ -3292,6 +3337,8 @@ final class PersonalStore: ObservableObject {
     nonisolated static func validateNotebook(_ value: PersonalNotebook) throws {
         let pages = Array(value.pages.values) + Array((value.deletedPages ?? [:]).values)
         let books = value.books ?? []
+        let layouts=value.savedLayouts ?? []
+        guard layouts.count<=200,layouts.allSatisfy(\.valid),Set(layouts.map(\.id)).count==layouts.count else{throw PersonalStorageError.invalid}
         let records = value.dailyStickers ?? []
         let backgroundAssets=(value.paperBackgrounds ?? [])+pages.compactMap(\.paperBackground)
         let movies=Self.paperMovieKeys(value)
