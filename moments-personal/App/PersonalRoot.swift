@@ -2962,9 +2962,10 @@ struct PersonalRoot: View {
         return AnyView(GeometryReader { workspace in
             // Keep one fit reference through drawer and keyboard height changes.
             // A width change (rotation/window resize) establishes a new workspace.
-            let reference = paperWorkspaceSize.width > 0 &&
-                abs(paperWorkspaceSize.width - workspace.size.width) < 1
-                ? paperWorkspaceSize : workspace.size
+            let validReference = paperWorkspaceSize.width>100 && paperWorkspaceSize.height>240
+            let reference = validReference && abs(paperWorkspaceSize.width-workspace.size.width)<1
+                ? paperWorkspaceSize : CGSize(width:max(1,workspace.size.width),
+                    height:workspace.size.height>240 ? workspace.size.height:max(360,workspace.size.width*1.45))
             let fitViewport = EditorV3Geometry.workspaceFitViewport(reference)
             VStack(spacing: 0) {
                 paperHeader(day,page:page,activePaper:activePaper)
@@ -2974,11 +2975,18 @@ struct PersonalRoot: View {
             .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.editorInspector != nil)
             .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.cropOriginal != nil)
             .onAppear {
-                if paperWorkspaceSize.width <= 0 || abs(paperWorkspaceSize.width-workspace.size.width) >= 1 {
-                    paperWorkspaceSize = workspace.size
+                if workspace.size.width>100,workspace.size.height>240,
+                   !validReference || abs(paperWorkspaceSize.width-workspace.size.width)>=1 {
+                    paperWorkspaceSize=workspace.size
                 }
             }
-            .onChange(of:workspace.size.width) { _, _ in paperWorkspaceSize = workspace.size }
+            .onChange(of:workspace.size) { _, next in
+                // Never freeze a transient zero-sized GeometryReader layout.
+                guard next.width>100,next.height>240 else{return}
+                if paperWorkspaceSize.height<=240 || abs(paperWorkspaceSize.width-next.width)>=1 {
+                    paperWorkspaceSize=next
+                }
+            }
         }
         .background {
             // Fixed paper is a separate sheet, not the editor chrome.

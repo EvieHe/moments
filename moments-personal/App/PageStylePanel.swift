@@ -143,6 +143,50 @@ struct PageStylePanel: View {
     @State private var adjusting=false
     @State private var pageGradeChannel:JournalGradeChannel = .brightness
     @State private var photoGradeChannel:JournalGradeChannel = .brightness
+    @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
+    @AppStorage("moments.photo.filter-favorites.v1") private var favoriteFilters=""
+    private enum FilterShelf:String,CaseIterable {case all="All",recent="Recent",favorites="Favorites"}
+    @State private var filterShelf:FilterShelf = .all
+    private var filterFavorites:Set<String> {Set(favoriteFilters.split(separator:"|").map(String.init))}
+    private var shelfPresets:[JournalPhotoFilter.Preset] {
+        switch filterShelf {
+        case .all:return JournalPhotoFilter.Preset.allCases
+        case .recent:return recentFilters.split(separator:"|").compactMap{JournalPhotoFilter.Preset(rawValue:String($0))}
+        case .favorites:return JournalPhotoFilter.Preset.allCases.filter{filterFavorites.contains($0.rawValue)}
+        }
+    }
+    private func chooseFilter(_ preset:JournalPhotoFilter.Preset) {
+        edit(.photos){$0.photoFilter=JournalPhotoFilter(preset:preset,intensity:$0.photoFilter?.intensity ?? 100)}
+        recentFilters=([preset.rawValue]+recentFilters.split(separator:"|").map(String.init).filter{$0 != preset.rawValue}).prefix(12).joined(separator:"|")
+    }
+    private func favoriteFilter(_ preset:JournalPhotoFilter.Preset) {
+        var next=filterFavorites
+        if next.contains(preset.rawValue){next.remove(preset.rawValue)}else{next.insert(preset.rawValue)}
+        favoriteFilters=next.sorted().joined(separator:"|")
+    }
+    @ViewBuilder private func batchFilterSample(_ preset:JournalPhotoFilter.Preset,representative:PersonalLayer?) -> some View {
+        let selected = !draft.mixed(.photos){$0.photoFilter?.preset ?? .original} &&
+            (representative?.photoFilter?.preset ?? .original)==preset
+        Button {chooseFilter(preset)} label:{
+            VStack(spacing:3) {
+                if let store=backgroundStore,var candidate=representative,!candidate.isEmptyPhotoFrame {
+                    let value = {var photo=candidate;photo.photoFilter=JournalPhotoFilter(preset:preset,intensity:candidate.photoFilter?.intensity ?? 100);return photo}()
+                    JournalThumbnail(store:store,key:value.sticker,tier:.small,showProgress:false){image in
+                        let size=value.logicalSize()
+                        let unit=min(52/max(1,size.width),40/max(1,size.height))
+                        PaperObjectArt(layer:value,image:image,unit:unit)
+                            .frame(width:size.width*unit,height:size.height*unit)
+                            .frame(width:56,height:44)
+                    }.frame(width:56,height:44)
+                } else {
+                    Image(systemName:"photo").frame(width:56,height:44)
+                }
+                Text(MomentL10n.text(preset.rawValue)).font(.caption2).lineLimit(1)
+            }.padding(3).background(ink.opacity(selected ? 0.14:0.04),in:RoundedRectangle(cornerRadius:8))
+        }.buttonStyle(.plain).accessibilityIdentifier("batch-filter-"+preset.rawValue)
+            .accessibilityLabel(MomentL10n.text(preset.rawValue))
+            .accessibilityAddTraits(selected ? .isSelected:[])
+    }
     private enum PaperSection:String,CaseIterable,Identifiable {
         case all="All",finish="Paper",colors="Color",patterns="Pattern",photos="Photos",live="Live"
         var id:String {rawValue}
@@ -352,10 +396,26 @@ struct PageStylePanel: View {
             knob("Border",value:layer?.photoBorderWidth ?? 0,range:0...12,mixed:draft.mixed(.photos){$0.photoBorderWidth ?? 0}){v in edit(.photos){$0.photoBorderWidth=v}}
             colors("Border color",current:layer?.photoBorderColor,mixed:draft.mixed(.photos){$0.photoBorderColor}){v in edit(.photos){$0.photoBorderColor=v}}
             knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(activeCategory){$0.displayOpacity}){v in edit(.photos){$0.objectOpacity=v}}
-            HStack {
-                ForEach(JournalPhotoFilter.Preset.allCases) {preset in
-                    choice(preset.rawValue){edit(.photos){$0.photoFilter=JournalPhotoFilter(preset:preset,intensity:$0.photoFilter?.intensity ?? 100)}}
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(FilterShelf.allCases,id:\.self){shelf in
+                        Button {filterShelf=shelf} label:{
+                            Text(MomentL10n.text(shelf.rawValue)).font(.caption2)
+                                .padding(.horizontal,9).frame(minHeight:44)
+                                .background(ink.opacity(filterShelf==shelf ? 0.14:0.04),in:Capsule())
+                        }.buttonStyle(.plain).accessibilityAddTraits(filterShelf==shelf ? .isSelected:[])
+                    }
+                    if let layer {
+                        let active=layer.photoFilter?.preset ?? .original
+                        choice(filterFavorites.contains(active.rawValue) ? "Unfavorite":"Favorite"){favoriteFilter(active)}
+                    }
                 }
+            }.scrollIndicators(.hidden)
+            if shelfPresets.isEmpty {Text(MomentL10n.text("No filters found")).font(.caption2)}
+            else {
+                ScrollView(.horizontal) {
+                    HStack(spacing:5){ForEach(shelfPresets){preset in batchFilterSample(preset,representative:layer)}}
+                }.scrollIndicators(.hidden)
             }
             knob("Intensity",value:Double(layer?.photoFilter?.intensity ?? 100),range:0...100,mixed:draft.mixed(.photos){$0.photoFilter?.intensity ?? 100}){v in edit(.photos){var filter=$0.photoFilter ?? .init();filter.intensity=Int(v.rounded());$0.photoFilter=filter}}
             ScrollView(.horizontal) {
