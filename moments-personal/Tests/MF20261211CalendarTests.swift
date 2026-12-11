@@ -72,4 +72,91 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertTrue(saved.valid);XCTAssertTrue(instance.valid)
         XCTAssertEqual(try JSONDecoder().decode(JournalFrozenLayout.self,from:JSONEncoder().encode(instance)),instance)
     }
+
+    func testCalendarDraftCustomShapeKeepsDateAnchorsAndIdentity() throws {
+        let seed=UUID(),paper=JournalPaperRatio.portrait.extent
+        let original=JournalCalendarRecipe(kind:.quiet,date:Date())
+        let base=try XCTUnwrap(original.slots(in:paper))
+        for shape in JournalRecipeGeometry.Shape.allCases {
+            var edited=original;edited.shape=shape;edited.aspect=4.0/3
+            let slots=try XCTUnwrap(edited.slots(in:paper))
+            XCTAssertEqual(slots.map(\.key),base.map(\.key))
+            XCTAssertEqual(slots.map(\.labelCenter),base.map(\.labelCenter))
+            for (a,b) in zip(slots,base) {
+                XCTAssertTrue(JournalRecipeGeometry.contains(b.frame,a.frame))
+                XCTAssertEqual(JournalDraftIdentity.id(seed:seed,key:a.key),JournalDraftIdentity.id(seed:seed,key:b.key))
+            }
+        }
+    }
+
+    func testNonemptyCalendarRebuildPreservesAuthoredLayersAndOutOfPeriodMedia() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar",finish:.fine)
+        let note=try store.addText("Keep this note",day:day)
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let bytes=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:180,height:120),format:format).image {ctx in
+            UIColor.brown.setFill();ctx.cgContext.fill(CGRect(x:0,y:0,width:180,height:120))
+        }.pngData())
+        let originalPhoto=try XCTUnwrap(store.keepPhotos([bytes],day:day).first)
+        let source=store.displayPage(day),seed=UUID()
+        let recipe=JournalCalendarRecipe(kind:.quiet,date:Date())
+        let preview=try store.calendarProposal(recipe,source:source,autoFill:false,draftID:seed)
+        try store.applyCalendarRecipe(recipe,source:source,day:day,autoFill:false,draftID:seed)
+        let applied=store.displayPage(day)
+        XCTAssertEqual(preview,applied)
+        XCTAssertEqual(Array(applied.items.suffix(source.items.count)),source.items)
+        let slot=try XCTUnwrap(applied.items.first{$0.calendarSlotDate != nil})
+        try store.replacePhoto(bytes,objectID:slot.id,day:day)
+        let before=store.displayPage(day)
+        var next=recipe;next.shape = .rounded;next.aspect=4.0/3
+        store.beginHistory()
+        try store.applyCalendarRecipe(next,source:before,day:day,autoFill:false,rebuilding:true)
+        let samePeriod=store.displayPage(day)
+        XCTAssertEqual(samePeriod.items.first{$0.id==slot.id}?.calendarSlotDate,slot.calendarSlotDate)
+        XCTAssertEqual(samePeriod.items.first{$0.id==slot.id}?.sticker,originalPhoto.sticker)
+        XCTAssertEqual(samePeriod.items.first{$0.id==note.id},note)
+        XCTAssertEqual(samePeriod.items.first{$0.id==originalPhoto.id},originalPhoto)
+        let futureDate=try XCTUnwrap(recipe.calendar.date(byAdding:.month,value:1,to:try XCTUnwrap(recipe.date)))
+        let future=JournalCalendarRecipe(kind:.quiet,date:futureDate,timeZone:recipe.calendar.timeZone)
+        try store.applyCalendarRecipe(future,source:samePeriod,day:day,autoFill:false,rebuilding:true)
+        let after=store.displayPage(day)
+        let retained=try XCTUnwrap(after.items.first{$0.id==slot.id})
+        XCTAssertNil(retained.calendarSlotDate)
+        XCTAssertEqual(store.bytes(retained.sticker),bytes)
+        XCTAssertEqual(after.items.first{$0.id==note.id},note)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),after)
+        try store.undoEdit();XCTAssertEqual(store.displayPage(day),samePeriod)
+        try store.undoEdit();XCTAssertEqual(store.displayPage(day),before)
+    }
+
+    func testSavedCalendarDefinitionsPersistAndAreIndependentOfPageUndo() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        let restoreRoot=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:restoreRoot)}
+        let store=PersonalStore(root:root),day=try store.createBook(name:"Calendar",finish:.fine)
+        let original=JournalCalendarRecipe(kind:.week,date:Date())
+        store.beginHistory()
+        try store.applyCalendarRecipe(original,source:store.displayPage(day),day:day,autoFill:false)
+        try store.saveCalendar(name:"Week template",recipe:original)
+        let first=try XCTUnwrap(store.savedCalendars.first)
+        var copy=first.recipe;copy.size=0.7;copy.shape = .circle
+        try store.saveCalendar(name:"Copy",recipe:copy)
+        try store.renameCalendar(first.id,name:"Week original")
+        XCTAssertEqual(store.savedCalendars.first?.recipe,original)
+        XCTAssertEqual(store.displayPage(day).calendarSheet,original)
+        try store.undoEdit()
+        XCTAssertNil(store.displayPage(day).calendarSheet)
+        XCTAssertEqual(store.savedCalendars.count,2)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.savedCalendars,store.savedCalendars)
+        let restored=PersonalStore(root:restoreRoot)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.savedCalendars,store.savedCalendars)
+        try store.removeCalendar(first.id)
+        XCTAssertEqual(store.savedCalendars.count,1)
+        XCTAssertEqual(store.savedCalendars.first?.recipe,copy)
+    }
+
 }
