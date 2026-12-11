@@ -101,6 +101,8 @@ struct PersonalRoot: View {
     @State private var pageStyleDraft:PageStyleDraft?
     @State private var paperBackgroundImportOpen=false
     @State private var livePhotoImportOpen=false
+    @State private var dynamicStickerDay:String?
+    @State private var dynamicStickerOpen=false
     @State private var livePhotoImportDay:String?
     @State private var livePhotoImportTask:Task<Void,Never>?
     @State private var paperBackgroundImportDay:String?
@@ -527,8 +529,12 @@ struct PersonalRoot: View {
                                         .accessibilityAddTraits(.isSelected)
                                         .accessibilityIdentifier("tray-stickers-tab")
                                     editorDockButton("photo","Photos","Add photo") {beginTrayCapture(camera:false)}
-                                    editorDockButton("livephoto","Motion","Add Live Photo") {beginLivePhotoImport()}
                                         .accessibilityIdentifier("tray-add-photo")
+                                    Menu {
+                                        Button("Dynamic Photo"){beginLivePhotoImport()}
+                                        Button("Dynamic Sticker"){beginDynamicSticker()}
+                                    } label:{EditorV3DockGlyph(icon:"livephoto",title:"Motion",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
+                                        .accessibilityIdentifier("tray-motion")
                                     editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
                                         .accessibilityIdentifier("tray-take-photo")
                                     editorDockButton("text.cursor","Text","Write text") {
@@ -917,6 +923,12 @@ struct PersonalRoot: View {
             }
         }
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
+        .sheet(isPresented:$dynamicStickerOpen){
+            DynamicStickerEditor {result in
+                guard let day=dynamicStickerDay,capture.route == .paper(day),editing else{throw PersonalStorageError.invalid}
+                let layer=try store.keepDynamicSticker(result,day:day);selection=layer.id
+            }
+        }
         .sheet(isPresented:$livePhotoImportOpen) {
             PaperBackgroundPicker(liveOnly:true) {provider in
                 let day=livePhotoImportDay;livePhotoImportDay=nil;livePhotoImportOpen=false
@@ -3776,7 +3788,7 @@ struct PersonalRoot: View {
                 .position(board.local(layer.at))
                 .accessibilityLabel("View original photo")
             } else {
-                PaperObjectArt(layer: layer, image: image, unit: unit)
+                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !paperPinching && readerTurn==nil ? store:nil)
                     .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
@@ -3895,7 +3907,7 @@ struct PersonalRoot: View {
                     _=changeSticker(revised,previous:current,day:day)
                 }
             }
-        let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
+        let artwork = AnyView(PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:selection==layer.id && !paperPinching ? store:nil)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
@@ -4837,6 +4849,15 @@ struct PersonalRoot: View {
         }
     }
 
+    private func beginDynamicSticker() {
+        guard case .paper(let day)=capture.route,editing,commitEditorProposal(day),finishInline(day) else{return}
+        dynamicStickerDay=day;palette=false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds:300_000_000)
+            guard capture.route == .paper(day),dynamicStickerDay==day else{return}
+            dynamicStickerOpen=true
+        }
+    }
     private func beginLivePhotoImport() {
         guard case .paper(let day)=capture.route,editing,livePhotoImportTask==nil,
               commitEditorProposal(day),finishInline(day) else{return}

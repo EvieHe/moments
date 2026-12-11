@@ -161,6 +161,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoGrade:ArtStudioColorGrade?
     var photoFilter:JournalPhotoFilter?
     var photoMovie:String?
+    var dynamicSticker:JournalDynamicSticker?
     var photoBorderWidth: Double?
     var photoBorderColor: JournalRGB?
     // Small template folios use real glyph metrics, not the old 40pt note minimum.
@@ -340,7 +341,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil}
+        pageGrade != nil || items.contains{$0.photoFrameWidth != nil || $0.photoFrameHeight != nil || $0.photoRatioLocked != nil || $0.photoGrade != nil || $0.photoFilter != nil || $0.photoMovie != nil || $0.photoContour != nil || $0.dynamicSticker != nil}
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -642,6 +643,7 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
     var lastUsed: Date?
     var collectionID: UUID? = nil
     var sourceFraming: StickerSourceFraming? = nil
+    var dynamicSticker:JournalDynamicSticker?=nil
     var receivedAppearance: WorkStickerAppearance? = nil
     var listBackdrop: StickerListBackdrop? = nil
     var artOrigin: StickerArtOrigin? = nil
@@ -663,6 +665,7 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
                 if base != displayAsset {layer.artColorBase=base}
             }
         }
+        if displayAsset==self.id {layer.dynamicSticker=dynamicSticker}
         receivedAppearance?.apply(to:&layer)
         return layer
     }
@@ -731,7 +734,7 @@ struct PersonalNotebook: Codable, Equatable {
     var retainedDailyStickers:[String:PersonalSticker]? = nil
     var paperBackgrounds:[PaperBackgroundAsset]?
     var requiresEditorReader:Bool {
-        (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(\.requiresEditorReader)
+        (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(\.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
     }
     var requiresPaperBackgroundReader:Bool {
         !(paperBackgrounds ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains{$0.paperBackground != nil}
@@ -1609,6 +1612,42 @@ final class PersonalStore: ObservableObject {
         return layer
     }
 
+    func keepDynamicSticker(_ result:DynamicStickerResult,day:String)throws->PersonalLayer {
+        guard Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
+              (2...36).contains(result.frames.count),result.frames.reduce(0,{$0+$1.count})<=24_000_000,
+              PaperBackgroundAsset.validMovie(result.movie) else{throw PersonalStorageError.invalid}
+        var created:[URL]=[]
+        func staged(_ data:Data)throws->String {
+            let key=Self.digest(data),url=mediaDirectory.appendingPathComponent(key)
+            let existed=FileManager.default.fileExists(atPath:url.path)
+            let digest=try stage(data)
+            if !existed {created.append(url)}
+            return digest
+        }
+        do {
+            let keys=try result.frames.map(staged),still=try staged(result.still)
+            let movie=Self.digest(result.movie),url=mediaDirectory.appendingPathComponent(movie)
+            if !FileManager.default.fileExists(atPath:url.path){try result.movie.write(to:url,options:.atomic);created.append(url)}
+            let sequence=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:movie)
+            guard sequence.valid,let key=keys.first,let image=UIImage(data:result.frames[0]),image.size.height>0 else{throw PersonalStorageError.invalid}
+            var layer=PersonalLayer(sticker:key,at:.center,sourcePhoto:still)
+            layer.stickerAspect=Double(image.size.width/image.size.height);layer.dynamicSticker=sequence
+            try write {value in
+                var page=Self.openPage(day,in:value)
+                guard let next=try page.arrangedBatch([layer],columns:1).first else{throw PersonalStorageError.paperOverflow}
+                layer=next;page.items.append(layer)
+                if value.stickers[key]==nil {value.stickers[key]=PersonalSticker(id:key,sourcePhoto:still,day:day,created:.now)}
+                value.stickers[key]?.dynamicSticker=sequence
+                try Self.save(page,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
+            return layer
+        } catch {
+            for url in created {try? FileManager.default.removeItem(at:url)}
+            throw error
+        }
+    }
+
     func keepPhoto(_ data: Data, day: String) throws {
         _ = try keepPhotos([data], day: day)
     }
@@ -1788,7 +1827,7 @@ final class PersonalStore: ObservableObject {
               (draft.selected.isEmpty || proposed.pageGrade==source.pageGrade),
               proposed.paperGeometryValid,proposed.fitsPaper else {throw PersonalStorageError.invalid}
         for (before,after) in zip(source.items,proposed.items) {
-            guard before.sticker==after.sticker,before.photoMovie==after.photoMovie,before.artOriginal==after.artOriginal,before.artColorBase==after.artColorBase,
+            guard before.sticker==after.sticker,before.photoMovie==after.photoMovie,before.dynamicSticker==after.dynamicSticker,before.artOriginal==after.artOriginal,before.artColorBase==after.artColorBase,
                   before.content==after.content,before.sourcePhoto==after.sourcePhoto,
                   before.locked==after.locked,before.at==after.at,before.angle==after.angle,
                   before.scale==after.scale,
@@ -2982,11 +3021,13 @@ final class PersonalStore: ObservableObject {
     nonisolated static func paperMovieKeys(_ notebook:PersonalNotebook)->Set<String> {
         let assets=(notebook.paperBackgrounds ?? [])+(Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)).compactMap(\.paperBackground)
         let pages=Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)
-        return Set(assets.compactMap(\.movie)+pages.flatMap{$0.items.compactMap(\.photoMovie)})
+        let records=Array(notebook.stickers.values)+Array((notebook.retainedDailyStickers ?? [:]).values)
+        return Set(assets.compactMap(\.movie)+pages.flatMap{$0.items.compactMap(\.photoMovie)}+pages.flatMap{$0.items.compactMap{$0.dynamicSticker?.sourceMovie}}+records.compactMap{$0.dynamicSticker?.sourceMovie})
     }
 
     nonisolated static func referencedKeys(_ notebook: PersonalNotebook) -> Set<String> {
         var result = Set(notebook.stickers.keys)
+        for record in Array(notebook.stickers.values)+Array((notebook.retainedDailyStickers ?? [:]).values) {if let motion=record.dynamicSticker{result.formUnion(motion.keys)}}
         result.formUnion(notebook.stickers.values.compactMap(\.sourcePhoto))
         result.formUnion(notebook.stickers.values.compactMap{ $0.artOrigin?.original })
         result.formUnion(notebook.stickers.values.compactMap{ $0.artOrigin?.input })
@@ -3008,6 +3049,7 @@ final class PersonalStore: ObservableObject {
             if let asset=page.paperBackground {result.formUnion(asset.keys)}
             result.formUnion(page.items.filter(\.hasMedia).map(\.sticker))
             result.formUnion(page.items.compactMap(\.photoMovie))
+            for item in page.items {if let motion=item.dynamicSticker{result.formUnion(motion.keys)}}
             result.formUnion(page.items.compactMap(\.sourcePhoto))
             result.formUnion(page.items.compactMap(\.artOriginal))
             result.formUnion(page.items.compactMap(\.artColorBase))
@@ -3034,6 +3076,7 @@ final class PersonalStore: ObservableObject {
         let records = value.dailyStickers ?? []
         let backgroundAssets=(value.paperBackgrounds ?? [])+pages.compactMap(\.paperBackground)
         let movies=Self.paperMovieKeys(value)
+        guard (Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values)).allSatisfy({$0.dynamicSticker?.valid ?? true}) else{throw PersonalStorageError.invalid}
         var imageKeys=Set(backgroundAssets.map(\.still));imageKeys.formUnion(value.stickers.keys)
         for page in pages {imageKeys.formUnion(page.items.filter(\.hasMedia).map(\.sticker));imageKeys.formUnion(page.items.compactMap(\.sourcePhoto));imageKeys.formUnion(page.items.compactMap(\.artOriginal));imageKeys.formUnion(page.items.compactMap(\.artColorBase))}
         imageKeys.formUnion(records.map(\.asset));imageKeys.formUnion(records.map(\.source))
@@ -3131,6 +3174,7 @@ final class PersonalStore: ObservableObject {
                       item.photoFilter.map({item.isPhoto && $0.valid}) ?? true,
                       item.photoMovie.map({item.isPhoto && WorkPackageCodec.validDigest($0) && $0 != item.sticker}) ?? true,
                       item.photoContour.map({item.isPhoto && $0.valid}) ?? true,
+                      item.dynamicSticker.map({item.isSticker && $0.valid}) ?? true,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
                       item.photoBorderWidth.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
@@ -3175,6 +3219,7 @@ final class PersonalStore: ObservableObject {
                 if !includeSources { page.items[index].sourcePhoto=nil }
                 // Work v1 transfers rendered artwork, not the private undo source.
                 page.items[index].photoMovie=nil
+                page.items[index].dynamicSticker=nil
                 page.items[index].artOriginal=nil
                 page.items[index].artColorBase=nil
                 page.items[index].collectionStickerID=nil

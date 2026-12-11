@@ -31,17 +31,23 @@ struct PaperObjectArt: View {
     let unit: CGFloat
     var rasterGrade=false
     var motionURL:URL?=nil
+    var dynamicStore:PersonalStore?=nil
 
     var body: some View {
         switch layer.objectKind {
         case .sticker:
             if let image,let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
+                if let motion=layer.dynamicSticker,let dynamicStore,layer.sticker==motion.frames.first,!rasterGrade {
+                    JournalDynamicStickerFrame(motion:motion,store:dynamicStore,still:visible)
+                        .scaleEffect(x:layer.flippedX == true ? -1:1,y:layer.flippedY == true ? -1:1).opacity(layer.displayOpacity)
+                } else {
                 PersonalCutout(image: visible, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
                                width: layer.displayEdgeWidth, hasShadow: layer.displayShadow,
                                customTint: layer.customEdge?.color, backingTint: layer.backing?.color, raised: layer.raisedShadow == true,
                                outlinePattern:layer.outlinePattern, outlineGap:layer.outlineGap ?? 0, outlineUnit:unit*layer.displayScale)
                     .scaleEffect(x: layer.flippedX == true ? -1 : 1, y: layer.flippedY == true ? -1 : 1)
                     .opacity(layer.displayOpacity)
+                }
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
         case .photo:
             if let image {
