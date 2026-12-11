@@ -67,6 +67,7 @@ struct InteractionTouchProbe:UIViewRepresentable {
         private var lastTranslation=CGSize.zero
         private var reporting=false
         private var consumed=false
+        private var delivered=false
         var hasTouches:Bool { !contacts.isEmpty }
 
         override func canPrevent(_ preventedGestureRecognizer:UIGestureRecognizer)->Bool { false }
@@ -100,11 +101,11 @@ struct InteractionTouchProbe:UIViewRepresentable {
             let owner=anchor?.owner
             let pairEnded=contacts.prefix(2).contains { touches.contains($0) }
             contacts.removeAll { touches.contains($0) }
-            if reporting && (pairEnded || cancelled) {
-                reporting=false
-                owner?.ended(lastScale,lastTranslation,cancelled)
-            }
+            if reporting && (pairEnded || cancelled) {reporting=false}
             if contacts.isEmpty || cancelled {
+                if consumed && !delivered {
+                    delivered=true;owner?.ended(lastScale,lastTranslation,cancelled)
+                }
                 owner?.gate.end()
                 state=consumed ? (cancelled ? .cancelled : .ended) : .failed
             }
@@ -113,9 +114,9 @@ struct InteractionTouchProbe:UIViewRepresentable {
         override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent) { finish(touches,cancelled:true) }
         override func reset() {
             super.reset()
-            if reporting { anchor?.owner?.ended(lastScale,lastTranslation,true) }
+            if consumed && !delivered { anchor?.owner?.ended(lastScale,lastTranslation,true) }
             anchor?.owner?.gate.end()
-            contacts=[];reporting=false;consumed=false
+            contacts=[];reporting=false;consumed=false;delivered=false
             lastScale=1;lastTranslation = .zero
         }
     }
