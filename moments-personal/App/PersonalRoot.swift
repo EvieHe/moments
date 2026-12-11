@@ -4728,6 +4728,25 @@ struct PersonalRoot: View {
                     guard !stickers.isEmpty,pageStyleDraft==nil else {return}
                     canvasArtRequest=CanvasStickerArtRequest(day:day,source:store.displayPage(day),initial:stickers)
                 }.disabled(stickers.isEmpty || pageStyleDraft != nil).accessibilityIdentifier("paper-multi-art")
+                Menu {
+                    ForEach(JournalFixedLayout.BatchArrangement.allCases,id:\.self) { action in
+                        Button(MomentL10n.text(action.rawValue)) {
+                            guard commitEditorProposal(day) else{return}
+                            perform {
+                                let source=store.displayPage(day)
+                                let proposal=try JournalFixedLayout.arrangeSelection(source,ids:current,action:action)
+                                try store.applyAutoLayout(proposal,source:source,day:day)
+                            }
+                        }.disabled(current.count<action.minimumCount ||
+                            ((action == .sameWidth || action == .sameHeight) && eligible.contains{$0.isText && current.contains($0.id)}))
+                    }
+                } label: {
+                    VStack(spacing:3) {
+                        Image(systemName:"align.horizontal.center").font(.system(size:17))
+                        Text(MomentL10n.text("Arrange")).font(.system(size:10))
+                    }.frame(minWidth:44,minHeight:44)
+                }.disabled(current.count<2 || pageStyleDraft != nil)
+                    .accessibilityIdentifier("paper-multi-arrange")
                 Spacer()
                 Button(MomentL10n.text("Cancel")) {exitPaperMulti(day)}
                     .frame(minHeight:44)
