@@ -637,7 +637,7 @@ struct EditorV3Inspector: View {
         .onChange(of:comparingPhoto){_,active in comparePhoto(active)}
         .onDisappear{comparePhoto(false)}
         .sheet(isPresented:$customContourOpen){
-            JournalContourEditor(image:store.image(layer.sticker),initial:layer.photoContour){contour in
+            JournalContourEditor(image:store.image(layer.sticker),initial:layer.photoContour,frameAspect:layer.logicalAspect,crop:layer.effectivePhotoCrop){contour in
                 var next=layer;next.photoContour=contour;next.photoShape = .original
                 if next.photoFrame?.requiresRectangle == true {next.photoFrame = .white}
                 return change(next)

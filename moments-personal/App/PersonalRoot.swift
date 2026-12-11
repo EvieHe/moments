@@ -4514,7 +4514,7 @@ struct PersonalRoot: View {
         editorSession.cropOriginal = layer
         editorSession.cropDay=day
         var draft = layer
-        if layer.displayPhotoShape.squareAspect || layer.explicitPhotoFrame {
+        if layer.displayPhotoShape.squareAspect || layer.explicitPhotoFrame || layer.photoContour != nil {
             let window = layer.effectivePhotoCrop
             let adjusted = PhotoCrop(x: window.minX, y: window.minY, width: window.width, height: window.height)
             if adjusted.valid { draft.crop = adjusted }
@@ -4549,7 +4549,7 @@ struct PersonalRoot: View {
         return VStack(spacing: 8) {
             EditorV3Panel(title: "Crop", surface: surface, close: { cancelEditorCrop() }) {
                 HStack(spacing: 3) {
-                    if layer.displayPhotoShape.isRectangular && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame {
+                    if layer.displayPhotoShape.isRectangular && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
                         Text("Free").font(.caption.weight(.semibold)).frame(minHeight:44)
                         ForEach([("1:1", 1.0), ("4:3", 4.0/3), ("3:4", 3.0/4), ("16:9", 16.0/9)], id: \.0) { item in
                             Button(item.0) {
@@ -4567,6 +4567,11 @@ struct PersonalRoot: View {
                     Button("Reset") {
                         if var next = editorSession.cropDraft {
                             next.crop = nil
+                            if next.photoContour != nil && !next.explicitPhotoFrame,let original=editorSession.cropOriginal {
+                                if let rect=EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),sourceAspect:next.photoAspect ?? 1,targetAspect:original.logicalAspect) {
+                                    next.crop=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
+                                }
+                            }
                             if next.displayPhotoShape.squareAspect || next.explicitPhotoFrame {
                                 let w = next.effectivePhotoCrop
                                 let c = PhotoCrop(x:w.minX,y:w.minY,width:w.width,height:w.height)
@@ -4614,8 +4619,15 @@ struct PersonalRoot: View {
         let frame = CGRect(x: CGFloat(window.x) * full.width, y: CGFloat(window.y) * full.height,
                            width: CGFloat(window.width) * full.width, height: CGFloat(window.height) * full.height)
         let angle: Double = original.angle * Double.pi / 180
-        let artwork = AnyView(EditorV31CropArtwork(image: image, source: source, window: window, size: full,
-            shape: layer.displayPhotoShape, fraction: layer.cornerFraction).journalGrade(grade).allowsHitTesting(false))
+        let artwork:AnyView
+        if let contour=layer.photoContour {
+            artwork=AnyView(JournalContourCropArtwork(image:image,source:source,frame:frame,size:full,shape:layer.displayPhotoShape,contour:contour,fraction:layer.cornerFraction,brightness:layer.photoBrightness ?? 0,saturation:layer.photoSaturation ?? 1,filter:layer.photoFilter,grade:layer.photoGrade).journalGrade(grade).allowsHitTesting(false))
+        } else {
+            artwork=AnyView(EditorV31CropArtwork(image:image,source:source,window:window,size:full,shape:layer.displayPhotoShape,fraction:layer.cornerFraction)
+                .journalGrade(layer.photoFilter?.grade).journalGrade(layer.photoGrade)
+                .brightness(layer.photoBrightness ?? 0).saturation(layer.photoSaturation ?? 1)
+                .journalGrade(grade).allowsHitTesting(false))
+        }
         let panSurface = AnyView(cropPanSurface(frame: frame, angle: angle))
         let outline = AnyView(JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour)
             .stroke(.white, lineWidth: 1).frame(width: frame.width, height: frame.height)
@@ -4624,10 +4636,10 @@ struct PersonalRoot: View {
             artwork
             panSurface
             outline
-            if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame {
+            if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
                 cropGuideGrid(frame: frame)
             }
-            if layer.displayPhotoShape == .original && !layer.explicitPhotoFrame {
+            if layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
                 cropResizeHandles(frame: frame, full: full, angle: angle)
             }
         })

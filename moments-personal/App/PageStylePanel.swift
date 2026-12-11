@@ -44,7 +44,7 @@ struct PageStyleDraft {
         let ids=Set(targets(category).map(\.id))
         for i in page.items.indices where ids.contains(page.items[i].id) {
             let before=page.items[i];change(&page.items[i])
-            if before.isText {page.items[i]=before.anchoredLayout(page.items[i])}
+            if before.isText,let baseline=source.items.first(where:{$0.id==before.id}) {page.items[i]=baseline.anchoredLayout(page.items[i])}
         }
     }
     mutating func textPreset(_ preset:PageTextPreset) {

@@ -65,6 +65,8 @@ struct JournalEditorPhotoMask:Shape {
 struct JournalContourEditor:View {
     let image:UIImage?
     let initial:JournalPhotoContour?
+    var frameAspect:Double=1
+    var crop:CGRect=CGRect(x:0,y:0,width:1,height:1)
     let apply:(JournalPhotoContour)->Bool
     @Environment(\.dismiss) private var dismiss
     @State private var points:[JournalPhotoContour.Point]=[]
@@ -73,6 +75,12 @@ struct JournalContourEditor:View {
     @State private var error=false
     @State private var saveFailed=false
     var contour:JournalPhotoContour {.init(kind:.custom,points:points)}
+    private func croppedImage(_ image:UIImage,size:CGSize)->some View {
+        let w=size.width/max(0.00001,crop.width),h=size.height/max(0.00001,crop.height)
+        return Image(uiImage:image).resizable().frame(width:w,height:h)
+            .offset(x:-crop.minX*w,y:-crop.minY*h)
+            .frame(width:size.width,height:size.height,alignment:.topLeading).clipped()
+    }
     var body:some View {
         NavigationStack {
             VStack(spacing:12) {
@@ -80,9 +88,9 @@ struct JournalContourEditor:View {
                 GeometryReader {geo in
                     ZStack {
                         Color.secondary.opacity(0.08)
-                        if let image {Image(uiImage:image).resizable().scaledToFill().opacity(0.5).frame(width:geo.size.width,height:geo.size.height).clipped()}
+                        if let image {croppedImage(image,size:geo.size).opacity(0.45)}
                         if contour.valid {
-                            if let image {Image(uiImage:image).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipShape(JournalEditorPhotoMask(shape:.original,fraction:nil,contour:contour))}
+                            if let image {croppedImage(image,size:geo.size).clipShape(JournalEditorPhotoMask(shape:.original,fraction:nil,contour:contour))}
                         }
                         Path {p in
                             for (i,v) in points.enumerated() {
@@ -101,7 +109,7 @@ struct JournalContourEditor:View {
                         drawing=false
                         if points.count>3,let a=points.first,let b=points.last,hypot(a.x-b.x,a.y-b.y)<0.012 {points.removeLast()}
                     })
-                }.aspectRatio(1,contentMode:.fit).padding()
+                }.aspectRatio(CGFloat(min(10,max(0.1,frameAspect))),contentMode:.fit).padding()
                 HStack {
                     Button("Undo"){if let count=checkpoints.popLast(){points=Array(points.prefix(count))}else if !points.isEmpty{points.removeLast()}}
                     Spacer()
@@ -116,5 +124,37 @@ struct JournalContourEditor:View {
                     ToolbarItem(placement:.confirmationAction){Button("Done"){guard contour.valid else{error=true;return};if apply(contour){dismiss()}else{saveFailed=true}}.disabled(!contour.valid)}
                 }
         }.onAppear{points=initial?.kind == .custom ? initial?.points ?? []:[]}
+    }
+}
+
+/// The same normalized crop and mask as the final photo. The image's pixel
+/// scale comes from the existing frame, not the available drawer height.
+struct JournalContourCropArtwork:View {
+    let image:UIImage
+    let source:PhotoCrop
+    let frame:CGRect
+    let size:CGSize
+    let shape:JournalPhotoShape
+    let contour:JournalPhotoContour
+    let fraction:Double?
+    var brightness:Double=0
+    var saturation:Double=1
+    var filter:JournalPhotoFilter?=nil
+    var grade:ArtStudioColorGrade?=nil
+    private var width:CGFloat {frame.width/max(0.00001,source.width)}
+    private var height:CGFloat {frame.height/max(0.00001,source.height)}
+    private var photo:some View {
+        Image(uiImage:image).resizable().frame(width:width,height:height)
+            .journalGrade(filter?.grade).journalGrade(grade).brightness(brightness).saturation(saturation)
+    }
+    var body:some View {
+        ZStack(alignment:.topLeading) {
+            photo.opacity(0.30).position(x:frame.minX-source.x*width+width/2,y:frame.minY-source.y*height+height/2)
+            photo.offset(x:-source.x*width,y:-source.y*height)
+                .frame(width:frame.width,height:frame.height,alignment:.topLeading)
+                .clipped()
+                .clipShape(JournalEditorPhotoMask(shape:shape,fraction:fraction,contour:contour))
+                .position(x:frame.midX,y:frame.midY)
+        }.frame(width:size.width,height:size.height).clipped()
     }
 }

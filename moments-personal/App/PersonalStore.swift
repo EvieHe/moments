@@ -1670,14 +1670,23 @@ final class PersonalStore: ObservableObject {
                 var page=Self.openPage(day,in:value)
                 guard let next=try page.arrangedBatch([layer],columns:1).first else{throw PersonalStorageError.paperOverflow}
                 layer=next;page.items.append(layer)
-                if value.stickers[key]==nil {value.stickers[key]=PersonalSticker(id:key,sourcePhoto:still,day:day,created:.now)}
-                value.stickers[key]?.dynamicSticker=sequence
+                // A first-frame digest can also belong to a static sticker or
+                // another clip. Never overwrite that record's provenance.
+                if let existing=value.stickers[key] {
+                    guard existing.dynamicSticker==sequence,existing.sourcePhoto==still else{throw PersonalStorageError.invalid}
+                    value.stickers[key]?.lastUsed = .now
+                } else {
+                    guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
+                    var record=PersonalSticker(id:key,sourcePhoto:still,day:day,created:.now)
+                    record.dynamicSticker=sequence;value.stickers[key]=record
+                }
                 try Self.save(page,day:day,in:&value)
                 try Self.validateNotebook(value)
             }
             return layer
         } catch {
-            for url in created {try? FileManager.default.removeItem(at:url)}
+            let retained=Self.referencedKeys(notebook)
+            for url in created where !retained.contains(url.lastPathComponent) {try? FileManager.default.removeItem(at:url)}
             throw error
         }
     }
