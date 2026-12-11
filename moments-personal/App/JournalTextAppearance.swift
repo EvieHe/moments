@@ -83,3 +83,38 @@ struct JournalStyledText:View {
         .modifier(JournalTextBackground(layer:layer,unit:unit))
     }
 }
+
+struct JournalSpecialStyledText:View {
+    let layer:PersonalLayer
+    let unit:CGFloat
+    private var factor:CGFloat {unit*layer.displayScale}
+    private var effects:JournalTextAppearance {layer.textEffects}
+    @ViewBuilder private func glyph(_ value:PersonalLayer)->some View {
+        if value.compositionTextCurve != nil {
+            CompositionArcTextArt(layer:value,unit:unit)
+        } else {
+            JournalCompactTextArt(layer:value,unit:unit)
+        }
+    }
+    private var outline:PersonalLayer {
+        var next=layer
+        next.customInk=effects.strokeColor ?? JournalRGB(r:1,g:1,b:1)
+        return next
+    }
+    var body:some View {
+        ZStack {
+            if effects.stroke>0 {
+                ForEach(0..<8,id:\.self){index in
+                    let angle=Double(index)*Double.pi/4
+                    glyph(outline)
+                        .offset(x:CGFloat(Foundation.cos(angle))*effects.stroke*factor,
+                                y:CGFloat(Foundation.sin(angle))*effects.stroke*factor)
+                        .accessibilityHidden(true)
+                }
+            }
+            glyph(layer)
+        }
+        .shadow(color:effects.shadow>0 ? .black.opacity(0.28):.clear,radius:effects.shadow*factor/2,y:effects.shadow*factor/2)
+        .modifier(JournalTextBackground(layer:layer,unit:unit))
+    }
+}

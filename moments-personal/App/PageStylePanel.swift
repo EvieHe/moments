@@ -326,8 +326,8 @@ struct PageStylePanel: View {
             colors("Background",current:layer?.textBackground,mixed:draft.mixed(.text){$0.textBackground}){v in edit(.text){$0.textBackground=v}}
             colors("Highlight",current:layer?.highlight,mixed:draft.mixed(.text){$0.highlight}){v in edit(.text){$0.highlight=v}}
             colors("Outline",current:layer?.textEffects.strokeColor,mixed:draft.mixed(.text){$0.textEffects.strokeColor}){v in edit(.text){$0.changeTextEffects{$0.strokeColor=v}}}
-            knob("Text outline",value:layer?.textEffects.stroke ?? 0,range:0...3,mixed:draft.mixed(.text){$0.textEffects.stroke}){v in edit(.text){if $0.templateCompactText != true && $0.compositionTextCurve==nil {$0.changeTextEffects{$0.stroke=v}}}}
-            knob("Text shadow",value:layer?.textEffects.shadow ?? 0,range:0...8,mixed:draft.mixed(.text){$0.textEffects.shadow}){v in edit(.text){if $0.templateCompactText != true && $0.compositionTextCurve==nil {$0.changeTextEffects{$0.shadow=v}}}}
+            knob("Text outline",value:layer?.textEffects.stroke ?? 0,range:0...3,mixed:draft.mixed(.text){$0.textEffects.stroke}){v in edit(.text){$0.changeTextEffects{$0.stroke=v}}}
+            knob("Text shadow",value:layer?.textEffects.shadow ?? 0,range:0...8,mixed:draft.mixed(.text){$0.textEffects.shadow}){v in edit(.text){$0.changeTextEffects{$0.shadow=v}}}
             knob("Background padding",value:layer?.textEffects.padding ?? 0,range:0...16,mixed:draft.mixed(.text){$0.textEffects.padding}){v in edit(.text){$0.changeTextEffects{$0.padding=v}}}
             knob("Background corners",value:layer?.textEffects.corner ?? 0,range:0...24,mixed:draft.mixed(.text){$0.textEffects.corner}){v in edit(.text){$0.changeTextEffects{$0.corner=v}}}
             knob("Background opacity",value:layer?.textEffects.opacity ?? 1,range:0...1,mixed:draft.mixed(.text){$0.textEffects.opacity}){v in edit(.text){$0.changeTextEffects{$0.opacity=v}}}

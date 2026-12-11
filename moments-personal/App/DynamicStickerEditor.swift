@@ -44,6 +44,8 @@ struct DynamicStickerResult {
         task?.cancel();task=nil;working=false
         if let directory {try? FileManager.default.removeItem(at:directory)}
         directory=nil
+        picked=nil;source=nil;candidates=[];selected=nil;result=nil
+        duration=0;progress=0;selectionSampleTime=0
     }
     func load(_ provider:NSItemProvider) {
         cancel();candidates=[];selected=nil;source=nil;result=nil;error=nil
@@ -170,6 +172,8 @@ struct DynamicStickerEditor:View {
     @State private var time=0.0
     @State private var length=2.0
     @State private var saveError:String?
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body:some View {
         NavigationStack {
             ScrollView {
@@ -185,21 +189,28 @@ struct DynamicStickerEditor:View {
                         ScrollView(.horizontal){
                             HStack {
                                 ForEach(session.candidates){candidate in
-                                    Button {session.selected=candidate.id} label:{
+                                    Button {
+                                        if session.selected != candidate.id {session.result=nil;saveError=nil}
+                                        session.selected=candidate.id
+                                    } label:{
                                         Image(uiImage:candidate.image).resizable().scaledToFit().frame(width:76,height:76)
                                             .padding(5).background(session.selected==candidate.id ? Color.accentColor.opacity(0.18):Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(.plain).disabled(session.working)
+                                        .accessibilityLabel("Subject "+String(candidate.id+1))
+                                        .accessibilityAddTraits(session.selected==candidate.id ? .isSelected:[])
                                 }
                             }
                         }
                         Slider(value:$length,in:0.25...3,step:0.25).disabled(session.working)
+                            .onChange(of:length){_,_ in session.result=nil;saveError=nil}
                         Text("Clip: "+String(format:"%.2f",length)+" s").font(.caption)
                         Button("Generate dynamic sticker"){session.generate(length:length)}.buttonStyle(.borderedProminent)
                             .disabled(session.selected==nil || session.working)
                     }
                     if let result=session.result {
-                        TimelineView(.animation(minimumInterval:1/Double(result.fps),paused:false)){context in
-                            let i=Int(context.date.timeIntervalSinceReferenceDate*Double(result.fps))%result.frames.count
+                        let paused=scenePhase != .active || reducedMotion
+                        TimelineView(.animation(minimumInterval:1/Double(result.fps),paused:paused)){context in
+                            let i=paused ? 0:Int(context.date.timeIntervalSinceReferenceDate*Double(result.fps))%result.frames.count
                             if let image=UIImage(data:result.frames[i]){Image(uiImage:image).resizable().scaledToFit().frame(height:140)}
                         }
                         Button("Add to journal"){do{try save(result);dismiss()}catch{saveError=error.localizedDescription}}.buttonStyle(.borderedProminent)
@@ -211,6 +222,11 @@ struct DynamicStickerEditor:View {
             }.navigationTitle("Dynamic Sticker").navigationBarTitleDisplayMode(.inline)
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("Cancel"){session.cancel();dismiss()}}}
         }.sheet(isPresented:$picker){PaperBackgroundPicker(liveOnly:true){provider in picker=false;if let provider{time=0;session.load(provider)}}}
+            .onChange(of:scenePhase){_,phase in
+                if phase == .background && session.working {
+                    session.cancel();saveError="Processing interrupted. Choose the Live Photo again."
+                }
+            }
             .onDisappear{session.cancel()}
     }
 }

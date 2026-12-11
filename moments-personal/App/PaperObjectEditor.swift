@@ -76,14 +76,10 @@ struct PaperObjectArt: View {
                 }
             }
         case .text:
-            if layer.compositionTextCurve != nil {
-                CompositionArcTextArt(layer:layer,unit:unit)
-                    .modifier(JournalTextBackground(layer:layer,unit:unit))
-            } else if layer.templateCompactText==true {
-                JournalCompactTextArt(layer:layer,unit:unit)
-                    .modifier(JournalTextBackground(layer:layer,unit:unit))
+            if layer.compositionTextCurve != nil || layer.templateCompactText==true {
+                JournalSpecialStyledText(layer:layer,unit:unit)
             } else {
-            JournalStyledText(layer:layer,unit:unit)
+                JournalStyledText(layer:layer,unit:unit)
             }
         }
     }

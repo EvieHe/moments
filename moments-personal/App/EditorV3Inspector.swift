@@ -78,7 +78,9 @@ struct EditorV3TextInputStyle: ViewModifier {
             .tracking((layer.letterSpacing ?? 0)*layer.displayScale*unit)
             .lineSpacing((layer.lineSpacing ?? 0)*layer.displayScale*unit)
             .multilineTextAlignment(layer.noteTextAlignment)
-            .background(showArtwork ? Color.clear : layer.highlight?.color.opacity(0.35) ?? .clear)
+            .shadow(color:!showArtwork && layer.textEffects.shadow>0 ? .black.opacity(0.28):.clear,
+                    radius:layer.textEffects.shadow*unit*layer.displayScale/2,y:layer.textEffects.shadow*unit*layer.displayScale/2)
+            .background(showArtwork ? Color.clear : (layer.highlight.map { (grade?.transformedColor($0.color) ?? $0.color).opacity(0.35) } ?? .clear))
             .modifier(JournalTextBackground(layer:layer,unit:unit,showArtwork:showArtwork,grade:grade))
 
     }
@@ -389,10 +391,8 @@ struct EditorV3Inspector: View {
                         if subtab == 0 { value.highlight=color } else if subtab == 1 {value.textBackground=color} else {value.changeTextEffects{$0.strokeColor=color}}
                     }
                 }
-                if layer.templateCompactText != true && layer.compositionTextCurve == nil {
-                    knob("Text outline",value:layer.textEffects.stroke,range:0...3,step:0.25){v,x in v.changeTextEffects{$0.stroke=x}}
-                    knob("Text shadow",value:layer.textEffects.shadow,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.shadow=x}}
-                }
+                knob("Text outline",value:layer.textEffects.stroke,range:0...3,step:0.25){v,x in v.changeTextEffects{$0.stroke=x}}
+                knob("Text shadow",value:layer.textEffects.shadow,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.shadow=x}}
                 knob("Background padding",value:layer.textEffects.padding,range:0...16,step:1){v,x in v.changeTextEffects{$0.padding=x}}
                 knob("Background corners",value:layer.textEffects.corner,range:0...24,step:1){v,x in v.changeTextEffects{$0.corner=x}}
                 knob("Background opacity",value:layer.textEffects.opacity,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.opacity=x}}
