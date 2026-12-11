@@ -8,22 +8,72 @@ struct VectorKitLibrary: View {
     let add: (JournalDecoration) -> Void
     @State private var category = "native"
     @State private var kind = "all"
-    private let categories = [("native","Shapes"),("editorial","Editorial"),("food-weekly","Food & Weekly"),("shared","Shared")]
+    @State private var query = ""
+    @AppStorage("moments.decor.recent.v1") private var recentIDs = ""
+    @AppStorage("moments.decor.favorites.v1") private var favoriteIDs = ""
+    private let categories = [("native","Shapes"),("recent","Recent"),("favorites","Favorites"),("calendar","Calendar"),("frames","Frames"),("everyday","Everyday"),("editorial","Editorial"),("food-weekly","Food & Weekly"),("shared","Shared")]
+    private var recent: [String] { recentIDs.split(separator:"|").map(String.init) }
+    private var favorites: [String] { favoriteIDs.split(separator:"|").map(String.init) }
+    private func toggleFavorite(_ id:String) {
+        var next=favorites
+        if next.contains(id) { next.removeAll{$0==id} } else { next.insert(id,at:0) }
+        favoriteIDs=next.prefix(256).joined(separator:"|")
+    }
+    private func addAsset(_ asset:VectorKitCatalog.Asset) {
+        recentIDs=([asset.id]+recent.filter{$0 != asset.id}).prefix(48).joined(separator:"|")
+        add(VectorKitBundle.decoration(asset,day:day))
+    }
+    private var searchTerm:String {query.trimmingCharacters(in:.whitespacesAndNewlines)}
+    private func tags(_ asset:VectorKitCatalog.Asset)->String {
+        let name=asset.name.lowercased()
+        if ["b-06","b-07","b-05","a-31","e-17"].contains(asset.id) || name.contains("date") || name.contains("calendar") {return "calendar date month week 日历 日期 月历 周历"}
+        if name.contains("frame") || name.contains("stamp") || name.contains("border") {return "frame stamp border photo 相框 邮票 邮戳 边框"}
+        if name.contains("music") || name.contains("headphone") || name.contains("flower") {return "everyday music headphone flower 生活 音乐 耳机 花朵 手绘"}
+        return ""
+    }
     private var assets: [VectorKitCatalog.Asset] {
-        (VectorKitBundle.bundledCatalog?.assets ?? []).filter {
-            $0.category == category && VectorKitBundle.isSupported($0) &&
-            (kind == "all" || $0.kind == kind)
+        let catalog=(VectorKitBundle.bundledCatalog?.assets ?? []).filter(VectorKitBundle.isSupported)
+        let filtered=catalog.filter { asset in
+            let tag=tags(asset)
+            let matchesCategory:Bool
+            if !searchTerm.isEmpty {matchesCategory=true}
+            else {switch category {
+                case "recent":matchesCategory=recent.contains(asset.id)
+                case "favorites":matchesCategory=favorites.contains(asset.id)
+                case "calendar":matchesCategory=tag.contains("calendar")
+                case "frames":matchesCategory=tag.contains("frame")
+                case "everyday":matchesCategory=tag.contains("everyday")
+                default:matchesCategory=asset.category==category
+            }}
+            let haystack=[asset.id,asset.name,asset.category,asset.kind,tag].joined(separator:" ")
+            return matchesCategory && (kind=="all" || asset.kind==kind) &&
+                (searchTerm.isEmpty || haystack.localizedCaseInsensitiveContains(searchTerm))
         }
+        if searchTerm.isEmpty && category=="recent" {return recent.compactMap { id in filtered.first{$0.id==id} }}
+        if searchTerm.isEmpty && category=="favorites" {return favorites.compactMap { id in filtered.first{$0.id==id} }}
+        return filtered
     }
 
     var body: some View {
         VStack(alignment:.leading,spacing:5) {
+            HStack(spacing:7) {
+                Image(systemName:"magnifyingglass").font(.caption)
+                TextField(MomentL10n.text("Search"),text:$query)
+                    .font(.caption).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityIdentifier("decor-search")
+                if !query.isEmpty {
+                    Button {query=""} label:{Image(systemName:"xmark.circle.fill")}
+                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
+            }.padding(.horizontal,10).frame(minHeight:44)
+                .background(ink.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
+                .onChange(of:query) {_,_ in kind="all"}
             ScrollView(.horizontal) {
                 HStack(spacing:6) {
                     ForEach(categories.indices,id:\.self) { index in
                         let item=categories[index]
                         Button {
-                            category=item.0; kind="all"
+                            category=item.0; kind="all";query=""
                         } label: {
                             Text(MomentL10n.text(item.1)).font(.caption).padding(.horizontal,9)
                                 .frame(minHeight:44)
@@ -34,7 +84,7 @@ struct VectorKitLibrary: View {
                     }
                 }
             }.scrollIndicators(.hidden)
-            if category == "native" {
+            if category == "native" && searchTerm.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing:8) {
                         ForEach(JournalDecorationKind.nativePresets,id:\.self) { shape in
@@ -62,20 +112,33 @@ struct VectorKitLibrary: View {
                 }
                 if VectorKitBundle.bundledCatalog == nil {
                     Text("Decoration resources unavailable").font(.caption)
+                } else if assets.isEmpty {
+                    Text(MomentL10n.text("No decorations found")).font(.caption)
+                        .frame(maxWidth:.infinity,minHeight:44)
                 } else {
                     ScrollView(.horizontal) {
-                        LazyHGrid(rows:[GridItem(.fixed(54)),GridItem(.fixed(54))],spacing:10) {
+                        LazyHGrid(rows:[GridItem(.fixed(72)),GridItem(.fixed(72))],spacing:10) {
                             ForEach(assets,id:\.id) { asset in
-                                Button { add(VectorKitBundle.decoration(asset,day:day)) } label: {
-                                    JournalDecorationArt(value:VectorKitBundle.decoration(asset,day:day),unit:0.4).padding(6)
-                                        .frame(width:78,height:48)
-                                        .contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                                    .accessibilityLabel(asset.name)
-                                    .accessibilityIdentifier("vector-add-"+asset.id)
+                                VStack(spacing:2) {
+                                    Button { addAsset(asset) } label: {
+                                        JournalDecorationArt(value:VectorKitBundle.decoration(asset,day:day),unit:0.4).padding(4)
+                                            .frame(width:88,height:44)
+                                            .contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
+                                        .accessibilityLabel(asset.name)
+                                        .accessibilityIdentifier("vector-add-"+asset.id)
+                                    HStack(spacing:4) {
+                                        Text(asset.name).font(.system(size:9)).lineLimit(1)
+                                        Spacer(minLength:0)
+                                        Button {toggleFavorite(asset.id)} label:{
+                                            Image(systemName:favorites.contains(asset.id) ? "heart.fill":"heart").font(.caption2)
+                                        }.buttonStyle(.plain).accessibilityLabel("Favorite "+asset.name)
+                                            .accessibilityIdentifier("vector-favorite-"+asset.id)
+                                    }.frame(width:88)
+                                }
                             }
                         }
-                    }.frame(height:118).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
+                    }.frame(height:154).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
                 }
             }
         }
