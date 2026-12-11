@@ -55,8 +55,8 @@ enum JournalFixedLayout {
         let movable=page.items.filter { $0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true) }
         let ids=Set(movable.map(\.id))
         let obstacles=page.items.filter {!ids.contains($0.id)}.map {PaperBoardGeometry.occupied([$0])}
-        guard !movable.isEmpty else {
-            guard base.fitsPaper else {throw PersonalStorageError.paperOverflow}
+        if movable.isEmpty && !(options.recipe != nil && options.composition == .grid) {
+            guard options.recipe==nil,base.fitsPaper else {throw PersonalStorageError.paperOverflow}
             return base
         }
         guard options.spread.isFinite,options.margin.isFinite else {throw PersonalStorageError.invalid}
