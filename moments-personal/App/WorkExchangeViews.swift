@@ -189,8 +189,8 @@ struct WorkReceiveSheet: View {
                             Text("Receive").frame(maxWidth:.infinity,minHeight:48)
                         }.buttonStyle(.borderedProminent).tint(.black)
                             .accessibilityIdentifier("work-receive-confirm")
-                            .disabled(!work.pages.isEmpty && bookID==nil && newBookName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                        Button("Choose another file") { clearStage(); picker=true }
+                            .disabled(busy || (!work.pages.isEmpty && bookID==nil && newBookName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
+                        Button("Choose another file") { picker=true }.disabled(busy)
                     } else {
                         Image(systemName:"gift").font(.system(size:48,weight:.light)).frame(maxWidth:.infinity)
                         Text("Receive a moment").font(.title2.weight(.medium))
@@ -204,7 +204,7 @@ struct WorkReceiveSheet: View {
                         Button("Choose file") { picker=true }.buttonStyle(.borderedProminent).tint(.black)
                             .accessibilityIdentifier("work-receive-file").disabled(busy)
                     }
-                    if busy { ProgressView(staged == nil ? "Checking work…" : "Receiving work…").frame(maxWidth:.infinity) }
+                    if busy { ProgressView("Working…").frame(maxWidth:.infinity) }
                     if let error { Text(error).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("work-receive-error") }
                 }.padding(24)
             }
@@ -220,10 +220,13 @@ struct WorkReceiveSheet: View {
         .fileImporter(isPresented:$picker,allowedContentTypes:[.momentsStickers,.momentsPage]) { result in
             switch result {
             case .success(let url): open(url)
-            case .failure(let e): error=e.localizedDescription
+            case .failure(let e): if (e as NSError).code != NSUserCancelledError {error=e.localizedDescription}
             }
         }
-        .onChange(of:phase) { _,p in if p == .background {task?.cancel();previewTask?.cancel()} }
+        .onChange(of:phase) { _,p in
+            if p == .background {task?.cancel();previewTask?.cancel()}
+            else if p == .active,let staged,previews.isEmpty {loadPreviews(staged)}
+        }
         .onAppear {
             if !openedInitial,let initialURL { openedInitial=true;open(initialURL) }
         }
@@ -234,8 +237,8 @@ struct WorkReceiveSheet: View {
     private func loadFixture() {
         guard !busy else{return}
         if let fixtureURL {open(fixtureURL);return}
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsReceiveFixture-"+UUID().uuidString,isDirectory:true)
         do {
-            let root=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsReceiveFixture-"+UUID().uuidString,isDirectory:true)
             try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
             let sender=PersonalStore(root:root.appendingPathComponent("Sender",isDirectory:true))
             let day=PersonalDay.today
@@ -248,7 +251,7 @@ struct WorkReceiveSheet: View {
             let selection=try sender.workSelection(stickerIDs:[placed.sticker],pageKeys:[day])
             let url=try WorkPackageBuilder.build(selection,in:root)
             fixtureDirectory=root;fixtureURL=url;open(url)
-        } catch {self.error=error.localizedDescription}
+        } catch {try? FileManager.default.removeItem(at:root);self.error=error.localizedDescription}
     }
     #endif
 
@@ -278,7 +281,7 @@ struct WorkReceiveSheet: View {
 
     private func open(_ url:URL) {
         guard !busy else {return}
-        error=nil;receipt=nil;clearStage()
+        error=nil;receipt=nil
         task=Task { @MainActor in
             defer {task=nil}
             let worker=Task.detached(priority:.userInitiated) {
@@ -289,7 +292,7 @@ struct WorkReceiveSheet: View {
             do {
                 let value=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
                 if Task.isCancelled {value.discard();return}
-                staged=value;loadPreviews(value)
+                clearStage();staged=value;loadPreviews(value)
             } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
         }
     }
