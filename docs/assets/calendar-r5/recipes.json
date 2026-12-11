@@ -192,7 +192,7 @@
       "size": 0.82,
       "margin": 20,
       "gapX": 6,
-      "gapY": 7,
+      "gapY": 17,
       "align": "center",
       "days": {
         "1": "flower",
@@ -486,12 +486,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 1,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -530,12 +530,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 3,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -557,12 +557,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 4,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -601,12 +601,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 6,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -645,12 +645,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 8,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -672,12 +672,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 9,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -716,12 +716,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 11,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -760,12 +760,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 13,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -804,12 +804,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 15,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -848,12 +848,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 17,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -892,12 +892,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 19,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -936,12 +936,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 21,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -980,12 +980,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 23,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -1007,12 +1007,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 24,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -1068,12 +1068,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 27,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -1129,12 +1129,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "middle",
-          "color": "#FFF9EF",
+          "color": "#3B4840",
           "role": "date",
           "day": 30,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         }
       ]
     },
@@ -1616,12 +1616,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 1,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1680,12 +1680,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 3,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1744,12 +1744,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 5,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1835,12 +1835,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 8,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1899,12 +1899,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 10,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1963,12 +1963,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 12,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2027,12 +2027,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 14,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2145,12 +2145,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 18,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2209,12 +2209,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 20,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2300,12 +2300,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 23,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2391,12 +2391,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 26,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2509,12 +2509,12 @@
           "weight": 400,
           "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF",
+          "color": "#FFF8EC",
           "role": "date",
           "day": 30,
           "filled": true,
-          "contrastStroke": "#262A27",
-          "strokeWidth": 0.45
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
