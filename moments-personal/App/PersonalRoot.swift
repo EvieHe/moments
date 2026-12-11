@@ -4187,13 +4187,25 @@ struct PersonalRoot: View {
             let root: CGPoint = capture.frames[.paper(day)]?.origin ?? .zero
             let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
             let handleSize = proxy.size
-            let corners: [Int] = layer.isText && (handleSize.width < 88 || handleSize.height < 60) ? [3] : [0, 1, 2, 3]
+            let compact=handleSize.width<88 || handleSize.height<88
+            let corners: [Int] = (layer.isText || layer.isPhoto) && compact ? [3] : [0, 1, 2, 3]
             if layer.decoration?.kind == .curve {
                 curveEndpointHandles(layer, day: day, size: handleSize, board: board)
             } else {
                 ForEach(corners, id: \.self) { corner in
-                    objectCornerHandle(layer, day: day, corner: corner, handleSize: handleSize,
-                                       anchor: anchor, size: size, aspect: aspect, center: center, board: board)
+                    if layer.isPhoto && corner==2 {
+                        Button {
+                            guard commitEditorProposal(day) else{return}
+                            editorSession.editorInspector = .layers
+                        } label:{
+                            Image(systemName:"ellipsis").font(.system(size:12,weight:.semibold)).foregroundStyle(theme.ink)
+                                .frame(width:21,height:21).background(theme.tint,in:Circle())
+                                .frame(width:44,height:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).position(x:0,y:handleSize.height).accessibilityLabel("More photo actions")
+                    } else {
+                        objectCornerHandle(layer, day: day, corner: corner, handleSize: handleSize,
+                                           anchor: anchor, size: size, aspect: aspect, center: center, board: board)
+                    }
                 }
             }
             if layer.isText {
@@ -4215,8 +4227,11 @@ struct PersonalRoot: View {
                 guard !paperTouches.blocked,!paperPinching else { return }
                 updateObjectCorner(layer, day: day, corner: corner, aspect: aspect, board: board, value: value)
             }
-            .onEnded { _ in
+            .onEnded { value in
                 guard !paperTouches.blocked,!paperPinching else { resetTransform();return }
+                if layer.isPhoto && corner==0 && hypot(value.translation.width,value.translation.height)<4 {
+                    resetTransform();beginEditorCrop(layer,day:day);return
+                }
                 guard let original = widthOriginal, let next = widthProposal,
                       original.id == layer.id, capture.route == .paper(day),
                       store.displayPage(day).items.first(where: { $0.id == original.id }) == original else {
@@ -4228,11 +4243,18 @@ struct PersonalRoot: View {
                     _ = changeSticker(next, previous: original, day: day)
                 }
             }
-        let artwork = AnyView(Circle().fill(theme.tint)
-            .overlay(Circle().strokeBorder(theme.ink, lineWidth: 1))
-            .frame(width: 7, height: 7).frame(width: 44, height: 44)
-            .contentShape(Rectangle()).position(x: x, y: y))
-        return artwork.highPriorityGesture(gesture).accessibilityHidden(true)
+        let artwork=AnyView(Group {
+            if layer.isPhoto {
+                Image(systemName:corner==0 ? "crop":corner==1 ? "rotate.right":"arrow.up.left.and.arrow.down.right")
+                    .font(.system(size:11,weight:.semibold)).foregroundStyle(theme.ink)
+                    .frame(width:21,height:21).background(theme.tint,in:Circle())
+            } else {
+                Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink,lineWidth:1)).frame(width:7,height:7)
+            }
+        }.frame(width:44,height:44).contentShape(Rectangle()).position(x:x,y:y))
+        return artwork.highPriorityGesture(gesture)
+            .accessibilityLabel(layer.isPhoto ? (corner==0 ? "Crop photo":corner==1 ? "Rotate photo":"Resize photo"):"Resize object")
+            .accessibilityHidden(!layer.isPhoto)
     }
 
     private func updateObjectCorner(_ layer: PersonalLayer, day: String, corner: Int, aspect: Double,
@@ -4251,7 +4273,35 @@ struct PersonalRoot: View {
         let fixedBounds = store.displayPage(day).fixedBounds
         let sx: CGFloat = corner.isMultiple(of: 2) ? -1 : 1
         let sy: CGFloat = corner < 2 ? -1 : 1
-        if original.isDecoration, let decor = original.decoration, original.freeDecorationRatio {
+        if original.isPhoto && corner==1 {
+            guard let frame=capture.frames[.paper(day)] else{return}
+            let center=board.local(original.at)
+            let rootCenter=CGPoint(x:frame.minX+center.x,y:frame.minY+center.y)
+            let from=atan2(value.startLocation.y-rootCenter.y,value.startLocation.x-rootCenter.x)
+            let to=atan2(value.location.y-rootCenter.y,value.location.x-rootCenter.x)
+            var next=original
+            let raw=original.angle+Double(to-from)*180/Double.pi
+            let snapped=(raw/45).rounded()*45
+            next.angle=abs(raw-snapped)<4 ? snapped:raw
+            if let fixedBounds,!JournalRecipeGeometry.contains(fixedBounds,PaperBoardGeometry.occupied([next])) {return}
+            if abs(raw-snapped)<4 && widthProposal?.angle != next.angle {UIImpactFeedbackGenerator(style:.light).impactOccurred()}
+            widthProposal=next
+        } else if original.isPhoto && corner==0 {
+            guard original.displayPhotoShape == .original,original.photoContour==nil else{return}
+            let local=EditorV3Geometry.rotatedVector(CGPoint(x:delta.width,y:delta.height),angle:-original.angle)
+            let width=original.photoContentWidth,height=original.photoContentHeight,scale=original.displayScale
+            let oldRect=original.effectivePhotoCrop
+            let old=PhotoCrop(x:oldRect.minX,y:oldRect.minY,width:oldRect.width,height:oldRect.height)
+            let nextCrop=old.resized(.topLeft,dx:local.x/(width*scale)*old.width,dy:local.y/(height*scale)*old.height)
+            let newWidth=width*nextCrop.width/old.width,newHeight=height*nextCrop.height/old.height
+            guard (12...680).contains(newWidth),(12...680).contains(newHeight) else{return}
+            var next=original
+            next.crop=nextCrop;next.photoFrameWidth=newWidth;next.photoFrameHeight=newHeight;next.photoRatioLocked=false
+            let shift=EditorV3Geometry.rotatedVector(CGPoint(x:(width-newWidth)*scale/2,y:(height-newHeight)*scale/2),angle:original.angle)
+            next.at=LayerPoint(x:original.at.x+Double(shift.x)/340,y:original.at.y+Double(shift.y)/340)
+            if let fixedBounds,!JournalRecipeGeometry.contains(fixedBounds,PaperBoardGeometry.occupied([next])) {return}
+            widthProposal=next
+        } else if original.isDecoration, let decor = original.decoration, original.freeDecorationRatio {
             let local = EditorV3Geometry.rotatedVector(CGPoint(x: delta.width, y: delta.height), angle: -original.angle)
             let factor = max(0.01, original.displayScale)
             let targetW = min(680, max(12, decor.width + sx * local.x / factor))
