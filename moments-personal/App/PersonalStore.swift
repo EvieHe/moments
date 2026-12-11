@@ -1480,6 +1480,25 @@ final class PersonalStore: ObservableObject {
 
     var paperBackgroundAssets:[PaperBackgroundAsset] {notebook.paperBackgrounds ?? []}
 
+    /// Removing a library entry never deletes the underlying bytes here.
+    /// Active, deleted and undo/redo pages all retain their original references.
+    func canRemovePaperBackground(_ asset:PaperBackgroundAsset)->Bool {
+        guard openingError==nil,pendingPlacement==nil,!stagingPlacement,
+              paperBackgroundAssets.contains(asset) else{return false}
+        return !([notebook]+undoHistory+redoHistory).contains { snapshot in
+            snapshot.pages.values.contains{$0.paperBackground==asset} ||
+            (snapshot.deletedPages ?? [:]).values.contains{$0.paperBackground==asset}
+        }
+    }
+
+    func removePaperBackground(_ asset:PaperBackgroundAsset)throws {
+        guard canRemovePaperBackground(asset) else{throw PersonalStorageError.invalid}
+        try write(record:false) {value in
+            value.paperBackgrounds=(value.paperBackgrounds ?? []).filter{$0 != asset}
+            try Self.validateNotebook(value)
+        }
+    }
+
     func paperMovieURL(_ key:String)->URL? {
         guard WorkPackageCodec.validDigest(key),Self.paperMovieKeys(notebook).contains(key) else {return nil}
         let url=mediaDirectory.appendingPathComponent(key)
@@ -3327,6 +3346,7 @@ final class PersonalStore: ObservableObject {
                 page.items[index].photoMovie=nil
                 page.items[index].dynamicSticker=nil
                 page.items[index].motionPaused=nil
+                page.items[index].decorationMotion=nil
                 page.items[index].artOriginal=nil
                 page.items[index].artColorBase=nil
                 page.items[index].collectionStickerID=nil

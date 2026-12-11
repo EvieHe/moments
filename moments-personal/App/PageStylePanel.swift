@@ -196,6 +196,8 @@ struct PageStylePanel: View {
     @State private var paperColorOpen=false
     @State private var paperColorDraft:Color = .white
     @State private var paperColorBaseline:PersonalPage?
+    @State private var removeBackground:PaperBackgroundAsset?
+    @State private var backgroundRemovalError:String?
     @AppStorage("moments.editor.recent-colors") private var recentColorData=Data()
     private func includesPaper(_ section:PaperSection)->Bool {paperSection == .all || paperSection == section}
     private func choosePaperColor(_ color:JournalRGB) {
@@ -298,6 +300,18 @@ struct PageStylePanel: View {
         .onChange(of:comparingPhotos){_,active in comparePhotos(active)}
         .onChange(of:activeCategory){_,_ in compareGrade(false);comparePhotos(false)}
         .onDisappear{compareGrade(false);comparePhotos(false)}
+        .confirmationDialog("Remove background from library?",isPresented:Binding(get:{removeBackground != nil},set:{if !$0 {removeBackground=nil}})) {
+            Button("Remove",role:.destructive) {
+                guard let asset=removeBackground,let store=backgroundStore else{return}
+                defer{removeBackground=nil}
+                do {try store.removePaperBackground(asset)}
+                catch {backgroundRemovalError=error.localizedDescription}
+            }
+            Button("Cancel",role:.cancel){removeBackground=nil}
+        } message:{Text("Only unused backgrounds can be removed. Existing journal pages and undo history are protected.")}
+        .alert("Could not remove background",isPresented:Binding(get:{backgroundRemovalError != nil},set:{if !$0 {backgroundRemovalError=nil}})) {
+            Button("OK"){backgroundRemovalError=nil}
+        } message:{Text(backgroundRemovalError ?? "")}
         .sheet(isPresented:$paperColorOpen,onDismiss:{paperColorBaseline=nil}) {
             VStack(spacing:12) {
                 HStack {
@@ -560,6 +574,10 @@ struct PageStylePanel: View {
                                     Text(asset.movie==nil ? "Photo":"Live").font(.caption2)
                                 }
                             }.buttonStyle(.plain).accessibilityAddTraits(draft.page.paperBackground==asset ? .isSelected:[])
+                                .contextMenu {
+                                    Button(role:.destructive) {removeBackground=asset} label:{Label("Remove from library",systemImage:"trash")}
+                                        .disabled(!store.canRemovePaperBackground(asset) || draft.page.paperBackground==asset)
+                                }
                         }
                     }
                 }.scrollIndicators(.hidden)

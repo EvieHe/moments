@@ -230,6 +230,74 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(PaperBackgroundAsset.validMovie(Data(repeating:0,count:40)))
     }
 
+    func testPaperBackgroundRemovalProtectsActiveDeletedAndHistoryPages() throws {
+        let root=directory()
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        try store.draft("Keep paper",day:day);try store.finish(day)
+        let data=try png(.orange)
+        let asset=try store.importPaperBackground(PickedPaperBackground(still:data,movie:nil),day:day)
+        XCTAssertThrowsError(try store.removePaperBackground(asset))
+        try store.deletePage(day)
+        XCTAssertThrowsError(try store.removePaperBackground(asset))
+        try store.restorePage(day)
+        store.beginHistory()
+        var reset=PageStyleDraft(source:store.displayPage(day),selected:[])
+        reset.background(nil)
+        try store.applyPageStyle(reset,day:day)
+        XCTAssertNil(store.page(day).paperBackground)
+        XCTAssertThrowsError(try store.removePaperBackground(asset))
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day).paperBackground,asset)
+        try store.redoEdit()
+        store.endHistory()
+        try store.removePaperBackground(asset)
+        XCTAssertTrue(store.paperBackgroundAssets.isEmpty)
+        XCTAssertEqual(store.bytes(asset.still),data,"Library removal must not immediately destroy media")
+        XCTAssertTrue(PersonalStore(root:root).paperBackgroundAssets.isEmpty)
+    }
+
+    func testR6GradeBackupArchiveAndStaticWorkRoundTrip() throws {
+        let root=directory(),restoredRoot=directory(),archiveRoot=directory()
+        let file=directory().appendingPathExtension("momentsarchive")
+        defer{for url in [root,restoredRoot,archiveRoot,file]{try? FileManager.default.removeItem(at:url)}}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let original=try png(.blue)
+        var photo=try XCTUnwrap(store.keepPhotos([original],day:day).first)
+        photo.photoGrade=ArtStudioColorGrade().adjusting(.temperature,23)
+        photo.photoFilter=JournalPhotoFilter(preset:.warm,intensity:70)
+        try store.update(photo,day:day)
+        store.beginHistory()
+        let before=store.displayPage(day)
+        var grade=PageStyleDraft(source:before,selected:[])
+        grade.grade(ArtStudioColorGrade().adjusting(.fade,30))
+        try store.applyPageStyle(grade,day:day)
+        let committed=store.displayPage(day)
+        XCTAssertEqual(committed.items,before.items)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),before)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),committed)
+        store.endHistory()
+        let restored=PersonalStore(root:restoredRoot)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.notebook,store.notebook)
+        XCTAssertEqual(restored.bytes(photo.sticker),original)
+        let (snapshot,media)=try store.archiveSnapshot()
+        try PersonalArchive.export(snapshot,mediaDirectory:media,to:file)
+        let archiveStore=PersonalStore(root:archiveRoot)
+        guard case .archive(let payload)=try PersonalArchive.read(file,stagingIn:archiveRoot.appendingPathComponent("Media")) else{return XCTFail("Expected archive")}
+        try archiveStore.commitArchive(payload)
+        XCTAssertEqual(archiveStore.notebook,snapshot)
+        XCTAssertEqual(archiveStore.bytes(photo.sticker),original)
+        let work=try store.workSelection(pageKeys:[day])
+        XCTAssertEqual(work.manifest.version,4)
+        XCTAssertEqual(work.manifest.pages.first?.page.pageGrade,committed.pageGrade)
+        XCTAssertEqual(work.manifest.pages.first?.page.items.first?.photoGrade,photo.photoGrade)
+        XCTAssertEqual(work.manifest.pages.first?.page.items.first?.photoFilter,photo.photoFilter)
+        XCTAssertEqual(work.manifest.pages.first?.page.items.first?.sticker,photo.sticker)
+    }
+
     func testDynamicStickerProbeMatchesSubjectNotInstanceNumber() {
         let previous=CGRect(x:0.1,y:0.1,width:0.5,height:0.5)
         let near=CGRect(x:0.15,y:0.1,width:0.5,height:0.5)
