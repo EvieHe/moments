@@ -956,9 +956,10 @@ struct PersonalRoot: View {
             } else {Text("Sticker image unavailable")}
         }
         .sheet(isPresented:$dynamicStickerOpen){
-            DynamicStickerEditor {result in
+            DynamicStickerBatchEditor {results in
                 guard let day=dynamicStickerDay,capture.route == .paper(day),editing else{throw PersonalStorageError.invalid}
-                let layer=try store.keepDynamicSticker(result,day:day);selection=layer.id
+                let added=try store.keepDynamicStickers(results,day:day)
+                selection=added.count==1 ? added.first?.id:nil
             }
         }
         .sheet(isPresented:$livePhotoImportOpen) {
