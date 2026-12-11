@@ -117,7 +117,7 @@ private final class JournalCameraController:ObservableObject {
                 let resumed=self.session.isRunning
                 DispatchQueue.main.async {
                     self.ready=resumed;self.live=false;self.busy=false
-                    self.error=resumed ? nil:"Camera stopped unexpectedly. \\(detail ?? "Retry or choose a photo.")"
+                    self.error=resumed ? nil:"Camera stopped unexpectedly. \(detail ?? "Retry or choose a photo.")"
                 }
             }
         })
