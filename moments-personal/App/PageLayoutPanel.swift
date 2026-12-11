@@ -17,6 +17,8 @@ struct PageLayoutPanel:View {
     @State private var options=JournalFixedLayout.Options()
     @State private var recipe=JournalRecipeGeometry.Settings()
     @State private var recipeEnabled=false
+    @State private var splitGap=false
+    @State private var splitMargins=false
     @State private var previews:[Int:PersonalPage]=[:]
     @State private var error:String?
     private struct PreviewKey:Equatable {
@@ -114,6 +116,32 @@ struct PageLayoutPanel:View {
         }.scrollIndicators(.hidden)
     }
 
+    private var stackEndpointControl:some View {
+        GeometryReader { geo in
+            let width=max(1,geo.size.width-44),height=max(1,geo.size.height-44)
+            let path=recipe.stackPath ?? .standard(recipe.direction)
+            let a=CGPoint(x:22+path.startX*width,y:22+path.startY*height)
+            let b=CGPoint(x:22+path.endX*width,y:22+path.endY*height)
+            ZStack {
+                RoundedRectangle(cornerRadius:8).fill(theme.ink.opacity(0.035))
+                Path {p in p.move(to:a);p.addLine(to:b)}.stroke(theme.ink.opacity(0.45),style:StrokeStyle(lineWidth:1.5,dash:[4,4]))
+                ForEach([true,false],id:\.self){start in
+                    Circle().fill(theme.ink).frame(width:14,height:14)
+                        .frame(width:44,height:44).contentShape(Rectangle())
+                        .position(start ? a:b)
+                        .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("stack-endpoints")).onChanged{value in
+                            let x=Double(min(1,max(0,(value.location.x-22)/width)))
+                            let y=Double(min(1,max(0,(value.location.y-22)/height)))
+                            var next=recipe.stackPath ?? .standard(recipe.direction)
+                            if start {next.startX=x;next.startY=y}else{next.endX=x;next.endY=y}
+                            if next.valid {recipe.stackPath=next}
+                        })
+                        .accessibilityLabel(start ? "Stack start":"Stack end")
+                }
+            }.coordinateSpace(name:"stack-endpoints")
+        }.frame(height:90)
+    }
+
     private var recipeControls:some View {
         VStack(alignment:.leading,spacing:6) {
             HStack {
@@ -139,19 +167,21 @@ struct PageLayoutPanel:View {
             if options.composition == .stack {
                 Picker("Direction",selection:$recipe.direction) {
                     ForEach(JournalRecipeGeometry.Direction.allCases,id:\.self) {Text($0.rawValue.capitalized).tag($0)}
-                }.pickerStyle(.segmented).onChange(of:recipe.direction){_,_ in commit(0)}
+                }.pickerStyle(.segmented).onChange(of:recipe.direction){_,_ in recipe.stackPath=nil;commit(0)}
+                stackEndpointControl
                 HStack {
                     Text("Overlap").font(.caption)
                     Slider(value:$recipe.overlap,in:0...0.8,onEditingChanged:{if !$0 {commit(0)}})
                 }
             } else {
                 HStack {
-                    Text("Horizontal gap").font(.caption)
-                    Slider(value:$recipe.gapX,in:0...30,onEditingChanged:{if !$0 {commit(0)}})
+                    Text("Gap").font(.caption)
+                    Slider(value:Binding(get:{(recipe.gapX+recipe.gapY)/2},set:{recipe.gapX=$0;recipe.gapY=$0}),in:0...30)
+                    Button("More"){splitGap.toggle()}.font(.caption2).frame(minHeight:44)
                 }
-                HStack {
-                    Text("Vertical gap").font(.caption)
-                    Slider(value:$recipe.gapY,in:0...30,onEditingChanged:{if !$0 {commit(0)}})
+                if splitGap || recipe.gapX != recipe.gapY {
+                    HStack {Text("Horizontal").font(.caption);Slider(value:$recipe.gapX,in:0...30)}
+                    HStack {Text("Vertical").font(.caption);Slider(value:$recipe.gapY,in:0...30)}
                 }
             }
             HStack {
@@ -162,12 +192,30 @@ struct PageLayoutPanel:View {
             }
             HStack {
                 Text("Margin").font(.caption)
-                Slider(value:$recipe.margin,in:0...48,onEditingChanged:{if !$0 {commit(0)}})
+                Slider(value:Binding(get:{recipe.margin},set:{recipe.margin=$0;recipe.margins=nil}),in:0...48)
                     .accessibilityIdentifier("recipe-margin")
+                Button("More"){splitMargins.toggle()}.font(.caption2).frame(minHeight:44)
+            }
+            if splitMargins || recipe.margins != nil {
+                edgeMargin("Top",keyPath:\.top)
+                edgeMargin("Right",keyPath:\.right)
+                edgeMargin("Bottom",keyPath:\.bottom)
+                edgeMargin("Left",keyPath:\.left)
             }
             Picker("Alignment",selection:$recipe.alignment) {
                 ForEach(JournalRecipeGeometry.Alignment.allCases,id:\.self){Text($0.rawValue.capitalized).tag($0)}
             }.pickerStyle(.segmented).onChange(of:recipe.alignment){_,_ in commit(0)}
+        }
+    }
+
+    private func edgeMargin(_ title:String,keyPath:WritableKeyPath<JournalRecipeGeometry.Margins,Double>)->some View {
+        HStack {
+            Text(title).font(.caption)
+            Slider(value:Binding(get:{(recipe.margins ?? .init(recipe.margin))[keyPath:keyPath]},set:{value in
+                var next=recipe.margins ?? .init(recipe.margin)
+                next[keyPath:keyPath]=value
+                recipe.margins=next
+            }),in:0...48)
         }
     }
 
@@ -233,6 +281,7 @@ struct PageLayoutPanel:View {
             }
             if let error {Text(error).font(.caption2).foregroundStyle(.secondary)}
         }.foregroundStyle(theme.ink)
+            .onChange(of:recipe){_,_ in if recipeEnabled {commit(0)}}
             .confirmationDialog("Rebuild this layout?",isPresented:$confirmRebuild,titleVisibility:.visible) {
                 Button("Rebuild") {
                     rebuilding=true
