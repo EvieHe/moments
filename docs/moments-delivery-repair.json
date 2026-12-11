@@ -151,7 +151,7 @@
     },
     {
       "id": "ci-48723255656-149775810621",
-      "status": "verification_pending",
+      "status": "verified_passed",
       "failed_source": "bc32da2155e9a1a712409d934d3fa0b840fcd812",
       "failed_run": 48723255656,
       "job": 149775810621,
@@ -165,11 +165,23 @@
       "repair_source": "6e308def830a532943b6d9c52056faad6bb38e25",
       "verification_run": 48727976460,
       "repair": "7eb4bad: native text outside shader, exact headphones ID validation, bounded material drawer, reachable layout shuffle, anchor contract assertion; 903e28d: latest component text binding, failure state, export initialization; subsequent workspace, text, storage and motion changes plus tests.",
-      "next": "Check native/Release compilation and exact failed test logs. Close each only on real pass; full regression gate remains required."
+      "next": "Full gate on latest product HEAD remains required.",
+      "evidence": {
+        "source": "6e308def830a532943b6d9c52056faad6bb38e25",
+        "run": 48727976460,
+        "unit_job": 149792776073,
+        "ui_jobs": [
+          149792776073,
+          149792776083,
+          149792776145,
+          149792776152
+        ],
+        "result": "All listed historical tests individually passed in raw logs; 244 unit tests passed. Separate grade slider failure remains open."
+      }
     },
     {
       "id": "ci-48723255656-149775810659",
-      "status": "verification_pending",
+      "status": "verified_passed",
       "failed_source": "bc32da2155e9a1a712409d934d3fa0b840fcd812",
       "failed_run": 48723255656,
       "job": 149775810659,
@@ -183,11 +195,23 @@
       "repair_source": "6e308def830a532943b6d9c52056faad6bb38e25",
       "verification_run": 48727976460,
       "repair": "7eb4bad: native text outside shader, exact headphones ID validation, bounded material drawer, reachable layout shuffle, anchor contract assertion; 903e28d: latest component text binding, failure state, export initialization; subsequent workspace, text, storage and motion changes plus tests.",
-      "next": "Check native/Release compilation and exact failed test logs. Close each only on real pass; full regression gate remains required."
+      "next": "Full gate on latest product HEAD remains required.",
+      "evidence": {
+        "source": "6e308def830a532943b6d9c52056faad6bb38e25",
+        "run": 48727976460,
+        "unit_job": 149792776073,
+        "ui_jobs": [
+          149792776073,
+          149792776083,
+          149792776145,
+          149792776152
+        ],
+        "result": "All listed historical tests individually passed in raw logs; 244 unit tests passed. Separate grade slider failure remains open."
+      }
     },
     {
       "id": "ci-48723255656-149775810546",
-      "status": "verification_pending",
+      "status": "verified_passed",
       "failed_source": "bc32da2155e9a1a712409d934d3fa0b840fcd812",
       "failed_run": 48723255656,
       "job": 149775810546,
@@ -202,7 +226,19 @@
       "repair_source": "6e308def830a532943b6d9c52056faad6bb38e25",
       "verification_run": 48727976460,
       "repair": "7eb4bad: native text outside shader, exact headphones ID validation, bounded material drawer, reachable layout shuffle, anchor contract assertion; 903e28d: latest component text binding, failure state, export initialization; subsequent workspace, text, storage and motion changes plus tests.",
-      "next": "Check native/Release compilation and exact failed test logs. Close each only on real pass; full regression gate remains required."
+      "next": "Full gate on latest product HEAD remains required.",
+      "evidence": {
+        "source": "6e308def830a532943b6d9c52056faad6bb38e25",
+        "run": 48727976460,
+        "unit_job": 149792776073,
+        "ui_jobs": [
+          149792776073,
+          149792776083,
+          149792776145,
+          149792776152
+        ],
+        "result": "All listed historical tests individually passed in raw logs; 244 unit tests passed. Separate grade slider failure remains open."
+      }
     },
     {
       "id": "ci-48727976460-grade-slider",
