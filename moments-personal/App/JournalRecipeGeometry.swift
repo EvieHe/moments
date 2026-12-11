@@ -93,3 +93,28 @@ enum JournalRecipeGeometry {
         }.sorted().joined(separator:";")
     }
 }
+
+struct JournalSavedLayout: Codable, Equatable, Identifiable {
+    let id:UUID
+    var name:String
+    let version:Int
+    let settings:JournalRecipeGeometry.Settings
+    var valid:Bool {version==1 && !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && name.count<=60 && settings.valid}
+    init(name:String,settings:JournalRecipeGeometry.Settings) {
+        id=UUID();self.name=name;version=1;self.settings=settings
+    }
+}
+
+/// The recipe is a frozen value, not a live link to a saved definition.
+/// Membership is only used for explicit rebuilding; ordinary editing never
+/// re-runs the recipe or changes the individual layer geometries.
+struct JournalFrozenLayout: Codable, Equatable {
+    let id:UUID
+    let version:Int
+    let settings:JournalRecipeGeometry.Settings
+    let members:[UUID]
+    var valid:Bool {version==1 && settings.valid && (1...36).contains(members.count) && Set(members).count==members.count}
+    init(settings:JournalRecipeGeometry.Settings,members:[UUID]) {
+        id=UUID();version=1;self.settings=settings;self.members=members
+    }
+}
