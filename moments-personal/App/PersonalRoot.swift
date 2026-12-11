@@ -379,7 +379,7 @@ struct PersonalRoot: View {
         }
         // One photo picker on the persistent root: route changes and the
         // camera's cover must not replace its presentation coordinator.
-        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 12 : 1, matching: .images)
+        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 30 : 1, matching: .images)
         .onChange(of: picker) { _, _ in consumePickerSelection() }
         .onChange(of: gallery) { _, shown in
             if !shown {consumePickerSelection()}
@@ -4510,7 +4510,24 @@ struct PersonalRoot: View {
                             layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                         })
                     } else if source.calendarSheet != nil {
-                        Text("Calendar structure is saved. Tap an individual photo frame to replace its contents.").font(.caption)
+                        VStack(alignment:.leading,spacing:8) {
+                            Text("Calendar structure is saved. Select a date to edit its photo.").font(.caption)
+                            ScrollView(.horizontal) {
+                                HStack(spacing:8) {
+                                    ForEach(source.items.filter{$0.calendarSlotDate != nil},id:\.id) { slot in
+                                        Button {
+                                            guard commitEditorProposal(day) else{return}
+                                            editorSession.editorInspector=nil;selection=slot.id
+                                        } label:{
+                                            VStack(spacing:3) {
+                                                Image(systemName:slot.isEmptyPhotoFrame ? "plus.rectangle":"photo")
+                                                Text(slot.calendarSlotDate ?? "").font(.caption2)
+                                            }.padding(8)
+                                        }.buttonStyle(.bordered)
+                                    }
+                                }
+                            }
+                        }
                     } else {
                         PageLayoutPanel(source:source,store:store,theme:theme,apply:{proposed,options in
                             stageLayout(proposed,options:options,day:day)
