@@ -42,5 +42,49 @@
     "author": "skeeze",
     "licenseURL": "https://github.com/AlexandreAlvesDB/open-reference-board-format/blob/main/examples/ASSETS.md",
     "license": "CC0-1.0 (historical record)"
+  },
+  {
+    "id": "mount",
+    "file": "media/mount.jpg",
+    "gitBlobSha": "edf66625959dc89bbb3ce9ed6451989b0391ea56",
+    "source": "microsoft/lens-blur",
+    "ref": "master",
+    "sourcePath": "LensBlurApp/Assets/Photos/mount-50920_1920.jpg",
+    "author": "Historical Pixabay contributor (not named in archive)",
+    "licenseURL": "https://github.com/microsoft/lens-blur/blob/master/Attributions.txt",
+    "license": "CC0-1.0 (archived attribution)"
+  },
+  {
+    "id": "buildings",
+    "file": "media/buildings.png",
+    "gitBlobSha": "2151fd0626416535d9d72c35ebf66b84fc239313",
+    "source": "microsoft/lens-blur",
+    "ref": "master",
+    "sourcePath": "LensBlurApp/Assets/Photos/buildings-160061_1280.png",
+    "author": "Historical Pixabay contributor (not named in archive)",
+    "licenseURL": "https://github.com/microsoft/lens-blur/blob/master/Attributions.txt",
+    "license": "CC0-1.0 (archived attribution)"
+  },
+  {
+    "id": "lovebirds",
+    "file": "media/lovebirds.jpg",
+    "gitBlobSha": "f1e72c82d6271587d61078d27412ec3ccb16c417",
+    "source": "microsoft/lens-blur",
+    "ref": "master",
+    "sourcePath": "LensBlurApp/Assets/Photos/lovebirds-4234_1920.jpg",
+    "author": "Historical Pixabay contributor (not named in archive)",
+    "licenseURL": "https://github.com/microsoft/lens-blur/blob/master/Attributions.txt",
+    "license": "CC0-1.0 (archived attribution)"
+  },
+  {
+    "id": "matterhorn",
+    "file": "media/matterhorn.jpg",
+    "gitBlobSha": "2c48d2336e313572ff31dfa45c2201d69e5258c4",
+    "source": "microsoft/lens-blur",
+    "ref": "master",
+    "sourcePath": "LensBlurApp/Assets/Photos/matterhorn-113331_1920.jpg",
+    "author": "Historical Pixabay contributor (not named in archive)",
+    "licenseURL": "https://github.com/microsoft/lens-blur/blob/master/Attributions.txt",
+    "license": "CC0-1.0 (archived attribution)"
   }
 ]
