@@ -1,6 +1,87 @@
-# Moments 编辑器内容与交互重构 — ED-20261211 r2
+# Moments 编辑器内容与交互重构 — ED-20261211 r3
 
 状态：设计评审稿，用户授权开展调研及设计，尚未批准此修订的新增实现范围。既有批准缺陷仍按当前批次修复。基线 integration/ios-v1 @ 6fe0e3a5e878e69aee7ac9ca091204a3139951b6，PR #9 未合并；本文件在 main 协调层，不改变候选产品树。迁移门禁完成后从唯一产品分支实施。不重复建立功能分支。
+
+## r3 深度审计：先还原 AS-IS，再设计 TO-BE（2026-12-11）
+状态：审计与设计修订，尚未批准新范围。r2 的一级 Art、工具重排等均为候选，不是实施指令；本节优先于旧修订。基线 PR #9 integration/ios-v1 6fe0e3a5e878e69aee7ac9ca091204a3139951b6（open）。不改候选、不抢租约、不发包。目标：让用户快速做出愿意保存与分享的作品，并在重复记录中积累自己的素材。不能保证爆款，需以实际体验与留存验证。
+证据定义：A=官方操作文字/版本说明；B=第三方历史操作资料；S=精确 SHA 源码路径与分支；D=已批准产品文档；U=用户真机反馈；V=真实设备操作验证（本轮无新增 V）。源码存在不是通过。官方美图教程附图直接请求失败，图片搜索得到的多为旧版/桌面/第三方图，未用作最新 iOS 布局证据。轻颜最新完整菜单不可核实；禁止伪造全量截图或顺序。以下盘点覆盖相关已取证模块，不宣称三个 App 的全部功能、每项素材或真机交互都已核验。资产清单 manifest 的具体文件未读取，不能声称 187 项全部可用或耳机一定不存在。
+### A. 竞品实际入口、能力和素材
+美图秀秀（A，2025年官方教程，非最新 build 全菜单）：
+- [贴纸 2025-08-08](https://www.meituxiuxiu.com/zh-Hans/academy/stickers)：首页→图片美化→相册→底部贴纸→精选/AI生成/专辑/编辑。精选混合风格、流行元素，专辑按主题；编辑选中贴纸→擦除、混合、透明度、旋转、长按图层排序；✓后右上保存。取舍：素材分类+直接预览+独立编辑；AI生成不做；擦除/恢复用于自取贴纠边，混合模式暂缓，不能误称它是已存在功能。
+- [拼图 2025-07-29](https://www.meituxiuxiu.com/zh-Hans/academy/puzzle)：首页→拼图→多图/视频/Live→海报/模板/拼接/自由。海报按版式，模板有配方，拼接横/竖/去重/台词，自由支持移动缩放旋转重叠、点背景挑选或导入。所有模式长按改顺序，点单张尺寸/滤镜/调色/替换；右上保存。取舍：有设计的候选、多图媒体组合、背景直达与单图再编辑；不恢复独立模板模式、不复制长图拼接和外部纸比例。
+- [文字 2025-08-05](https://www.meituxiuxiu.com/zh-Hans/academy/word)：图片美化→底部文字→样式/字体/素材/文案。样式颜色、描边粗细/透明度、阴影、发光、背景透明/圆角/边距、对齐/字行距；长按字体收藏；点素材可改文本；长按文本局部独立样式；✓保存。取舍：先用可改的标题/日期/注释素材再微调；普通文字样式补齐，分段 rich text 与外发光暂缓（跨编辑、测量、导出复杂度）。
+- [滤镜 2025-10-16](https://www.meituxiuxiu.com/zh-Hans/academy/meitu-filters)：图片美化→底部滤镜→主题合集、长按收藏、管理批量收藏、同主题批量预览，胶片/萌物等主题。取舍：照片与 Art 预览用用户实际素材、收藏配方；避免纯文字菜单；不直接复制素材。
+- [调色 2025-10-30](https://www.meituxiuxiu.com/zh-Hans/academy/color-adjustment)：底部调色→光效（亮度、对比度、曝光、高光、暗部等）、色彩（饱和、色温、色调、褪色、HSL、曲线等）、细节（锐化、清晰度、颗粒、暗角等）及其他专业模块。优先本地共用六项已有艺术调色参数；曝光/高光/暗部等需单独评估，不追求全参数。
+- [Live贴纸 2025-10-09](https://www.meituxiuxiu.com/zh-Hans/academy/live-stickers)：图片美化→贴纸→动态Live；花瓣、星光、爱心、律动边框，部分动态描边可调整粗细/距离。与真实 Live 主体抠图不同；本期可独立评审轻量本地装饰动画（不替代真实动态取贴）；真实动态导出方式尚无本轮验证。
+- [涂鸦](https://www.meituxiuxiu.com/zh-Hans/academy/brush)、[基础美化目录](https://www.meituxiuxiu.com/zh-Hans/academy/category/beautification)：涂鸦、马赛克、相机及视频等另有工具；自由笔迹、复杂马赛克、视频时间轴暂不作为首批。
+轻颜（A+B，区分拍摄页与修图页）：
+- [App Store](https://apps.apple.com/cn/app/id1375390276) 当前介绍侧重场景灵感与拍摄；[历史版本记录](https://apptopia.com/ios/app/1375390276/about) 有风格收藏、滤镜+构图、亮度/对比度；[历史操作图文](https://jingyan.baidu.com/article/4853e1e5ca8edd5908f72646.html) 拍摄页底部修图/风格/美颜/滤镜，选风格与调强度；[第三方修图说明](https://www.pconline.com.cn/ask/715966.html) 描述美容/滤镜/调节/贴纸/文字，仅线索，未交叉验证当前精确顺序。
+- 参考预设选择→实时强度→微调→收藏，不参考社区、人像美容、不假称当前轻颜已经逐入口验证。
+Zinnia（A，2026官方资料）：
+- [1.44](https://support.pixiteapps.com/hc/en-us/articles/48375608462099-Zinnia-1-44) Studio 托盘可变高度、搜索、模板；[1.45](https://support.pixiteapps.com/hc/en-us/articles/50213192002323-Zinnia-1-45) 顶部 Shapes→边数/填色/描边/宽度、网格行列/间距、记住上次属性、页面吸附网格。
+- [1.48](https://support.pixiteapps.com/hc/en-us/articles/53980873119507-Zinnia-1-48) 对象下方悬浮工具栏、最近工具、More、可固定位置；背景点击进入颜色、取色；[1.49](https://support.pixiteapps.com/hc/en-us/articles/56690997681555-Zinnia-1-49) 透明度大触摸区域、行间距前置。Moments 固定底栏目前不应贸然换悬浮（遮挡纸面、与手势冲突）；借鉴上下文、最后使用和可发现性。
+- [Import Photos](https://support.pixiteapps.com/hc/en-us/articles/32296596364051-Import-Photos) 顶部 Photo→相册→入页；Studio→Frames→空框→点中心填图；点 Photo→Crop→拖取景；Edit→Replace/Remove。采纳照片先选/相框先选两条路径共用容器。
+- [Create Stickers](https://support.pixiteapps.com/hc/en-us/articles/32297292994067-Create-Stickers-in-Zinnia) 顶部绘画或 Studio→组合素材→长按套索→Group→选中→Favorite（可在 More）→Studio Favorites。组与可复用组合为中期候选，先不 flatten、不得丢子层；手绘笔刷非首批。
+- [日期组件](https://support.pixiteapps.com/hc/en-us/articles/32296566847123-Customize-the-Text-of-an-Auto-Date-Calendar-in-Zinnia)、[官方帮助目录](https://support.pixiteapps.com/hc/en-us/sections/27853344130963-How-To) 日期、导入素材、组合/取消组合、导出等。先完善已存在 Moments 组件，不重做。
+
+### B. Moments 现有 AS-IS 完整关键入口树（S，非真机结论）
+所有源路径均相对于 moments-personal/App/，可在 [精确基线树](https://github.com/EvieHe/moments/tree/6fe0e3a5e878e69aee7ac9ca091204a3139951b6/moments-personal/App) 核查。历史意图以 MASTER-ACCEPTANCE、MF-20261210-01 r4 最新已批准范围为准，不能复活退休模式。
+- Root 3039–3110：顶部 Back/页名；编辑时多选、Undo/Redo、Delete page、Done；阅读态 Edit、Share、More(Auto layout, Send work, Export PDF, Delete journal)。编辑选中、文字输入、crop、持有贴纸、多选是不同状态；Root 4084–4184 底部横滑 dock、原图缩略图、草稿失败会 disable dock；须避免手势遮挡。
+- 未选中 Root 4310–4330：Layout / Style / Content / Share（不是已存在的一级 Art）。Layout 空页触发 sticker 托盘，非空媒体直接 panel；Content 默认多选。
+- Content Root 490–550、2383–2700、2813、6430–6500：Stickers/Photos/Camera/Text/Decor；贴纸分类、All、最近使用、按名字/日期/页名搜索、排序、网格密度、扫选、全选、批量；托盘搜索在 More、空态相册/相机；Photo 选择单图进入原图预览（Keep photo/取贴），多图进入批量选择（已有 Keep raw/取贴分支）；Camera 同入口；新文字直接入页；Decor 关闭托盘打开库。全局相机与每日生成独立保留。不是新增 Photos 或原图/抠贴能力，而是改其可发现性和路径。
+- Layout PageLayoutPanel 全文件、JournalFixedLayout 33–133：实际媒体候选最多6，Try another、Allow overlap、Spacing(0–1)、Margin(8–48)，采用可移动 photo/sticker 行列组合、相对 scale/angle/order/ID 保留、共同缩放、避开文字/装饰/锁定物件；不足则报空间不足。候选是 rows/columns，不是丰富杂志构图。预览异步逐候选但源变化重算；slider on end 才提交。无可靠样式分类/主角选择/局部所选布局 UI 证据。不能拿旧7模板/8版本/6排版历史能力当当前可达。
+- Style PageStylePanel 102–342：按目标是否存在展示 Stickers/Text/Photos/Paper/Decor，Look enum 存在但明确过滤。范围全页或选中、锁定排除、Mixed。Sticker：Art、原五描边/线型/颜色/宽度/间隙/阴影/透明度；Text：Title/Body/Caption/Handwritten、Sans/Serif/Mono/Handwritten、字号+/-、粗斜下划线、颜色/强调、对齐/字行距；Photos：Shape、Frame、圆角、亮度/饱和/边框/颜色/透明度/四滤镜/阴影；Paper：Fine/Rough/Frosted、10色、Ocean/Forest（3:4）、Import、照片/Live 资源复用、长按预览、Original；Decor：颜色/透明度/线型。普通属性实时持久、滑杆结束一次提交；需验收失败恢复。
+- 单选 Sticker Root 4291–4298,4794–4840 + Inspector 385–424：Outline(Original/White/Cream/Ink/Paper card；None/Solid/Dash/Dot；宽1–6、gap0–12、自定义色)、Effect(无/Soft/Raised 阴影、opacity .15–1)、Art、Select、Flip H/V、Copy；Arrange、Lock、Precision、Rotate+15°、Copy/Paste style、Calendar代表、Original、Move/Copy day、Deselect/Delete。无可见局部 mask 修复/混合工具证据。
+- 单选 Photo Root 4300–4306、4335–4537 + Inspector 425–475 + Geometry 3–8 + Store 82–97,180–220：Crop(Original时 Free、1:1/4:3/3:4/16:9、Reset、Cancel/Done、pan/pinch；非 original 无框控点)、Frame(Original/White edge/Polaroid/Vintage/Film/Tape，Rounded enum 保留但不在 selectable)、Shape(Original/Square/Circle/Star/Stamp，除Original固定正方形；矩形圆角)、Adjust(Light -0.25..0.25、Color .0..2、Opacity、Filter: Original/Soft/Vivid/Mono、Shadow)、Replace(复用相机路由)、Arrange、Copy、Lock、Precision、Original、跨页、Deselect/Delete。真实用户报告 shape保存、裁切异常（U）；Root 4845–4899 catch 仅标 failed，Retry/Discard、关闭受阻；Store.update 2083 找不到对象会直接 return，须查是否虚假成功。不能把猜测当实际根因。
+- 单选 Text Root 4265–4279 + Inspector 268–384：Edit、Font（中文优选/设备字体、搜索、字号11–36、四预设）、Color（色板、自定义颜色/HEX、最近颜色路径）、Style（B/I/U、Highlight/Background）、Layout（左中右、Fit text、Letters/Lines）、公共操作。单选与整页重复；现有字体预设藏 Menu；不宣称没有预设。
+- 单选 Decor Root 4281–4289 + Inspector 476–537：Style（组件日期/数字/文本、圆角、曲线弯曲、填充/描边、opacity）、Color按素材可编辑性、Stroke（线型/宽/间隔）、Size（普通 shape Width/Height/Equal sides；kit仅Scale）、公共操作。独立外框与 mask不同模型。
+- Decor 库 VectorKitLibrary 全文件：Shapes(五基础 Frame/Curve/Circle/Stamp/Star)；Editorial/Food & Weekly/Shared；All/Decor/Lettering/Components；横滑双行78×48卡片，按支持字段过滤；无搜索/收藏/最近的可见代码。VectorKitBundle 以 asset-manifest 和可编辑字段匹配判定；Geometry KitComponentSpec 224–276 确认日历 b-06/b-07、日期票 a-31/dateLine e-17、周范围 b-05、tracker b-08、checklist b-09、计数 b-10/11/12、进度 a-20、音乐 c-19/d-24、色板 d-28/e-09、词典 d-16，以及 rename/retry UI 组件。需审查这些 UI 样式是否误作为手帐素材暴露；不删除已用素材 ID。未读取完整 manifest，耳机、手绘素材具体可见与数量待核。
+- Art StickerArtKernel 1–61 + StickerArtRecipeControls 5–95 + CanvasStickerArtReview：8种 drawingCases=Oil Pastel/Soft Crayon/Retro Gouache/Minimal Line/Hand Draw Ink/Colored Pencil/Watercolor/Wax Crayon；Original、Color only；9色调=Warm Bread/Quiet Diary/Forest Studio/Natural/Cream Linen/Dusty Rose/Olive Mist/Blue Hour/Monochrome；六微调=Brightness/Contrast/Saturation/Temperature/Tint/Fade；调色复位、选择全/取消、预览、Apply/Cancel/Try again、缓存、原图恢复。当前风格控件主要文字 chip；不可直接确认视觉/性能。页面、单贴、收藏批量共用 recipe。真实用户曾报告生成持续转圈（历史 U，当前状态须复验）。
+- 多选 Root 4590–4680：顶部及贴纸工具 Select，缩略图/计数/全选/取消、Style、Art；范围可包括非贴纸，Art只选贴纸；无 Group/批量对齐分布实际 UI 证据。Arrange Root 4538–4587：逆序缩略图、选层、Front/Forward/Backward/Back；非拖拽重排。单选直接操作很多，Copy style 仅 sticker，跨页/代表贴纸必须保留。
+- 收藏/详情 Root 2383–2700,5663–5802：创建/重命名/删除分类、导入、搜索/最近/时间/网格、批量选、发送/分享、详情艺术/描边/背景/原图构图/恢复默认/重命名/放入今日或指定手帐/查看来源和引用/继续取贴/移出收藏（既有页保留）。不能重做第二个收藏系统。
+- 输出 Root 3039–3110,3255–3278：图片/PDF、发送可编辑作品、静态关键帧资源；动态背景 PaperBackgroundAsset 已有 still/movie、配对 Live 与回退；DynamicStickerFeasibility 明确只实验，无生产动态主体入口；PersonalLayer 仅4种 kind，无动态前景资源字段。实际用户报告背景可体验（U）。
+### C. 逐功能差距、取舍与可执行落地（ED01–15 原 ID；新增候选标 A/B/C，不自动批准）
+| 子ID | 竞品路径/细节 | Moments AS-IS | 缺口与决策 | 验收/实现要点 |
+|---|---|---|---|---|
+| ED01.1 | 美图底部按任务；Z Studio | Content 5入口，Photos/Camera已存在 | 完善，不重做；保持默认贴纸，Photos显式原图/取贴，Camera快捷不丢；Motion独立 | 两种单/批导入、取消零写、保留原全局+ |
+| ED01.2 | Z浮栏 last used/More | 横滑 dock 很长，选择改变会重置 | 先按对象任务频率核验，不盲目改成More或悬浮；公共动作固定分类，保持选中和滚动焦点 | 窄屏常用操作不需横滑；低频2步内，原动作逐项迁移 |
+| ED01.3 | 美图专辑/精选、Z搜索 | 分类/最近/搜索已存在；托盘搜索藏More | 将搜索可见，最近+分类快捷；保留原范围和扫选 | 空库/无结果/取消/切分类选择行为明确 |
+| ED02.1 | Z顶部 Photo直接插入 | 单图先原图，Keep photo；多图已有两分支 | 将选图后“保留照片/取贴”用可视化明确表达，尊重自动记录与独立入口；不是新建重复流程 | 原图导入最少步骤；多图分流保持；导入原图可继续取贴 |
+| ED03.1 | Z空框填照片 | Photo先导入再Shape；Frame为样式 | 候选A：添加空框→填图，与原有图后选形状共用框/内容模型 | 空框可移动与取消、点击填图、替换保留框；无空对象误保存 |
+| ED03.2 | 形状切片 | 5 shape + 矩形圆角 | 新增花、独立圆角/椭圆、自由闭合 mask；不重做已有星邮票 | 原图保留、重进/导出一致、自定义取消 |
+| ED04.1 | Z选Photo→Crop→拖图 | pan/pinch已编码，U失败 | P0：真实复现/修复；在Shape预览下给“调整取景”直达，双击可选；框不动，内部移动/缩放 | 每个mask+旋转对象、最小放大不露底、✓/×/Reset/撤销 |
+| ED05.1 | 美图确认/退出语义 | shape立即提交，failed proposal锁dock | P0：记录store错误，区分边界/对象删除/IO/遮挡；正常即时保存、失败恢复不锁死 | 注入错误及用户真机步骤；Retry/Discard有效、无虚假成功 |
+| ED10.1 | Z形状边数/填充/描边 | 基础宽高；kitScale；photo固定square | 外框尺寸与源裁切解耦，宽高锁/独立手柄/数字精调；矢量按能力，日期组件重排而非拉伸 | 宽独立变高、比例锁、导出、锁定回归 |
+| ED13.1 | 美图主题滤镜/批量预览/收藏；轻颜强度 | 4个亮度/饱和预设在Adjust中；Art有9个色调 | 先共享 Art 颜色配方（非破坏普通照片），用户图预览、强度、长按前后对比、收藏；避免滤镜和调色重复覆盖 | recipe与手动参数分层，切滤镜保留手动项，0=原预设，100=完整效果，重入一致 |
+| ED13.2 | 美图光效/色彩/细节 | 照片2参数，Art有6项 | 新增对比/色温/色调/褪色复用；高光暗部曝光作为候选后验；HSL/曲线/AI局部暂缓 | 同一色值/同一renderer，静态/动态回退，单选/批量相同；性能与色彩验证 |
+| ED06.1 | 美图Live装饰动画 | 无生产动态前景 | 真实Live主体与动画装饰分开；后者是候选A低成本优先实验，内置原创星光/微浮/闪烁/描边等，不假冒真实动作 | 可预览/暂停/Reduce Motion，静态封面，参数可撤销 |
+| ED06.2 | 无同类已证实真实取贴 | probe仅12样本 | 真实主体跟踪为较高风险专项，Live选主体→跟踪→确认/失败降级，不把探针发布 | 宠物/手/物品透明轮廓稳定、耗时/内存实测 |
+| ED07.1 | 美图混拼照片视频Live | 背景Live有配对资源，前景缺 | Motion→Dynamic Photo，首版Live；保持与Photo同形状/框/取景 | 全路径播放、暂停、替换、静态封面、归档；GIF视频另评审 |
+| ED08.1 | 美图自由拼图点背景；Z点背景取色 | Style→Paper十色/3纸材/Ocean Forest/导入Live | 快捷点背景只能指向同一Paper；加入色轮/HEX/最近配色候选（已有通用颜色组件）；背景素材库按纸/图/Live分组 | 点空白取消选中优先，二次明确背景操作；不破坏空白手势 |
+| ED08.2 | Z背景可重复使用 | 已导入still/movie库 | 增加管理/重命名/删除引用保护候选B；不要因重复背景导入堆资源 | 已用页永不被库删除破坏，封面与导出一致 |
+| ED09.1 | Z Studio分类/搜索/伸缩 | Decor四分类、双行小格，无搜索 | 首先重组现有素材：Shapes/Frames/Date&Calendar/Labels/Hand-drawn/Everyday/Lettering；按现有 manifest映射，不复制素材；可扩展抽屉、搜索、近期/收藏 | 已有 asset ID 可检索并放置，原分类兼容；查缺耳机/花再补原创 |
+| ED09.2 | Z可改日期/清单/网格 | b-06/07日历等已实现字段 | 先完善真实日期、月切换、编辑和比例；日历/音乐/清单作为重点，不重复造日历；网格/箭头候选B | 当前页日期、可编辑、阅读/导出、无压扁文字；组件可见性实测 |
+| ED14.1 | 美图素材/文案/字体收藏 | 四文字预设藏Menu，设备字体搜索 | 先展示可编辑视觉预设 Title/Caption/Date/Note；字体预览实际字符串、最近和收藏 | 中英文、字号层级、插入/替换不丢原文本 |
+| ED14.2 | 美图描边/阴影/背景透明圆角边距 | 粗斜下划、高亮背景、颜色/对齐/间距 | 按真实手帐价值补文字描边/阴影、背景padding/radius/alpha；rich text、外发光暂缓 | render/read/export一致，文本测量边界、放大、撤销 |
+| ED14.3 | Z行间距前置 | Letters/Lines藏菜单，字号+/- | 统一 Text 样式与排版的连续滑杆、数值、Reset；优先当前内容上下文 | 键盘不盖控件，原位编辑不跳动 |
+| ED15.1 | 美图长按图层排序 | 四方向按钮+缩略图 | 候选A：直观图层拖拽排序（保留四快捷），图层锁定语义一致 | 20层排序，ID/位置/顺序正确，撤销 |
+| ED15.2 | Z网格吸附/组合 | 有吸附设计及多选；无批量对齐分布证据 | 对齐左/中/右/上/中/下、横竖等距、统一宽或高；锁定对象作为参照而不移动；不足2/3禁用有提示 | 多选2/3/混合对象，边界、锁定、一事务 |
+| ED15.3 | Z Group→Favorite | 可复用单贴及复制style、跨页 | 组合/取消组合、保存为可编辑素材或配方是候选B（不破坏层级），先交付批量基础 | 组内可编辑、撤销及跨页/归档验证后才批准 |
+| ED15.4 | 美图贴纸擦除/混合 | 取贴有手描回退，置入后缺直接局部修复证据 | 候选A：Sticker→Refine，擦除/恢复、画笔大小、缩放、Undo/Reset，保存非破坏 mask；混合模式候选C（手帐少用） | 残背景、孔洞、细边、恢复原始mask，不改变收藏其它实例 |
+| ED11.1 | 美图上下文确认；Z最近工具 | 单选/Style两套控件 | capability注册表：同一属性定义、默认、范围、preview、commit、reset；多选用交集/类型子群+Mixed，锁定排除 | 对全部已批准属性做单/批对应矩阵，禁止低标准替换 |
+| ED11.2 | 自由构图 | 纸面手势、拖拽、crop、controls既有 | 统一手势所有权；普通双指纸面，裁切态双指内容；拖控点归对象；保留连续取贴 | 逐态矩阵/真实设备录屏，20次无误选、落点和撤销一致 |
+| ED11.3 | 美图与轻颜视觉预设 | Art 8画风9色调，控件文字chip，历史慢/转圈 | 核心：实际素材视觉缩略图、选中与加载分离、可取消、同配方跨入口、最近/收藏、直达Art作为候选，不强制一级按钮 | 首屏可先看低分辨率真实效果、后台高清渲染；8画风、9色调全保留，失败可恢复 |
+| ED11.4 | 美图海报/模板/自由及Z模板 | Layout rows/columns、6候选；历史资产仍有 | 核心：同一Layout内候选按素材数/比例展示真正不同构图：整齐Grid、主角Hero、自由Scrapbook、编辑感Editorial；密度/留白/重叠仍存在，支持选定范围、锁定/文字保护；不复活独立Template | 1/3/6/12个混合素材、真实缩略图、候选去重、空间不足时提示/拆页建议不自动丢素材，手动修改可保留 |
+| ED12.1 | 竞品保存输出、Z复用 | Share图片/PDF/发送可编辑、备份 | 保持图片静态关键帧；动态作品输出为独立待评审能力；用户不能误以为动图已导出 | 封面/编辑/阅读/导出相同，近场与备份不降级旧作品 |
+| ED12.2 | 竞品顺手操作与预览 | 原有预览tier、动态背景播放器 | 动态播放可见/前台/减少动态效果；低内存预览、任务取消、原图安全，不能因更丰富而回退性能 | 真机20次进退与多动态前景/背景，帧时/内存/失败率；原验收性能门禁不降低 |
+### D. 最终设计原则（TO-BE 候选，非另一个空泛新 toolbar）
+1) 先任务后属性：无选中时保留当前 Content/Layout/Style/Share 与顶栏；只有真机任务验证证明 Art 深藏，才把 Art 作为直接入口或页面级快捷，不挤掉 Share。选中 photo/sticker/text/decor 的常用操作固定语义，低频统一 More；保留所有旧动作与快捷路径。2) 内容库是「我的真实素材+精选原创装饰+可编辑内容组件」，不是散乱几十个矢量 ID。3) 一键好看来自真实构图候选、艺术预览、调色配方，而非几十个按钮；默认结果可用，进阶再修改。4) 统一控件、数据 recipe、手势、持久化、导出；不删现有功能，不另造编辑器。5) 重要低成本候选先复用（可见搜索、现有日历、预设预览、近期/收藏、统一颜色调节、错误可退出）；局部mask、空框、动态、Group、构图算法按真实复杂度验证，不以“易实现”概括。
+用户路径验收：U1 从今日照片单/多导入到可分享的自然构图，保留 source 与贴纸；U2 同一个猫的原图/静态贴纸/动态Photo/动态主体分别可添加、编辑、重进；U3 选一个星形/邮票相框调整内部照片、宽高/取消/保存/换图；U4 同页多对象通过Art/Style/Layout制作成品且不损坏已有手工内容；U5 搜索日历/耳机/日期/装饰→预览→添加→修改→重复用；U6 复杂页面排版/层级/跨页/锁定/撤销/输出，原有全部操作仍可达；U7 失败、后台、退出、无网、低内存、资源缺失安全恢复。
+商业产品验证（候选目标，不是当前数据）：使用相同真实照片对比旧/新，记录从照片到可分享作品的完成率、步骤/耗时、手工调整次数、满意度、导出率、次日/7日复用率。先用本地测试和自愿外部测试、无额外云遥测（未授权）；不虚构目标达成。核心体验门禁：真机完成U1–U7且保全全部历史有效验收项，确认质量再谈商用。
+### E. 交付与证据缺口
+本轮实际读取 PR HEAD、Root、Inspector、PageStylePanel、PageLayoutPanel、JournalFixedLayout、EditorV3Geometry、PersonalStore、VectorKitLibrary/Bundle、StickerArtKernel/RecipeControls、CanvasStickerArtReview、PaperObjectEditor、PaperBackgroundAsset、DynamicStickerFeasibility 与已有验收记录的相关源码/片段。外部资料为上列官方及历史操作文本；尝试直接打开美图5张教程图和轻颜1张历史截图均失败。未安装竞品/运行 iOS 真机，未验证全部菜单顺序、素材manifest实际 bundle 数量、所有历史功能和当前安装版本。不能把这些缺口标记完成。进一步产品评审前明确需要补的证据：逐入口真实录屏（版本/OS/动作/结果）、完整asset-manifest 与截图目录、实际真机故障日志、旧功能→新入口→验收用例全表；竞品无对应入口不能猜。该审计不批准新范围、不改变产品分支、不发CI/TestFlight。旧 r1/r2 留作历史，仅 r3 明确的候选可继续评审。
+
+## 历史设计 r2（未批准，以下内容与 r3 冲突时以 r3 为准）
 
 ## r2 竞品功能对齐、入口重组与保全矩阵（本节优先于 r1 冲突处，待评审）
 用户明确要求：不是只围绕反馈增加功能；从成熟产品现有入口及操作习惯出发，补齐重要且低成本的缺口，强化手帐独有高频能力，所有已设计能力可迁入口但不可丢失。仍是设计授权，非实现批准。
