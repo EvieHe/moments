@@ -68,7 +68,9 @@ struct JournalCalendarRecipe: Codable, Equatable {
     /// explicitly chooses its representative. Never infer one from a shared
     /// source-photo digest: one photo can produce several distinct stickers.
     static func resolveDailyRepresentative(_ records:[DailyStickerRecord],representativeID:UUID?)->DailyStickerRecord? {
-        if let representativeID {return records.first{$0.id==representativeID}}
+        if let representativeID,let selected=records.first(where:{$0.id==representativeID}) {return selected}
+        // A stale selection is harmless when only one valid record remains.
+        // Never guess when two or more candidates are still present.
         return records.count==1 ? records[0]:nil
     }
     private func key(_ value:Date)->String {
