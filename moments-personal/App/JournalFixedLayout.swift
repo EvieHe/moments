@@ -67,11 +67,27 @@ enum JournalFixedLayout {
             case .stack: recipe.kind = .stack
             default: throw PersonalStorageError.invalid
             }
-            let sizes=movable.map{$0.rotatedSize($0.logicalSize())}
+            // Derive shaped photos from the immutable draft baseline. Stickers
+            // retain their cutout alpha instead of acquiring a rectangular crop.
+            let prepared=movable.map { original -> PersonalLayer in
+                guard original.isPhoto,recipe.shape != .natural else{return original}
+                var layer=original
+                let aspect=recipe.targetAspect
+                layer.photoContour=nil
+                layer.photoShape=recipe.shape == .circle ? .circle:recipe.shape == .star ? .star:recipe.shape == .square ? .square:.original
+                layer.cornerFraction=recipe.shape == .rounded ? recipe.corner:0
+                let w=min(190,190*aspect),h=w/aspect
+                layer.photoFrameWidth=w;layer.photoFrameHeight=h;layer.photoRatioLocked=true
+                if let window=EditorV3Geometry.presetWindow(original.effectivePhotoCrop,sourceAspect:original.photoAspect ?? 1,targetAspect:aspect) {
+                    layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+                }
+                return layer
+            }
+            let sizes=prepared.map{$0.rotatedSize($0.logicalSize())}
             guard let frames=JournalRecipeGeometry.frames(sizes:sizes,paper:ratio.extent,settings:recipe) else {throw PersonalStorageError.paperOverflow}
             var changes:[UUID:PersonalLayer]=[:]
             for i in movable.indices {
-                var layer=movable[i]
+                var layer=prepared[i]
                 let frame=frames[i],size=sizes[i]
                 let scale=layer.displayScale*Double(min(frame.width/size.width,frame.height/size.height))
                 guard scale.isFinite,scale>=0.25 else {throw PersonalStorageError.paperOverflow}
