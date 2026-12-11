@@ -46,4 +46,25 @@ final class MF20261211RecipeTests: XCTestCase {
         settings.size = .nan
         XCTAssertNil(JournalRecipeGeometry.frames(sizes:input,paper:paper,settings:settings))
     }
+
+    func testIndependentMarginsAndCustomStackEndpoints() throws {
+        let paper=CGRect(x:0,y:0,width:340,height:453.333)
+        var margins=JournalRecipeGeometry.Margins(12)
+        margins.left=44;margins.bottom=30
+        var settings=JournalRecipeGeometry.Settings(kind:.stack,size:0.85)
+        settings.margins=margins
+        settings.stackPath = .init(startX:0.9,startY:0.1,endX:0.2,endY:0.8)
+        let sizes=Array(repeating:CGSize(width:100,height:100),count:4)
+        let frames=try XCTUnwrap(JournalRecipeGeometry.frames(sizes:sizes,paper:paper,settings:settings))
+        XCTAssertTrue(frames.allSatisfy{JournalRecipeGeometry.contains(margins.inset(paper),$0)})
+        XCTAssertGreaterThan(frames[0].midX,frames[3].midX)
+        XCTAssertLessThan(frames[0].midY,frames[3].midY)
+        XCTAssertEqual(frames[1].midX-frames[0].midX,(frames[3].midX-frames[0].midX)/3,accuracy:0.001)
+        XCTAssertEqual(try JSONDecoder().decode(JournalRecipeGeometry.Settings.self,from:JSONEncoder().encode(settings)),settings)
+        let seed=UUID()
+        let ids=(0..<36).map{JournalDraftIdentity.id(seed:seed,key:"grid-slot-\($0)")}
+        XCTAssertEqual(Set(ids).count,36)
+        XCTAssertEqual(ids,(0..<36).map{JournalDraftIdentity.id(seed:seed,key:"grid-slot-\($0)")})
+    }
+
 }
