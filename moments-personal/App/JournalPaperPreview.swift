@@ -101,8 +101,8 @@ struct JournalStaticCanvas: View {
         if alreadyTrimmed { rendered.templateStickerTrim=nil }
         let active=playForeground && JournalPlaybackBudget.foregroundIDs(page).contains(item.id) && !rasterGrade
         let movie=active ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
-        return PaperObjectArt(layer: rendered,image:image,unit:board.unit,motionURL:movie,
-                              dynamicStore:active ? store:nil,playDecoration:playForeground,rasterGrade:rasterGrade)
+        return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
+                              dynamicStore:active ? store:nil,playDecoration:playForeground)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .rotationEffect(.degrees(item.angle))
