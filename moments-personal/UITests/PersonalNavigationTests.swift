@@ -1817,6 +1817,36 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testWorkReceiveFilePreviewDestinationAndDuplicateReceipt() throws {
+        let app=app(run:UUID().uuidString)
+        openLibrary(app,section:"Stickers")
+        let options=app.buttons["library-options"]
+        XCTAssertTrue(options.waitForExistence(timeout:5));options.tap()
+        let receive=app.buttons["library-receive-work"]
+        XCTAssertTrue(receive.waitForExistence(timeout:5));receive.tap()
+        let fixture=app.buttons["work-receive-fixture"]
+        XCTAssertTrue(fixture.waitForExistence(timeout:5));fixture.tap()
+        let preview=app.staticTexts["work-receive-preview-count"]
+        XCTAssertTrue(preview.waitForExistence(timeout:10))
+        XCTAssertEqual(preview.label,"1 stickers · 1 pages")
+        XCTAssertTrue(app.textFields["Notebook name"].exists,"Receive must let the user choose a destination notebook")
+        let confirm=app.buttons["work-receive-confirm"]
+        XCTAssertTrue(confirm.isEnabled);confirm.tap()
+        let status=app.staticTexts["work-receive-status"]
+        XCTAssertTrue(status.waitForExistence(timeout:10))
+        XCTAssertEqual(status.label,"Received")
+        XCTAssertEqual(app.staticTexts["work-receive-receipt-count"].label,"1 stickers · 1 pages")
+        let duplicate=app.buttons["work-receive-duplicate-fixture"]
+        XCTAssertTrue(duplicate.waitForExistence(timeout:5));duplicate.tap()
+        XCTAssertTrue(preview.waitForExistence(timeout:10))
+        confirm.tap()
+        XCTAssertTrue(status.waitForExistence(timeout:10))
+        XCTAssertEqual(status.label,"Already received","Reopening the same package must be idempotent")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(options.waitForExistence(timeout:5))
+    }
+
+    @MainActor
     func testStickerSourceDragDoesNotSwitchFormatOrOpenOriginal() throws {
         let run = UUID().uuidString
         let app = app(run: run, backup: try stickerBackup(includeSource: true))
