@@ -20,12 +20,13 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(page.fitsPaper)
         XCTAssertEqual(page.paperRatio, .portrait)
         XCTAssertEqual(added.map { store.bytes($0.sticker) }, images.map { Optional($0) })
-        for (i, layer) in page.items.enumerated() {
-            let bounds = PaperBoardGeometry.occupied([layer])
-            for other in page.items.dropFirst(i+1) {
-                XCTAssertFalse(bounds.intersects(PaperBoardGeometry.occupied([other])))
-            }
-        }
+        // r6 F20: deliberately overlap imported media instead of searching
+        // free rectangles; protect all authored objects and original bytes.
+        let bounds=PaperBoardGeometry.occupied(added)
+        let paper=try XCTUnwrap(page.fixedBounds)
+        XCTAssertEqual(bounds.midX,paper.midX,accuracy:12)
+        XCTAssertEqual(bounds.midY,paper.midY,accuracy:12)
+        XCTAssertTrue(PaperBoardGeometry.occupied([added[0]]).intersects(PaperBoardGeometry.occupied([added[1]])))
         XCTAssertEqual(PersonalStore(root: root).page(day), page)
     }
 
@@ -75,7 +76,8 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(page.paperRatio, .portrait)
         XCTAssertTrue(page.fitsPaper)
         XCTAssertEqual(page.layers, [original], "Adding text must not move an existing sticker")
-        XCTAssertFalse(PaperBoardGeometry.occupied([note]).intersects(PaperBoardGeometry.occupied([original])))
+        XCTAssertEqual(note.at.x,0.5,accuracy:0.02)
+        XCTAssertEqual(note.at.y,Double(JournalPaperRatio.portrait.extent.midY/340),accuracy:0.02)
         XCTAssertEqual(PersonalStore(root: root).page(day), page)
         XCTAssertEqual(store.bytes(original.sticker), media)
     }
@@ -1951,14 +1953,8 @@ final class PersonalStoreTests: XCTestCase {
         // CI proved 24 images can fit after the approved incoming-only
         // scale search. Use a batch whose minimum non-overlapping area
         // mathematically exceeds the paper, preserving the atomic overflow gate.
-        var minimumPhoto = PersonalLayer(sticker: "", at: .center)
-        minimumPhoto.kind = .photo
-        minimumPhoto.photoAspect = 0.75
-        minimumPhoto.scale = 0.25
-        let minimumSize = minimumPhoto.logicalSize()
-        let bounds = try XCTUnwrap(store.page(day).fixedBounds)
-        let overflowCount = Int(bounds.width*bounds.height/(minimumSize.width*minimumSize.height)) + 1
-        XCTAssertGreaterThan(CGFloat(overflowCount)*minimumSize.width*minimumSize.height,bounds.width*bounds.height)
+        // r6 F20 makes overlap intentional but caps one static import at 30.
+        let overflowCount = 31
         let oversized = try (0..<overflowCount).map { index in
             try image(UIColor(hue: CGFloat(index)/CGFloat(overflowCount), saturation: 0.85, brightness: 0.8, alpha: 1),
                       CGSize(width: 90, height: 120))
