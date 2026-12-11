@@ -217,6 +217,30 @@ enum WorkPackageCodec {
         return chunks.allSatisfy{pixelChunkTypes.contains($0.type)}
     }
 
+    /// Validate staged and pre-existing destination bytes away from the UI actor.
+    /// The commit phase can then hard-link already verified assets instead of
+    /// decoding and copying up to the full 200 MB package on the main thread.
+    static func validateStagedAssets(_ assets:[WorkAssetDescriptor],stagingDirectory:URL,mediaDirectory:URL)throws {
+        for asset in assets {
+            try Task.checkCancellation()
+            let source=stagingDirectory.appendingPathComponent(asset.digest)
+            let attrs=try source.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+            guard attrs.fileSize==asset.bytes,attrs.isRegularFile==true,attrs.isSymbolicLink != true else {
+                throw PersonalStorageError.invalid
+            }
+            let data=try Data(contentsOf:source,options:.mappedIfSafe)
+            guard try descriptor(data)==asset else {throw PersonalStorageError.invalid}
+            let target=mediaDirectory.appendingPathComponent(asset.digest)
+            if FileManager.default.fileExists(atPath:target.path) {
+                let existingAttributes=try target.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+                guard existingAttributes.fileSize==asset.bytes,existingAttributes.isRegularFile==true,
+                      existingAttributes.isSymbolicLink != true else {throw PersonalStorageError.invalid}
+                let existing=try Data(contentsOf:target,options:.mappedIfSafe)
+                guard PersonalStore.digest(existing)==asset.digest else {throw PersonalStorageError.invalid}
+            }
+        }
+    }
+
     static func descriptor(_ data: Data) throws -> WorkAssetDescriptor {
         guard (1...maxAsset).contains(data.count),pixelOnlyPNG(data),
               let source = CGImageSourceCreateWithData(data as CFData,nil),
