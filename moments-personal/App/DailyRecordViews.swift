@@ -565,6 +565,9 @@ struct DailyCollectionBrowser: View {
     @State private var sweep=StickerSweepController()
     @State private var dailyTouches=InteractionTouchGate()
     @State private var densitySettling=false
+    @State private var touchDay:String?
+    @State private var touchSelectingSnapshot=false
+    @State private var touchSelectionSnapshot:Set<UUID>=[]
     @Environment(\.scenePhase) private var scenePhase
     private var sweepSelection:Binding<Set<String>> {
         Binding(get:{Set(selected.map(\.uuidString))},set:{values in
@@ -630,6 +633,8 @@ struct DailyCollectionBrowser: View {
             settling:settling,gate:dailyTouches,enabled:key==day,captionHeight:captionHeight,
             landingKey:records.first(where:{landingIDs.contains($0.id)})?.id.uuidString,
             cancelSweep:{if let restored=sweep.cancel(){sweepSelection.wrappedValue=restored}},
+             touchBegan:{touchDay=day;touchSelectingSnapshot=selecting;touchSelectionSnapshot=selected},
+             pinchBegan:{if touchDay==day {selecting=touchSelectingSnapshot;selected=touchSelectionSnapshot}},
             tile:{id,columns in
                 if let record=byID[id] {
                     recordButton(record,height:CGFloat(320/columns))
