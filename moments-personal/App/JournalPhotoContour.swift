@@ -47,8 +47,10 @@ struct JournalEditorPhotoMask:Shape {
             var p=Path()
             for i in 0...180 {
                 let t=Double(i)*2*Double.pi/180
-                let radius=0.40+0.095*cos(t*5)
-                let point=CGPoint(x:rect.midX+rect.width*radius*cos(t),y:rect.midY+rect.height*radius*sin(t))
+                let radius:Double=0.40+0.095*Foundation.cos(t*5)
+                let dx:Double=radius*Foundation.cos(t)
+                let dy:Double=radius*Foundation.sin(t)
+                let point=CGPoint(x:rect.midX+rect.width*CGFloat(dx),y:rect.midY+rect.height*CGFloat(dy))
                 if i==0 {p.move(to:point)}else{p.addLine(to:point)}
             }
             p.closeSubpath();return p
