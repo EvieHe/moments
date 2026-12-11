@@ -88,7 +88,7 @@ struct CalendarLayoutPanel:View {
                             ForEach(unassignedMedia) { item in
                                 let assigned=assignments.first(where:{$0.value==item.id})?.key
                                 Menu {
-                                    ForEach(slots,id:\\.key) { slot in
+                                    ForEach(slots,id:\.key) { slot in
                                         Button("Assign to \\(slot.label)") {
                                             var next=assignments.filter { $0.value != item.id }.reduce(into:[String:UUID]()) { result,pair in result[pair.key]=pair.value }
                                             next[slot.key]=item.id
@@ -127,7 +127,7 @@ struct CalendarLayoutPanel:View {
                         .font(.caption2).foregroundStyle(.secondary)
                     ForEach(representativeChoices) { choice in
                         Menu {
-                            ForEach(Array(choice.records.enumerated()),id:\\.element.id) { index,record in
+                            ForEach(Array(choice.records.enumerated()),id:\.element.id) { index,record in
                                 Button {
                                     do {try store.setDailyRepresentative(record.id,day:choice.slot.key);preview()}
                                     catch {self.error=error.localizedDescription}
@@ -152,7 +152,7 @@ struct CalendarLayoutPanel:View {
     private func preview() {
         guard started else{return}
         do {
-            let validKeys=Set(slots.map(\\.key))
+            let validKeys=Set(slots.map(\.key))
             let filtered=assignments.reduce(into:[String:UUID]()) { result,pair in
                 if validKeys.contains(pair.key) {result[pair.key]=pair.value}
             }
