@@ -437,7 +437,7 @@ struct JournalDecoration: Codable, Equatable {
     private var kitFieldsValid: Bool {
         switch kind {
         case .kitVector:
-            return kitAssetID?.range(of:"^[a-e]-[0-9]{2}(-ui)?$",options:.regularExpression) != nil &&
+            return (kitAssetID == "moments-headphones-01" || kitAssetID?.range(of:"^[a-e]-[0-9]{2}(-ui)?$",options:.regularExpression) != nil) &&
                 kitText == nil && kitBackground == nil && kitColors == nil && kitData == nil && (kitStretchRule != true || kitAssetID == "c-42") &&
                 (kitTint == nil || (canTintKit && kitTint?.valid == true))
         case .kitComponent:

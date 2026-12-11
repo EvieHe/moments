@@ -96,7 +96,6 @@ struct PageLayoutPanel:View {
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
             compositionStrip
-            variantStrip
             HStack {
                 Button {
                     let current=variantIDs.firstIndex(of:options.variant) ?? -1
@@ -110,6 +109,7 @@ struct PageLayoutPanel:View {
                     .onChange(of:options.allowsOverlap){_,_ in commit(options.variant)}
                     .accessibilityIdentifier("fixed-layout-overlap")
             }
+            variantStrip
             HStack {
                 Text(MomentL10n.text("Spacing")).font(.caption)
                 Slider(value:$options.spread,in:0...1,onEditingChanged:{if !$0 {commit(options.variant)}})

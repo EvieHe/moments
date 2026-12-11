@@ -3514,10 +3514,9 @@ struct PersonalRoot: View {
                     .accessibilityAction(named: Text("Fit all content")) { fitBoard(day) }
                 ForEach(Array(page.items.enumerated()), id: \.element.id) { index, layer in
                     if !(layer.isPrimary && editing && capture.held == nil) {
-                        if graded && editing && (inlineText?.id == layer.id || editorSession.cropOriginal?.id == layer.id) {
+                        if editing && (inlineText?.id == layer.id || (graded && editorSession.cropOriginal?.id == layer.id)) {
+                            // Native text controls must never be inside a colorEffect subtree.
                             EmptyView()
-                        } else if editing && inlineText?.id == layer.id {
-                            inlineField(layer, day: day, size: size, board: board).zIndex(Double(index))
                         } else {
                             if !layer.hasMedia {
                                 paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded).zIndex(Double(index))
@@ -3538,9 +3537,6 @@ struct PersonalRoot: View {
                     if !typing && page.items.contains(where: \.isPrimary) {
                         paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
-                    } else if !graded {
-                        primaryField(primary, day: day, size: size, board: board)
-                            .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
               }
@@ -3559,16 +3555,19 @@ struct PersonalRoot: View {
                         }
                     }.zIndex(9_991)
                 }
-                if let layer=page.items.first(where:{$0.id==inlineText?.id}) {
-                    inlineField(layer,day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_992)
-                }
-                if capture.held==nil && (typing || page.items.isEmpty) {
-                    primaryField(page.items.first(where:\.isPrimary) ?? emptyNote(),day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_992)
-                }
                 if pageStyleDraft?.hasChanges != true && pageStyleSaveTask == nil && editorSession.cropOriginal == nil {
                     detachedSelectionChrome(page:page,day:day,size:size,board:board).zIndex(9_993)
                 }
               }
+                // Keep both the focused and the initially empty fields in the
+                // unfiltered overlay, with stable identity as grade changes.
+                if editing,let layer=page.items.first(where:{$0.id==inlineText?.id}) {
+                    inlineField(layer,day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_994)
+                }
+                if editing,capture.held==nil,
+                   page.items.isEmpty || (typing && page.items.contains(where:\.isPrimary)) {
+                    primaryField(page.items.first(where:\.isPrimary) ?? emptyNote(),day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_994)
+                }
                 if let art = pendingArt, art.day == day {
                     let fit = PersonalCapture.fit(art.image.size, max: 108.8 * board.unit)
                     PersonalCutout(image: art.image)

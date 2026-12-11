@@ -2638,7 +2638,15 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(a.noteSize-b.noteSize,first.noteSize-second.noteSize)
         XCTAssertEqual(a.bold,true);XCTAssertEqual(b.italic,true)
         XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id}),locked)
-        XCTAssertEqual(draft.page.items.map(\.at),source.items.map(\.at))
+        // The approved r6 resize contract anchors the top-left edge,
+        // rather than the center, when text geometry changes.
+        for after in [a,b] {
+            let before=try XCTUnwrap(source.items.first(where:{$0.id==after.id}))
+            let old=before.logicalSize(),new=after.logicalSize()
+            XCTAssertEqual(after.at.x*340-new.width/2,before.at.x*340-old.width/2,accuracy:0.001)
+            XCTAssertEqual(after.at.y*340-new.height/2,before.at.y*340-old.height/2,accuracy:0.001)
+        }
+        XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id})?.at,locked.at)
     }
 
     func testPageStyleScopeLockedObjectsAndSingleUndo() throws {

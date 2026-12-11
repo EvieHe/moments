@@ -133,7 +133,7 @@ struct EditorV3Panel<Content: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.hidden)
-                .frame(height: 118)
+                .frame(height: title == "Decor" ? 248 : title == "Layout" ? 208 : 118)
             }
         }
         .padding(.horizontal, 12).padding(.bottom, 8)
