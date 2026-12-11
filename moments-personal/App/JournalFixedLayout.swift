@@ -32,6 +32,7 @@ enum JournalFixedLayout {
     /// decoration is an obstacle, not something a template can discard.
     enum Composition: String, CaseIterable {
         case grid = "Grid", hero = "Hero", scrapbook = "Scrapbook", editorial = "Editorial"
+        case cluster = "Cluster", stack = "Stack"
     }
 
     struct Options: Equatable {
@@ -41,6 +42,7 @@ enum JournalFixedLayout {
         var spread = 0.5
         var margin = 16.0
         var allowsOverlap = false
+        var recipe:JournalRecipeGeometry.Settings? = nil
     }
 
     static func generate(_ page:PersonalPage,ratio:JournalPaperRatio) throws -> PersonalPage {
@@ -58,6 +60,37 @@ enum JournalFixedLayout {
             return base
         }
         guard options.spread.isFinite,options.margin.isFinite else {throw PersonalStorageError.invalid}
+        if var recipe=options.recipe {
+            switch options.composition {
+            case .grid: recipe.kind = .grid
+            case .cluster: recipe.kind = .cluster
+            case .stack: recipe.kind = .stack
+            default: throw PersonalStorageError.invalid
+            }
+            let sizes=movable.map{$0.rotatedSize($0.logicalSize())}
+            guard let frames=JournalRecipeGeometry.frames(sizes:sizes,paper:ratio.extent,settings:recipe) else {throw PersonalStorageError.paperOverflow}
+            var changes:[UUID:PersonalLayer]=[:]
+            for i in movable.indices {
+                var layer=movable[i]
+                let frame=frames[i],size=sizes[i]
+                let scale=layer.displayScale*Double(min(frame.width/size.width,frame.height/size.height))
+                guard scale.isFinite,scale>=0.25 else {throw PersonalStorageError.paperOverflow}
+                layer.scale=min(2.5,scale)
+                let actual=layer.rotatedSize(layer.logicalSize())
+                // Cluster anchors inner edges to a shared cross even when a
+                // very small source reaches the maximum permitted scale.
+                var x=frame.midX,y=frame.midY
+                if recipe.kind == .cluster {
+                    x=i%2==0 ? frame.maxX-actual.width/2 : frame.minX+actual.width/2
+                    y=i/2==0 ? frame.maxY-actual.height/2 : frame.minY+actual.height/2
+                }
+                layer.at=LayerPoint(x:Double(x/340),y:Double(y/340))
+                changes[layer.id]=layer
+            }
+            base.items=base.items.map{changes[$0.id] ?? $0}
+            guard base.fitsPaper else {throw PersonalStorageError.paperOverflow}
+            return base
+        }
         let margin=CGFloat(min(48,max(8,options.margin)))
         let target=ratio.extent.insetBy(dx:margin,dy:margin)
         if options.composition != .grid,movable.count>1 {
@@ -168,7 +201,7 @@ enum JournalFixedLayout {
             }
         }
         switch options.composition {
-        case .grid: throw PersonalStorageError.invalid
+        case .grid, .cluster, .stack: throw PersonalStorageError.invalid
         case .hero:
             let h=max(1,target.height*0.54-gap/2)
             slots=[CGRect(x:target.minX,y:target.minY,width:target.width,height:h)]
