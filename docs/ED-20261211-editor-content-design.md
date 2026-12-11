@@ -1,6 +1,64 @@
-# Moments 编辑器内容与交互重构 — ED-20261211 r4
+# Moments 编辑器内容与交互重构 — ED-20261211 r5
 
-状态：设计评审稿，用户授权开展调研及设计，尚未批准此修订的新增实现范围。既有批准缺陷仍按当前批次修复。基线 integration/ios-v1 @ 6fe0e3a5e878e69aee7ac9ca091204a3139951b6，PR #9 未合并；本文件在 main 协调层，不改变候选产品树。迁移门禁完成后从唯一产品分支实施。不重复建立功能分支。
+状态：r4 产品已确认，新增 ED16 全局基础调色已明确要求；r5 技术实施基线，本轮仅设计，下一轮进入已确认范围的集中开发，受现有迁移与租约约束。既有批准缺陷仍按当前批次修复。基线 integration/ios-v1 @ 6fe0e3a5e878e69aee7ac9ca091204a3139951b6，PR #9 未合并；本文件在 main 协调层，不改变候选产品树。迁移门禁完成后从唯一产品分支实施。不重复建立功能分支。
+
+## r5 技术实施冻结：r4 产品确认 + 全局基础调色 ED16（2026-12-11）
+审批/时序：用户明确确认 r4 其余设计，增加全局基础调色，并要求本轮梳理技术重点、下一轮集中编写全部代码。不重复审批同一产品范围。以下技术设计为自主实现决策，不扩大到未确认的专业HSL/曲线/AI/自由笔刷、Group、GIF/普通视频、动态输出、外部发行等。r4 对 P2 提出的空框填图、局部修边、Live前景/装饰动画/真实动态取贴纳入实现任务，不得用可行性探针冒充生产功能；真实动态取贴质量不达标则明确失败/阻塞、其余完成，不默默删需求。原有批准缺陷无需等待本批。当前实际 PR #9 仍 draft、未合并、mergeable=false，HEAD 6fe0e3a5e878e69aee7ac9ca091204a3139951b6；09–11北京时间租约 holder=loop-2（候选记录非最新HEAD）。runbook 要求先完成该一次性迁移再开启新批；不要抢租约或在旧分支开新范围，不另外开分支。迁移后唯一开发及发布分支 feat/moments-personal。此文档是协调/实施契约，不是代码已完成，不自行假定下一轮会启动或异步执行。用户本轮要求技术方案，暂不改产品代码。
+### ED16 产品规范（纵向、路径、横向）
+入口：无对象选中时 Style → Adjust（全页专属，选中单/多对象时仍为局部属性）；固定二级面板，六项横向选择 Brightness / Contrast / Saturation / Temperature / Tint / Fade，复用数值与滑杆，前五[-100,100]、Fade[0,100]，默认0。选项切换无副作用，实时效果、松手一次持久事务、单项/全部Reset、按住查看本次全页调色前效果（仍保留原有单素材滤镜/Art与背景，不是回原始照片）；松开恢复。不需要Apply。关闭普通面板不撤回成功调整。全局定义为当前手帐页最终成品的颜色，包含照片、贴纸、文字、装饰、背景及其已合成阴影；不会修改元素自身recipe、锁定、位置、ID、收藏原始素材或其它页；锁定保护对象本身，允许全页视觉调色覆盖其显示。工具栏、选框、对齐线、键盘、遮罩及导航不调色。新入页素材自然继承全页效果；复制页带全页recipe，跨页移动单元素不带原页recipe；Undo/Redo只回到之前页面状态；既有单/批颜色和Art保持独立；中性无色差无额外渲染开销。全局调色有效的显式空自定义页保存；隐式Diary仅在非中性调整成功后按已创作页保存（避免中性/取消创建空页），重进、列表、导出一致。用户路径：进入页→Style→Adjust→选择参数拖动→按住对比→收起→继续编辑→退出重进→封面/分享；单图局部调色及全局复位交叉验证；失败显示原因并恢复最近已保存值，不锁死。与ED01/11/13/06/08/12共用控制与颜色数学、事务及渲染契约。
+### 0. 已核实的源码接入与关键限制
+- ArtStudioNative.swift:597–620 的 ArtStudioColorGrade 已包含6整数、premultiplied RGBA数学、Task取消；apply 限定宽高1...1600，不能直接调用在2160×2880或长页高清输出。PaperObjectEditor.swift:28–142 单照片仍 SwiftUI brightness/saturation，两个旧字段的尺度不同。JournalExport.swift:render 用 ImageRenderer，按24M像素/12000高上限渲染；JournalPaperPreview.swift:29–156 JournalStaticCanvas/JournalCoverPreview 负责封面与静态渲染，纯色纸材目前部分由调用者 .background 提供。PersonalRoot.swift:3334–3523 活画布包含背景、可交互对象、文本输入、guide/selection/held overlay，不能直接全根视图套滤镜。PaperBackgroundAsset.swift:124–192 用 UIViewRepresentable+AVPlayerLayer；Apple [colorEffect](https://developer.apple.com/documentation/swiftui/view/coloreffect(_:isenabled:)) 说明 UIKit/AppKit-backed 视图可能无法被滤镜捕获，[ImageRenderer](https://developer.apple.com/documentation/swiftui/imagerenderer) 只输出 SwiftUI 直接绘制的内容。故不能靠一行 .colorEffect 或截图整画布完成。
+- PersonalStore.swift:290–371 PersonalPage 自定义CodingKeys/encode/init，新增页属性必须三处齐全；hasContent:426 不包含纸色/全局grade，必须处理样式空页。1278–1368 write/persist/undo snapshot、save边界与草稿；1722–1780 applyPageStyle/applyAutoLayout 比较字段，Art/Composition同样逐字段检查，新字段必须纳入对比及保护。2083 update 找不到对象时return需改为明确错误并保留历史可预期行为。
+- PersonalStore.swift:2920–3035 referencedKeys/movies/validateNotebook、3080–3120 makeWorkSelection 目前静态交换主动剥离背景movie；WorkPackageCodec 只允许 PNG，requiredAssets、版本和大小约束明确。MomentsSchema 现有最高 backup7/archive8/work3；PersonalArchive魔数及图片/电影验证必须一起变更。不得仅加 optional 字段导致旧读者默默丢效果或清除动态资源。保持既有静态交换契约，明确动态将以关键帧发送（本地完整备份保留）；不能冒充动态分享。
+### 1. 架构与数据契约（先共用基础再功能模块）
+- 唯一持久数据仍 PersonalNotebook→PersonalPage→有序 PersonalLayer。新增可选 pageGrade:ArtStudioColorGrade；中性编码nil；layer可选 photoGrade、photoFilterRecipe（稳定ID/intensity 0..100/配方版本）、photoFrameAspect、frameRatioLocked、normalizedMask（有限点数）、refinementMask digest、textAppearance（描边/阴影/背景透明/圆角/边距）、motion descriptor（still/movie/frames/recipe），仅支持的kind可写。具体字段可依最新源码命名适配，不新增平行对象kind体系；动态photo仍.photo，动态主体仍.sticker，动画装饰仍.decoration；空框需要明确未填充状态且不引用伪造空digest，填图原子转换；所有renderers可识别。收藏记录同步可选motion引用，日记录有still投影与motion引用；原来每日静态取贴链不改。可复用轻量近期/收藏设置存本地有界偏好（stable ID，删除失效项；不放进全局照片数据），作品级recipe必须随页备份。动态参数与剪裁、颜色、mask分离。老字段decode nil保持原像素和布局，不批量重写数据；只在用户修改时显式升级对应对象，新字段值域/组合检查、有限浮点、ID一致。必要版本建议 backup8/archive9/work4（实施先核最新版本避免冲突）；仅含新特征才升版本，旧格式仍读；旧reader拒绝不支持版本，不默默丢字段。新版本Work仍静态PNG，序列/movies明示转换still且移除动态descriptor，仅保留兼容的可编辑静态对象及grade；不传私有原图除用户原有includeSources选项。覆盖删除页、跨页、复制、恢复、undo/redo、媒体引用、临时文件、导入校验、缓存清理。
+- 事务：扩展EditorV3Session，显式 EditorRoute/SelectionScope/PanelRoute（none/page/object/multi；工具/子页）、InteractionMode（idle、propertyPreview、cropDraft、maskDraft、refineDraft、inlineText、transform、captureHold、renderTask）、TransactionToken(pageID, selectedIDs, baselineRevision, generation)，不能让不相容mode同时激活。PanelHost共享两种高度（属性、素材抽屉），固定返回/收起、同类滚动、可访问44pt。普通点选store原子写；连续slider只变本地draft，松手对expected baseline提交一次；同一字段同一手势一Undo；不可用值提前预检，不允许已删对象写成功、陈旧回调覆盖新页。失败保留持久baseline与可编辑preview（若安全），Retry验证当前基线，Discard退回持久态；面板叉/返回可退，不用失败禁用整个dock。crop/mask/refine为显式草稿、×取消、✓一次提交。异步任务token、Task取消、暂存文件defer清理、原子提交才成功。所有外部入口（返回、切换对象、键盘、背景、导出、撤销）走finish/resolve guard，不能跳过pending；用户可取消失败任务。现有store history为唯一Undo，不能自建第二套。
+- Capability注册以对象类型+选择范围+锁定+资源状态推导工具/属性是否适用；单选、Style、多选复用属性值/默认/范围/预览/变更/复位和Mixed，不需要把整个Root重写为新编辑器。先保留现有可达性映射，避免并行Agent覆盖。普通态单指对象、双指画布；crop态单指内部、双指内部，外框控点单独；手持取贴优先；滚动抽屉、边缘返回、键盘不可抢手势。按现有 InteractionTouchProbe/PaperLiveZoom/transformOwner 做最小结构迁移，拆控制层与视觉层。
+### 2. 颜色与全页渲染实现（ED13/16）
+- 复用 ArtStudioColorGrade 参数/数学，不改变八画风的输出golden。定义共享 ColorGradeUniforms：b=brightness*.0025，c=1+contrast*.0065，s=1+saturation*.01，t=temperature*.0016，m=tint*.0012，f=fade*.0032，灰度Y=0.2126R+0.7152G+0.0722B；直通中性；按既有算法先去预乘、饱和度、对比/亮度/温度色调、fade再clip再乘alpha，alpha=0输出0，保持 alpha。明确定义 sRGB工作空间和舍入；保留 legacy SwiftUI亮度/饱和度映射及旧像素路径，旧photo没有新recipe不改效果；新增局部配方先预设强度（0无预设、100完整，参数插值）、再手动grade，最后外框与描边，禁止双重调色。Art的现有派生PNG先按原recipe渲染，绝不改其原始缓存；新全局只影响画布最终外观。
+- 实时首选iOS17 SwiftUI Metal colorEffect，建立明确视觉画布边界：背景+艺术对象合成一次后应用pageGrade，选择框/拖点/guide/导航独立overlay，不grade整应用。仅非中性启用，控制触摸/几何与画布稳定身份保持；UIKit文本输入不强行放进shader，输入态使用按同公式转换的文字/背景视觉预览或纯SwiftUI文本镜像+独立键盘命中，不能让文字消失。动态背景/前景先用AVPlayerItemVideoOutput或有界解码输出可供SwiftUI Image/Metal合成的帧，在可见/active范围运行，确保shader可见；保留原播放器用于中性路径且不出现双播放器。若shader对目标渲染不可用，采用同色数学的CI/Metal raster路径，以同一帧输入/静态封面恢复；不得 silently ungrade动态帧。先验证小型合成fixture+真实视频，而非另开仅供演示入口。高分辨率导出对未应用全局色的成品 ImageRenderer 输出，走共享CPU/CI逐行或tile无1600边界算法，一次应用全页，避免shader+CPU重复；先合成所有纸材（包括调用者的纯色/纹理）再grade；PNG/PDF/分版均使用同一冻结像素。tile处理维持原上限，off-main可用，避免多张24M复制；identity短路。
+- JournalStaticCanvas/JournalCoverPreview/JournalCoverFlight、Layout候选缩略图、JournalExportPaper及阅读相邻页必须接入同一视觉规范；编辑/阅读/封面、日历代表贴纸保留原语义（单贴代表与收藏仍独立，不被全页grade污染），作品型封面带grade。跨版本备份导入不得丢pageGrade。性能：拖滑杆只更新uniform不重新解码/分割/全页写盘；既有medium/detail tier、cache key=source+localRecipe+mask+size；全页GPU不缓存每个滑杆值；20次连续交互、背景和多元素真机测帧时/内存；颜色基准 neutral字节相等，透明像素alpha一致，RGB CPU/GPU在固定sRGB样本目标≤2/255（抗锯齿边界单独比较），同页PNG/PDF/截图颜色差异需解释并修复。该GPU方案尚未实际编译，不能提前保证可行；若实测不满足目标，仍须完成正确可用的渲染路径而非删功能。
+### 3. 任务拆解与接入点（内部依赖，不是多轮交付）
+| 工作包 | ED | 主要文件/实现 | 完成校验 |
+|---|---|---|---|
+| T01 基线/清单/基础 | 01,05,11,12 | 读取AGENTS、r4/r5、MF r4、V31及MASTER，确认唯一分支和最新SHA；盘完整asset-manifest、历史功能old→new→test，定义新schema/capability/事务 | 冻结验收清单和兼容fixture；严禁仅做T01就汇报停止 |
+| T02 面板与Content | 01,02,05,11 | PersonalRoot/EditorV3Inspector/Session/PanelHost/collection；统一工具层、固定返回、显式Photos原图/取贴、Camera、Motion入口、默认多选、分类搜索、错误可退出 | 每类入口真实可达，原入口迁移、20次切换、失败注入 |
+| T03 Photo容器与几何 | 03,04,05,10 | EditorV3Geometry、PaperObjectEditor、PersonalLayer/Store；框内cover裁剪，独立frameAspect/lock，预设花/椭圆/圆角/自由mask，空框填图/Replace、所有renderer一致 | 每形状pan/pinch、旋转、比例、×✓、越界、原图不变，注入保存失败 |
+| T04 颜色与Art | 06,13,16 | ArtStudioNative、StickerArtRecipeControls、CanvasStickerArtReview、PageStylePanel、PaperObjectArt、JournalPaperPreview/Export；六参数局部/全局、真实视觉预览/强度/收藏/Reset、Art异步预览与高清提交 | 八画风九色调全回归、旧照片像素、全局/局部隔离、静态/动态/导出一致 |
+| T05 素材/文字/背景 | 08,09,10,14 | VectorKitLibrary/Bundle/Catalog/组件渲染、JournalTextMetrics、PaperObjectArt、PageStylePanel、PaperBackgroundAsset；分类/搜索/收藏/近期、日期组件、补实际缺失原创耳机/花等、宽高/比例、文字可编辑样式预设和描边/阴影/背景参数、Paper颜色/纹理/背景 | 完整manifest可检索、素材ID不变、日期正确/比例/字体/键盘/静态输出；背景不改前景 |
+| T06 Layout/Arrange/Refine | 11,15,06 | JournalFixedLayout/PageLayoutPanel、Store、Root；Grid/Hero/Scrapbook/Editorial、选定范围、候选去重、锁定；层级拖排+四按钮、对齐/等距/统一尺寸；局部非破坏mask擦除/恢复 | 1/3/6/12素材布局/溢出、2/3+对齐分布、一次Undo；mask透明边/同素材不同实例 |
+| T07 Motion | 06,07,08,12 | PaperBackgroundLoader、AVFoundation、有界frame provider、DynamicStickerFeasibility→生产服务、现有Vision extractor、PersonalLayer/Sticker/Store；Live导入、程序化动画装饰、主体序列与透明mask | 动态图形裁切/颜色/暂停、真实主体跟踪质量、失败明示、后台/低内存/取消/静态封面 |
+| T08 兼容输出与全回归 | 01–16 | MomentsSchema、PersonalArchive、WorkPackageCodec、referencedKeys/validateNotebook、JournalExport、全部renderer/近场/数据清理/测试 | 旧备份读、新备份往返/旧读者拒绝、现有分享/取贴/日历/跨页/删除/恢复/回归；原图digest不变 |
+依赖 T01→T02/03/04/05基础可并行，T03→T07照片容器，T04→T07调色帧，T02/03→T06，T05可独立推进，T08测试从第一模块同步写，不能最后才考虑。优先P0基础后P1再P2只是同轮内部顺序，独立代码不等待CI。共享文件先按模块合并小提交，避免同文件并行覆盖。
+### 4. 几何、素材、排版、Motion 具体实现约束
+- Photo：源图正常化方向、真实像素比例A_s，目标内框A_f。cover初始 crop width=min(1,A_f/A_s), height=min(1,A_s/A_f)，围绕旧中心约束；内部pan逆旋转/逆scale映射到源归一化坐标，pinch保持焦点且crop范围合法，最小cover/最大zoom取现有minimumCropDimension限制；改变框宽高重算cover而不是拉伸图；外部width/height沿逻辑340基准，边界和控点共同使用一份resolved geometry。旧固定squareShape无frameAspect仍保持1:1。normalizedMask≤256有限点、闭合、非退化、拒自交、编辑可撤销，不直接覆盖源图；Refine mask单独digest，与模板trim及alpha保持坐标一致，擦除/恢复仅当前实例，保存/分享/归档含必要mask。空框实体不许用假PNG欺骗store，允许保存可填充对象或明示占位状态（新增合法kind state），替换不换ID。
+- Decor：完整manifest逐条按能力和资产类型建立索引，保留旧ID/分类兼容，search中英关键词，近期/收藏有界；只对确定缺失且已确认的花、耳机、经典手绘等新增原创矢量；日历b-06/b-07及日期票、音乐、清单等优先检验真实可编辑字段，不重复实现；固定色或字形不强行拉伸，尺寸锁定时等比，解锁支持可拉伸shape和可重排component；文字背景padding参与测量和hit test，阴影/描边外扩纳入fitsPaper，旧样式默认nil。所有层的大小、坐标和导出不另造模型。
+- Layout：已有JournalFixedLayout行列为Grid候选/安全回退；Hero选明确主角或面积排序，大小比例有界；Scrapbook有界错落、只在允许重叠时重叠；Editorial组合主次与对齐留白；同一素材顺序与稳定seed确定性生成≤6实际不同候选，以纸面越界/保护对象碰撞硬拒绝，再评估覆盖、留白、视觉平衡与多样性；selected IDs作用域，不动锁定/未选/已写文本装饰，原有间距/留白/重叠有效；失败给可操作拆页建议不自动删/缩破下限；Arrange对齐以包围框或锁定参照，分布≥3，统一尺寸对photo/decor保持已选比例语义，文字不拉伸；原子一次undo。
+- Motion：复用配对Live原始still/movie校验、离线导入、原始digest/有效时长；Live Photo目标前景以AV帧或现有中性播放路径呈现，mask/crop/grade同Photo，静音默认、可暂停，后台/离屏/Reduce Motion立即停止/封面；程序动画用本地可复现时间recipe（星光/浮动/轻微闪烁，不改物件本体几何/静态封面），同一可编辑对象。DynamicCutout不可直接调用12帧探针当成成品；从Live关键帧用户选择主体，跟踪/分割每采样帧，结合上一帧IoU、中心/面积和时间一致性匹配，统一原始帧坐标、用所有有效mask共同bbox+padding裁出稳定透明画布，保留真实运动位移而非每帧自动居中；低置信/目标消失提示重选、缩短区间或明确静态，禁止拼接错主体。首版建议用户选择≤3s片段、12fps、≤36帧、长边≤640、派生帧总24MB为初始保护值（必须实测，不是已达性能），按帧/时间戳存有界PNG digest序列及still，缓存只预取邻近帧，后台/取消清理所有临时数据；媒体导入原子，参考计数含收藏/已删页/Undo，失败不遗留；原始Live仍保留，归档限额不放宽，静态work明确只传关键帧。对多主体遮挡、出框、变姿态及离线设备实际样本验收；质量不足记录独立失败，不冒称完成，不阻止其余模块推进。
+### 5. 验收矩阵（16个功能ID × 每个三项独立门禁 = 48行逻辑验收；源码实现/已执行测试/文档符合分别以48为分母，待真机项不算执行通过）
+| ID | A 功能/正常 | B 异常/边界/持久化 | C 旧行为与横向回归 |
+|---|---|---|---|
+| ED01 | 所有页面及上下文菜单可达、固定退出 | 空白/切工具/失败状态恢复 | 单/批/阅读原入口、导航/手势 |
+| ED02 | 单批原图与取贴、相机/相册 | 拒权/取消/部分失败/重复 | 默认多选、连续同指取贴、来源回溯 |
+| ED03 | 旧5+新shape/自由mask/空框填图 | 自交/无内容/取消/Replace | 原图/旧frame、阅读/导出 |
+| ED04 | 每个shape框内pan/pinch、旋转 | 极值/Reset/×✓ | 画布双指、外框尺寸、Undo |
+| ED05 | 正常实时保存与关闭 | 注入IO/越界/已删对象、Retry/Discard | 不锁dock、不虚假成功、原页持久 |
+| ED06 | 8画风9色调+真实动主体/动画/Refine | 取消/缓存/跟踪失败/擦除恢复 | 收藏/Art原图/批量/实例独立 |
+| ED07 | Live Photo播放、Shape/Crop/Frame | 离屏/后台/失败/替换 | 静态图及原动态背景 |
+| ED08 | 纸材/颜色/图案/静态Live导入 | 引用删除/失败/Reset | 固定3:4、不改前景、复用 |
+| ED09 | 素材搜索/分类/组件编辑/新增原创 | 空库/失效收藏/组件值非法 | 旧manifest ID/组件/导出 |
+| ED10 | 独立宽高、比例锁、数值/手柄 | 旋转/边界/最小/Reset | 文字不拉伸、纸张不变 |
+| ED11 | 统一事务/手势、四类构图候选 | 20次切换/锁定/空间不足/撤销 | 全部旧Layout、密度/留白/重叠、动效 |
+| ED12 | 本地备份、分享PNG/PDF/work、资源引用 | 损坏/旧版本/取消/低内存 | 旧备份/跨页/近场、静态封面 |
+| ED13 | 局部六调色/预设/强度/收藏 | 0/100、对比、Reset、快切 | 旧滤镜/Art、单批/导出 |
+| ED14 | 文字样式预设/字体/描边背景 | 键盘/长文本/中英/字号层级 | 原位输入/高亮/字行距/测量 |
+| ED15 | 图层拖排/四方向、多选对齐分布尺寸 | 锁定/数量不足/边界/Undo | 复制/跨页/原图/日历代表/删除 |
+| ED16 | 全页六参数即时预览/Reset/对比 | 中性/极值/IO失败/Undo/新素材/重进 | 局部/Art/原图不变、全页锁定视觉、动态/封面/PNG/PDF/备份一致 |
+本表每格为一独立验收项（A/B/C），其子检查全部满足才通过，不给半分；实施若发现更细历史有效项，另列回归清单全覆盖，不用48的通过率掩盖其失败。现有所有有效MASTER及MF r4/V31/Capture First/Art/模板/素材要求保持；用真实UI路径而非仅构造store对象，单测+UI+像素+归档+失败注入，自动/真机/未执行分别记证据。性能门槛沿用现有Q07/Q08/Q09，不降低；真机至少固定3:4 1/3/6/12混合素材、20次面板/拖拽、动态背景+动态前景、不同系统字号、中英、Reduce Motion；记录真实设备与SHA。
+### 6. 下一轮完整交付执行契约
+用户不需要再批准已确认设计或逐模块指挥。开始时只做必要的实时HEAD/分支迁移状态/租约/现有代码差异核实（不是再发一版分析），读取本节，按T01–T08同轮尽最大可执行范围集中编码、自测、逐模块原子[skip ci]提交、维护48项+旧功能保全检查表；不每个功能跑CI/发包、不因独立旧CI等待而停写业务。迁移未完按runbook先推进真实门禁/合并，其他Agent正在持有租约则安全协调、不覆盖；客观迁移/权限/环境/会话工具限制不能伪称解决。禁止删除测试、降断言、假造设备或命令执行；编译/测试仅真实工具结果算。全部批准范围实现并通过可执行三维核对后，冻结精确SHA；共享渲染/存储/路由改动用[ci:full]，同轮触发内部TestFlight请求（不因CI尚红而阻塞，确认数据安全缺陷例外），回读run及正确候选；若仍有未完成或明确数据风险，不打包冒充整批。CI失败按真实日志修复、验证；Apple可测试以精确build资格证据。报告代码实现、自测执行通过、产品符合各自分子/48、旧功能回归、CI与TestFlight真实状态、未通过/未执行/阻塞及最少用户验收路径。若因客观限制无法完成，持久化具体未完成ID、源码SHA、真实阻塞及下一个可执行动作，继续所有独立项，不把完成方案或一次提交算整批。无自动下一轮或后台承诺；本轮仅设计。原始新增诉求映射：全局基础调色→ED16；一次性技术方案→r5第0–5节；下一轮集中开发、不反复分析/催促→T01–T08与第6节。
+
+## 已确认 r4 产品基线（与 r5 冲突时以 r5 为准）
 
 ## r4 真机竞品录屏驱动的产品设计（2026-12-11，待评审）
 本节优先于历史 r1–r3 冲突处。用户提供美图秀秀约 144.48s 录屏，本轮按2秒抽帧全时段检查，并放大关键工具区；13张关键帧及12个模块的对照、全景、菜单交互演示在本轮本地 HTML 评审页中。仅源文件在用户侧，不将私有录屏/截图入 GitHub，不复制竞品商业素材。抽帧不能证明每个中间手势、每个未打开功能、每个素材或最终保存行为；录屏内未验证取消是否回滚所有变化、AI实际输出、动态导出，轻颜/Zinnia沿用前期公开证据，不冒充本轮实测。基线 integration/ios-v1 @6fe0e3a5e878e69aee7ac9ca091204a3139951b6，PR9未合并；仅协调文档变更。
