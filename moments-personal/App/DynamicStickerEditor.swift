@@ -74,7 +74,9 @@ struct DynamicStickerResult {
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)
         directory=dir;self.picked=picked
         let url=dir.appendingPathComponent("source.mov")
-        try movie.write(to:url,options:.atomic)
+        let writer=Task.detached(priority:.userInitiated){try movie.write(to:url,options:.atomic)}
+        try await withTaskCancellationHandler(operation:{try await writer.value},onCancel:{writer.cancel()})
+        try Task.checkCancellation()
         let asset=AVURLAsset(url:url)
         duration=try await asset.load(.duration).seconds
         guard duration.isFinite,duration>0,duration<=10 else{throw JournalLiftError.invalidPhoto}
