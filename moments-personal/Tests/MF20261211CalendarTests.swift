@@ -213,6 +213,33 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(JournalCalendarRecipe.resolveDailyRepresentative([first],representativeID:UUID()),first)
     }
 
+    func testStoreDailyRepresentativeUsesTheSameAmbiguityRuleAsCalendar() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Daily representatives",finish:.fine)
+        func png(_ color:UIColor)throws->Data {
+            let format=UIGraphicsImageRendererFormat();format.scale=1
+            return try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:24,height:24),format:format).image {context in
+                color.setFill();context.cgContext.fill(CGRect(x:0,y:0,width:24,height:24))
+            }.pngData())
+        }
+        // A minimal bounded ISO-BMFF container exercises the local digest and
+        // reference path without claiming to decode or play a real Live Photo.
+        let movie=Data([0,0,0,8,109,111,111,118,0,0,0,16,109,100,97,116,0,0,0,0,0,0,0,0])
+        let stillA=try png(.red),stillB=try png(.blue)
+        let results=[
+            DynamicStickerResult(frames:[stillA,try png(.orange)],still:stillA,movie:movie,fps:2),
+            DynamicStickerResult(frames:[stillB,try png(.green)],still:stillB,movie:movie,fps:2)
+        ]
+        _=try store.keepDynamicStickers(results,day:day,insertIntoPage:false,recordDaily:true)
+        let records=store.dailyRecords(day)
+        XCTAssertEqual(records.count,2)
+        XCTAssertNil(store.dailyRepresentative(day))
+        try store.setDailyRepresentative(records[1].id,day:day)
+        XCTAssertEqual(store.dailyRepresentative(day)?.id,records[1].id)
+    }
+
     func testCalendarRebuildCanReassignOutOfPeriodMediaWithoutLosingIdentity() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}
