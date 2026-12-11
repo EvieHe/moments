@@ -33,6 +33,18 @@ struct PaperBackgroundFraming: Codable, Equatable {
 }
 
 struct PaperBackgroundAsset:Codable,Equatable,Hashable,Identifiable {
+    static func validImage(_ data:Data)->Bool {
+        guard (1...40_000_000).contains(data.count),
+              let source=CGImageSourceCreateWithData(data as CFData,nil),
+              CGImageSourceGetCount(source)==1,
+              CGImageSourceGetStatus(source)==.statusComplete,
+              CGImageSourceCreateThumbnailAtIndex(source,0,[
+                kCGImageSourceCreateThumbnailFromImageAlways:true,
+                kCGImageSourceCreateThumbnailWithTransform:true,
+                kCGImageSourceThumbnailMaxPixelSize:1600
+              ] as CFDictionary) != nil else{return false}
+        return true
+    }
     let still:String
     var movie:String?
     var id:String {still+":"+(movie ?? "")}
@@ -93,12 +105,15 @@ enum PaperBackgroundLoader {
             let movieURL=directory.appendingPathComponent("motion.mov")
             try await write(photo,to:photoURL)
             try await write(movie,to:movieURL)
-            let still=try bounded(photoURL),motion=try bounded(movieURL)
+            let (still,motion,validStill,validMotion)=try await Task.detached(priority:.userInitiated) {
+                let still=try Self.bounded(photoURL),motion=try Self.bounded(movieURL)
+                return (still,motion,PaperBackgroundAsset.validImage(still),PaperBackgroundAsset.validMovie(motion))
+            }.value
             let asset=AVURLAsset(url:movieURL)
             let duration=try await asset.load(.duration).seconds
             let tracks=try await asset.loadTracks(withMediaType:.video)
             guard duration.isFinite,duration>0,duration<=10,!tracks.isEmpty,
-                  PaperBackgroundAsset.validMovie(motion),PersonalStore.previewImage(still) != nil else {throw PersonalStorageError.invalid}
+            guard duration.isFinite,duration>0,duration<=10,!tracks.isEmpty,validStill,validMotion else {throw PersonalStorageError.invalid}
             return PickedPaperBackground(still:still,movie:motion)
         }
         // Ordinary images use the provider's original bytes, with a bounded
@@ -109,10 +124,12 @@ enum PaperBackgroundLoader {
                 else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
             }
         }
-        guard still.count<=40_000_000,PersonalStore.previewImage(still) != nil else {throw PersonalStorageError.invalid}
+        guard still.count<=40_000_000 else{throw PersonalStorageError.invalid}
+        let valid=try await Task.detached(priority:.userInitiated){PaperBackgroundAsset.validImage(still)}.value
+        guard valid else{throw PersonalStorageError.invalid}
         return PickedPaperBackground(still:still,movie:nil)
     }
-    private static func bounded(_ url:URL)throws->Data {
+    nonisolated private static func bounded(_ url:URL)throws->Data {
         let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
         guard (1...40_000_000).contains(size) else {throw PersonalStorageError.invalid}
         return try Data(contentsOf:url,options:.mappedIfSafe)
