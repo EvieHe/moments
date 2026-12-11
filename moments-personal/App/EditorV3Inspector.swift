@@ -169,7 +169,8 @@ struct EditorV3Inspector: View {
     @AppStorage("moments.photo.filter-favorites.v1") private var favoriteFilters = ""
     @State private var showFavoriteFilters=false
     @State private var fontSearch = ""
-    @State private var fontFilter = "Chinese"
+    @State private var fontFilter = "Curated"
+    @State private var fontShelf:JournalDeviceFonts.Shelf = .everyday
     @State private var showDeviceFonts = false
     @AppStorage("moments.editor.recent-fonts") private var recentFontData = Data()
     @AppStorage("moments.editor.favorite-fonts") private var favoriteFontData = Data()
@@ -293,10 +294,10 @@ struct EditorV3Inspector: View {
                 HStack(spacing:4) {
                     ScrollView(.horizontal) {
                         HStack(spacing:4) {
-                            ForEach(Array(NSOrderedSet(array:favoriteFonts+recentFonts+JournalDeviceFonts.preferredChinese).array.compactMap{$0 as? String}).prefix(24).map{$0},id:\.self) { name in
+                            ForEach(Array(NSOrderedSet(array:favoriteFonts+recentFonts+JournalDeviceFonts.curated(fontShelf)+JournalDeviceFonts.preferredChinese).array.compactMap{$0 as? String}).prefix(24).map{$0},id:\.self) { name in
                                 Button { chooseDeviceFont(name) } label: {
                                     VStack(spacing:1) {
-                                        Text("时光").font(.custom(name,size:22))
+                                        Text(fontSample).font(.custom(name,size:22)).lineLimit(1).minimumScaleFactor(0.45)
                                         Text(name.components(separatedBy:"-").first ?? name).font(.system(size:9)).lineLimit(1)
                                     }.frame(width:64).frame(minHeight:44)
                                         .background(layer.fontPostScriptName == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
@@ -712,14 +713,22 @@ struct EditorV3Inspector: View {
         favoriteFontData=(try? JSONEncoder().encode(Array(next.prefix(64)))) ?? Data()
     }
     private var recentFonts: [String] { (try? JSONDecoder().decode([String].self, from: recentFontData)) ?? [] }
+    private var fontSample:String {
+        let sample=(layer.content ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        return sample.isEmpty ? "Little moments Aa":String(sample.prefix(50))
+    }
     private var deviceFontPicker: some View {
         NavigationStack {
             VStack(spacing:8) {
                 Picker("Fonts", selection:$fontFilter) {
-                    ForEach(["Chinese","All","Recent","Favorites"],id:\.self) { Text($0).tag($0) }
-                }.pickerStyle(.segmented).padding(.horizontal)
-                let names = fontFilter == "Favorites" ? favoriteFonts : fontFilter == "Recent" ? recentFonts :
-                    JournalDeviceFonts.names.filter { fontFilter != "Chinese" || JournalDeviceFonts.chinese.contains($0) }
+                    ForEach(["Curated","Chinese","English","All","Recent","Favorites"],id:\.self) { Text($0).tag($0) }
+                }.pickerStyle(.menu).padding(.horizontal)
+                if fontFilter == "Curated" {
+                    Picker("Style",selection:$fontShelf) {ForEach(JournalDeviceFonts.Shelf.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}.pickerStyle(.segmented).padding(.horizontal)
+                    Text("Available device fonts").font(.caption2).foregroundStyle(.secondary)
+                }
+                let names = fontFilter == "Curated" ? JournalDeviceFonts.curated(fontShelf) : fontFilter == "Favorites" ? favoriteFonts : fontFilter == "Recent" ? recentFonts :
+                    JournalDeviceFonts.names.filter { fontFilter == "Chinese" ? JournalDeviceFonts.chinese.contains($0) : fontFilter == "English" ? JournalDeviceFonts.covers("Little moments Aa",font:$0):true }
                 let filtered = names.filter { fontSearch.isEmpty || $0.localizedCaseInsensitiveContains(fontSearch) }
                 List(filtered,id:\.self) { name in
                     Button {
@@ -728,8 +737,8 @@ struct EditorV3Inspector: View {
                     } label: {
                         HStack {
                             VStack(alignment:.leading,spacing:3) {
-                                Text(JournalDeviceFonts.chinese.contains(name) ? "时光手帐 Aa" : "Little moments Aa")
-                                    .font(.custom(name,size:23))
+                                Text(fontSample).font(.custom(name,size:23)).lineLimit(2)
+                                if !JournalDeviceFonts.covers(fontSample,font:name) {Text("Some characters use fallback").font(.caption2).foregroundStyle(.secondary)}
                                 Text(name).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
