@@ -2086,7 +2086,7 @@ final class PersonalStore: ObservableObject {
         }
         try write {
             var page = Self.openPage(day, in: $0)
-            guard let index = page.items.firstIndex(where: { $0.id == layer.id }) else { return }
+            guard let index = page.items.firstIndex(where: { $0.id == layer.id }) else { throw PersonalStorageError.invalid }
             if layer.isText && (layer.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 page.items.remove(at: index)
             } else {
