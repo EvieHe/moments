@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-11",
+  "product_branch": "integration/ios-v1",
+  "incidents": [
+    {
+      "id": "ci-48697660531-art",
+      "status": "verification_pending",
+      "failed_source": "477d8c0c27f10a45d6f4a2ddafd787a59ae4f8f7",
+      "failed_run": 48697660531,
+      "job": 149692396212,
+      "test": "testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce",
+      "observed": "Apply readiness predicate timed out; AX calls also unusually slow; precise original cause not proven.",
+      "repair_source": "4d2ec1246222f07cf55987723a6872120951b535",
+      "verification_run": 48715184920,
+      "repair": "Cancel stale tasks; atomic readiness and preview publication; pause decorative previews during foreground render; stable progress. Retain original readiness/time limit.",
+      "next": "Read exact focused job result. If failure persists, read actual error and inspect render/AX path; repair and trigger exact test; do not close on build success."
+    },
+    {
+      "id": "ci-48697660531-outline",
+      "status": "verification_pending",
+      "failed_source": "477d8c0c27f10a45d6f4a2ddafd787a59ae4f8f7",
+      "failed_run": 48697660531,
+      "job": 149692396278,
+      "test": "testDailyOnlyStickerDetailStyleAndExplicitRestore",
+      "observed": "Legacy Dashed locator missing; actual enum and rendered accessibility identifier use Dash.",
+      "repair_source": "4d2ec1246222f07cf55987723a6872120951b535",
+      "verification_run": 48715184920,
+      "repair": "Update locator to actual Dash; retain all restoration assertions and assert selected state.",
+      "next": "Verify exact test passed; preserve full regression requirement."
+    }
+  ],
+  "audit": {
+    "automation_runs": [
+      "87cdd670-87e4-8324-9e27-46082f0eec63",
+      "ed3b3666-5bd0-832a-ab8a-f0dd02635d62",
+      "c6ccbdd7-a524-832e-8296-c50aba5228ce"
+    ],
+    "observed": "All three enabled; prior runs ended after ~15–26s, with no repair commit and no proven permission blocker. Platform recorded completed although delivery contract unmet. HEAD advanced by skip-ci business commits; no run at current HEAD is not proof prior failures disappeared.",
+    "followup": "Each wake reads open incidents and latest actual runs regardless of product lease; do not repeat already-running repair; close only on exact passing evidence."
+  },
+  "release": {
+    "previous_run": 48697855522,
+    "build": "21.1 (reported by loop-1; exact Apple eligibility unverified)",
+    "status": "archive_upload_job_success",
+    "next": "Read archive/upload log and Apple eligibility before announcing installation; no new release for unfinished cumulative scope."
+  }
+}
