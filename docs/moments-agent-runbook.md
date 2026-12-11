@@ -109,5 +109,5 @@ beta/ios-v1-internal 已退休，保留历史不再发布；无需复制 Git tre
 
 ### 当前批次索引（只维护指针，实际证据不复制到手册）
 - 已批准 ED-20261211 r6：`docs/ED-20261211-editor-content-design.md`（ED01–16、48项与WS01–06）；历史 MF 批次有效验收项继续保留。不得把诊断包或精准CI绿灯视为整批交付。
-- 当前真机反馈 MF-20261211-03 r5：`docs/MF-20261211-03.md`（F01–42、126项计划门禁、三条真实Demo、四套确定Calendar模板）。功能已确认，r5采用原创视觉与实际素材 `docs/assets/calendar-r5/recipes.json`，以精确资产为准；有图日期弱化。F35/36具体尺寸细节仍可对齐，不阻塞已批准独立开发。旧模板视觉及冲突契约由r5替换，历史兼容门禁保留。
+- 当前真机反馈 MF-20261211-03 r6：`docs/MF-20261211-03.md`（F01–42、126项计划门禁、三条真实Demo、四套Calendar模板）。功能已确认；r6以 `docs/assets/calendar-r5/recipes.json` revision r6 为准：填图日期原位只弱化、指定五款标题字体与年度月份CourierNewPSMT、真实底图由用户选择，禁自产/生成底图。字体应用授权及实际背景待确认，不阻塞已批准独立开发，历史兼容保留。
 - 实时故障、精确候选/运行证据：`docs/moments-delivery-repair.json`；实时协作：`docs/moments-loop-state.json`。只原地维护上述入口，不把每次SHA、run、短暂状态堆叠到Runbook；迭代文档保留需求基线和必要接续证据。

@@ -4,49 +4,8 @@
     "width": 340,
     "height": 453.333
   },
-  "backgrounds": [
-    {
-      "id": "sage-rain",
-      "file": "backgrounds/sage-rain.svg",
-      "fallback": "#BFCBC1",
-      "origin": "Original procedural vector; no reference screenshot assets"
-    },
-    {
-      "id": "warm-vellum",
-      "file": "backgrounds/warm-vellum.svg",
-      "fallback": "#E9DFC9",
-      "origin": "Original procedural vector; no reference screenshot assets"
-    },
-    {
-      "id": "blue-hour",
-      "file": "backgrounds/blue-hour.svg",
-      "fallback": "#394B56",
-      "origin": "Original procedural vector; no reference screenshot assets"
-    },
-    {
-      "id": "rose-paper",
-      "file": "backgrounds/rose-paper.svg",
-      "fallback": "#EEE1D7",
-      "origin": "Original procedural vector; no reference screenshot assets"
-    }
-  ],
+  "backgrounds": [],
   "fonts": [
-    {
-      "id": "Fraunces",
-      "gitBlobSha": "8210f9488d3c732359a9292dd09aca3f2bae830e",
-      "source": "https://github.com/google/fonts/tree/main/ofl/fraunces",
-      "sourceFile": "Fraunces[SOFT,WONK,opsz,wght].ttf",
-      "license": "OFL-1.1",
-      "file": "fonts/Fraunces.ttf"
-    },
-    {
-      "id": "BodoniModa",
-      "gitBlobSha": "c5d582f8003ae692761dd8e9ce69de23cb9fea53",
-      "source": "https://github.com/google/fonts/tree/main/ofl/bodonimoda",
-      "sourceFile": "BodoniModa[opsz,wght].ttf",
-      "license": "OFL-1.1",
-      "file": "fonts/BodoniModa.ttf"
-    },
     {
       "id": "IBMPlexMono",
       "gitBlobSha": "0c9770d5183ba60dc4350d3e011b782a320761ae",
@@ -54,6 +13,67 @@
       "sourceFile": "IBMPlexMono-Regular.ttf",
       "license": "OFL-1.1",
       "file": "fonts/IBMPlexMono.ttf"
+    },
+    {
+      "id": "SouthParadise",
+      "family": "South Paradise",
+      "local": [
+        "South Paradise",
+        "SouthParadise"
+      ],
+      "source": "https://fikryalstudio.com/product/south-paradise-handwritten-font/",
+      "status": "app embedding license required; not bundled"
+    },
+    {
+      "id": "SilenceRocken",
+      "family": "Silence Rocken",
+      "local": [
+        "Silence Rocken",
+        "SilenceRocken"
+      ],
+      "source": "https://www.myfonts.com/collections/silence-rocken-font-fikryal/",
+      "status": "app embedding license required; not bundled"
+    },
+    {
+      "id": "OfficeTypeWritter",
+      "family": "Office Type Writter",
+      "local": [
+        "Office Type Writter",
+        "Office Typewritter",
+        "Office Typewriter"
+      ],
+      "source": "https://www.creativefabrica.com/product/office-typewritter/",
+      "alternativeSource": "https://www.anasfonts.com/product-page/office-typewriter-svg-font",
+      "status": "exact face and app embedding license not yet verified; not bundled"
+    },
+    {
+      "id": "GamaHand",
+      "family": "Gama Hand",
+      "local": [
+        "GamaHand",
+        "Gama Hand"
+      ],
+      "source": "https://www.hellofont.cn/font-detail?fontid=7466",
+      "status": "exact app redistribution license not verified; not bundled"
+    },
+    {
+      "id": "Sansino",
+      "family": "Sansino",
+      "local": [
+        "Sansino"
+      ],
+      "source": "https://www.1001fonts.com/sansino-font.html",
+      "status": "app embedding license required; not bundled"
+    },
+    {
+      "id": "CourierNewPSMT",
+      "family": "Courier New",
+      "local": [
+        "CourierNewPSMT",
+        "Courier New"
+      ],
+      "source": "https://developer.apple.com/fonts/system-fonts/",
+      "status": "iOS system font; verify UIFont availability; never bundle system font"
     }
   ],
   "media": [
@@ -148,18 +168,18 @@
   ],
   "templates": [
     {
-      "id": "calendar.month.dump.v2",
+      "id": "calendar.month.dump.v3",
       "name": "Quiet April",
       "title": "April, slowly",
       "subtitle": "LITTLE THINGS  /  2026",
-      "titleFont": "Fraunces",
-      "titleWeight": 500,
-      "titleSize": 26,
+      "titleFont": "SouthParadise",
+      "titleWeight": 400,
+      "titleSize": 29,
       "detailFont": "IBMPlexMono",
       "detailSize": 8,
-      "background": "sage-rain",
-      "ink": "#344B43",
-      "dateFilledOpacity": 0.48,
+      "background": null,
+      "ink": "#3B4840",
+      "dateFilledOpacity": 0.4,
       "dateEmptyOpacity": 0.9,
       "shape": "circle",
       "ratio": [
@@ -191,20 +211,25 @@
         "24": "mount",
         "27": "buildings",
         "30": "matterhorn"
-      }
+      },
+      "paperColor": "#EDF0E9",
+      "backgroundStatus": "awaiting_owner",
+      "titleFontStatus": "target_not_yet_verified",
+      "dateAnchor": "center",
+      "dateOverlay": true
     },
     {
-      "id": "calendar.year.review.v2",
+      "id": "calendar.year.review.v3",
       "name": "A year in pieces",
       "title": "A year in pieces",
       "subtitle": "2026  /  TWELVE MOMENTS",
-      "titleFont": "BodoniModa",
-      "titleWeight": 600,
-      "titleSize": 27,
-      "detailFont": "IBMPlexMono",
+      "titleFont": "SilenceRocken",
+      "titleWeight": 400,
+      "titleSize": 29,
+      "detailFont": "CourierNewPSMT",
       "detailSize": 8,
-      "background": "warm-vellum",
-      "ink": "#5B4739",
+      "background": null,
+      "ink": "#52483C",
       "shape": "rounded",
       "ratio": [
         4,
@@ -230,21 +255,25 @@
         "arch",
         "coffee",
         null
-      ]
+      ],
+      "paperColor": "#F1EDE5",
+      "backgroundStatus": "awaiting_owner",
+      "titleFontStatus": "target_not_yet_verified",
+      "monthFont": "CourierNewPSMT"
     },
     {
-      "id": "calendar.month.overlay.v2",
+      "id": "calendar.month.overlay.v3",
       "name": "Blue hour",
       "title": "The days between",
       "subtitle": "OCTOBER 2026",
-      "titleFont": "BodoniModa",
-      "titleWeight": 500,
-      "titleSize": 26,
+      "titleFont": "OfficeTypeWritter",
+      "titleWeight": 400,
+      "titleSize": 24,
       "detailFont": "IBMPlexMono",
       "detailSize": 7,
-      "background": "blue-hour",
-      "ink": "#F3EBDD",
-      "dateFilledOpacity": 0.48,
+      "background": null,
+      "ink": "#FFF8EC",
+      "dateFilledOpacity": 0.4,
       "dateEmptyOpacity": 0.9,
       "shape": "square",
       "ratio": [
@@ -274,20 +303,25 @@
         "23": "flower",
         "26": "cat",
         "30": "arch"
-      }
+      },
+      "paperColor": "#655A4D",
+      "backgroundStatus": "awaiting_owner",
+      "titleFontStatus": "target_not_yet_verified",
+      "dateAnchor": "top-left",
+      "dateOverlay": true
     },
     {
-      "id": "calendar.week.vertical.v2",
+      "id": "calendar.week.vertical.v3",
       "name": "Seven quiet days",
       "title": "Seven quiet days",
       "subtitle": "DEC 07—13, 2026",
-      "titleFont": "Fraunces",
-      "titleWeight": 500,
-      "titleSize": 23,
+      "titleFont": "GamaHand",
+      "titleWeight": 400,
+      "titleSize": 29,
       "detailFont": "IBMPlexMono",
       "detailSize": 9,
-      "background": "rose-paper",
-      "ink": "#624E46",
+      "background": null,
+      "ink": "#5A4B41",
       "dateFilledOpacity": 0.65,
       "dateEmptyOpacity": 0.9,
       "shape": "rounded",
@@ -313,24 +347,28 @@
         "lovebirds",
         "buildings",
         "arch"
-      ]
+      ],
+      "paperColor": "#F3EEE6",
+      "backgroundStatus": "awaiting_owner",
+      "titleFontStatus": "target_not_yet_verified"
     }
   ],
   "layouts": [
     {
-      "id": "calendar.month.dump.v2",
+      "id": "calendar.month.dump.v3",
       "elements": [
         {
           "type": "text",
           "text": "April, slowly",
           "x": 170,
           "y": 55,
-          "size": 26,
-          "font": "Fraunces",
-          "weight": 500,
+          "size": 29,
+          "font": "SouthParadise",
+          "weight": 400,
           "opacity": 1,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "title"
         },
         {
           "type": "text",
@@ -342,7 +380,7 @@
           "weight": 400,
           "opacity": 0.75,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840"
         },
         {
           "type": "text",
@@ -354,7 +392,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840"
         },
         {
           "type": "text",
@@ -366,7 +404,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840"
         },
         {
           "type": "text",
@@ -378,7 +416,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840"
         },
         {
           "type": "text",
@@ -390,7 +428,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840"
         },
         {
           "type": "text",
@@ -402,7 +440,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840"
         },
         {
           "type": "text",
@@ -414,7 +452,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840"
         },
         {
           "type": "text",
@@ -426,7 +464,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840"
         },
         {
           "type": "image",
@@ -440,19 +478,24 @@
         },
         {
           "type": "text",
-          "text": "01",
+          "text": "1",
           "x": 134,
-          "y": 167,
+          "y": 147,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 1,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
-          "text": "02",
+          "text": "2",
           "x": 170,
           "y": 147,
           "size": 7,
@@ -460,7 +503,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 2,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -474,15 +522,20 @@
         },
         {
           "type": "text",
-          "text": "03",
+          "text": "3",
           "x": 206,
-          "y": 167,
+          "y": 147,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 3,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "image",
@@ -496,19 +549,24 @@
         },
         {
           "type": "text",
-          "text": "04",
+          "text": "4",
           "x": 242,
-          "y": 167,
+          "y": 147,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 4,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
-          "text": "05",
+          "text": "5",
           "x": 278,
           "y": 147,
           "size": 7,
@@ -516,7 +574,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 5,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -530,19 +593,24 @@
         },
         {
           "type": "text",
-          "text": "06",
+          "text": "6",
           "x": 62.000000000000014,
-          "y": 214,
+          "y": 194,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 6,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
-          "text": "07",
+          "text": "7",
           "x": 98.00000000000001,
           "y": 194,
           "size": 7,
@@ -550,7 +618,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 7,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -564,15 +637,20 @@
         },
         {
           "type": "text",
-          "text": "08",
+          "text": "8",
           "x": 134,
-          "y": 214,
+          "y": 194,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 8,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "image",
@@ -586,15 +664,20 @@
         },
         {
           "type": "text",
-          "text": "09",
+          "text": "9",
           "x": 170,
-          "y": 214,
+          "y": 194,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 9,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
@@ -606,7 +689,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 10,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -622,13 +710,18 @@
           "type": "text",
           "text": "11",
           "x": 242,
-          "y": 214,
+          "y": 194,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 11,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
@@ -640,7 +733,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 12,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -656,13 +754,18 @@
           "type": "text",
           "text": "13",
           "x": 62.000000000000014,
-          "y": 261,
+          "y": 241,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 13,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
@@ -674,7 +777,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 14,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -690,13 +798,18 @@
           "type": "text",
           "text": "15",
           "x": 134,
-          "y": 261,
+          "y": 241,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 15,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
@@ -708,7 +821,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 16,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -724,13 +842,18 @@
           "type": "text",
           "text": "17",
           "x": 206,
-          "y": 261,
+          "y": 241,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 17,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
@@ -742,7 +865,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 18,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -758,13 +886,18 @@
           "type": "text",
           "text": "19",
           "x": 278,
-          "y": 261,
+          "y": 241,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 19,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
@@ -776,7 +909,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 20,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -792,13 +930,18 @@
           "type": "text",
           "text": "21",
           "x": 98.00000000000001,
-          "y": 308,
+          "y": 288,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 21,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
@@ -810,7 +953,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 22,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -826,13 +974,18 @@
           "type": "text",
           "text": "23",
           "x": 170,
-          "y": 308,
+          "y": 288,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 23,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "image",
@@ -848,13 +1001,18 @@
           "type": "text",
           "text": "24",
           "x": 206,
-          "y": 308,
+          "y": 288,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 24,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
@@ -866,7 +1024,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 25,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -878,7 +1041,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 26,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -894,13 +1062,18 @@
           "type": "text",
           "text": "27",
           "x": 62.000000000000014,
-          "y": 355,
+          "y": 335,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 27,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "text",
@@ -912,7 +1085,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 28,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "text",
@@ -924,7 +1102,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#3B4840",
+          "role": "date",
+          "day": 29,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "image",
@@ -940,30 +1123,36 @@
           "type": "text",
           "text": "30",
           "x": 170,
-          "y": 355,
+          "y": 335,
           "size": 7,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "middle",
-          "color": "#344B43"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 30,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         }
       ]
     },
     {
-      "id": "calendar.year.review.v2",
+      "id": "calendar.year.review.v3",
       "elements": [
         {
           "type": "text",
           "text": "A year in pieces",
           "x": 170,
           "y": 55,
-          "size": 27,
-          "font": "BodoniModa",
-          "weight": 600,
+          "size": 29,
+          "font": "SilenceRocken",
+          "weight": 400,
           "opacity": 1,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "title"
         },
         {
           "type": "text",
@@ -971,11 +1160,11 @@
           "x": 170,
           "y": 75,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.75,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C"
         },
         {
           "type": "text",
@@ -983,11 +1172,12 @@
           "x": 78,
           "y": 102,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1005,11 +1195,12 @@
           "x": 170,
           "y": 102,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1027,11 +1218,12 @@
           "x": 262,
           "y": 102,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1049,11 +1241,12 @@
           "x": 78,
           "y": 189,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1071,11 +1264,12 @@
           "x": 170,
           "y": 189,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1093,11 +1287,12 @@
           "x": 262,
           "y": 189,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1115,11 +1310,12 @@
           "x": 78,
           "y": 276,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1137,11 +1333,12 @@
           "x": 170,
           "y": 276,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1159,11 +1356,12 @@
           "x": 262,
           "y": 276,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1181,11 +1379,12 @@
           "x": 78,
           "y": 363,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1203,11 +1402,12 @@
           "x": 170,
           "y": 363,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         },
         {
           "type": "image",
@@ -1225,28 +1425,30 @@
           "x": 262,
           "y": 363,
           "size": 8,
-          "font": "IBMPlexMono",
+          "font": "CourierNewPSMT",
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#5B4739"
+          "color": "#52483C",
+          "role": "month"
         }
       ]
     },
     {
-      "id": "calendar.month.overlay.v2",
+      "id": "calendar.month.overlay.v3",
       "elements": [
         {
           "type": "text",
           "text": "The days between",
           "x": 170,
           "y": 127,
-          "size": 26,
-          "font": "BodoniModa",
-          "weight": 500,
+          "size": 24,
+          "font": "OfficeTypeWritter",
+          "weight": 400,
           "opacity": 1,
           "anchor": "middle",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "title"
         },
         {
           "type": "text",
@@ -1258,7 +1460,7 @@
           "weight": 400,
           "opacity": 0.75,
           "anchor": "middle",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC"
         },
         {
           "type": "text",
@@ -1270,7 +1472,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC"
         },
         {
           "type": "text",
@@ -1282,7 +1484,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC"
         },
         {
           "type": "text",
@@ -1294,7 +1496,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC"
         },
         {
           "type": "text",
@@ -1306,7 +1508,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC"
         },
         {
           "type": "text",
@@ -1318,7 +1520,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC"
         },
         {
           "type": "text",
@@ -1330,7 +1532,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC"
         },
         {
           "type": "text",
@@ -1342,7 +1544,7 @@
           "weight": 400,
           "opacity": 0.85,
           "anchor": "middle",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC"
         },
         {
           "type": "rect",
@@ -1350,7 +1552,7 @@
           "y": 215.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1360,7 +1562,7 @@
           "y": 215.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1370,7 +1572,7 @@
           "y": 215.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1380,7 +1582,7 @@
           "y": 215.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1390,7 +1592,7 @@
           "y": 215.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1412,9 +1614,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 1,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1422,7 +1629,7 @@
           "y": 215.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1436,7 +1643,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 2,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1444,7 +1656,7 @@
           "y": 215.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1466,9 +1678,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 3,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1476,7 +1693,7 @@
           "y": 251.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1490,7 +1707,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 4,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1498,7 +1720,7 @@
           "y": 251.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1520,9 +1742,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 5,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1530,7 +1757,7 @@
           "y": 251.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1544,7 +1771,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 6,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1552,7 +1784,7 @@
           "y": 251.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1566,7 +1798,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 7,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1574,7 +1811,7 @@
           "y": 251.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1596,9 +1833,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 8,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1606,7 +1848,7 @@
           "y": 251.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1620,7 +1862,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 9,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1628,7 +1875,7 @@
           "y": 251.33300000000003,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1650,9 +1897,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 10,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1660,7 +1912,7 @@
           "y": 287.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1674,7 +1926,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 11,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1682,7 +1939,7 @@
           "y": 287.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1704,9 +1961,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 12,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1714,7 +1976,7 @@
           "y": 287.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1728,7 +1990,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 13,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1736,7 +2003,7 @@
           "y": 287.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1758,9 +2025,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 14,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1768,7 +2040,7 @@
           "y": 287.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1782,7 +2054,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 15,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1790,7 +2067,7 @@
           "y": 287.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1804,7 +2081,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 16,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1812,7 +2094,7 @@
           "y": 287.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1826,7 +2108,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 17,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1834,7 +2121,7 @@
           "y": 323.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1856,9 +2143,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 18,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1866,7 +2158,7 @@
           "y": 323.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1880,7 +2172,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 19,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1888,7 +2185,7 @@
           "y": 323.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1910,9 +2207,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 20,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1920,7 +2222,7 @@
           "y": 323.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1934,7 +2236,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 21,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1942,7 +2249,7 @@
           "y": 323.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1956,7 +2263,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 22,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -1964,7 +2276,7 @@
           "y": 323.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -1986,9 +2298,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 23,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -1996,7 +2313,7 @@
           "y": 323.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -2010,7 +2327,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 24,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2018,7 +2340,7 @@
           "y": 359.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -2032,7 +2354,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 25,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2040,7 +2367,7 @@
           "y": 359.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -2062,9 +2389,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 26,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -2072,7 +2404,7 @@
           "y": 359.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -2086,7 +2418,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 27,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2094,7 +2431,7 @@
           "y": 359.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -2108,7 +2445,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 28,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2116,7 +2458,7 @@
           "y": 359.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -2130,7 +2472,12 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 29,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         },
         {
           "type": "rect",
@@ -2138,7 +2485,7 @@
           "y": 359.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -2160,9 +2507,14 @@
           "size": 6.6,
           "font": "IBMPlexMono",
           "weight": 400,
-          "opacity": 0.48,
+          "opacity": 0.4,
           "anchor": "start",
-          "color": "#FFF9EF"
+          "color": "#FFF9EF",
+          "role": "date",
+          "day": 30,
+          "filled": true,
+          "contrastStroke": "#262A27",
+          "strokeWidth": 0.45
         },
         {
           "type": "rect",
@@ -2170,7 +2522,7 @@
           "y": 359.333,
           "w": 36,
           "h": 36,
-          "stroke": "#F3EBDD",
+          "stroke": "#FFF8EC",
           "opacity": 0.32,
           "width": 0.5
         },
@@ -2184,24 +2536,30 @@
           "weight": 400,
           "opacity": 0.9,
           "anchor": "start",
-          "color": "#F3EBDD"
+          "color": "#FFF8EC",
+          "role": "date",
+          "day": 31,
+          "filled": false,
+          "contrastStroke": null,
+          "strokeWidth": 0
         }
       ]
     },
     {
-      "id": "calendar.week.vertical.v2",
+      "id": "calendar.week.vertical.v3",
       "elements": [
         {
           "type": "text",
           "text": "Seven quiet days",
           "x": 170,
           "y": 55,
-          "size": 23,
-          "font": "Fraunces",
-          "weight": 500,
+          "size": 29,
+          "font": "GamaHand",
+          "weight": 400,
           "opacity": 1,
           "anchor": "middle",
-          "color": "#624E46"
+          "color": "#5A4B41",
+          "role": "title"
         },
         {
           "type": "text",
@@ -2213,7 +2571,7 @@
           "weight": 400,
           "opacity": 0.75,
           "anchor": "middle",
-          "color": "#624E46"
+          "color": "#5A4B41"
         },
         {
           "type": "text",
@@ -2225,7 +2583,7 @@
           "weight": 400,
           "opacity": 0.65,
           "anchor": "end",
-          "color": "#624E46"
+          "color": "#5A4B41"
         },
         {
           "type": "image",
@@ -2247,7 +2605,7 @@
           "weight": 400,
           "opacity": 0.65,
           "anchor": "end",
-          "color": "#624E46"
+          "color": "#5A4B41"
         },
         {
           "type": "image",
@@ -2269,7 +2627,7 @@
           "weight": 400,
           "opacity": 0.65,
           "anchor": "end",
-          "color": "#624E46"
+          "color": "#5A4B41"
         },
         {
           "type": "image",
@@ -2291,7 +2649,7 @@
           "weight": 400,
           "opacity": 0.65,
           "anchor": "end",
-          "color": "#624E46"
+          "color": "#5A4B41"
         },
         {
           "type": "image",
@@ -2313,7 +2671,7 @@
           "weight": 400,
           "opacity": 0.65,
           "anchor": "end",
-          "color": "#624E46"
+          "color": "#5A4B41"
         },
         {
           "type": "image",
@@ -2335,7 +2693,7 @@
           "weight": 400,
           "opacity": 0.65,
           "anchor": "end",
-          "color": "#624E46"
+          "color": "#5A4B41"
         },
         {
           "type": "image",
@@ -2357,7 +2715,7 @@
           "weight": 400,
           "opacity": 0.65,
           "anchor": "end",
-          "color": "#624E46"
+          "color": "#5A4B41"
         },
         {
           "type": "image",
@@ -2371,5 +2729,97 @@
         }
       ]
     }
-  ]
+  ],
+  "revision": "r6",
+  "approval": {
+    "layout": "confirmed functional scope; date anchor correction explicit",
+    "visual": "pending owner-selected real backgrounds and exact licensed font specimens"
+  },
+  "legacyBackgrounds": [
+    {
+      "id": "sage-rain",
+      "file": "backgrounds/sage-rain.svg",
+      "fallback": "#BFCBC1",
+      "origin": "Original procedural vector; no reference screenshot assets"
+    },
+    {
+      "id": "warm-vellum",
+      "file": "backgrounds/warm-vellum.svg",
+      "fallback": "#E9DFC9",
+      "origin": "Original procedural vector; no reference screenshot assets"
+    },
+    {
+      "id": "blue-hour",
+      "file": "backgrounds/blue-hour.svg",
+      "fallback": "#394B56",
+      "origin": "Original procedural vector; no reference screenshot assets"
+    },
+    {
+      "id": "rose-paper",
+      "file": "backgrounds/rose-paper.svg",
+      "fallback": "#EEE1D7",
+      "origin": "Original procedural vector; no reference screenshot assets"
+    }
+  ],
+  "backgroundPolicy": {
+    "mode": "owner_select_real_photo",
+    "generate": false,
+    "defaultAsset": null,
+    "preview": "neutral solid paper only; no generated texture",
+    "sources": [
+      {
+        "name": "Unsplash",
+        "url": "https://unsplash.com/",
+        "license": "https://unsplash.com/license"
+      },
+      {
+        "name": "Pexels",
+        "url": "https://www.pexels.com/discover/wallpapers/",
+        "license": "https://www.pexels.com/license/"
+      },
+      {
+        "name": "Wikimedia CC0",
+        "url": "https://commons.wikimedia.org/wiki/Category:Background_images_using_CC0"
+      },
+      {
+        "name": "Poly Haven",
+        "url": "https://polyhaven.com/textures",
+        "license": "https://polyhaven.com/license"
+      }
+    ],
+    "require": [
+      "owner approval",
+      "exact original image URL",
+      "author",
+      "license allows app bundling and export",
+      "sha256",
+      "approved crop"
+    ]
+  },
+  "legacyFonts": [
+    {
+      "id": "Fraunces",
+      "gitBlobSha": "8210f9488d3c732359a9292dd09aca3f2bae830e",
+      "source": "https://github.com/google/fonts/tree/main/ofl/fraunces",
+      "sourceFile": "Fraunces[SOFT,WONK,opsz,wght].ttf",
+      "license": "OFL-1.1",
+      "file": "fonts/Fraunces.ttf"
+    },
+    {
+      "id": "BodoniModa",
+      "gitBlobSha": "c5d582f8003ae692761dd8e9ce69de23cb9fea53",
+      "source": "https://github.com/google/fonts/tree/main/ofl/bodonimoda",
+      "sourceFile": "BodoniModa[opsz,wght].ttf",
+      "license": "OFL-1.1",
+      "file": "fonts/BodoniModa.ttf"
+    }
+  ],
+  "titleFontChoices": [
+    "SouthParadise",
+    "SilenceRocken",
+    "OfficeTypeWritter",
+    "GamaHand",
+    "Sansino"
+  ],
+  "mediaPolicy": "Existing original-to-Moments non-reference sample photos only. Archived licenses must be rechecked before product distribution; no automatic prefill in production."
 }
