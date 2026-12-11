@@ -24,6 +24,12 @@
 ### r6 后续收尾检查点（f289370，2026-12-11）
 冻结内测产品源码仍为 132e383，TestFlight run 48721012634；本次后续代码不进入该候选。ED08 已增加 Paper 面板 All/Paper/Color/Pattern/Photos/Live 分类筛选，默认 All 保留既有入口，非适用类别隐藏；颜色类别复用 JournalColorPalette 近期色板与 HEX 解析，选色通过既有 draft/publish 路径，不增加 Apply。新增原生 UI 测试断言切分类不改变已选纸材。色轮交互、保存失败/撤销、近期颜色跨入口、背景资源与实际界面仍须验证；不将源码检查视为 ED08 完整通过。后续继续已批准范围的剩余缺口，按 ED01–16 和 WS01–06 完整回归；不重做已实现能力，不改变冻结内测候选。
 
+### r6 后续收尾检查点（bc32da2，2026-12-11）
+- TestFlight run 48721012634（build 22.1）实际Archive失败：Xcode 26.3花形轮廓cos重载歧义。签名不是已观察阻塞；无上传。2f84fb9显式Double三角函数与CGFloat转换，Linux Swift验证181个花形路径采样点与原计算坐标一致且均在框内（不等同Xcode 26.3编译）。6eb18d9仅追加发布元数据，冻结产品2f84fb9；重试run 48722851441已触发，Archive状态待证据，不能宣称可安装。包含之前f289370 Paper分类，不包含后续fbb6e94。
+- ED08/13 fbb6e94：Paper Color分类新增色轮草稿（Cancel不提交，Done一次提交且校验source baseline），保持共享近期色板及HEX；批量照片按住Compare为渲染投影，仅移除作用域内未锁定照片局部grade/filter/旧brightness/saturation，保留pageGrade、位置、未选/锁定对象及持久状态；新增单项复位且保留原Reset；切换类别/离开/Discard清比较。新增原生作用域、未选、锁定、全局及单项Reset断言。远端接入回读已核对，原生/真机尚未证实。
+- bc32da2：CI的unsigned arm64 job改用与TestFlight一致的macos-15/Xcode 26.3/Release，保持原job ID、PrivacyInfo校验、Debug simulator、原全量测试与门禁，不增加重复设备编译；实际触发全量run 48723255656。此为针对Debug绿色而Archive失败的防复发措施，尚待真实Release CI验证。当前依旧是同一integration/ios-v1，PR9未迁移。
+- 未关闭整批48项验收。当前代码/文档接入核对不等于全量功能验证；继续ED01/05跨工具事务、ED14特殊文本一致性、ED12备份与像素、ED06/07真实动态性能及WS01–06真机回归。精确候选与CI结果独立记录，不用旧精准CI作为当前全量通过证据。
+
 ## r6 收尾检查点（2026-12-11，接续 b277a00）
 实际回读 PR #9：产品分支 integration/ios-v1，HEAD a82b90bb874cc0c12a6b25e2de4062aac15c03cb，未合并。相对 b277a00 累计13个提交、14个文件变更（本轮11个业务/测试提交，另2个并发CI修复）。用户要求集中收尾、及时推送，不以CI等待阻塞开发。并发Agent推进4d2ec12 / f0d7bce，后者修复ED10 Inspector作用域原生语法失败；本轮两次原子更新因HEAD变化未落地，后续按最新HEAD及文件blob分拆提交，保留并发成果，无force。
 - 77f2fbf ED03/04/05/06：裁剪与属性预览绑定page及对象baseline，过期或已删对象拒绝保存；自定义轮廓失败保留modal；动态贴纸应用逐帧修边。
