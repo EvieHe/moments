@@ -113,9 +113,10 @@ struct PersonalRoot: View {
         let options:JournalFixedLayout.Options
     }
     @State private var layoutDraft:LayoutDraft?
-    private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage}
+    private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage;let rebuilding:Bool}
     @State private var calendarDraft:CalendarDraft?
     @State private var calendarLayoutDay:String?
+    @State private var calendarRebuildConfirm=false
     @State private var layoutFailure:String?
     @State private var paperStyleOnly=false
     @State private var revealReplay:UUID?=nil
@@ -3408,7 +3409,7 @@ struct PersonalRoot: View {
         let page = store.displayPage(day)
         typing=false;selection=nil
         if tab == .paper {beginPageStyle(day,selected:[],paperOnly:true);return}
-        if page.items.isEmpty {editorSession.editorInspector = .pageLayout;return}
+        if page.items.isEmpty || page.calendarSheet != nil || page.paperRatio != nil {editorSession.editorInspector = .pageLayout;return}
         if !page.items.contains(where:{$0.isSticker && $0.locked != true}) && !page.items.contains(where:{$0.isPhoto && $0.locked != true}) {
             editorSession.editorInspector=nil
             layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
@@ -4592,10 +4593,10 @@ struct PersonalRoot: View {
             if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
-                    if (source.items.isEmpty || calendarLayoutDay==day) && source.paperRatio != nil && source.calendarSheet==nil {
-                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,stage:{recipe,autoFill,proposed in
+                    if source.paperRatio != nil && (calendarLayoutDay==day || (source.items.isEmpty && source.calendarSheet==nil)) {
+                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed in
                             guard capture.route == .paper(day),store.displayPage(day)==source else{return}
-                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed)
+                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed,rebuilding:source.calendarSheet != nil)
                             layoutFailure=nil
                         },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{
                             calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
@@ -4607,6 +4608,13 @@ struct PersonalRoot: View {
                     } else if source.calendarSheet != nil {
                         VStack(alignment:.leading,spacing:8) {
                             Text("Calendar structure is saved. Select a date to edit its photo.").font(.caption)
+                            Button("Rebuild calendar"){calendarRebuildConfirm=true}.font(.caption).frame(minHeight:44)
+                                .confirmationDialog("Rebuild calendar?",isPresented:$calendarRebuildConfirm,titleVisibility:.visible) {
+                                    Button("Preview rebuild") {
+                                        guard commitEditorProposal(day) else{return}
+                                        calendarLayoutDay=day
+                                    }
+                                } message:{Text("Dates and generated labels will be rebuilt. Matching date media are retained, and unmatched photos stay on the paper.")}
                             ScrollView(.horizontal) {
                                 HStack(spacing:8) {
                                     ForEach(source.items.filter{$0.calendarSlotDate != nil},id:\.id) { slot in
@@ -5572,7 +5580,7 @@ struct PersonalRoot: View {
         if let draft=calendarDraft {
             guard draft.day==day,store.displayPage(day)==draft.source else {layoutFailure="Page changed. Discard the calendar preview.";return false}
             do {
-                try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill)
+                try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill,rebuilding:draft.rebuilding)
                 calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
