@@ -42,7 +42,10 @@ struct PageStyleDraft {
     }
     mutating func edit(_ category:PageStyleCategory,_ change:(inout PersonalLayer)->Void) {
         let ids=Set(targets(category).map(\.id))
-        for i in page.items.indices where ids.contains(page.items[i].id) {change(&page.items[i])}
+        for i in page.items.indices where ids.contains(page.items[i].id) {
+            let before=page.items[i];change(&page.items[i])
+            if before.isText {page.items[i]=before.anchoredLayout(page.items[i])}
+        }
     }
     mutating func textPreset(_ preset:PageTextPreset) {
         let text=targets(.text)
@@ -115,6 +118,9 @@ struct PageStylePanel: View {
     var backgroundStore:PersonalStore?=nil
     var importBackground:()->Void={}
     var compareGrade:(Bool)->Void={_ in}
+    var failure:String?=nil
+    var discard:()->Void={}
+    @GestureState private var comparingGrade=false
     @State private var category:PageStyleCategory = .stickers
     @State private var adjusting=false
     @State private var pageGradeChannel:JournalGradeChannel = .brightness
@@ -193,7 +199,7 @@ struct PageStylePanel: View {
                             Text(MomentL10n.text("The stickers need more space"))
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
-                        controls.disabled(saving)
+                        controls.disabled(saving || failure != nil)
                     }.frame(maxWidth:.infinity,alignment:.leading)
                 }.scrollIndicators(.hidden)
                     .onChange(of:category) {_,_ in proxy.scrollTo("style-controls-start",anchor:.top)}
@@ -203,9 +209,14 @@ struct PageStylePanel: View {
                     .font(.caption2).accessibilityIdentifier("editor-inspector-Style")
                 Spacer()
                 if saving {ProgressView().controlSize(.small);Text(progress ?? "…").monospacedDigit().font(.caption2)}
-            }.frame(minHeight:24)
+                if failure != nil {
+                    Button("Retry",action:apply).font(.caption).frame(minHeight:44)
+                    Button("Discard",action:discard).font(.caption).frame(minHeight:44)
+                }
+                Button(action:cancel){Image(systemName:"xmark").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("Close Style")
+            }.frame(minHeight:44)
 
-        }
+        }.onChange(of:comparingGrade){_,active in compareGrade(active)}.onDisappear{compareGrade(false)}
     }
     @ViewBuilder private var controls:some View {
         let layer=draft.targets(activeCategory).first
@@ -315,7 +326,7 @@ struct PageStylePanel: View {
                 choice("Reset all"){var next=draft;next.grade(nil);publish(next)}
                 Text(MomentL10n.text("Compare")).font(.caption2).padding(10)
                     .frame(minHeight:44).contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance:0).onChanged{_ in compareGrade(true)}.onEnded{_ in compareGrade(false)})
+                    .gesture(DragGesture(minimumDistance:0).updating($comparingGrade){_,state,_ in state=true})
                     .accessibilityIdentifier("page-grade-compare")
             }.onDisappear{compareGrade(false)}
         case .paper:

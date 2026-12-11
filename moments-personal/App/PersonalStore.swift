@@ -1882,7 +1882,7 @@ final class PersonalStore: ObservableObject {
         for (before,after) in zip(source.items,proposed.items) {
             guard before.sticker==after.sticker,before.photoMovie==after.photoMovie,before.emptyPhotoFrame==after.emptyPhotoFrame,before.dynamicSticker==after.dynamicSticker,before.artOriginal==after.artOriginal,before.artColorBase==after.artColorBase,
                   before.content==after.content,before.sourcePhoto==after.sourcePhoto,
-                  before.locked==after.locked,before.at==after.at,before.angle==after.angle,
+                  before.locked==after.locked,(before.at==after.at || (before.isText && before.anchoredLayout(after).at==after.at)),before.angle==after.angle,
                   before.scale==after.scale,
                   (before.locked != true && (draft.selected.isEmpty || draft.selected.contains(before.id))) || before==after else {
                 throw PersonalStorageError.invalid

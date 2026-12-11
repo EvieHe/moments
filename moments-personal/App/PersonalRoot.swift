@@ -113,6 +113,7 @@ struct PersonalRoot: View {
     @State private var pageStyleArtRequest:CanvasStickerArtRequest?
     @State private var pageStyleSaveTask:Task<Void,Never>?
     @State private var pageStyleProgress:String?
+    @State private var pageStyleFailure:String?
     @State private var copiedStickerStyle: PersonalLayer?
     @State private var canvasArtRequest: CanvasStickerArtRequest?
     @State private var libraryArtRequest: LibraryStickerArtRequest?
@@ -4362,7 +4363,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0})
+                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
                 }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
@@ -4822,7 +4823,7 @@ struct PersonalRoot: View {
             if let draft=pageStyleDraft {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0})
+                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
                 }
             }
             if editorSession.editorInspector == .pageLayout,pageStyleDraft==nil {
@@ -4905,13 +4906,14 @@ struct PersonalRoot: View {
     private func beginPageStyle(_ day:String,selected:Set<UUID>) {
         guard commitEditorProposal(day),finishInline(day),capture.held==nil else {return}
         typing=false
+        pageStyleFailure=nil
         pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:selected)
         withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector = .pageStyle}
     }
 
     private func cancelPageStyle() {
         comparingPageGrade=false
-        pageStyleSaveTask?.cancel();pageStyleSaveTask=nil;pageStyleProgress=nil
+        pageStyleSaveTask?.cancel();pageStyleSaveTask=nil;pageStyleProgress=nil;pageStyleFailure=nil
         pageStyleArtRequest=nil;pageStyleDraft=nil
         if editorSession.editorInspector == .pageStyle {
             withAnimation(JournalMotion.panel(reduced:reduceMotion)) {editorSession.editorInspector=nil}
@@ -4980,8 +4982,14 @@ struct PersonalRoot: View {
         }
     }
 
+    private func discardPageStyle(_ day:String) {
+        guard let draft=pageStyleDraft,capture.route == .paper(day) else{return}
+        pageStyleSaveTask?.cancel();pageStyleSaveTask=nil;pageStyleProgress=nil;pageStyleFailure=nil;comparingPageGrade=false
+        pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
+    }
     private func applyPageStyle(_ day:String) {
-        guard let draft=pageStyleDraft,pageStyleSaveTask==nil,draft.hasChanges else {return}
+        guard capture.route == .paper(day),let draft=pageStyleDraft,pageStyleSaveTask==nil,draft.hasChanges else {return}
+        pageStyleFailure=nil
         if let art=draft.art {
             let count=Set(draft.page.items.filter{art.selected.contains($0.id)}.map{$0.artInput(for:art.recipe)}).count
             pageStyleProgress="0 / \(art.recipe == nil ? 0:count)"
@@ -4998,7 +5006,7 @@ struct PersonalRoot: View {
                 } catch {
                     guard !Task.isCancelled else {return}
                     pageStyleSaveTask=nil;pageStyleProgress=nil
-                    pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
+                    pageStyleFailure=error.localizedDescription
                     show(error.localizedDescription)
                 }
             }
@@ -5007,7 +5015,7 @@ struct PersonalRoot: View {
                 try store.applyPageStyle(draft,day:day)
                 pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
             } catch {
-                pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:draft.selected)
+                pageStyleFailure=error.localizedDescription
                 show(error.localizedDescription)
             }
         }
@@ -5016,7 +5024,7 @@ struct PersonalRoot: View {
     private func openPageStyleArt(_ day:String) {
         guard pageStyleSaveTask==nil else {return}
         if pageStyleDraft?.hasChanges == true {applyPageStyle(day)}
-        guard let draft=pageStyleDraft,pageStyleSaveTask==nil else {return}
+        guard let draft=pageStyleDraft,pageStyleSaveTask==nil,pageStyleFailure==nil else {return}
         let ids=Set(draft.targets(.stickers).map(\.id))
         guard !ids.isEmpty else {return}
         pageStyleArtRequest=CanvasStickerArtRequest(day:day,source:draft.page,
@@ -5140,10 +5148,10 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitEditorProposal(_ day: String) -> Bool {
         if let draft=pageStyleDraft {
-            if pageStyleSaveTask != nil {cancelPageStyle()}
+            if pageStyleSaveTask != nil || pageStyleFailure != nil {return false}
             else {
                 if draft.hasChanges {
-                    guard draft.art==nil else {cancelPageStyle();return true}
+                    guard draft.art==nil else {applyPageStyle(day);return false}
                     do {try store.applyPageStyle(draft,day:day)}
                     catch {show(error.localizedDescription);return false}
                 }

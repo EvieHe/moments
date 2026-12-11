@@ -318,15 +318,20 @@ struct EditorV3Inspector: View {
                     Text("\(Int(layer.noteSize)) pt").font(.caption.monospacedDigit())
                     Spacer()
                     Button { set { $0.fontSize = min(36,layer.noteSize+1) } } label: { Image(systemName:"plus").frame(width:44,height:44) }
-                    Menu {
-                        Button("Title") { set { $0.typeface = .serif; $0.fontPostScriptName = nil; $0.fontSize = 28; $0.bold = true; $0.italic = false } }
-                        Button("Body") { set { $0.typeface = .system; $0.fontPostScriptName = nil; $0.fontSize = 16; $0.bold = false; $0.italic = false } }
-                        Button("Caption") { set { $0.typeface = .system; $0.fontPostScriptName = nil; $0.fontSize = 12; $0.bold = false; $0.italic = false } }
-                        Button("Handwritten") { set { $0.typeface = .handwritten; $0.fontPostScriptName = nil; $0.fontSize = 20; $0.bold = false; $0.italic = false } }
-                    } label: { Text("Preset").font(.caption).frame(minWidth:44,minHeight:44) }
-                    .accessibilityLabel("Text preset")
                     chip("B",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
                 }.buttonStyle(.plain)
+                ScrollView(.horizontal) {
+                    HStack(spacing:5) {
+                        ForEach(PageTextPreset.allCases,id:\.self){preset in
+                            Button {set{$0.typeface=preset.typeface;$0.fontPostScriptName=nil;$0.fontSize=preset.size;$0.bold=preset == .title;$0.italic=false}} label:{
+                                VStack(spacing:2){
+                                    Text("Aa").font(Font(JournalTextMetrics.font(size:CGFloat(preset.size),typeface:preset.typeface,bold:preset == .title)))
+                                    Text(MomentL10n.text(preset.rawValue)).font(.caption2)
+                                }.frame(width:76,height:54).background(ink.opacity(0.05),in:RoundedRectangle(cornerRadius:8))
+                            }.buttonStyle(.plain).accessibilityIdentifier("editor-text-preset-"+preset.rawValue)
+                        }
+                    }
+                }.scrollIndicators(.hidden)
             case .color:
                 if let decor=layer.decoration, decor.kitComponentSpec?.family == .palette, let colors=decor.kitColors {
                     HStack {
