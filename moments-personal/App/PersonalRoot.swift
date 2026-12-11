@@ -45,6 +45,9 @@ struct PersonalRoot: View {
     @State private var libraryTouches=InteractionTouchGate()
     @State private var trayTouches=InteractionTouchGate()
     @State private var librarySweep=StickerSweepController()
+    @State private var libraryTouchScope:String?
+    @State private var libraryTouchSelectingSnapshot=false
+    @State private var libraryTouchSelectionSnapshot:Set<String>=[]
     @State private var libraryOldestFirst=false
     @State private var trayOldestFirst=false
     // Non-persistent capture intent: never open/create a journal until media is chosen.
@@ -6319,6 +6322,8 @@ struct PersonalRoot: View {
         return SharedStickerGrid(keys:keys,scope:scope,columns:$libraryColumns,anchor:$libraryAnchor,settling:$libraryMorphing,
             gate:libraryTouches,enabled:detail==nil && capture.route == .home,
             cancelSweep:{if let restored=librarySweep.cancel(){librarySelection=restored}},
+             touchBegan:{libraryTouchScope=scope;libraryTouchSelectingSnapshot=selectingLibrary;libraryTouchSelectionSnapshot=librarySelection},
+             pinchBegan:{if libraryTouchScope==libraryScopeKey(collectionID) {selectingLibrary=libraryTouchSelectingSnapshot;librarySelection=libraryTouchSelectionSnapshot}},
             tile:{key,columns in
                 if key == StickerLibraryScope.importKey {libraryImportTile()}
                 else if let item=records[key] {
