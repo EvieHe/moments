@@ -38,10 +38,15 @@ struct PaperBackgroundAsset:Codable,Equatable,Hashable,Identifiable {
               let source=CGImageSourceCreateWithData(data as CFData,nil),
               CGImageSourceGetCount(source)==1,
               CGImageSourceGetStatus(source) == .statusComplete,
+              let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let width=(properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height=(properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              (1...8192).contains(width),(1...8192).contains(height),width<=32_000_000/height,
               CGImageSourceCreateThumbnailAtIndex(source,0,[
                 kCGImageSourceCreateThumbnailFromImageAlways:true,
                 kCGImageSourceCreateThumbnailWithTransform:true,
-                kCGImageSourceThumbnailMaxPixelSize:1600
+                kCGImageSourceThumbnailMaxPixelSize:1600,
+                kCGImageSourceShouldCacheImmediately:true
               ] as CFDictionary) != nil else{return false}
         return true
     }
