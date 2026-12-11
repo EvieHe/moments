@@ -521,6 +521,44 @@ struct PersonalPage: Codable, Equatable {
         return LayerPoint(x: 0.5, y: (top + Double(size.height) / 2) / 340)
     }
 
+    /// Fixed-page direct media insertion. Existing content is never moved;
+    /// intentional overlap is allowed. Source media aspect and identity survive.
+    func centeredMediaBatch(_ incoming: [PersonalLayer]) throws -> [PersonalLayer] {
+        guard let board=fixedBounds else {return try arrangedBatch(incoming,columns:2)}
+        guard !incoming.isEmpty else {return []}
+        let target=board.insetBy(dx:12,dy:12)
+        guard target.width>0,target.height>0 else {throw PersonalStorageError.paperOverflow}
+        let area=board.width*board.height/9
+        var result=incoming
+        for i in result.indices {
+            var layer=result[i]
+            layer.angle = result.count == 1 ? 0 : Double((i%5)-2)*2
+            let s=layer.logicalSize()
+            guard s.width.isFinite,s.height.isFinite,s.width>0,s.height>0 else {throw PersonalStorageError.invalid}
+            let factor=min(sqrt(area/(s.width*s.height)),target.width*0.65/s.width,target.height*0.65/s.height)
+            layer.scale=min(2.5,max(0.25,layer.displayScale*Double(factor)))
+            let displacement=Double(i)-Double(result.count-1)/2
+            let step=min(12.0,Double(target.width)*0.26/Double(max(1,result.count-1)))
+            layer.at=LayerPoint(x:Double(target.midX)/340+displacement*step/340,
+                                y:Double(target.midY)/340+displacement*step*0.72/340)
+            result[i]=layer
+        }
+        // Shrink around the composition center only if rotated bounds exceed
+        // the safe rectangle; fail rather than clip or silently drop a photo.
+        for attempt in 0...20 {
+            let factor=1-Double(attempt)*0.0375
+            let fitted=result.map { original -> PersonalLayer in
+                var item=original
+                item.scale=max(0.25,original.displayScale*factor)
+                item.at=LayerPoint(x:Double(target.midX)/340+(original.at.x-Double(target.midX)/340)*factor,
+                                   y:Double(target.midY)/340+(original.at.y-Double(target.midY)/340)*factor)
+                return item
+            }
+            if target.insetBy(dx:-0.01,dy:-0.01).contains(PaperBoardGeometry.occupied(fitted)) {return fitted}
+        }
+        throw PersonalStorageError.paperOverflow
+    }
+
     /// Lay out only the incoming batch; never rewrite existing coordinates.
     func arrangedBatch(_ incoming: [PersonalLayer], columns: Int) throws -> [PersonalLayer] {
         guard !incoming.isEmpty else { return [] }
@@ -1675,7 +1713,7 @@ final class PersonalStore: ObservableObject {
         layer.photoMovie=key
         try write {value in
             var page=Self.openPage(day,in:value)
-            guard let next=try page.arrangedBatch([layer],columns:1).first else{throw PersonalStorageError.paperOverflow}
+            guard let next=try page.centeredMediaBatch([layer]).first else{throw PersonalStorageError.paperOverflow}
             layer=next;page.items.append(layer)
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
@@ -1706,7 +1744,7 @@ final class PersonalStore: ObservableObject {
             layer.stickerAspect=Double(image.size.width/image.size.height);layer.dynamicSticker=sequence
             try write {value in
                 var page=Self.openPage(day,in:value)
-                guard let next=try page.arrangedBatch([layer],columns:1).first else{throw PersonalStorageError.paperOverflow}
+                guard let next=try page.centeredMediaBatch([layer]).first else{throw PersonalStorageError.paperOverflow}
                 layer=next;page.items.append(layer)
                 // A first-frame digest can also belong to a static sticker or
                 // another clip. Never overwrite that record's provenance.
@@ -1737,7 +1775,7 @@ final class PersonalStore: ObservableObject {
             var page=Self.openPage(day,in:value)
             let requested=page.nextPosition(size:layer.logicalSize(),topIfEmpty:true)
             if page.fixedBounds != nil {
-                guard let position=page.fixedFreePosition(for:layer,near:requested) else{throw PersonalStorageError.paperOverflow}
+                guard let position=page.clampedFixedPosition(for:layer,near:LayerPoint(x:0.5,y:Double(page.fixedBounds!.midY)/340)) else{throw PersonalStorageError.paperOverflow}
                 layer.at=position
             } else {layer.at=requested}
             page.items.append(layer);try Self.save(page,day:day,in:&value)
@@ -1760,13 +1798,14 @@ final class PersonalStore: ObservableObject {
             var page = Self.openPage(day, in: $0)
             var seen = Set(page.photos)
             var incoming: [PersonalLayer] = []
-            for (key, aspect) in staged where seen.insert(key).inserted {
+            // Fixed pages allow deliberate repeated instances of immutable media.
+            for (key, aspect) in staged where page.fixedBounds != nil || seen.insert(key).inserted {
                 var object = PersonalLayer(sticker: key, at: .center)
                 object.kind = .photo
                 object.photoAspect = aspect
                 incoming.append(object)
             }
-            added = try page.arrangedBatch(incoming, columns: 2)
+            added = try page.centeredMediaBatch(incoming)
             page.items.append(contentsOf: added)
             try Self.save(page, day: day, in: &$0)
         }
@@ -1782,9 +1821,9 @@ final class PersonalStore: ObservableObject {
             var page = Self.openPage(day,in:$0)
             let requested = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
             if page.fixedBounds != nil {
-                // Decorative overlays are intentional; prefer free space.
-                guard let position = page.fixedFreePosition(for: object, near: requested)
-                    ?? page.clampedFixedPosition(for: object, near: requested) else {
+                // Decorations may deliberately overlap existing artwork.
+                let center=LayerPoint(x:0.5,y:Double(page.fixedBounds!.midY)/340)
+                guard let position = page.clampedFixedPosition(for: object, near: center) else {
                     throw PersonalStorageError.paperOverflow
                 }
                 object.at = position
@@ -1814,7 +1853,8 @@ final class PersonalStore: ObservableObject {
             var page = Self.openPage(day, in: $0)
             let requested = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
             if page.fixedBounds != nil {
-                guard let free = page.fixedFreePosition(for: object, near: requested) else {
+                let center=LayerPoint(x:0.5,y:Double(page.fixedBounds!.midY)/340)
+                guard let free = page.clampedFixedPosition(for: object, near: center) else {
                     throw PersonalStorageError.paperOverflow
                 }
                 object.at = free
