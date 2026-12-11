@@ -544,16 +544,6 @@ struct PersonalRoot: View {
                                     Menu {
                                         Button("Add Live Photos"){beginLivePhotoImport()}
                                         Button("Extract dynamic stickers"){beginDynamicSticker()}
-                                        Menu("Animated decor") {
-                                            ForEach(JournalDecorationMotion.Effect.allCases,id:\.self){effect in
-                                                Button(effect.rawValue){
-                                                    guard commitEditorProposal(day) else{return}
-                                                    closePalette();perform {
-                                                        let layer=try store.addDecoration(.preset(.star,date:day),day:day,motion:.init(effect:effect));selection=layer.id
-                                                    }
-                                                }
-                                            }
-                                        }
                                     } label:{EditorV3DockGlyph(icon:"livephoto",title:"Live",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
                                         .accessibilityIdentifier("tray-motion")
                                     editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
@@ -4389,6 +4379,20 @@ struct PersonalRoot: View {
                 }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
+                    ScrollView(.horizontal) {
+                        HStack(spacing:12) {
+                            Text(MomentL10n.text("Animated decor")).font(.caption)
+                            ForEach(JournalDecorationMotion.Effect.allCases,id:\.self) { effect in
+                                Button(effect.rawValue) {
+                                    guard commitEditorProposal(day) else{return}
+                                    perform {
+                                        let layer=try store.addDecoration(.preset(.star,date:day),day:day,motion:.init(effect:effect))
+                                        selection=layer.id;editorSession.editorInspector=nil
+                                    }
+                                }.font(.caption).frame(minHeight:44)
+                            }
+                        }
+                    }.scrollIndicators(.hidden)
                     VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value in
                         perform {
                             let object=try store.addDecoration(value,day:day)
