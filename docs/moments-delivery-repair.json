@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-11",
+  "updated_at": "2026-12-12",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -259,6 +259,19 @@
         "arm64_job": 149800451501,
         "result": "Native build job runs focus mode inline: testPaperChoiceCommitsUndoAndRestart and testR6GlobalGradePersistsAndUndoDoesNotResizePaper passed; 2 executed, 0 failures. Matrix skipped by design."
       }
+    },
+    {
+      "id": "ci-48807062707-scroll-transition",
+      "status": "verification_requested",
+      "failed_source": "c125d86ebdae91c66c55c7ed2bff6993e880aa74",
+      "failed_run": 48807062707,
+      "job": 150060189398,
+      "observed": "PersonalRoot.swift:1623:14: type '()' cannot conform to 'VisualEffect'",
+      "repair_source": "2f729e36fd73e8934e10a29b7c61347d130daeeb",
+      "repair": "Existing concurrent explicit return in multi-statement scrollTransition closure confirmed by comparing failed and current source.",
+      "verification_source": "5110c178df84544fc02b71bdcaaed0f6241cfe4a",
+      "verification_run": null,
+      "next": "Read push workflow runs for verification_source; request committed with [ci:focus], no run visible on initial read. Do not duplicate while awaiting registration; full gate remains required."
     }
   ],
   "audit": {
