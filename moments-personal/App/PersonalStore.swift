@@ -2292,7 +2292,7 @@ final class PersonalStore: ObservableObject {
                 page.items[b]=try content(lhs,in:rhs)
             } else {
                 guard let group=page.frozenLayout,group.members.contains(first),group.members.contains(second),
-                      lhs.hasMedia,rhs.hasMedia else{throw PersonalStorageError.invalid}
+                      lhs.hasMedia || lhs.isEmptyPhotoFrame,rhs.hasMedia || rhs.isEmptyPhotoFrame else{throw PersonalStorageError.invalid}
                 func fit(_ source:PersonalLayer,into slot:PersonalLayer)throws->PersonalLayer {
                     var next=source
                     let box=slot.rotatedSize(slot.logicalSize()),size=source.rotatedSize(source.logicalSize())
