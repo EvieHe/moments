@@ -168,6 +168,7 @@ struct EditorV3Inspector: View {
     @State private var sliderTracking = false
     @State private var pendingShape: JournalPhotoShape?
     @State private var customContourOpen=false
+    @State private var contourCommitted=false
     @State private var customColor: Color = .white
     @State private var customColorMutation: ((inout PersonalLayer, JournalRGB) -> Void)?
     @State private var customColorBaseline: PersonalLayer?
@@ -641,11 +642,11 @@ struct EditorV3Inspector: View {
         }
         .onChange(of:comparingPhoto){_,active in comparePhoto(active)}
         .onDisappear{comparePhoto(false)}
-        .sheet(isPresented:$customContourOpen){
+        .sheet(isPresented:$customContourOpen,onDismiss:{if !contourCommitted{discard()};contourCommitted=false}){
             JournalContourEditor(image:store.image(layer.sticker),initial:layer.photoContour,frameAspect:layer.logicalAspect,crop:layer.effectivePhotoCrop){contour in
                 var next=layer;next.photoContour=contour;next.photoShape = .original
                 if next.photoFrame?.requiresRectangle == true {next.photoFrame = .white}
-                return change(next)
+                let saved=change(next);contourCommitted=saved;return saved
             }
         }
         .sheet(isPresented:$showDeviceFonts) { deviceFontPicker }
