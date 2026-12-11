@@ -8,7 +8,7 @@ struct CalendarLayoutPanel:View {
     let store:PersonalStore
     let ink:Color
     var rebuilding=false
-    let stage:(JournalCalendarRecipe,Bool,PersonalPage)->Void
+    let stage:(JournalCalendarRecipe,Bool,PersonalPage,UUID)->Void
     let discard:()->Void
     let chooseMedia:()->Void
     @State private var recipe=JournalCalendarRecipe(kind:.quiet,date:.now)
@@ -16,6 +16,7 @@ struct CalendarLayoutPanel:View {
     @State private var autoFill=true
     @State private var started=false
     @State private var initialized=false
+    @State private var draftID=UUID()
     @State private var error:String?
     private enum TemplateAction {case save,rename(UUID)}
     @State private var templateAction:TemplateAction?
@@ -43,7 +44,7 @@ struct CalendarLayoutPanel:View {
     }
     private func preview() {
         guard started else{return}
-        do {let page=try store.calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding);stage(recipe,autoFill,page);error=nil}
+        do {let page=try store.calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID);stage(recipe,autoFill,page,draftID);error=nil}
         catch {self.error=error.localizedDescription;discard()}
     }
     var body:some View {
@@ -118,6 +119,7 @@ struct CalendarLayoutPanel:View {
                 Button(source.items.isEmpty ? "Choose media":"Back to layouts"){started=false;discard();chooseMedia()}.frame(minHeight:44)
             }.font(.caption)
         }.foregroundStyle(ink)
+            .onChange(of:recipe){_,_ in if started {preview()}}
             .onAppear {
                 guard !initialized else{return}
                 initialized=true
