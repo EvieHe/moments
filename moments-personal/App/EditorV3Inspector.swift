@@ -122,16 +122,12 @@ struct EditorV3Panel<Content: View>: View {
             }
             // All ordinary inspectors keep the same height. Only controls
             // scroll, so the paper viewport does not reflow with subtab content.
-            if title == "Decor" {
-                content()
-            } else {
-                ScrollView {
+            ScrollView {
                     VStack(alignment: .leading, spacing: 3) { content() }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.hidden)
                 .frame(height: 118)
-            }
             }
         }
         .padding(.horizontal, 12).padding(.bottom, 8)

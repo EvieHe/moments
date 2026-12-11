@@ -163,7 +163,7 @@ final class PaperBoardScroll: NSObject, ObservableObject {
         onGrow?(dx, dy)
     }
     /// Reveal only the obscured part of the selected object; no layout edits.
-    func reveal(rect: CGRect, within viewport: CGRect) {
+    func reveal(rect: CGRect, within viewport: CGRect, animated: Bool = true) {
         guard let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating,
               !rect.isEmpty, !viewport.isEmpty else { return }
         let visible = viewport.insetBy(dx: 12, dy: 12)
@@ -174,7 +174,7 @@ final class PaperBoardScroll: NSObject, ObservableObject {
         let inset = scroll.adjustedContentInset
         let low = -inset.top
         let high = max(low, scroll.contentSize.height-scroll.bounds.height+inset.bottom)
-        scroll.setContentOffset(CGPoint(x:scroll.contentOffset.x,y:min(high,max(low,scroll.contentOffset.y+dy))),animated:true)
+        scroll.setContentOffset(CGPoint(x:scroll.contentOffset.x,y:min(high,max(low,scroll.contentOffset.y+dy))),animated:animated)
     }
     func cancelRebase() {
         pendingDelta = .zero

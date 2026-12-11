@@ -2421,17 +2421,25 @@ final class PersonalNavigationTests: XCTestCase {
         let placed = app.descendants(matching:.any).matching(NSPredicate(format:"label == %@", "Placed photo")).firstMatch
         XCTAssertTrue(placed.waitForExistence(timeout:5))
         if !app.buttons["Shape"].exists { placed.tap() }
+        let workspacePaper = app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        let initialPaperWidth = workspacePaper.exists ? workspacePaper.frame.width : 0
         app.buttons["Shape"].tap()
         let circle = app.buttons["editor-sample-Circle"]
         XCTAssertTrue(circle.waitForExistence(timeout:5)); circle.tap()
         XCTAssertTrue(circle.isSelected)
+        if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,initialPaperWidth,accuracy:1) }
         let original = app.buttons["editor-sample-Original"]
         original.tap()
         XCTAssertTrue(app.sliders["Corners"].exists)
         app.sliders["Corners"].adjust(toNormalizedSliderPosition:0.6)
         app.buttons["Close Shape"].tap()
+        let beforeCrop = placed.frame
         app.buttons["Crop photo"].tap()
-        XCTAssertTrue(app.descendants(matching:.any)["editor-crop-surface"].firstMatch.waitForExistence(timeout:5))
+        let cropSurface = app.descendants(matching:.any)["editor-crop-surface"].firstMatch
+        XCTAssertTrue(cropSurface.waitForExistence(timeout:5))
+        if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,initialPaperWidth,accuracy:1) }
+        XCTAssertLessThanOrEqual(cropSurface.frame.width,beforeCrop.width/0.88+2,
+                                "Crop must use the existing photo's scale")
         app.buttons["1:1"].tap()
         app.buttons["Cancel crop"].tap()
         XCTAssertTrue(app.buttons["Shape"].waitForExistence(timeout:5))

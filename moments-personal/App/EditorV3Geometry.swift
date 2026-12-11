@@ -66,6 +66,59 @@ enum EditorV3Geometry {
         let y = min(1-h,max(0,rect.midY-h/2+dy*rect.height))
         return CGRect(x:x,y:y,width:w,height:h)
     }
+    /// Fit the sheet to a stable workspace, not to the changing drawer.
+    static func workspaceFitViewport(_ workspace: CGSize) -> CGSize {
+        CGSize(width: max(1, workspace.width), height: max(1, workspace.height - 49 - 73))
+    }
+
+    /// The crop display's inner window must occupy the same points as the
+    /// existing photo on entry. Never size it from the inspector viewport.
+    static func cropWorkspaceSize(visibleSize: CGSize, window: PhotoCrop) -> CGSize {
+        CGSize(width: max(1, visibleSize.width) / max(minimumCropDimension, window.width),
+               height: max(1, visibleSize.height) / max(minimumCropDimension, window.height))
+    }
+
+    static func rotatedVector(_ point: CGPoint, angle: Double) -> CGPoint {
+        let a = angle * .pi / 180
+        return CGPoint(x: point.x * cos(a) - point.y * sin(a),
+                       y: point.x * sin(a) + point.y * cos(a))
+    }
+
+    /// All distances here use the fixed 340pt logical paper basis.
+    /// Project the finger's displacement onto the corner diagonal; clamp
+    /// scale, not center, so the opposite rotated corner cannot drift.
+    static func anchoredCornerScale(center: CGPoint, size: CGSize, angle: Double,
+                                    corner: Int, translation: CGSize, minScale: CGFloat,
+                                    maxScale: CGFloat, bounds: CGRect?)
+        -> (center: CGPoint, scale: CGFloat) {
+        guard size.width > 0, size.height > 0, (0...3).contains(corner),
+              [center.x, center.y, size.width, size.height, translation.width, translation.height,
+               minScale, maxScale, CGFloat(angle)].allSatisfy(\.isFinite),
+              minScale > 0, maxScale >= minScale else { return (center, 1) }
+        let sx: CGFloat = corner.isMultiple(of: 2) ? -1 : 1
+        let sy: CGFloat = corner < 2 ? -1 : 1
+        let diagonal = rotatedVector(CGPoint(x: sx * size.width, y: sy * size.height), angle: angle)
+        let fixed = CGPoint(x: center.x - diagonal.x / 2, y: center.y - diagonal.y / 2)
+        let norm = diagonal.x * diagonal.x + diagonal.y * diagonal.y
+        let projection = (translation.width * diagonal.x + translation.height * diagonal.y) / norm
+        var upper = maxScale
+        if let bounds {
+            for x in [CGFloat(0), sx * size.width] {
+                for y in [CGFloat(0), sy * size.height] {
+                    let v = rotatedVector(CGPoint(x: x, y: y), angle: angle)
+                    if v.x > 0.000001 { upper = min(upper, (bounds.maxX - fixed.x) / v.x) }
+                    else if v.x < -0.000001 { upper = min(upper, (bounds.minX - fixed.x) / v.x) }
+                    if v.y > 0.000001 { upper = min(upper, (bounds.maxY - fixed.y) / v.y) }
+                    else if v.y < -0.000001 { upper = min(upper, (bounds.minY - fixed.y) / v.y) }
+                }
+            }
+        }
+        guard upper >= minScale else { return (center, 1) }
+        let scale = max(minScale, min(upper, 1 + projection))
+        return (CGPoint(x: fixed.x + diagonal.x * scale / 2,
+                        y: fixed.y + diagonal.y * scale / 2), scale)
+    }
+
     static func dockSlots(width: CGFloat, hasSource: Bool) -> Int {
         guard width.isFinite else { return 4 }
         return max(4, Int((max(0,width)-30-(hasSource ? 44 : 0))/44))

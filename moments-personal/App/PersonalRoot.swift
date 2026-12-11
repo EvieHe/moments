@@ -116,6 +116,7 @@ struct PersonalRoot: View {
     @State private var paperViewDay: String?
     @State private var boardReserve: CGRect?
     @State private var boardViewport: CGSize = .zero
+    @State private var paperWorkspaceSize: CGSize = .zero
     @State private var fitRequest = UUID()
     @StateObject private var boardScroll = PaperBoardScroll()
     @StateObject private var targetListScroll = PaperBoardScroll()
@@ -691,7 +692,7 @@ struct PersonalRoot: View {
                 if paperViewDay != day { paperZoom = 1; paperViewDay = day; boardReserve = nil }
                 if capture.held != nil { editing = true; store.beginHistory() }
             } else if next == .home {
-                paperViewDay = nil; paperZoom = 1; boardReserve = nil
+                paperViewDay = nil; paperZoom = 1; boardReserve = nil; paperWorkspaceSize = .zero
                 photoBrowseDay = nil; photoBrowseKey = nil
                 if returnToSearch {
                     returnToSearch = false
@@ -2899,10 +2900,26 @@ struct PersonalRoot: View {
             page.items[index] = proposal
         }
         let activePaper = capture.route == .paper(day)
-        return AnyView(VStack(spacing: 0) {
-            paperHeader(day,page:page,activePaper:activePaper)
-            paperViewport(day,page:page,activePaper:activePaper)
-            paperFooter(day,page:page,activePaper:activePaper)
+        return AnyView(GeometryReader { workspace in
+            // Keep one fit reference through drawer and keyboard height changes.
+            // A width change (rotation/window resize) establishes a new workspace.
+            let reference = paperWorkspaceSize.width > 0 &&
+                abs(paperWorkspaceSize.width - workspace.size.width) < 1
+                ? paperWorkspaceSize : workspace.size
+            let fitViewport = EditorV3Geometry.workspaceFitViewport(reference)
+            VStack(spacing: 0) {
+                paperHeader(day,page:page,activePaper:activePaper)
+                paperViewport(day,page:page,activePaper:activePaper,fitViewport:fitViewport)
+                paperFooter(day,page:page,activePaper:activePaper)
+            }
+            .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.editorInspector != nil)
+            .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.cropOriginal != nil)
+            .onAppear {
+                if paperWorkspaceSize.width <= 0 || abs(paperWorkspaceSize.width-workspace.size.width) >= 1 {
+                    paperWorkspaceSize = workspace.size
+                }
+            }
+            .onChange(of:workspace.size.width) { _, _ in paperWorkspaceSize = workspace.size }
         }
         .background {
             // Fixed paper is a separate sheet, not the editor chrome.
@@ -2927,11 +2944,14 @@ struct PersonalRoot: View {
                 paperMultiSelection=nil;paperMultiPrevious=nil
                 cancelPageStyle()
                 editorSession.reset()
-                boardFitting = true
-                boardScroll.cancelRebase()
-                boardReserve = nil
-                paperZoom = 1
-                fitRequest = UUID()
+                if page.paperRatio == nil {
+                    // Legacy unbounded pages have a different reader basis.
+                    boardFitting = true
+                    boardScroll.cancelRebase()
+                    boardReserve = nil
+                    paperZoom = 1
+                    fitRequest = UUID()
+                }
             }
         }
         .offset(x: reduceMotion ? 0 : edgeBackProgress)
@@ -2983,10 +3003,10 @@ struct PersonalRoot: View {
         return page.paperRatio.map { min(available, max(1,viewport.height-60)*340/$0.height) } ?? max(100,available)
     }
 
-    private func readerAdjacentPaper(_ key: String, viewport: CGSize) -> some View {
+    private func readerAdjacentPaper(_ key: String, viewport: CGSize, fitViewport: CGSize) -> some View {
         let page = store.displayPage(key)
         let extent = page.compositionExtent()
-        let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:viewport)/max(1,extent.width))
+        let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
         return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate)
             .background { if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)} }
             .frame(maxWidth:.infinity,alignment:.top)
@@ -3109,14 +3129,16 @@ struct PersonalRoot: View {
         )
     }
 
-    private func paperViewport(_ day:String,page:PersonalPage,activePaper:Bool)->AnyView {
+    private func paperViewport(_ day:String,page:PersonalPage,activePaper:Bool,fitViewport:CGSize)->AnyView {
         AnyView(
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
                     let availableWidth = max(1, geometry.size.width - (page.paperRatio == nil ? 50 : 20))
-                    let width = readerPaperWidth(page, viewport: geometry.size)
+                    let width = readerPaperWidth(page, viewport: fitViewport)
                     let extentItems = page.items.map { item in
-                        editorSession.cropOriginal?.id == item.id ? (editorSession.cropOriginal ?? item) : item
+                        if let original = editorSession.cropOriginal, original.id == item.id { return original }
+                        if let original = widthOriginal, original.id == item.id { return original }
+                        return item
                     }
                     let extent = page.compositionExtent(items:extentItems,reserve:editing && paperViewDay == day ? boardReserve:nil)
                     let basisWidth = editing ? PaperBoardGeometry.basis : max(1, extent.width)
@@ -3125,7 +3147,7 @@ struct PersonalRoot: View {
                         paperContent(day, page: page, board: board, baseWidth: page.paperRatio == nil ? width : availableWidth)
                             .offset(x: readerTurn?.source == day ? readerTurnOffset : 0)
                         if let turn = readerTurn, turn.source == day {
-                            readerAdjacentPaper(turn.destination, viewport: geometry.size)
+                            readerAdjacentPaper(turn.destination, viewport: geometry.size,fitViewport:fitViewport)
                                 .offset(x: CGFloat(turn.direction)*turn.width+readerTurnOffset)
                                 .allowsHitTesting(false).accessibilityHidden(true)
                         }
@@ -3164,15 +3186,11 @@ struct PersonalRoot: View {
                                       let paper = capture.frames[.paper(day)], let viewport = capture.frames[.viewport] else { return }
                                 let center = board.local(layer.at)
                                 let bounds = layer.rotatedSize(layer.logicalSize())
-                                let revealSize: CGSize
-                                if editorSession.cropOriginal?.id == id {
-                                    let available=max(90,min(boardViewport.width-36,boardViewport.height-150))
-                                    revealSize=CGSize(width:available,height:available)
-                                } else { revealSize=CGSize(width:bounds.width*board.unit,height:bounds.height*board.unit) }
+                                let revealSize = CGSize(width:bounds.width*board.unit,height:bounds.height*board.unit)
                                 let rect = CGRect(x: paper.minX + center.x - revealSize.width/2,
                                     y: paper.minY + center.y - revealSize.height/2,
                                     width: revealSize.width, height: revealSize.height)
-                                boardScroll.reveal(rect: rect, within: viewport)
+                                boardScroll.reveal(rect: rect, within: viewport, animated: !reduceMotion)
                             }
                         }
                         .onChange(of: capture.selectingPlacement) { _, selecting in
@@ -3986,14 +4004,19 @@ struct PersonalRoot: View {
             }
             .onChanged { value in
                 guard !paperTouches.blocked,!paperPinching else { return }
-                updateObjectCorner(layer, corner: corner, anchor: anchor, board: board, value: value)
+                updateObjectCorner(layer, day: day, corner: corner, aspect: aspect, board: board, value: value)
             }
             .onEnded { _ in
                 guard !paperTouches.blocked,!paperPinching else { resetTransform();return }
-                if layer.isDecoration, let original = widthOriginal, let next = widthProposal {
-                    resetTransform(); _ = changeSticker(next, previous: original, day: day)
-                } else {
-                    commitTransform(layer, day: day, size: size, aspect: aspect, center: center, board: board)
+                guard let original = widthOriginal, let next = widthProposal,
+                      original.id == layer.id, capture.route == .paper(day),
+                      store.displayPage(day).items.first(where: { $0.id == original.id }) == original else {
+                    resetTransform(); return
+                }
+                var transaction = Transaction(animation:nil); transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    resetTransform()
+                    _ = changeSticker(next, previous: original, day: day)
                 }
             }
         let artwork = AnyView(Circle().fill(theme.tint)
@@ -4003,37 +4026,65 @@ struct PersonalRoot: View {
         return artwork.highPriorityGesture(gesture).accessibilityHidden(true)
     }
 
-    private func updateObjectCorner(_ layer: PersonalLayer, corner: Int, anchor: CGPoint,
+    private func updateObjectCorner(_ layer: PersonalLayer, day: String, corner: Int, aspect: Double,
                                     board: PaperBoardGeometry, value: DragGesture.Value) {
-        let initial: CGFloat = max(1, hypot(value.startLocation.x - anchor.x, value.startLocation.y - anchor.y))
-        let current: CGFloat = hypot(value.location.x - anchor.x, value.location.y - anchor.y)
-        let original = widthOriginal ?? layer
-        if layer.isDecoration, var decor = original.decoration, !decor.isKitArtwork {
-            let angle: Double = original.angle * Double.pi / 180
-            let tx = Double(value.translation.width)
-            let ty = Double(value.translation.height)
-            let dx: Double = tx * cos(angle) + ty * sin(angle)
-            let dy: Double = -tx * sin(angle) + ty * cos(angle)
-            let factor: Double = max(0.01, Double(board.unit) * layer.displayScale)
-            let sx: Double = corner.isMultiple(of: 2) ? -1 : 1
-            let sy: Double = corner < 2 ? -1 : 1
-            decor.width = min(680, max(12, decor.width + sx * dx / factor))
-            decor.height = min(680, max(12, decor.height + sy * dy / factor))
-            var next = original
-            next.decoration = decor
-            if let prior = original.decoration {
-                let shiftX: Double = (decor.width - prior.width) * sx * original.displayScale / 2
-                let shiftY: Double = (decor.height - prior.height) * sy * original.displayScale / 2
-                let rotatedX: Double = shiftX * cos(angle) - shiftY * sin(angle)
-                let rotatedY: Double = shiftX * sin(angle) + shiftY * cos(angle)
-                next.at.x = PaperBoardGeometry.clamp(original.at.x + rotatedX / 340)
-                next.at.y = PaperBoardGeometry.clamp(original.at.y + rotatedY / 340)
+        guard capture.route == .paper(day), selection == layer.id, layer.locked != true,
+              transformOwner == nil, board.unit.isFinite, board.unit > 0 else { return }
+        if widthOriginal == nil {
+            guard let stored = store.displayPage(day).items.first(where: { $0.id == layer.id }),
+                  stored == layer else { return }
+            widthOriginal = stored
+        }
+        guard let original = widthOriginal, original.id == layer.id else { return }
+        let originalCenter = CGPoint(x: original.at.x * 340, y: original.at.y * 340)
+        let before = original.logicalSize(aspect: aspect)
+        let delta = CGSize(width: value.translation.width / board.unit, height: value.translation.height / board.unit)
+        let fixedBounds = store.displayPage(day).fixedBounds
+        let sx: CGFloat = corner.isMultiple(of: 2) ? -1 : 1
+        let sy: CGFloat = corner < 2 ? -1 : 1
+        if original.isDecoration, let decor = original.decoration, !decor.isKitArtwork {
+            let local = EditorV3Geometry.rotatedVector(CGPoint(x: delta.width, y: delta.height), angle: -original.angle)
+            let factor = max(0.01, original.displayScale)
+            let targetW = min(680, max(12, decor.width + sx * local.x / factor))
+            let targetH = min(680, max(12, decor.height + sy * local.y / factor))
+            func proposal(_ fraction: Double) -> PersonalLayer {
+                var next = original
+                var shape = decor
+                shape.width = decor.width + (targetW - decor.width) * fraction
+                shape.height = decor.height + (targetH - decor.height) * fraction
+                next.decoration = shape
+                let after = next.logicalSize()
+                let shift = EditorV3Geometry.rotatedVector(
+                    CGPoint(x: sx * (after.width-before.width)/2, y: sy * (after.height-before.height)/2),
+                    angle: original.angle)
+                next.at = LayerPoint(x: (originalCenter.x+shift.x)/340, y: (originalCenter.y+shift.y)/340)
+                return next
             }
-            if widthOriginal == nil { widthOriginal = original }
-            widthProposal = next
+            func fits(_ candidate: PersonalLayer) -> Bool {
+                guard PaperBoardGeometry.limit.contains(candidate.at.x), PaperBoardGeometry.limit.contains(candidate.at.y) else { return false }
+                guard let fixedBounds else { return true }
+                return fixedBounds.insetBy(dx:-0.005,dy:-0.005).contains(PaperBoardGeometry.occupied([candidate]))
+            }
+            var next = proposal(1)
+            if !fits(next) {
+                var low = 0.0, high = 1.0
+                for _ in 0..<18 {
+                    let mid = (low+high)/2
+                    if fits(proposal(mid)) { low = mid } else { high = mid }
+                }
+                next = proposal(low)
+            }
+            if fits(next) { widthProposal = next }
         } else {
-            let baseScale = CGFloat(layer.displayScale)
-            liveScale = min(2.5 / baseScale, max(0.25 / baseScale, current / initial))
+            let scale = CGFloat(original.displayScale)
+            let result = EditorV3Geometry.anchoredCornerScale(center:originalCenter,size:before,
+                angle:original.angle,corner:corner,translation:delta,
+                minScale:0.25/scale,maxScale:2.5/scale,bounds:fixedBounds)
+            var next = original
+            next.scale = min(2.5,max(0.25,original.displayScale*Double(result.scale)))
+            next.at = LayerPoint(x:result.center.x/340,y:result.center.y/340)
+            guard PaperBoardGeometry.limit.contains(next.at.x),PaperBoardGeometry.limit.contains(next.at.y) else { return }
+            widthProposal = next
         }
     }
 
@@ -4192,7 +4243,8 @@ struct PersonalRoot: View {
                     PageLayoutPanel(source:store.displayPage(day),store:store,theme:theme,apply:{ proposed in
                         perform {
                             try store.applyAutoLayout(proposed,source:store.displayPage(day),day:day)
-                            selection=nil;boardReserve=nil;boardFitting=true;fitRequest=UUID()
+                            selection=nil
+                            if page.paperRatio == nil { boardReserve=nil;boardFitting=true;fitRequest=UUID() }
                         }
                     })
                 }
@@ -4415,8 +4467,21 @@ struct PersonalRoot: View {
         let imageAspect: Double = Double(image.size.width / max(1, image.size.height))
         let sourceAspect: Double = layer.photoAspect ?? imageAspect
         let window = editorSession.cropDisplayWindow ?? EditorV3Geometry.cropDisplayWindow(source, sourceAspect: sourceAspect)
-        let available: CGFloat = max(90, min(boardViewport.width - 36, boardViewport.height - 150))
-        let full = CGSize(width: available, height: available)
+        // Derive the crop workspace from the original artwork at its current
+        // paper scale. Opening a drawer cannot enlarge the source photograph.
+        let originalCrop = original.effectivePhotoCrop
+        let initial = EditorV3Geometry.cropDisplayWindow(
+            PhotoCrop(x:originalCrop.minX,y:originalCrop.minY,width:originalCrop.width,height:originalCrop.height),
+            sourceAspect:sourceAspect)
+        let logical = original.logicalSize()
+        let padding = original.photoPadding
+        let contentWidth = max(1, (logical.width - 2 * padding.side * original.displayScale) * board.unit)
+        let contentHeight = max(1, (logical.height - (padding.side + padding.bottom) * original.displayScale) * board.unit)
+        let full = EditorV3Geometry.cropWorkspaceSize(visibleSize:CGSize(width:contentWidth,height:contentHeight),window:initial)
+        let center = board.local(original.at)
+        let padShift = EditorV3Geometry.rotatedVector(
+            CGPoint(x:0,y:(padding.side-padding.bottom)*original.displayScale*board.unit/2),angle:original.angle)
+        let cropCenter = CGPoint(x:center.x+padShift.x,y:center.y+padShift.y)
         let frame = CGRect(x: CGFloat(window.x) * full.width, y: CGFloat(window.y) * full.height,
                            width: CGFloat(window.width) * full.width, height: CGFloat(window.height) * full.height)
         let angle: Double = original.angle * Double.pi / 180
@@ -4439,7 +4504,7 @@ struct PersonalRoot: View {
         })
         return content.frame(width: full.width, height: full.height)
             .rotationEffect(.degrees(original.angle))
-            .position(board.local(original.at))
+            .position(cropCenter)
             .accessibilityLabel("Crop photo on paper")
             .accessibilityIdentifier("editor-crop-surface")
             .onChange(of: cropGestureActive) { was, active in
