@@ -180,6 +180,7 @@ private final class JournalCameraController:ObservableObject {
         if live {
             busy=true
             queue.async {
+                guard self.wantsRunning,self.session.isRunning else {DispatchQueue.main.async{self.busy=false};return}
                 self.session.beginConfiguration()
                 self.output.isLivePhotoCaptureEnabled=false
                 if let input=self.audio {self.session.removeInput(input);self.audio=nil}
