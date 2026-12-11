@@ -15,6 +15,30 @@ struct CalendarLayoutPanel:View {
     @State private var autoFill=true
     @State private var started=false
     @State private var error:String?
+    private enum TemplateAction {case save,rename(UUID)}
+    @State private var templateAction:TemplateAction?
+    @State private var templateName=""
+    private func load(_ definition:JournalSavedCalendar) {
+        recipe=definition.recipe
+        period=recipe.date ?? .now
+        started=true
+        preview()
+    }
+    private var templateMenu:some View {
+        Menu {
+            if started && error==nil {
+                Button("Save as template"){templateName="";templateAction = .save}
+            }
+            ForEach(store.savedCalendars) {saved in
+                Menu(saved.name) {
+                    Button("Use template"){load(saved)}
+                    Button("Copy to draft"){load(saved)}
+                    Button("Rename"){templateName=saved.name;templateAction = .rename(saved.id)}
+                    Button("Delete",role:.destructive){do {try store.removeCalendar(saved.id)}catch {self.error=error.localizedDescription}}
+                }
+            }
+        } label:{Label("My templates",systemImage:"square.grid.2x2").font(.caption).frame(minHeight:44)}
+    }
     private func preview() {
         guard started else{return}
         do {let page=try store.calendarProposal(recipe,source:source,autoFill:autoFill);stage(recipe,autoFill,page);error=nil}
@@ -22,6 +46,10 @@ struct CalendarLayoutPanel:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:5) {
+            templateMenu
+            if !source.items.isEmpty {
+                Text("Existing artwork stays in place. New date slots are added behind it.").font(.caption2).foregroundStyle(.secondary)
+            }
             ScrollView(.horizontal) {
                 HStack(spacing:6) {
                     ForEach(JournalCalendarRecipe.Kind.allCases) {kind in
@@ -64,8 +92,23 @@ struct CalendarLayoutPanel:View {
                     Button("Start calendar"){started=true;preview()}.frame(minHeight:44)
                 }
                 Spacer()
-                Button("Choose media"){started=false;discard();chooseMedia()}.frame(minHeight:44)
+                Button(source.items.isEmpty ? "Choose media":"Back to layouts"){started=false;discard();chooseMedia()}.frame(minHeight:44)
             }.font(.caption)
         }.foregroundStyle(ink)
+            .alert("Template name",isPresented:Binding(get:{templateAction != nil},set:{if !$0 {templateAction=nil}})) {
+                TextField("Name",text:$templateName)
+                Button("Save") {
+                    do {
+                        switch templateAction {
+                        case .save:try store.saveCalendar(name:templateName,recipe:recipe)
+                        case .rename(let id):try store.renameCalendar(id,name:templateName)
+                        case nil:break
+                        }
+                        error=nil
+                    } catch {self.error=error.localizedDescription}
+                    templateAction=nil
+                }
+                Button("Cancel",role:.cancel){templateAction=nil}
+            }
     }
 }
