@@ -32,6 +32,10 @@ struct PersonalRoot: View {
     @State private var enteredHome=false
     @StateObject private var calendarScrollMemory = CalendarBrowseScrollMemory()
     @State private var libraryAnchor: String?
+    @State private var libraryScopeAnchors:[String:String]=[:]
+    @GestureState private var librarySwipeOffset:CGFloat=0
+    @State private var reviewedLegacyPages:Set<String>=[]
+    @State private var legacyPaperPrompt:String?
     @AppStorage("momentsStickerColumns") private var libraryColumns = 4
     @State private var libraryMorph=DensityMorphFeedback()
     @State private var libraryMorphing=false
@@ -2660,7 +2664,10 @@ struct PersonalRoot: View {
         return Button {
             if target { capture.activateTarget(.collection(id));return }
             if inTray { trayCollectionID = id; trayAnchor = nil }
-            else { collectionID = id; libraryAnchor = nil }
+            else {
+                guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked else{return}
+                switchLibraryScope(id)
+            }
             selectingLibrary = inTray
             librarySelection.removeAll()
         } label: {
@@ -3052,6 +3059,20 @@ struct PersonalRoot: View {
             let fillingNewFrame=editorSession.editorInspector == .shape && page.items.contains{$0.id==next && $0.isEmptyPhotoFrame}
             if !fillingNewFrame && (editorSession.editorInspector != .layers || next == nil) {editorSession.editorInspector=nil}
         }
+        .task(id:activePaper && editing && page.paperRatio==nil) {
+            guard activePaper,editing,page.paperRatio==nil,!reviewedLegacyPages.contains(day) else{return}
+            reviewedLegacyPages.insert(day);legacyPaperPrompt=day
+        }
+        .alert("Adapt legacy paper?",isPresented:Binding(get:{legacyPaperPrompt==day},set:{if !$0 {legacyPaperPrompt=nil}})) {
+            Button("Fit to notebook") {
+                legacyPaperPrompt=nil
+                perform {
+                    try store.adaptLegacyPaper(day:day)
+                    selection=nil;paperZoom=1;boardReserve=nil;fitRequest=UUID()
+                }
+            }
+            Button("Keep original",role:.cancel){legacyPaperPrompt=nil}
+        } message:{Text("Fit a copy of the existing layout to this notebook’s fixed paper size. Original media are preserved and you can undo. If it cannot fit, your original page stays unchanged.")}
         .onChange(of: editing) { _, active in
             if !active {
                 paperMultiSelection=nil;paperMultiPrevious=nil
@@ -4051,6 +4072,27 @@ struct PersonalRoot: View {
                     var revised=current
                     revised.at=session.board.logical(CGPoint(x:session.center.x+translation.width,y:session.center.y+translation.height))
                     guard revised.at.x.isFinite,revised.at.y.isFinite else { return }
+                    let page=store.displayPage(day)
+                    let members=Set(page.frozenLayout?.members ?? [])
+                    if current.calendarSlotDate != nil || members.contains(current.id) {
+                        let destination=CGPoint(x:revised.at.x*340,y:revised.at.y*340)
+                        let candidates=page.items.filter{other in
+                            other.id != current.id && other.locked != true &&
+                            (current.calendarSlotDate != nil ? other.calendarSlotDate != nil:members.contains(other.id)) &&
+                            PaperBoardGeometry.occupied([other]).contains(destination)
+                        }
+                        if let other=candidates.min(by:{
+                            hypot($0.at.x-revised.at.x,$0.at.y-revised.at.y)<hypot($1.at.x-revised.at.x,$1.at.y-revised.at.y)
+                        }) {
+                            do {
+                                try store.swapLayoutSlots(current.id,other.id,day:day)
+                                if current.calendarSlotDate != nil {selection=other.id}
+                                UISelectionFeedbackGenerator().selectionChanged()
+                            } catch {show(error.localizedDescription)}
+                        }
+                        // A slot drag is a swap, never a free move that breaks the frozen structure.
+                        return
+                    }
                     _=changeSticker(revised,previous:current,day:day)
                 }
             }
@@ -6096,10 +6138,29 @@ struct PersonalRoot: View {
             .accessibilityIdentifier("library-import-photos")
     }
 
+    private func libraryScopeKey(_ id:UUID?)->String {
+        (id?.uuidString ?? "all")+"|"+libraryQuery+"|"+String(recentOnly)+"|"+String(libraryOldestFirst)
+    }
+
+    private func switchLibraryScope(_ id:UUID?) {
+        guard id != collectionID,!selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking else{return}
+        libraryScopeAnchors[libraryScopeKey(collectionID)]=libraryAnchor
+        withAnimation(reduceMotion ? nil:.easeOut(duration:0.24)) {
+            collectionID=id
+            libraryAnchor=libraryScopeAnchors[libraryScopeKey(id)]
+        }
+    }
+
+    private func shiftLibraryScope(_ direction:Int) {
+        let scopes:[UUID?]=[nil,StickerLibraryScope.defaultID]+store.collections.map{Optional($0.id)}
+        guard let i=scopes.firstIndex(of:validCollectionScope(collectionID)),scopes.indices.contains(i+direction) else{return}
+        switchLibraryScope(scopes[i+direction])
+    }
+
     private func libraryGrid(_ items:[PersonalSticker],pick:@escaping(PersonalSticker)->Void)->some View {
         let records=Dictionary(uniqueKeysWithValues:items.map{($0.id,$0)})
         let keys=[StickerLibraryScope.importKey]+items.map(\.id)
-        let scope=(collectionID?.uuidString ?? "all")+"|"+libraryQuery+"|"+String(recentOnly)+"|"+String(libraryOldestFirst)
+        let scope=libraryScopeKey(collectionID)
         return SharedStickerGrid(keys:keys,scope:scope,columns:$libraryColumns,anchor:$libraryAnchor,settling:$libraryMorphing,
             gate:libraryTouches,enabled:detail==nil && capture.route == .home,
             cancelSweep:{if let restored=librarySweep.cancel(){librarySelection=restored}},
@@ -6127,6 +6188,18 @@ struct PersonalRoot: View {
                     enabled:selectingLibrary && !libraryMorphing && capture.held==nil)
             })
             .accessibilityIdentifier("sticker-library-grid")
+            .offset(x:reduceMotion ? 0:librarySwipeOffset)
+            .simultaneousGesture(DragGesture(minimumDistance:24)
+                .updating($librarySwipeOffset){value,state,tx in
+                    guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking,
+                          value.startLocation.x>24,abs(value.translation.width)>abs(value.translation.height)*1.7 else{return}
+                    tx.animation=nil;state=min(48,max(-48,value.translation.width*0.20))
+                }.onEnded{value in
+                    guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking,
+                          value.startLocation.x>24,abs(value.translation.width)>abs(value.translation.height)*1.7,
+                          abs(value.translation.width)>65 else{return}
+                    shiftLibraryScope(value.translation.width<0 ? 1:-1)
+                })
             .onPreferenceChange(StickerSweepFrames.self){frames in
                 if let changed=librarySweep.updateFrames(frames){librarySelection=changed}
             }
