@@ -13,6 +13,17 @@ final class MF20261211MediaAndSlotsTests:XCTestCase {
             color.setFill();ctx.cgContext.fill(CGRect(origin:.zero,size:size))
         }.pngData())
     }
+    private func movieFixture()->Data {
+        var data=Data()
+        func atom(_ type:String,payload:[UInt8]=[]) {
+            let size=UInt32(payload.count+8)
+            data.append(UInt8((size>>24)&0xff));data.append(UInt8((size>>16)&0xff))
+            data.append(UInt8((size>>8)&0xff));data.append(UInt8(size&0xff))
+            data.append(contentsOf:type.utf8);data.append(contentsOf:payload)
+        }
+        atom("ftyp");atom("moov");atom("mdat",payload:[0])
+        return data
+    }
 
     func testCameraAspectUsesCenteredCropAndPreservesStaticPixelRatio() throws {
         let original=try png(.brown,size:CGSize(width:300,height:400))
@@ -88,4 +99,50 @@ final class MF20261211MediaAndSlotsTests:XCTestCase {
         gate.end();XCTAssertTrue(gate.blocked);XCTAssertFalse(gate.active)
         gate.begin();XCTAssertFalse(gate.blocked);XCTAssertTrue(gate.active)
     }
+    func testLivePhotoSourceAndDynamicStickerResourcesSurviveReopen() throws {
+        let directory=root();defer{try? FileManager.default.removeItem(at:directory)}
+        let store=PersonalStore(root:directory),day=PersonalDay.today
+        let still=try png(.brown),movie=movieFixture()
+        XCTAssertTrue(PaperBackgroundAsset.validMovie(movie))
+        let live=try XCTUnwrap(store.keepLivePhotos([PickedPaperBackground(still:still,movie:movie)],day:day).first)
+        let picked=try XCTUnwrap(store.pickedLivePhoto(for:live))
+        XCTAssertEqual(picked.still,still)
+        XCTAssertEqual(picked.movie,movie)
+        XCTAssertEqual(store.paperMovieURL(try XCTUnwrap(live.photoMovie)).flatMap{try? Data(contentsOf:$0)},movie)
+
+        let frames=[try png(.red),try png(.blue)]
+        let result=DynamicStickerResult(frames:frames,still:still,movie:movie,fps:2)
+        let dynamic=try XCTUnwrap(store.keepDynamicStickers([result],day:day).first)
+        let sequence=try XCTUnwrap(dynamic.dynamicSticker)
+        XCTAssertTrue(sequence.valid)
+        XCTAssertEqual(sequence.frames.count,2)
+        XCTAssertEqual(store.bytes(sequence.frames[0]),frames[0])
+        XCTAssertEqual(store.bytes(sequence.frames[1]),frames[1])
+        XCTAssertEqual(store.bytes(try XCTUnwrap(dynamic.sourcePhoto)),still)
+        XCTAssertEqual(store.paperMovieURL(sequence.sourceMovie).flatMap{try? Data(contentsOf:$0)},movie)
+        let daily=try XCTUnwrap(store.dailyRecords(day).first{$0.asset==dynamic.sticker})
+        XCTAssertEqual(daily.source,dynamic.sourcePhoto)
+        XCTAssertEqual(store.dailySticker(dynamic.sticker)?.dynamicSticker,sequence)
+
+        let reopened=PersonalStore(root:directory)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day),store.displayPage(day))
+        XCTAssertEqual(reopened.dailyRecords(day),store.dailyRecords(day))
+        XCTAssertEqual(reopened.dailySticker(dynamic.sticker)?.dynamicSticker,sequence)
+        XCTAssertEqual(reopened.paperMovieURL(sequence.sourceMovie).flatMap{try? Data(contentsOf:$0)},movie)
+    }
+
+    func testInvalidDynamicStickerMovieLeavesNoNotebookMutation() throws {
+        let directory=root();defer{try? FileManager.default.removeItem(at:directory)}
+        let store=PersonalStore(root:directory),day=PersonalDay.today
+        let before=store.displayPage(day),frames=[try png(.red),try png(.blue)]
+        let result=DynamicStickerResult(frames:frames,still:try png(.brown),movie:Data(repeating:0,count:32),fps:2)
+        XCTAssertThrowsError(try store.keepDynamicStickers([result],day:day))
+        XCTAssertEqual(store.displayPage(day),before)
+        XCTAssertTrue(store.dailyRecords(day).isEmpty)
+        XCTAssertTrue(store.notebook.stickers.isEmpty)
+        XCTAssertNil(PersonalStore(root:directory).openingError)
+    }
+
+
 }
