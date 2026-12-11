@@ -126,6 +126,7 @@ struct PersonalRoot: View {
     @State private var refineLayer:PersonalLayer?
     @State private var refineDay:String?
     @State private var livePhotoImportDay:String?
+    @State private var livePhotoReplacement:PersonalLayer?
     @State private var livePhotoImportTask:Task<Void,Never>?
     @State private var paperBackgroundImportDay:String?
     @State private var paperBackgroundImportTask:Task<Void,Never>?
@@ -713,7 +714,7 @@ struct PersonalRoot: View {
             resetTransform()
             resetReaderTurn()
             paperBackgroundImportTask?.cancel();paperBackgroundImportDay=nil
-            livePhotoImportTask?.cancel();livePhotoImportDay=nil
+            livePhotoImportTask?.cancel();livePhotoImportDay=nil;livePhotoReplacement=nil
             paperPreview = nil
             paperPinchAnchor = nil
             paperPinching = false
@@ -977,9 +978,10 @@ struct PersonalRoot: View {
             }
         }
         .sheet(isPresented:$livePhotoImportOpen) {
-            LiveForegroundPicker {providers in
-                let day=livePhotoImportDay;livePhotoImportDay=nil;livePhotoImportOpen=false
-                if let day,!providers.isEmpty {loadLivePhotos(providers,day:day)}
+            LiveForegroundPicker(limit:livePhotoReplacement == nil ? 9:1) {providers in
+                let day=livePhotoImportDay,replacement=livePhotoReplacement
+                livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false
+                if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement)}
             }
         }
         .sheet(isPresented:$paperBackgroundImportOpen) {
@@ -4784,6 +4786,9 @@ struct PersonalRoot: View {
                     editorDockButton("photo.badge.plus", layer.isEmptyPhotoFrame ? "Fill":"Replace", "Replace photo") {
                         beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
                     }
+                    editorDockButton("livephoto","Live","Replace with Live Photo") {
+                        beginLivePhotoImport(replacing:layer.id)
+                    }.disabled(layer.locked == true).accessibilityIdentifier("editor-replace-live-photo")
                 }
                 if layer.locked != true && (layer.photoMovie != nil || layer.dynamicSticker != nil) {
                     editorDockButton(layer.motionPaused == true ? "play.fill":"pause.fill",layer.motionPaused == true ? "Play":"Pause","Motion playback") {
@@ -5300,9 +5305,13 @@ struct PersonalRoot: View {
             dynamicStickerOpen=true
         }
     }
-    private func beginLivePhotoImport() {
+    private func beginLivePhotoImport(replacing:UUID?=nil) {
         guard case .paper(let day)=capture.route,editing,livePhotoImportTask==nil,
               commitEditorProposal(day),finishInline(day) else{return}
+        if let replacing {
+            guard let target=store.displayPage(day).items.first(where:{$0.id==replacing && $0.isPhoto && $0.locked != true}) else{return}
+            livePhotoReplacement=target
+        } else {livePhotoReplacement=nil}
         livePhotoImportDay=day;palette=false
         // Present only after the Content drawer has relinquished presentation.
         Task { @MainActor in
@@ -5311,13 +5320,13 @@ struct PersonalRoot: View {
             livePhotoImportOpen=true
         }
     }
-    private func loadLivePhotos(_ providers:[NSItemProvider],day:String) {
+    private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil) {
         guard livePhotoImportTask==nil else{return}
         livePhotoImportTask=Task { @MainActor in
             defer {livePhotoImportTask=nil}
             var loaded:[PickedPaperBackground]=[]
             var failed=0,totalBytes=0
-            for provider in providers.prefix(9) {
+            for provider in providers.prefix(replacement == nil ? 9:1) {
                 guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
                 do {
                     let picked=try await PaperBackgroundLoader.load(provider)
@@ -5335,6 +5344,13 @@ struct PersonalRoot: View {
             guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
             guard !loaded.isEmpty else{show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."));return}
             do {
+                if let replacement {
+                    guard store.displayPage(day).items.first(where:{$0.id==replacement.id})==replacement,let picked=loaded.first,let movie=picked.movie else {show("Photo changed. Select it again.");return}
+                    try store.replacePhoto(picked.still,objectID:replacement.id,day:day,movie:movie)
+                    selection=replacement.id
+                    show(MomentL10n.text("Live Photo added."))
+                    return
+                }
                 let added=try store.keepLivePhotos(loaded,day:day)
                 selection=added.count==1 ? added.first?.id:nil
                 show(failed==0 ? MomentL10n.text("Live Photo added.") : MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(failed)))
