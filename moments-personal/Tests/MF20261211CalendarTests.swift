@@ -246,6 +246,9 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertNil(store.dailyRepresentative(day))
         try store.setDailyRepresentative(records[1].id,day:day)
         XCTAssertEqual(store.dailyRepresentative(day)?.id,records[1].id)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.dailyRepresentative(day)?.id,records[1].id)
     }
 
     func testCalendarRebuildCanReassignOutOfPeriodMediaWithoutLosingIdentity() throws {
