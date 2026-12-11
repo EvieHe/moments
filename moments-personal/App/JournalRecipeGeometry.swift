@@ -7,6 +7,34 @@ enum JournalRecipeGeometry {
     enum Alignment: String, Codable, CaseIterable { case center, top, bottom }
     enum Direction: String, Codable, CaseIterable { case horizontal, vertical, diagonal }
     enum Shape:String,Codable,CaseIterable {case natural="Natural",rectangle="Rectangle",circle="Circle",square="Square",rounded="Rounded",star="Star"}
+    struct Margins:Codable,Equatable {
+        var top:Double
+        var right:Double
+        var bottom:Double
+        var left:Double
+        init(_ value:Double){top=value;right=value;bottom=value;left=value}
+        var valid:Bool {[top,right,bottom,left].allSatisfy{(0...48).contains($0)}}
+        func inset(_ paper:CGRect)->CGRect {
+            CGRect(x:paper.minX+left,y:paper.minY+top,width:paper.width-left-right,height:paper.height-top-bottom)
+        }
+    }
+    struct StackPath:Codable,Equatable {
+        var startX:Double
+        var startY:Double
+        var endX:Double
+        var endY:Double
+        var valid:Bool {
+            [startX,startY,endX,endY].allSatisfy{(0...1).contains($0)} &&
+            hypot(endX-startX,endY-startY)>=0.05
+        }
+        static func standard(_ direction:Direction)->Self {
+            switch direction {
+            case .horizontal:return .init(startX:0,startY:0.5,endX:1,endY:0.5)
+            case .vertical:return .init(startX:0.5,startY:0,endX:0.5,endY:1)
+            case .diagonal:return .init(startX:0,startY:0,endX:1,endY:1)
+            }
+        }
+    }
     struct Settings: Codable, Equatable {
         var kind:Kind = .grid
         var rows=2
@@ -21,8 +49,10 @@ enum JournalRecipeGeometry {
         var shape:Shape = .natural
         var aspect:Double = 1
         var corner:Double = 0.15
+        var margins:Margins?
+        var stackPath:StackPath?
         var valid:Bool {
-            (1...6).contains(rows) && (1...6).contains(columns) && [margin,gapX,gapY,size,overlap,aspect,corner].allSatisfy(\.isFinite) && (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (0.45...1).contains(size) && (0...0.8).contains(overlap) && (0.25...4).contains(aspect) && (0...0.5).contains(corner)
+            (1...6).contains(rows) && (1...6).contains(columns) && [margin,gapX,gapY,size,overlap,aspect,corner].allSatisfy(\.isFinite) && (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (0.45...1).contains(size) && (0...0.8).contains(overlap) && (0.25...4).contains(aspect) && (0...0.5).contains(corner) && (margins?.valid ?? true) && (stackPath?.valid ?? true)
         }
         var targetAspect:Double {shape == .circle || shape == .square || shape == .star ? 1:aspect}
     }
@@ -34,7 +64,7 @@ enum JournalRecipeGeometry {
               settings.margin>=0,settings.gapX>=0,settings.gapY>=0,
               (0.45...1).contains(settings.size),(0...0.8).contains(settings.overlap),
               sizes.allSatisfy({$0.width.isFinite && $0.height.isFinite && $0.width>0 && $0.height>0}) else{return nil}
-        let safe=paper.insetBy(dx:settings.margin,dy:settings.margin)
+        let safe=(settings.margins ?? Margins(settings.margin)).inset(paper)
         guard safe.width>0,safe.height>0 else{return nil}
         let w=safe.width*settings.size,h=safe.height*settings.size
         let y=settings.alignment == .top ? safe.minY : settings.alignment == .bottom ? safe.maxY-h : safe.midY-h/2
@@ -67,14 +97,17 @@ enum JournalRecipeGeometry {
                 result.append(fit(sizes[i],slot))
             }
         case .stack:
-            let dx:CGFloat=settings.direction == .vertical ? 0:1
-            let dy:CGFloat=settings.direction == .horizontal ? 0:1
+            let path=settings.stackPath ?? .standard(settings.direction)
+            let dx:CGFloat=abs(path.endX-path.startX)>0.0001 ? 1:0
+            let dy:CGFloat=abs(path.endY-path.startY)>0.0001 ? 1:0
             let stride=1-settings.overlap
             let cw=target.width/(1+CGFloat(n-1)*stride*dx)
             let ch=target.height/(1+CGFloat(n-1)*stride*dy)
             guard cw>0,ch>0 else{return nil}
             for i in 0..<n {
-                let slot=CGRect(x:target.minX+CGFloat(i)*cw*stride*dx,y:target.minY+CGFloat(i)*ch*stride*dy,width:cw,height:ch)
+                let t=n==1 ? 0.5:Double(i)/Double(n-1)
+                let x=path.startX+(path.endX-path.startX)*t,y=path.startY+(path.endY-path.startY)*t
+                let slot=CGRect(x:target.minX+x*(target.width-cw),y:target.minY+y*(target.height-ch),width:cw,height:ch)
                 result.append(fit(sizes[i],slot))
             }
         }
