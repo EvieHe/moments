@@ -86,6 +86,29 @@ enum JournalDeviceFonts {
         var glyphs = Array(repeating: CGGlyph(0), count: chars.count)
         return CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count) && glyphs.allSatisfy { $0 != 0 }
     })
+    // Only expose actual registered device faces. These are curated system
+    // alternatives while the specified downloadable families await licensing
+    // and packaging; never claim a substitute is the requested font.
+    enum Shelf:String,CaseIterable {case everyday="Everyday",vintage="Vintage",typewriter="Typewriter",handwritten="Handwritten",playful="Playful"}
+    static func curated(_ shelf:Shelf)->[String] {
+        let proposed:[String]
+        switch shelf {
+        case .everyday:proposed=["AvenirNext-Regular","HelveticaNeue","PingFangSC-Regular","STSongti-SC-Regular"]
+        case .vintage:proposed=["Baskerville","Didot","Georgia","Cochin"]
+        case .typewriter:proposed=["CourierNewPSMT","Courier","Menlo-Regular","AmericanTypewriter"]
+        case .handwritten:proposed=["Noteworthy-Light","BradleyHandITCTT-Bold","Chalkduster","SnellRoundhand","KaitiSC-Regular"]
+        case .playful:proposed=["MarkerFelt-Wide","ChalkboardSE-Regular","Papyrus"]
+        }
+        return proposed.filter{UIFont(name:$0,size:16) != nil}
+    }
+    static func covers(_ text:String,font name:String)->Bool {
+        let font=CTFontCreateWithName(name as CFString,16,nil)
+        let chars=Array(text.utf16)
+        guard !chars.isEmpty else{return true}
+        var glyphs=Array(repeating:CGGlyph(0),count:chars.count)
+        return CTFontGetGlyphsForCharacters(font,chars,&glyphs,chars.count) && glyphs.allSatisfy{$0 != 0}
+    }
+
     static var preferredChinese: [String] {
         let prefixes=["PingFangSC-Regular","STSong","Songti","Kaiti","STKaiti","Yuanti","HiraginoSansGB","Heiti"]
         var result:[String]=[]
