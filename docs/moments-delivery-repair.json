@@ -148,6 +148,61 @@
         "export": "EXPORT SUCCEEDED",
         "upload": "Upload succeeded"
       }
+    },
+    {
+      "id": "ci-48723255656-149775810621",
+      "status": "verification_pending",
+      "failed_source": "bc32da2155e9a1a712409d934d3fa0b840fcd812",
+      "failed_run": 48723255656,
+      "job": 149775810621,
+      "tests": [
+        "testOriginalHeadphonesAndOriginalCatalogKeepDistinctIDs",
+        "testPageStyleTextPresetPreservesHierarchyAndLockedText",
+        "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing",
+        "testUnfinishedWritingAppearsInJournalsAfterRestart"
+      ],
+      "observed": "Full CI had 2 unit failures and 11 UI failures across three shards: zero-size/unhittable native text input, clipped material/layout controls, supplemental vector ID validation, legacy center assertion versus approved anchor semantics, component text loss, PDF selection.",
+      "repair_source": "6e308def830a532943b6d9c52056faad6bb38e25",
+      "verification_run": 48727976460,
+      "repair": "7eb4bad: native text outside shader, exact headphones ID validation, bounded material drawer, reachable layout shuffle, anchor contract assertion; 903e28d: latest component text binding, failure state, export initialization; subsequent workspace, text, storage and motion changes plus tests.",
+      "next": "Check native/Release compilation and exact failed test logs. Close each only on real pass; full regression gate remains required."
+    },
+    {
+      "id": "ci-48723255656-149775810659",
+      "status": "verification_pending",
+      "failed_source": "bc32da2155e9a1a712409d934d3fa0b840fcd812",
+      "failed_run": 48723255656,
+      "job": 149775810659,
+      "tests": [
+        "testIndependentTextEditsOnPaperAndUndoRestoresOriginal",
+        "testObjectAtlasAlternativePreviewThenApply",
+        "testVectorKitNativeLabelEditingAndUndo",
+        "testWriteTodayAndOpenSameEntryFromAllThreeRoutesAfterRestart"
+      ],
+      "observed": "Full CI had 2 unit failures and 11 UI failures across three shards: zero-size/unhittable native text input, clipped material/layout controls, supplemental vector ID validation, legacy center assertion versus approved anchor semantics, component text loss, PDF selection.",
+      "repair_source": "6e308def830a532943b6d9c52056faad6bb38e25",
+      "verification_run": 48727976460,
+      "repair": "7eb4bad: native text outside shader, exact headphones ID validation, bounded material drawer, reachable layout shuffle, anchor contract assertion; 903e28d: latest component text binding, failure state, export initialization; subsequent workspace, text, storage and motion changes plus tests.",
+      "next": "Check native/Release compilation and exact failed test logs. Close each only on real pass; full regression gate remains required."
+    },
+    {
+      "id": "ci-48723255656-149775810546",
+      "status": "verification_pending",
+      "failed_source": "bc32da2155e9a1a712409d934d3fa0b840fcd812",
+      "failed_run": 48723255656,
+      "job": 149775810546,
+      "tests": [
+        "testAddIndependentTextUndoRedoAndRestart",
+        "testBlankSecondaryTextDoesNotCreateAStoredObject",
+        "testCustomNotebookCreatePageBrowseAndReopen",
+        "testPaperChoiceCommitsUndoAndRestart",
+        "testVectorKitTrackerNativeToggle"
+      ],
+      "observed": "Full CI had 2 unit failures and 11 UI failures across three shards: zero-size/unhittable native text input, clipped material/layout controls, supplemental vector ID validation, legacy center assertion versus approved anchor semantics, component text loss, PDF selection.",
+      "repair_source": "6e308def830a532943b6d9c52056faad6bb38e25",
+      "verification_run": 48727976460,
+      "repair": "7eb4bad: native text outside shader, exact headphones ID validation, bounded material drawer, reachable layout shuffle, anchor contract assertion; 903e28d: latest component text binding, failure state, export initialization; subsequent workspace, text, storage and motion changes plus tests.",
+      "next": "Check native/Release compilation and exact failed test logs. Close each only on real pass; full regression gate remains required."
     }
   ],
   "audit": {
