@@ -648,3 +648,4 @@
 "Some stickers exceed the safe full-resolution export limit." = "Some stickers exceed the safe full-resolution export limit.";
 "Export all · max 4096px" = "Export all · max 4096px";
 "The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker with a 4096px maximum edge." = "The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker with a 4096px maximum edge.";
+"Choose media" = "Choose media";
