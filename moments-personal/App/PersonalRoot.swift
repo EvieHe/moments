@@ -1615,6 +1615,7 @@ struct PersonalRoot: View {
         let selected=key==dailyDay
         let dateLabel=String(key.suffix(5)).replacingOccurrences(of:"-",with:".")
         let caption=dateLabel+"  ·  "+String(entries.count)
+        let shouldReduceMotion=reduceMotion
         return Button {
             if !selected {
                 withAnimation(reduceMotion ? nil:.easeOut(duration:0.24)){ribbonPosition=key;dailyDay=key}
@@ -1643,9 +1644,9 @@ struct PersonalRoot: View {
             .accessibilityAddTraits(selected ? .isSelected:[])
             .scrollTransition(.interactive,axis:.horizontal) {content,phase in
                 let distance=CGFloat(min(1,abs(phase.value)))
-                let scale:CGFloat=reduceMotion ? 1:1-0.22*distance
-                let opacity:Double=reduceMotion ? 1:1-0.35*Double(distance)
-                let offset:CGFloat=reduceMotion ? 0:6*distance
+                let scale:CGFloat=shouldReduceMotion ? 1:1-0.22*distance
+                let opacity:Double=shouldReduceMotion ? 1:1-0.35*Double(distance)
+                let offset:CGFloat=shouldReduceMotion ? 0:6*distance
                 return content.scaleEffect(scale).opacity(opacity).offset(y:offset)
             }
             .id(key)
@@ -5352,7 +5353,7 @@ struct PersonalRoot: View {
         guard case .paper(let day)=capture.route,editing,commitEditorProposal(day),finishInline(day) else{return}
         dynamicStickerDay=day
         dynamicStickerDestination = .paper(day)
-        if let selected,let layer=store.displayPage(day).items.first(where:{$0.id==selected}),
+        if let selected=selection,let layer=store.displayPage(day).items.first(where:{$0.id==selected}),
            let picked=store.pickedLivePhoto(for:layer) {
             dynamicStickerSources=[picked]
         } else {dynamicStickerSources=[]}
