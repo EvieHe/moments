@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T08:23:13.688Z",
+  "updated_at": "2026-12-12T08:32:02.057Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -858,15 +858,17 @@
       "run": 48950249049,
       "archive_job": 150555586856,
       "ci_run": 48949073203,
-      "status": "blocked_missing_export_compliance",
+      "status": "ready_to_test",
       "ci_status": "arm64, native checkpoint, 286 units and 2 UI passed; full not run",
-      "next": "Owner was notified privately; monitor actual internal eligibility. Do not rebuild or guess export compliance.",
+      "next": "Release summary delivered. Do not reissue; monitor independent CI and physical feedback.",
       "build": "36.1",
       "uploaded_at": "2026-12-12T08:16:01Z",
       "eligibility_probe": 48951863728,
       "eligibility_job": 150560744953,
       "apple_processing": "VALID",
-      "internal_beta_state": "MISSING_EXPORT_COMPLIANCE"
+      "internal_beta_state": "MISSING_EXPORT_COMPLIANCE",
+      "apple_ready_at": "2026-12-12T08:28:57Z",
+      "device_validation": "unverified"
     }
   }
 }
