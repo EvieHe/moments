@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T03:36:47.768Z",
+  "updated_at": "2026-12-12T03:39:34Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -284,7 +284,7 @@
     },
     {
       "id": "ci-48907299720-calendar-assignment",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "failed_source": "bf96465315bab45c1ee672292ccd7ac09ff606d6",
       "failed_run": 48907299720,
       "job": 150413428041,
@@ -292,13 +292,15 @@
       "observed": "invalid at applyCalendarRecipe: test invoked initial setup on already frozen calendar without rebuilding=true",
       "repair_source": "10624233d752376580a4f06a8d34042c4ba02cb8",
       "repair": "Use explicit rebuild path for frozen swap; add assertion that implicit setup is rejected and page unchanged (0a33927). Preserve all media identity/history assertions.",
-      "verification_source": "0a339274dd126535998e92dfa7237ac8315218f5",
-      "verification_run": 48910926072,
-      "next": "Read exact full native test logs; close only when named method passes."
+      "verification_source": "d01c1865d4c2802023dbdb64060b9b183039ecd7",
+      "verification_run": 48912231651,
+      "next": "Retain in cumulative full regression.",
+      "verification_job": 150430260697,
+      "last_action": "Agent 3 read exact named Test Case passed line in native job log."
     },
     {
       "id": "ci-48907299720-daily-representative",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "failed_source": "bf96465315bab45c1ee672292ccd7ac09ff606d6",
       "failed_run": 48907299720,
       "job": 150413428041,
@@ -306,9 +308,11 @@
       "observed": "Daily records 0 vs 2, then test crashed on array index. Fixture passed custom notebook page key, not Gregorian day.",
       "repair_source": "10624233d752376580a4f06a8d34042c4ba02cb8",
       "repair": "Use PersonalDay.today for daily record path, safely unwrap second record; retain exact count, ambiguity and persistence assertions.",
-      "verification_source": "0a339274dd126535998e92dfa7237ac8315218f5",
-      "verification_run": 48910926072,
-      "next": "Read exact full native test logs; close only when named method passes."
+      "verification_source": "d01c1865d4c2802023dbdb64060b9b183039ecd7",
+      "verification_run": 48912231651,
+      "next": "Retain in cumulative full regression.",
+      "verification_job": 150430260697,
+      "last_action": "Agent 3 read exact named Test Case passed line in native job log."
     },
     {
       "id": "ci-48907299720-kit-photo-file-removal",
@@ -436,7 +440,7 @@
     },
     {
       "id": "ci-489149-localization-comment",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "failed_source": "2fb1caf57a094f87bf4a82a4f5679ec10b87ba5d",
       "failed_run": 48914986030,
       "job": 150439603052,
@@ -446,7 +450,9 @@
       "repair": "Remove comments; synchronize both string catalogs and reviewed candidate JSON, including Choose media. Fast feedback success at latest source.",
       "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
       "verification_run": 48920075034,
-      "next": "Native/full gate remains pending."
+      "next": "Localization incident only closed; full gate independent.",
+      "verification_job": 150456791590,
+      "last_action": "Actual fast job log: 640 candidate keys in both languages; format and permission checks passed."
     },
     {
       "id": "ci-489155-r6-regression",
@@ -471,8 +477,8 @@
       "repair": "Expose general blank-page Layout, Choose media and Calendar layouts. Update tests to commit before Undo, use correct media/text routes, retain legacy adaptation, wait for actual hit/readiness and settled geometry (1pt tolerance unchanged); f4e7f898 and 9eb0c153.",
       "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
       "verification_run": 48920075034,
-      "next": "Compare each named UI test result in current exact cumulative full run #48925249546 (70e7b4b); read failure logs and fix independently if still present.",
-      "last_action": "Consumed exact R6 repair-first results from #48920075034: Kit failure plus 4 UI failures. Kit separately verified in #48923359038.",
+      "next": "Read completed UI jobs for four open methods; repair exact failures; no duplicate run.",
+      "last_action": "Agent 3 checked full run 48925249546: native build, unsigned arm64 and fast passed; UI 0–2 and Release cold-start running, UI 3 queued.",
       "open_ui_tests": [
         "testObjectAtlasAlternativePreviewThenApply",
         "testPaperChoiceCommitsUndoAndRestart",
@@ -547,9 +553,10 @@
       "request": "6e402725ffe0606f65ae20bf5d1341535122e696",
       "run": 48920174143,
       "ci_run": 48920075034,
-      "status": "archive_upload_in_progress",
+      "status": "upload_verified_apple_eligibility_pending",
       "ci_status": "fast passed; native and arm64 compiling",
-      "next": "Verify Archive/upload and exact Apple build eligibility; no duplicate upload. Diagnostic only, no merge or external distribution."
+      "next": "Actual upload succeeded 02:48:09 UTC in job 150457177391; verify Apple eligibility before notifying. Newer diagnostic run 48925274019 already in progress; do not duplicate.",
+      "build": "24.1"
     }
   }
 }
