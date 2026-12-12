@@ -16,6 +16,7 @@ struct CalendarLayoutPanel:View {
     @State private var period=Date()
     var selectedIDs:Set<UUID>?=nil
     var selectedOrder:[UUID]?=nil
+    var canvasTransform:JournalCalendarRecipe.DraftTransform?=nil
     private let autoFill=false
     @State private var manualAssignments=false
     @State private var started=false
@@ -234,6 +235,10 @@ struct CalendarLayoutPanel:View {
             }.font(.caption)
         }.foregroundStyle(ink)
             .onChange(of:recipe){_,_ in if started {preview()}}
+            .onChange(of:canvasTransform){_,value in
+                guard let value,recipe.draftTransform != value else{return}
+                recipe.draftTransform=value
+            }
             .onAppear {
                 guard !initialized else{return}
                 initialized=true
