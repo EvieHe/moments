@@ -29,6 +29,23 @@ final class WorkExchangeStoreTests: XCTestCase {
         XCTAssertLessThan(preview.count,1_000_000,"A 128px preview must remain a bounded transfer")
     }
 
+    func testWorkPreviewRejectsSymbolicLinksAndOversizedDimensions() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let context=try XCTUnwrap(CGContext(data:nil,width:8193,height:1,bitsPerComponent:8,bytesPerRow:0,
+            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+        let wide=try JournalSubjectLiftService.encodePNG(try XCTUnwrap(context.makeImage()))
+        let wideURL=root.appendingPathComponent("wide.png")
+        try wide.write(to:wideURL,options:.atomic)
+        XCTAssertThrowsError(try WorkPackageCodec.previewPNG(at:wideURL))
+        let normal=try png(.purple),normalURL=root.appendingPathComponent("normal.png")
+        try normal.write(to:normalURL,options:.atomic)
+        let link=root.appendingPathComponent("link.png")
+        try FileManager.default.createSymbolicLink(at:link,withDestinationURL:normalURL)
+        XCTAssertThrowsError(try WorkPackageCodec.previewPNG(at:link))
+    }
+
     func testLibraryOnlyCollectAndAssignPreserveEveryJournalPage() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer { try? FileManager.default.removeItem(at:root) }
