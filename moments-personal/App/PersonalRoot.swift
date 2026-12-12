@@ -37,7 +37,6 @@ struct PersonalRoot: View {
     @State private var libraryScopeTransitionToken=UUID()
     @GestureState private var librarySwipeOffset:CGFloat=0
     @State private var legacyPaperPrompt:String?
-    @State private var moveLayoutGroupDay:String?
     @AppStorage("momentsStickerColumns") private var libraryColumns = 4
     @State private var libraryMorph=DensityMorphFeedback()
     @State private var libraryMorphing=false
@@ -3268,7 +3267,6 @@ struct PersonalRoot: View {
         } message:{Text("Fit a copy of the existing layout to this notebook’s fixed paper size. Original media are preserved and you can undo. If it cannot fit, your original page stays unchanged.")}
         .onChange(of: editing) { _, active in
             if !active {
-                moveLayoutGroupDay=nil
                 paperMultiSelection=nil;paperMultiPrevious=nil
                 cancelPageStyle()
                 editorSession.reset()
@@ -4280,9 +4278,7 @@ struct PersonalRoot: View {
         let logical = layer.logicalSize(aspect: aspect)
         let stamp = CGSize(width: logical.width * unit, height: logical.height * unit)
         let center = board.local(layer.at)
-        let groupMembers=Set(store.displayPage(day).frozenLayout?.members ?? [])
-        let movingGroup=moveLayoutGroupDay==day
-        let translation = chosen || (movingGroup && transformOwner != nil && groupMembers.contains(layer.id)) ? move : .zero
+        let translation = chosen ? move : .zero
         let transform=DragGesture(minimumDistance:5,coordinateSpace:.named("personalCapture"))
             .updating($objectGestureActive) { _,state,transaction in
                 state=true;transaction.animation=nil
@@ -4292,7 +4288,6 @@ struct PersonalRoot: View {
                       widthProposal==nil,inlineText==nil,editorSession.cropOriginal==nil,
                       editorSession.inspectorProposal==nil else { return }
                 guard transformOwner==nil || transformOwner==layer.id else { return }
-                if movingGroup && !groupMembers.contains(layer.id) {return}
                 guard editing, capture.route == .paper(day), paperMultiSelection == nil, !objectHandleActive,
                       board.unit.isFinite, board.unit > 0,
                       value.translation.width.isFinite, value.translation.height.isFinite else { return }
@@ -4316,16 +4311,6 @@ struct PersonalRoot: View {
                 guard let session=objectMoveSession,session.original.id == layer.id,session.day == day else { return }
                 let raw=value.translation
                 let u=session.board.unit
-                if movingGroup {
-                    let page=store.displayPage(day)
-                    let items=page.items.filter{groupMembers.contains($0.id)}
-                    guard let paper=page.fixedBounds,!items.isEmpty,items.allSatisfy({$0.locked != true}) else{return}
-                    let occupied=PaperBoardGeometry.occupied(items)
-                    let dx=min(paper.maxX-occupied.maxX,max(paper.minX-occupied.minX,raw.width/u))
-                    let dy=min(paper.maxY-occupied.maxY,max(paper.minY-occupied.minY,raw.height/u))
-                    move=CGSize(width:dx*u,height:dy*u)
-                    return
-                }
                 let rect=CGRect(x:session.center.x+raw.width-session.bounds.width*u/2,
                     y:session.center.y+raw.height-session.bounds.height*u/2,width:session.bounds.width*u,height:session.bounds.height*u)
                 let result=PaperAlignment.resolve(rect:rect,paper:CGRect(origin:.zero,size:session.paperSize),peers:session.peers,previous:activeAlignment)
@@ -4360,11 +4345,6 @@ struct PersonalRoot: View {
                     var revised=current
                     revised.at=session.board.logical(CGPoint(x:session.center.x+translation.width,y:session.center.y+translation.height))
                     guard revised.at.x.isFinite,revised.at.y.isFinite else { return }
-                    if moveLayoutGroupDay==day {
-                        do {try store.moveLayoutGroup(day:day,delta:CGSize(width:raw.width/u,height:raw.height/u))}
-                        catch {show(error.localizedDescription)}
-                        return
-                    }
                     let page=store.displayPage(day)
                     if session.swapping,let target=slotTarget(for:current,at:revised.at,page:page) {
                         do {
@@ -4401,7 +4381,7 @@ struct PersonalRoot: View {
                 .sequenced(before:DragGesture(minimumDistance:0))
                 .updating($heldForSwap) { phase,state,_ in
                     if case .second(true,_) = phase,!paperTouches.blocked,!paperPinching {state=layer.id}
-                },including:editing && layer.hasMedia && layer.locked != true && (layer.calendarSlotDate != nil || !groupMembers.isEmpty || store.displayPage(day).calendarSheet != nil) ? .all:.none)
+                },including:editing && layer.hasMedia && layer.locked != true && (layer.calendarSlotDate != nil || store.displayPage(day).calendarSheet != nil) ? .all:.none)
             // Holding a dynamic object previews its own motion. This is
             // simultaneous with the body drag: a moving finger still edits,
             // while a stationary hold never changes the persisted layer.
@@ -4846,12 +4826,6 @@ struct PersonalRoot: View {
                 .background(ivory)
         } else if capture.held != nil {
             legacyPaperToolbar(day, page: page)
-        } else if moveLayoutGroupDay==day {
-            HStack {
-                Text("Drag any group item to move the layout").font(.caption)
-                Spacer()
-                Button("Done") {moveLayoutGroupDay=nil;selection=nil}.frame(minHeight:44)
-            }.padding(.horizontal,16).frame(height:58).background(ivory)
         } else if let selected=paperMultiSelection {
             paperMultiToolbar(day,page:page,selected:selected)
         } else if let draft = editorSession.cropDraft {
@@ -5056,16 +5030,11 @@ struct PersonalRoot: View {
                                 layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                             }.font(.caption).frame(minHeight:44).accessibilityIdentifier("layout-choose-media")
                         }
-                        if source.frozenLayout != nil {
-                            Button("Move group") {
-                                guard commitEditorProposal(day) else{return}
-                                moveLayoutGroupDay=day;selection=nil;editorSession.editorInspector=nil
-                            }.font(.caption).frame(minHeight:44)
-                        }
                         PageLayoutPanel(source:source,store:store,theme:theme,apply:{proposed,options in
                             stageLayout(proposed,options:options,day:day)
                         })
                     }
+                    layoutDraftActions(day)
                     layoutRecovery(day)
                 }
             } else if section == .pageStyle,let draft=pageStyleDraft {
@@ -5637,6 +5606,7 @@ struct PersonalRoot: View {
                             stageLayout(proposed,options:options,day:day)
                         }
                     }
+                    layoutDraftActions(day)
                     layoutRecovery(day)
                 }
             }
@@ -5970,6 +5940,23 @@ struct PersonalRoot: View {
         layoutFailure=nil
     }
 
+    @ViewBuilder private func layoutDraftActions(_ day:String)->some View {
+        if layoutDraft?.day == day || calendarDraft?.day == day {
+            HStack {
+                Button(MomentL10n.text("Cancel preview"),role:.cancel) {
+                    layoutDraft=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
+                    editorSession.editorInspector=nil
+                }.accessibilityIdentifier("layout-cancel-preview")
+                Spacer()
+                Button(MomentL10n.text("Apply layout")) {
+                    guard commitEditorProposal(day) else{return}
+                    paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil
+                    editorSession.editorInspector=nil;calendarLayoutDay=nil
+                }.accessibilityIdentifier("layout-apply")
+            }.font(.caption).frame(minHeight:44)
+        }
+    }
+
     @ViewBuilder private func layoutRecovery(_ day:String)->some View {
         if let failure=layoutFailure {
             Text(failure).font(.caption2).foregroundStyle(.secondary)
@@ -6020,7 +6007,7 @@ struct PersonalRoot: View {
                 if draft.options.recipe != nil {try store.applyLayoutRecipe(draft.options,source:draft.source,day:day)}
                 else if (draft.options.photoStyle?.shape ?? .natural) != .natural || !draft.options.individualPhotoShapes.isEmpty || !draft.options.releaseIndividualPhotoShapes.isEmpty {
                     try store.applyStyledAutoLayout(draft.options,source:draft.source,day:day)
-                } else {try store.applyAutoLayout(draft.proposed,source:draft.source,day:day)}
+                } else {try store.applyAutoLayout(draft.proposed,source:draft.source,day:day,markLayout:true)}
                 layoutDraft=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
@@ -7434,7 +7421,6 @@ struct PersonalRoot: View {
         photoBrowseDay = nil; photoBrowseKey = nil
         store.endHistory()
         capture.reset()
-        moveLayoutGroupDay=nil
         paperViewDay = day
         paperZoom = 1
         boardReserve = nil
