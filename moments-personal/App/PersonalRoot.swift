@@ -628,6 +628,7 @@ struct PersonalRoot: View {
         }
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
+        .momentsTypeBoundary()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if capture.route == .targets {targetNavigation}
         }
@@ -636,6 +637,7 @@ struct PersonalRoot: View {
         .overlay(alignment: .bottom) { pendingPlacementNotice }
         .background(ivory.ignoresSafeArea())
         .tint(store.notebook.theme.ink)
+        .momentsTypeBoundary()
         .onAppear {
             capture.reduceMotion = reduceMotion
             capture.requiresFreshFrames = true
@@ -1376,6 +1378,19 @@ struct PersonalRoot: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 6)
         .background(ivory.ignoresSafeArea(edges: .bottom))
+        #if targetEnvironment(simulator)
+        .onAppear {
+            // Only the explicit hosted Release smoke test can write this marker.
+            // Device builds contain no test hook or persistence changes.
+            guard ProcessInfo.processInfo.environment["MOMENTS_RELEASE_SMOKE"] == "1" else { return }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Moments-release-ready")
+            do {
+                try Data("home-mounted".utf8).write(to: url, options: .atomic)
+            } catch {
+                print("Release launch readiness marker failed: \(error)")
+            }
+        }
+        #endif
     }
 
     private func navigationItem(_ item: Tab) -> some View {
