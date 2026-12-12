@@ -20,3 +20,13 @@ Scope: integration/ios-v1, PR #9; no merge, no external distribution. This is an
 49000243254 (17fed84): Linux passed; native job 150715112321 failed because local Live retry function lacked MainActor; fix 1d86ee2. Later focus runs 49000528528 / 49000752053 were earlier sources; most recent checked 49000752053 Linux success, native running, device queued. This checkpoint's parent 10eadcba4a71d7504a4d36bc6622d48a133ea0bf includes additional camera and capacity fixes not present in that run. Trigger cumulative CI on this checkpoint; do not use earlier fast checks as iOS acceptance.
 
 M04 verified end-to-end on this exact source: 0/7. MF rows closed on this exact source: 0/36. Installable personal TestFlight: 0/1. No reliable total implementation percentage until individual original acceptance contracts are audited; all seven modules have implementation code. No publication until compile, launch and data-safety gates are verified. Record exact source, CI result, build, ASC processing/group/installable evidence, and distinguish device acceptance from simulator.
+
+## Subsequent implementation and validation checkpoint
+
+- 153ebcb: native build 49000752053/job 150716773098 and Linux fast check passed; UI and cold-start work were still running at last check. This is an earlier source, not proof for subsequent changes.
+- b5e2bee: atomic paper background / Live import and replacement with corruption rollback; 3f104af: resolution-aware dynamic sticker playback and cancellation. Actual performance, camera and iCloud scenarios remain device checks.
+- c5d795c: stale draft re-preview; d9e3532: shorter calendar overflow retained off paper; later parallel implementation includes explicit text Fit.
+- 2ce5755: retained media can be dragged from the current page's shelf onto the visible canvas, keeping identity and rejecting stale source. Added undo/stale regression.
+- 2af6926: temporary selected-media group transforms after application, without re-packing or changing template, plus staged-only cancellation and single-undo regression.
+- d0ed611: both layout panels now use the same group scale as paper handles.
+- These are implementation commits, not a claim that all 36 original defects are closed. In particular original UI coordinate undo, re-selection, cancellation, camera and live rendering must still be checked. Latest cumulative source before this checkpoint: d0ed6114c6ffe8f8c8ac0704d5cbcc939d2692d7. Trigger full verification and use raw logs to fix exact source. No release until compile, launch and data-safety gates are verified; personal internal TestFlight only, no merge.
