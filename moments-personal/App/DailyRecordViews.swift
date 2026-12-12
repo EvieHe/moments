@@ -668,112 +668,114 @@ struct DailyCollectionBrowser: View {
               let next = PersonalDay.calendar.date(byAdding: .day, value: delta, to: date) else { return }
         change(min(PersonalDay.key(next),PersonalDay.today))
     }
-    var body: some View {
-        VStack(spacing: 5) {
-            HStack {
-                Button(action:close) { Image(systemName:"chevron.left").frame(width:44,height:44) }
-                    .accessibilityLabel("Back").accessibilityIdentifier("daily-back")
-                Spacer()
-                Text((PersonalDay.date(day) ?? .now).formatted(.dateTime.month(.abbreviated).year().locale(MomentL10n.locale)))
-                    .font(.caption)
-                Spacer()
-                Menu {
-                    Toggle(MomentL10n.text("Time stamp"),isOn:$showTime)
-                    Toggle(MomentL10n.text("Place stamp"),isOn:$showPlace)
-                    if !store.books.isEmpty {
-                        Button(MomentL10n.text("New page in a notebook"),action:generateInBook)
-                            .disabled(store.dailyRecords(day).isEmpty || (selecting && selected.isEmpty))
-                    }
-                    Button(MomentL10n.text(selecting ? "Cancel" : "Select")) {sweep.abandon();selecting.toggle();selected.removeAll()}
-                    if selecting {
-                        Button(MomentL10n.text("Select all")) { selected = Set(store.dailyRecords(day).map(\.id)) }
-                        if selected.count==1,let id=selected.first {
-                            Button(MomentL10n.text("Use in calendar")) {representative(id)}
-                            Button(MomentL10n.text("Edit place")) {
-                                placeName=store.dailyRecords(day).first{$0.id==id}?.metadata.place ?? ""
-                                placeEditingID=id
-                            }
+    private var header:some View {
+        HStack {
+            Button(action:close) {Image(systemName:"chevron.left").frame(width:44,height:44)}
+                .accessibilityLabel("Back").accessibilityIdentifier("daily-back")
+            Spacer()
+            Text((PersonalDay.date(day) ?? .now).formatted(.dateTime.month(.abbreviated).year().locale(MomentL10n.locale)))
+                .font(.caption)
+            Spacer()
+            Menu {
+                Toggle(MomentL10n.text("Time stamp"),isOn:$showTime)
+                Toggle(MomentL10n.text("Place stamp"),isOn:$showPlace)
+                if !store.books.isEmpty {
+                    Button(MomentL10n.text("New page in a notebook"),action:generateInBook)
+                        .disabled(store.dailyRecords(day).isEmpty || (selecting && selected.isEmpty))
+                }
+                Button(MomentL10n.text(selecting ? "Cancel" : "Select")) {sweep.abandon();selecting.toggle();selected.removeAll()}
+                if selecting {
+                    Button(MomentL10n.text("Select all")) {selected=Set(store.dailyRecords(day).map(\\.id))}
+                    if selected.count==1,let id=selected.first {
+                        Button(MomentL10n.text("Use in calendar")) {representative(id)}
+                        Button(MomentL10n.text("Edit place")) {
+                            placeName=store.dailyRecords(day).first{$0.id==id}?.metadata.place ?? ""
+                            placeEditingID=id
                         }
-                        Button(MomentL10n.text("Outline")) {outline(selectedAssets,selected)}.disabled(selectedAssets.isEmpty)
-                            .accessibilityIdentifier("daily-outline-selected")
-                        Button(MomentL10n.text("Share images")) {share(selectedAssets)}.disabled(selectedAssets.isEmpty)
-                        Menu(MomentL10n.text("Move to collection")) {
-                            Button(MomentL10n.text("Default")) {
-                                do {try store.assignCollection(selectedLibraryAssets,to:nil)}
+                    }
+                    Button(MomentL10n.text("Outline")) {outline(selectedAssets,selected)}.disabled(selectedAssets.isEmpty)
+                        .accessibilityIdentifier("daily-outline-selected")
+                    Button(MomentL10n.text("Share images")) {share(selectedAssets)}.disabled(selectedAssets.isEmpty)
+                    Menu(MomentL10n.text("Move to collection")) {
+                        Button(MomentL10n.text("Default")) {
+                            do {try store.assignCollection(selectedLibraryAssets,to:nil)}
+                            catch {placeError=error.localizedDescription}
+                        }
+                        ForEach(store.collections) {group in
+                            Button(group.name) {
+                                do {try store.assignCollection(selectedLibraryAssets,to:group.id)}
                                 catch {placeError=error.localizedDescription}
                             }
-                            ForEach(store.collections) { group in
-                                Button(group.name) {
-                                    do {try store.assignCollection(selectedLibraryAssets,to:group.id)}
-                                    catch {placeError=error.localizedDescription}
-                                }
-                            }
-                        }.disabled(selectedLibraryAssets.isEmpty || selectedLibraryAssets.count != selectedAssets.count)
-                        Button(MomentL10n.text("Remove"),role:.destructive,action:remove).disabled(selected.isEmpty)
-                    }
-                } label: { Image(systemName:"ellipsis").frame(width:44,height:44) }
-            }.buttonStyle(.plain).padding(.horizontal,8)
-            HStack(spacing:0) {
-                Button { shift(-7) } label: { Image(systemName:"chevron.left").font(.caption).frame(width:44,height:44) }
-                    .accessibilityLabel(MomentL10n.text("Previous week"))
-                ForEach(week,id:\.self) { key in
-                    Button { change(key) } label: {
-                        VStack(spacing:3) {
-                            Text((PersonalDay.date(key) ?? .now).formatted(.dateTime.weekday(.narrow).locale(MomentL10n.locale)))
-                                .font(.caption2).foregroundStyle(.secondary)
-                            Text(String(Int(key.suffix(2)) ?? 0)).font(.caption)
-                                .frame(minWidth:26,minHeight:26)
-                                .background(key == day ? ink.opacity(0.12) : .clear,in:Circle())
-                        }.frame(maxWidth:.infinity,minHeight:44)
-                    }.disabled(key > PersonalDay.today)
-                        .accessibilityAddTraits(key == day ? .isSelected : [])
-                        .accessibilityIdentifier("daily-date-"+key)
+                        }
+                    }.disabled(selectedLibraryAssets.isEmpty || selectedLibraryAssets.count != selectedAssets.count)
+                    Button(MomentL10n.text("Remove"),role:.destructive,action:remove).disabled(selected.isEmpty)
                 }
-                Button { shift(7) } label: { Image(systemName:"chevron.right").font(.caption).frame(width:44,height:44) }
-                    .accessibilityLabel(MomentL10n.text("Next week")).disabled(day == PersonalDay.today)
-            }.buttonStyle(.plain).padding(.horizontal,8).disabled(selecting)
-            .simultaneousGesture(DragGesture(minimumDistance:28).onEnded {v in
-                guard !selecting,abs(v.translation.width)>abs(v.translation.height)*1.5 else {return}
-                shift(v.translation.width<0 ? 7:-7)
+            } label:{Image(systemName:"ellipsis").frame(width:44,height:44)}
+        }.buttonStyle(.plain).padding(.horizontal,8)
+    }
+
+    private var weekStrip:some View {
+        HStack(spacing:0) {
+            Button {shift(-7)} label:{Image(systemName:"chevron.left").font(.caption).frame(width:44,height:44)}
+                .accessibilityLabel(MomentL10n.text("Previous week"))
+            ForEach(week,id:\\.self) {key in
+                Button {change(key)} label:{
+                    VStack(spacing:3) {
+                        Text((PersonalDay.date(key) ?? .now).formatted(.dateTime.weekday(.narrow).locale(MomentL10n.locale)))
+                            .font(.caption2).foregroundStyle(.secondary)
+                        Text(String(Int(key.suffix(2)) ?? 0)).font(.caption)
+                            .frame(minWidth:26,minHeight:26)
+                            .background(key == day ? ink.opacity(0.12):.clear,in:Circle())
+                    }.frame(maxWidth:.infinity,minHeight:44)
+                }.disabled(key>PersonalDay.today)
+                    .accessibilityAddTraits(key == day ? .isSelected:[])
+                    .accessibilityIdentifier("daily-date-"+key)
+            }
+            Button {shift(7)} label:{Image(systemName:"chevron.right").font(.caption).frame(width:44,height:44)}
+                .accessibilityLabel(MomentL10n.text("Next week")).disabled(day == PersonalDay.today)
+        }.buttonStyle(.plain).padding(.horizontal,8).disabled(selecting)
+            .simultaneousGesture(DragGesture(minimumDistance:28).onEnded {value in
+                guard !selecting,abs(value.translation.width)>abs(value.translation.height)*1.5 else{return}
+                shift(value.translation.width<0 ? 7:-7)
             })
-            ScrollView(.horizontal) {
-                LazyHStack(spacing:0) {
-                    ForEach(days,id:\.self) { key in
-                        Group {
-                            let records=store.dailyRecords(key)
-                            if records.isEmpty {
-                                ScrollView {
-                                    Button(action:add) {
-                                        Image(systemName:"plus").font(.system(size:24,weight:.light))
-                                            .foregroundStyle(ink.opacity(0.45)).frame(maxWidth:.infinity,minHeight:220)
-                                    }.buttonStyle(.plain).accessibilityIdentifier("daily-collection-empty")
-                                }
-                            } else {
-                                densityGrid(records:records,key:key)
+    }
+
+    private var dailyPager:some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing:0) {
+                ForEach(days,id:\\.self) {key in
+                    Group {
+                        let records=store.dailyRecords(key)
+                        if records.isEmpty {
+                            ScrollView {
+                                Button(action:add) {
+                                    Image(systemName:"plus").font(.system(size:24,weight:.light))
+                                        .foregroundStyle(ink.opacity(0.45)).frame(maxWidth:.infinity,minHeight:220)
+                                }.buttonStyle(.plain).accessibilityIdentifier("daily-collection-empty")
                             }
-                        }.containerRelativeFrame(.horizontal)
-                            .journalPageScrollMotion(enabled:!reduced && !selecting)
-                            .id(key)
-                    }
-                }.scrollTargetLayout().background {DailyPagingLock(locked:selecting || densitySettling,back:close)}
-            }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
+                        } else {
+                            densityGrid(records:records,key:key)
+                        }
+                    }.containerRelativeFrame(.horizontal)
+                        .journalPageScrollMotion(enabled:!reduced && !selecting)
+                        .id(key)
+                }
+            }.scrollTargetLayout().background {DailyPagingLock(locked:selecting || densitySettling,back:close)}
+        }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
             .background {viewportPreference}
-            // Preserve vertical access to long collections during selection.
-            // Swiping days commits a new scope; it cannot silently retain
-            // IDs selected on the previous day.
             .onAppear {updateRange();position=day}
             .onChange(of:scenePhase) {_,phase in
                 if phase != .active,let baseline=sweep.cancel() {sweepSelection.wrappedValue=baseline}
                 if phase == .active {updateRange()}
             }
             .onDisappear {sweep.abandon();densitySettling=false}
-            .onChange(of:position) { _, value in
+            .onChange(of:position) {_,value in
                 if let value,value != day {
                     if selecting || densitySettling {position=day;return}
                     day=value;selected.removeAll()
                 }
             }
-            .onChange(of:day) { _, value in
+            .onChange(of:day) {_,value in
                 sweep.abandon();selected.removeAll();selecting=false;densitySettling=false
                 if position != value {
                     if !days.contains(value) {updateRange()}
@@ -781,63 +783,76 @@ struct DailyCollectionBrowser: View {
                 }
             }
             .task(id:day) {
-                // Do not rebuild a LazyHStack while its native pager is
-                // settling. Recenter the bounded date window after arrival.
                 let arrived=day
                 if !reduced {try? await Task.sleep(for:.milliseconds(360))}
                 guard !Task.isCancelled,day==arrived,position==arrived,
-                      DailyPageWindow.needsRefresh(days,day:arrived,today:PersonalDay.today) else {return}
+                      DailyPageWindow.needsRefresh(days,day:arrived,today:PersonalDay.today) else{return}
                 var tx=Transaction(animation:nil);tx.disablesAnimations=true
                 withTransaction(tx) {updateRange();position=arrived}
             }
-            HStack {
-                Button(action:add) { Image(systemName:"plus").frame(width:44,height:44) }
-                    .accessibilityLabel(MomentL10n.text("Add stickers"))
-                Spacer()
-                if !store.dailyRecords(day).isEmpty {
-                    Button(action:generate) {
-                        Text(MomentL10n.text("Generate journal"))
-                            .font(.caption).padding(.horizontal,10).padding(.vertical,6)
-                            .overlay {Capsule().strokeBorder(ink.opacity(0.20),lineWidth:1)}
-                            .frame(minHeight:44)
-                    }.disabled(selecting && selected.isEmpty)
-                        .accessibilityIdentifier("daily-generate")
-                }
-                Spacer()
-                Text("\(day.suffix(5).replacingOccurrences(of:"-",with:".")) · \(store.dailyRecords(day).count)")
-                    .font(.custom("AvenirNext-Regular",size:11)).monospacedDigit()
-                    .accessibilityIdentifier("daily-record-count")
-            }.buttonStyle(.plain).padding(.horizontal,12)
-        }.foregroundStyle(ink).background(paper)
-        .onPreferenceChange(DailyCollectionViewport.self) {densityViewport=$0}
-        .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { value in
+    }
+
+    private var footer:some View {
+        HStack {
+            Button(action:add) {Image(systemName:"plus").frame(width:44,height:44)}
+                .accessibilityLabel(MomentL10n.text("Add stickers"))
+            Spacer()
+            if !store.dailyRecords(day).isEmpty {
+                Button(action:generate) {
+                    Text(MomentL10n.text("Generate journal"))
+                        .font(.caption).padding(.horizontal,10).padding(.vertical,6)
+                        .overlay {Capsule().strokeBorder(ink.opacity(0.20),lineWidth:1)}
+                        .frame(minHeight:44)
+                }.disabled(selecting && selected.isEmpty)
+                    .accessibilityIdentifier("daily-generate")
+            }
+            Spacer()
+            Text("\\(day.suffix(5).replacingOccurrences(of:"-",with:".")) · \\(store.dailyRecords(day).count)")
+                .font(.custom("AvenirNext-Regular",size:11)).monospacedDigit()
+                .accessibilityIdentifier("daily-record-count")
+        }.buttonStyle(.plain).padding(.horizontal,12)
+    }
+
+    private var edgeBackGesture:some Gesture {
+        DragGesture(minimumDistance:24).onEnded {value in
             guard value.startLocation.x<=22,value.translation.width>0,
-                  value.translation.width>abs(value.translation.height)*1.5 else {return}
+                  value.translation.width>abs(value.translation.height)*1.5 else{return}
             let width=max(densityViewport.width,1)
             let progress=JournalMotion.edgeProgress(startX:0,translation:value.translation,width:width)
             if JournalMotion.shouldCompleteBack(progress:progress,projected:value.predictedEndTranslation.width,width:width) {close()}
-        })
-        .alert(MomentL10n.text("Edit place"),isPresented:Binding(get:{placeEditingID != nil},set:{if !$0 {placeEditingID=nil}})) {
-            TextField(MomentL10n.text("Place stamp"),text:$placeName)
-            Button(MomentL10n.text("Save")) {
-                if let id=placeEditingID {
-                    do {try store.setDailyPlace(id,name:placeName)}
-                    catch {placeError=error.localizedDescription}
-                }
-                placeEditingID=nil
-            }
-            Button(MomentL10n.text("Remove location"),role:.destructive) {
-                if let id=placeEditingID {
-                    do {try store.setDailyPlace(id,name:"",removeLocation:true)}
-                    catch {placeError=error.localizedDescription}
-                }
-                placeEditingID=nil
-            }
-            Button(MomentL10n.text("Cancel"),role:.cancel){placeEditingID=nil}
         }
-        .alert(MomentL10n.text("Error"),isPresented:Binding(get:{placeError != nil},set:{if !$0 {placeError=nil}})) {
-            Button("OK",role:.cancel){placeError=nil}
-        } message:{Text(placeError ?? "")}
+    }
+
+    var body:some View {
+        VStack(spacing:5) {
+            header
+            weekStrip
+            dailyPager
+            footer
+        }.foregroundStyle(ink).background(paper)
+            .onPreferenceChange(DailyCollectionViewport.self) {densityViewport=$0}
+            .simultaneousGesture(edgeBackGesture)
+            .alert(MomentL10n.text("Edit place"),isPresented:Binding(get:{placeEditingID != nil},set:{if !$0 {placeEditingID=nil}})) {
+                TextField(MomentL10n.text("Place stamp"),text:$placeName)
+                Button(MomentL10n.text("Save")) {
+                    if let id=placeEditingID {
+                        do {try store.setDailyPlace(id,name:placeName)}
+                        catch {placeError=error.localizedDescription}
+                    }
+                    placeEditingID=nil
+                }
+                Button(MomentL10n.text("Remove location"),role:.destructive) {
+                    if let id=placeEditingID {
+                        do {try store.setDailyPlace(id,name:"",removeLocation:true)}
+                        catch {placeError=error.localizedDescription}
+                    }
+                    placeEditingID=nil
+                }
+                Button(MomentL10n.text("Cancel"),role:.cancel){placeEditingID=nil}
+            }
+            .alert(MomentL10n.text("Error"),isPresented:Binding(get:{placeError != nil},set:{if !$0 {placeError=nil}})) {
+                Button("OK",role:.cancel){placeError=nil}
+            } message:{Text(placeError ?? "")}
     }
 }
 
