@@ -224,6 +224,61 @@ final class MF20261211CalendarTests:XCTestCase {
             assignments:[slot.key:dynamicID,second.key:dynamicID]))
     }
 
+    func testCalendarAssignsAndPersistsRealDynamicStickerMedia() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Dynamic calendar media",finish:.fine)
+        func png(_ color:UIColor)throws->Data {
+            let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+            return try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:48,height:64),format:format).image {context in
+                color.setFill();context.cgContext.fill(CGRect(x:4,y:4,width:40,height:56))
+            }.pngData())
+        }
+        var movie=Data()
+        func atom(_ type:String,payload:[UInt8]=[]) {
+            let size=UInt32(payload.count+8)
+            movie.append(UInt8((size>>24)&0xff));movie.append(UInt8((size>>16)&0xff))
+            movie.append(UInt8((size>>8)&0xff));movie.append(UInt8(size&0xff))
+            movie.append(contentsOf:type.utf8);movie.append(contentsOf:payload)
+        }
+        atom("ftyp");atom("moov");atom("mdat",payload:[0])
+        XCTAssertTrue(PaperBackgroundAsset.validMovie(movie))
+        let framesA=[try png(.red),try png(.orange)]
+        let framesB=[try png(.blue),try png(.purple)]
+        let stillA=try png(.yellow),stillB=try png(.green)
+        let added=try store.keepDynamicStickers([
+            DynamicStickerResult(frames:framesA,still:stillA,movie:movie,fps:2),
+            DynamicStickerResult(frames:framesB,still:stillB,movie:movie,fps:2)
+        ],day:day)
+        XCTAssertEqual(added.count,2)
+        let recipe=JournalCalendarRecipe(kind:.quiet,date:Date())
+        let slots=try XCTUnwrap(recipe.slots(in:try XCTUnwrap(store.displayPage(day).fixedBounds)))
+        try store.applyCalendarRecipe(recipe,source:store.displayPage(day),day:day,autoFill:false,
+            assignments:[slots[0].key:added[0].id,slots[1].key:added[1].id])
+        let page=store.displayPage(day)
+        for (index,item) in added.enumerated() {
+            let assigned=try XCTUnwrap(page.items.first{$0.id==item.id})
+            XCTAssertEqual(assigned.calendarSlotDate,slots[index].key)
+            let sequence=try XCTUnwrap(assigned.dynamicSticker)
+            XCTAssertEqual(sequence.frames.count,2)
+            XCTAssertEqual(try store.bytes(sequence.frames[0]),index==0 ? framesA[0]:framesB[0])
+            XCTAssertEqual(try store.bytes(sequence.frames[1]),index==0 ? framesA[1]:framesB[1])
+            XCTAssertEqual(try store.bytes(try XCTUnwrap(assigned.sourcePhoto)),index==0 ? stillA:stillB)
+            let movieURL=try XCTUnwrap(store.paperMovieURL(try XCTUnwrap(sequence.sourceMovie)))
+            XCTAssertEqual(try Data(contentsOf:movieURL),movie)
+        }
+        XCTAssertEqual(try store.cleanUnusedMedia(),0)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day),page)
+        for item in added {
+            let sequence=try XCTUnwrap(reopened.displayPage(day).items.first{$0.id==item.id}?.dynamicSticker)
+            XCTAssertEqual(try reopened.bytes(sequence.frames[0]),try store.bytes(sequence.frames[0]))
+            XCTAssertEqual(try Data(contentsOf:try XCTUnwrap(reopened.paperMovieURL(try XCTUnwrap(sequence.sourceMovie)))),movie)
+        }
+    }
+
     func testCalendarDailyRepresentativeNeverGuessesAmongMultipleStickers() throws {
         let metadata=DailyPhotoMetadata.camera(at:.now,zone:.current)
         let first=DailyStickerRecord(id:UUID(),day:"2026-12-11",asset:String(repeating:"a",count:64),
