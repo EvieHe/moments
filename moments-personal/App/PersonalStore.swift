@@ -2263,6 +2263,10 @@ final class PersonalStore: ObservableObject {
         fileprivate let keys:[String]
         fileprivate let layers:[PersonalLayer]
         fileprivate let paperRatio:JournalPaperRatio
+        fileprivate var transientStills:[String:Data]=[:]
+        fileprivate var transientMovies:[String:Data]=[:]
+        fileprivate var transientPreviews:[String:UIImage]=[:]
+        func previewImage(_ key:String)->UIImage? {transientPreviews[key]}
         var source:PersonalPage {
             var page=baseline
             if page.paperRatio == nil {page.paperRatio=paperRatio}
@@ -2287,6 +2291,60 @@ final class PersonalStore: ObservableObject {
                                  paperRatio:source.paperRatio ?? bookPaperRatio(bookRef(day)))
     }
 
+    func stageLayoutPhotos(_ picked:[PickedPaperBackground],day:String) throws -> StagedLayoutMedia {
+        guard canOpen(day),(1...30).contains(picked.count) else {throw PersonalStorageError.invalid}
+        let baseline=displayPage(day)
+        var budget=128_000_000
+        var made:[PersonalLayer]=[]
+        var stills:[String:Data]=[:],movies:[String:Data]=[:],previews:[String:UIImage]=[:]
+        for asset in picked {
+            let count=asset.still.count+(asset.movie?.count ?? 0)
+            guard count<=budget,asset.still.count<=40_000_000,let display=Self.previewImage(asset.still),
+                  display.size.height>0 else {throw PersonalStorageError.invalid}
+            budget-=count
+            let key=Self.digest(asset.still)
+            var layer=PersonalLayer(sticker:key,at:.center,kind:.photo)
+            layer.photoAspect=Double(display.size.width/display.size.height)
+            stills[key]=asset.still;previews[key]=display
+            if let movie=asset.movie {
+                guard PaperBackgroundAsset.validMovie(movie) else {throw PersonalStorageError.invalid}
+                let movieKey=Self.digest(movie)
+                movies[movieKey]=movie;layer.photoMovie=movieKey
+            }
+            made.append(layer)
+        }
+        var staged=StagedLayoutMedia(day:day,baseline:baseline,keys:[],layers:made,paperRatio:baseline.paperRatio ?? bookPaperRatio(bookRef(day)))
+        staged.transientStills=stills;staged.transientMovies=movies;staged.transientPreviews=previews
+        return staged
+    }
+
+    private func withDurableLayoutFiles(_ staged:StagedLayoutMedia?,operation:() throws -> Void) throws {
+        guard let staged, !staged.transientStills.isEmpty else {try operation();return}
+        var created:[URL]=[]
+        var committed=false
+        defer {
+            if !committed {
+                let retained=Self.referencedKeys(notebook)
+                for path in created where !retained.contains(path.lastPathComponent) {try? FileManager.default.removeItem(at:path)}
+            }
+        }
+        for (key,data) in staged.transientStills {
+            let path=mediaDirectory.appendingPathComponent(key)
+            let isNew = !FileManager.default.fileExists(atPath:path.path)
+            _=try stage(data)
+            if isNew {created.append(path)}
+        }
+        for (key,data) in staged.transientMovies {
+            let path=mediaDirectory.appendingPathComponent(key)
+            if !FileManager.default.fileExists(atPath:path.path) {
+                try data.write(to:path,options:.atomic)
+                created.append(path)
+            }
+        }
+        try operation()
+        committed=true
+    }
+
     private func validateLayoutMedia(_ staged:StagedLayoutMedia?,source:PersonalPage,day:String,
                                      in value:PersonalNotebook) throws {
         guard let staged else {
@@ -2295,7 +2353,7 @@ final class PersonalStore: ObservableObject {
         }
         guard staged.day==day,staged.source==source,
               Self.openPage(day,in:value)==staged.baseline,
-              staged.keys.count==staged.layers.count else {throw PersonalStorageError.invalid}
+              (staged.transientStills.isEmpty ? staged.keys.count==staged.layers.count : staged.keys.isEmpty) else {throw PersonalStorageError.invalid}
         for (key,snapshot) in zip(staged.keys,staged.layers) {
             var current=try layoutLibraryLayer(key,in:value)
             current.id=snapshot.id
@@ -2326,11 +2384,13 @@ final class PersonalStore: ObservableObject {
         let instance=JournalFrozenLayout(settings:recipe,members:ids)
         guard instance.valid else{throw PersonalStorageError.invalid}
         next.frozenLayout=instance
-        try write {value in
-            try validateLayoutMedia(staged,source:source,day:day,in:value)
-            try Self.save(next,day:day,in:&value)
-            if let staged { for key in staged.keys {value.stickers[key]?.lastUsed = .now} }
-            try Self.validateNotebook(value)
+        try withDurableLayoutFiles(staged) {
+            try write {value in
+                try validateLayoutMedia(staged,source:source,day:day,in:value)
+                try Self.save(next,day:day,in:&value)
+                if let staged { for key in staged.keys {value.stickers[key]?.lastUsed = .now} }
+                try Self.validateNotebook(value)
+            }
         }
     }
 
@@ -2562,11 +2622,13 @@ final class PersonalStore: ObservableObject {
                              staged:StagedLayoutMedia?=nil)throws {
         try validateLayoutMedia(staged,source:source,day:day,in:notebook)
         let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments)
-        try write {value in
-            try validateLayoutMedia(staged,source:source,day:day,in:value)
-            try Self.save(result,day:day,in:&value)
-            if let staged { for key in staged.keys {value.stickers[key]?.lastUsed = .now} }
-            try Self.validateNotebook(value)
+        try withDurableLayoutFiles(staged) {
+            try write {value in
+                try validateLayoutMedia(staged,source:source,day:day,in:value)
+                try Self.save(result,day:day,in:&value)
+                if let staged { for key in staged.keys {value.stickers[key]?.lastUsed = .now} }
+                try Self.validateNotebook(value)
+            }
         }
     }
 
