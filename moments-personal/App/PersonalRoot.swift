@@ -3865,6 +3865,19 @@ struct PersonalRoot: View {
             .accessibilityIdentifier("paper-background-framing")
     }
 
+    @ViewBuilder private func canvasArtworkLayer(_ layer:PersonalLayer,day:String,size:CGSize,board:PaperBoardGeometry,index:Int,graded:Bool)->some View {
+        let detached=graded || (editing && (layer.isPhoto || layer.isSticker))
+        if !layer.hasMedia {
+            paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+        } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
+            paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+        } else {
+            JournalPaperMedia(store:store,key:layer.sticker,tier:editing && selection != layer.id ? .medium:.detail) {image in
+                paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+            }
+        }
+    }
+
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> AnyView {
         AnyView(PaperLiveZoom(feedback:paperFeedback) {
         GeometryReader { geometry in
@@ -3897,15 +3910,8 @@ struct PersonalRoot: View {
                             // Native text controls must never be inside a colorEffect subtree.
                             EmptyView()
                         } else {
-                            if !layer.hasMedia {
-                                paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded || (editing && (layer.isPhoto || layer.isSticker))).zIndex(Double(index))
-                            } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
-                                paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded || (editing && (layer.isPhoto || layer.isSticker))).zIndex(Double(index))
-                            } else {
-                                JournalPaperMedia(store:store,key:layer.sticker,tier:editing && selection != layer.id ? .medium:.detail) {image in
-                                    paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded || (editing && (layer.isPhoto || layer.isSticker)))
-                                }.zIndex(Double(index))
-                            }
+                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:index,graded:graded)
+                                .zIndex(Double(index))
                         }
                     }
                 }
