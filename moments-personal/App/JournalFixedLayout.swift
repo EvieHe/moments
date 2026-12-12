@@ -45,6 +45,8 @@ enum JournalFixedLayout {
         var recipe:JournalRecipeGeometry.Settings? = nil
         // Shape is independent of the geometry algorithm used by a preset.
         var photoStyle:JournalRecipeGeometry.Settings? = nil
+        var individualPhotoShapes:[UUID:JournalRecipeGeometry.Shape] = [:]
+        var releaseIndividualPhotoShapes:Set<UUID> = []
         var draftID=UUID()
     }
 
@@ -67,14 +69,34 @@ enum JournalFixedLayout {
         return layer
     }
 
+    private static func layoutPhoto(_ original:PersonalLayer,style:JournalRecipeGeometry.Settings?,options:Options) -> PersonalLayer {
+        guard original.isPhoto else{return original}
+        var layer=original
+        if let shape=options.individualPhotoShapes[layer.id] {
+            var custom=style ?? JournalRecipeGeometry.Settings()
+            custom.shape=shape
+            if shape == .natural {
+                layer.photoShape = .original
+                layer.photoContour=nil
+                layer.cornerFraction=0
+                layer.photoFrameWidth=nil;layer.photoFrameHeight=nil;layer.photoRatioLocked=nil
+                layer.crop=nil
+            } else {
+                layer=styledPhoto(layer,with:custom)
+            }
+            layer.layoutPhotoShapePinned=true
+            return layer
+        }
+        if options.releaseIndividualPhotoShapes.contains(layer.id) {layer.layoutPhotoShapePinned=nil}
+        guard layer.layoutPhotoShapePinned != true,let style else{return layer}
+        return styledPhoto(layer,with:style)
+    }
+
     static func arrange(_ page:PersonalPage,ratio:JournalPaperRatio,options:Options) throws -> PersonalPage {
         var base=page
         base.paperRatio=ratio
         let unlocked=page.items.filter { $0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true) }
-        let movable=options.recipe == nil ? unlocked.map { layer in
-            guard let style=options.photoStyle else{return layer}
-            return styledPhoto(layer,with:style)
-        } : unlocked
+        let movable=options.recipe == nil ? unlocked.map { layoutPhoto($0,style:options.photoStyle,options:options) } : unlocked
         let ids=Set(movable.map(\.id))
         let obstacles=page.items.filter {!ids.contains($0.id)}.map {PaperBoardGeometry.occupied([$0])}
         if movable.isEmpty && !(options.recipe != nil && options.composition == .grid) {
@@ -115,7 +137,7 @@ enum JournalFixedLayout {
             base.items.append(contentsOf:inputs.filter{!existing.contains($0.id)})
             // Derive shaped photos from the immutable draft baseline. Stickers
             // retain their cutout alpha instead of acquiring a rectangular crop.
-            let prepared=inputs.map { styledPhoto($0,with:recipe) }
+            let prepared=inputs.map { layoutPhoto($0,style:recipe,options:options) }
             let sizes=prepared.map{$0.rotatedSize($0.logicalSize())}
             guard let frames=JournalRecipeGeometry.frames(sizes:sizes,paper:ratio.extent,settings:recipe) else {throw PersonalStorageError.paperOverflow}
             var changes:[UUID:PersonalLayer]=[:]
@@ -124,7 +146,7 @@ enum JournalFixedLayout {
                 let frame=frames[i],size=sizes[i]
                 let scale=layer.displayScale*Double(min(frame.width/size.width,frame.height/size.height))
                 guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
-                if scale<0.25 && layer.isPhoto && (recipe.shape != .natural || layer.isEmptyPhotoFrame) {
+                if scale<0.25 && layer.isPhoto && (recipe.shape != .natural || layer.isEmptyPhotoFrame || layer.layoutPhotoShapePinned == true) {
                     // At high grid densities, the logical frame can be smaller
                     // than the default photo object. Keep a legal layer scale
                     // by adjusting the explicit frame, not the original pixels.
