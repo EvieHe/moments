@@ -17,7 +17,6 @@ struct PageLayoutPanel:View {
     @State private var options=JournalFixedLayout.Options()
     @State private var recipe=JournalRecipeGeometry.Settings()
     @State private var recipeEnabled=false
-    @State private var splitGap=false
     @State private var splitMargins=false
     @State private var previews:[Int:PersonalPage]=[:]
     @State private var error:String?
@@ -175,13 +174,14 @@ struct PageLayoutPanel:View {
                 }
             } else {
                 HStack {
-                    Text("Gap").font(.caption)
-                    Slider(value:Binding(get:{(recipe.gapX+recipe.gapY)/2},set:{recipe.gapX=$0;recipe.gapY=$0}),in:0...30)
-                    Button("More"){splitGap.toggle()}.font(.caption2).frame(minHeight:44)
+                    Text("Column spacing").font(.caption)
+                    Slider(value:$recipe.gapX,in:0...30,onEditingChanged:{if !$0 {commit(0)}})
+                        .accessibilityIdentifier("recipe-column-spacing")
                 }
-                if splitGap || recipe.gapX != recipe.gapY {
-                    HStack {Text("Horizontal").font(.caption);Slider(value:$recipe.gapX,in:0...30)}
-                    HStack {Text("Vertical").font(.caption);Slider(value:$recipe.gapY,in:0...30)}
+                HStack {
+                    Text("Row spacing").font(.caption)
+                    Slider(value:$recipe.gapY,in:0...30,onEditingChanged:{if !$0 {commit(0)}})
+                        .accessibilityIdentifier("recipe-row-spacing")
                 }
             }
             HStack {
