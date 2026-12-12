@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T13:48:09.258Z",
+  "updated_at": "2026-12-12T13:49:42.469Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -897,14 +897,17 @@
     },
     {
       "id": "ci-48976395061-share",
-      "status": "open",
+      "status": "verification_requested",
       "owner": "dot-ci-supervision",
       "failed_run": 48976395061,
       "job": 150645524925,
       "failed_source": "b81b0a4fde8db5125eb8b8704587a92aee1ce58f",
       "test": "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing",
       "observed": "journal-share-direct missing immediately after Done; diagnose state transition/routing rather than assume removed.",
-      "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof."
+      "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof.",
+      "repair_source": "0a08eb8067e28b5b31e7dfae5c80d88a6823054c",
+      "verification_run": 48981820792,
+      "last_action": "UI log showed legacy Fit-to-notebook modal intercepts initial Done tap, leaving editor active. Made conversion available explicitly under bookmark menu without on-open prompt; tests still require true reading export and explicit conversion."
     },
     {
       "id": "ci-48976395061-pinch",
