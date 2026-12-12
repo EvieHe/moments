@@ -70,10 +70,69 @@ enum JournalRecipeGeometry {
         var corner:Double = 0.15
         var margins:Margins?
         var stackPath:StackPath?
+        // A nil pair preserves the absolute gutters of saved v1 recipes.
+        var distributionX:Double?
+        var distributionY:Double?
+        var usesDistribution:Bool {distributionX != nil || distributionY != nil}
+        var fitInset:Double?
+
         var valid:Bool {
-            (1...6).contains(rows) && (1...6).contains(columns) && [margin,gapX,gapY,size,overlap,aspect,corner].allSatisfy(\.isFinite) && (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (0.45...1).contains(size) && (0...0.8).contains(overlap) && (0.25...4).contains(aspect) && (0...0.5).contains(corner) && (margins?.valid ?? true) && (stackPath?.valid ?? true)
+            [distributionX,distributionY].allSatisfy({$0.map{(0...1).contains($0)} ?? true}) && (fitInset.map{(0...48).contains($0)} ?? true) && (1...6).contains(rows) && (1...6).contains(columns) && [margin,gapX,gapY,size,overlap,aspect,corner].allSatisfy(\.isFinite) && (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (0.45...1).contains(size) && (0...0.8).contains(overlap) && (0.25...4).contains(aspect) && (0...0.5).contains(corner) && (margins?.valid ?? true) && (stackPath?.valid ?? true)
         }
         var targetAspect:Double {shape == .circle || shape == .square || shape == .star ? 1:aspect}
+    }
+
+    // Resolve size once from a reference inset. Every subsequent axis
+    // distributes the fixed boxes independently, including ragged rows.
+    private static func distributed(_ sizes:[CGSize], paper:CGRect, safe:CGRect, settings s:Settings)->[CGRect]? {
+        let n=sizes.count
+        let cluster=s.kind == .cluster
+        let columns:Int
+        if cluster {
+            // Choose the most generous common scale for the source aspect mix.
+            let aspect=sizes.reduce(0.0){$0+Double($1.width/$1.height)}/Double(n)
+            columns=min(n,max(1,Int(ceil(sqrt(Double(n)*Double(paper.width/paper.height)/max(0.25,min(4,aspect)))))))
+        } else {
+            columns=s.columns
+            guard s.rows*columns>=n else{return nil}
+        }
+        let rows=cluster ? (n+columns-1)/columns:s.rows
+        let inset=CGFloat(s.fitInset ?? 20)
+        let width=(paper.width-2*inset)/CGFloat(columns)*CGFloat(s.size)
+        let height=(paper.height-2*inset)/CGFloat(rows)*CGFloat(s.size)
+        guard width>0,height>0 else{return nil}
+        let factors=sizes.map{min(width/$0.width,height/$0.height)}
+        guard let common=factors.min() else{return nil}
+        let boxes=sizes.indices.map { i -> CGSize in
+            let k=cluster ? common:factors[i]
+            return CGSize(width:sizes[i].width*k,height:sizes[i].height*k)
+        }
+        guard let tallest=boxes.map({$0.height}).max(),tallest<=safe.height+0.001 else{return nil}
+        let ySpan=rows==1 ? 0:max(0,safe.height-tallest)*CGFloat(s.distributionY ?? 0.92)
+        let top:CGFloat
+        switch s.alignment {
+        case .center: top=safe.midY-ySpan/2
+        case .top: top=safe.minY+tallest/2
+        case .bottom: top=safe.maxY-tallest/2-ySpan
+        }
+        var result:[CGRect]=[]
+        for row in 0..<rows {
+            let start=row*columns, end=min(start+columns,n)
+            guard start<end else{break}
+            let y=top+ySpan*CGFloat(row)/CGFloat(max(1,rows-1))
+            let count=end-start
+            let widest=boxes[start..<end].map{$0.width}.max() ?? 0
+            guard widest<=safe.width+0.001 else{return nil}
+            let span=count==1 ? 0:max(0,safe.width-widest)*CGFloat(s.distributionX ?? 0.92)
+            for i in start..<end {
+                let x=safe.midX-span/2+span*CGFloat(i-start)/CGFloat(max(1,count-1))
+                let box=boxes[i]
+                let rect=CGRect(x:x-box.width/2,y:y-box.height/2,width:box.width,height:box.height)
+                guard contains(safe,rect) else{return nil}
+                result.append(rect)
+            }
+        }
+        return result
     }
 
     static func frames(sizes:[CGSize],paper:CGRect,settings:Settings)->[CGRect]? {
@@ -85,6 +144,9 @@ enum JournalRecipeGeometry {
               sizes.allSatisfy({$0.width.isFinite && $0.height.isFinite && $0.width>0 && $0.height>0}) else{return nil}
         let safe=(settings.margins ?? Margins(settings.margin)).inset(paper)
         guard safe.width>0,safe.height>0 else{return nil}
+        if settings.kind != .stack && (settings.usesDistribution || (settings.kind == .cluster && n != 4)) {
+            return distributed(sizes,paper:paper,safe:safe,settings:settings)
+        }
         let w=safe.width*settings.size,h=safe.height*settings.size
         let y=settings.alignment == .top ? safe.minY : settings.alignment == .bottom ? safe.maxY-h : safe.midY-h/2
         let target=CGRect(x:safe.midX-w/2,y:y,width:w,height:h)

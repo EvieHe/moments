@@ -167,7 +167,7 @@ enum JournalFixedLayout {
                 // Cluster anchors inner edges to a shared cross even when a
                 // very small source reaches the maximum permitted scale.
                 var x=frame.midX,y=frame.midY
-                if recipe.kind == .cluster {
+                if recipe.kind == .cluster && prepared.count==4 && !recipe.usesDistribution {
                     x=i%2==0 ? frame.maxX-actual.width/2 : frame.minX+actual.width/2
                     y=i/2==0 ? frame.maxY-actual.height/2 : frame.minY+actual.height/2
                 }

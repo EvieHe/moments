@@ -44,9 +44,13 @@ struct PageLayoutPanel:View {
         let previous=options.composition,wasRecipe=recipeEnabled,previousRecipe=recipe
         options.composition=composition
         recipeEnabled = composition == .grid || composition == .cluster || composition == .stack
+        if composition == .grid || composition == .cluster {
+            recipe.distributionX=recipe.distributionX ?? 0.92
+            recipe.distributionY=recipe.distributionY ?? 0.92
+        }
         if composition == .grid {
             let count=source.items.filter{$0.hasMedia && $0.locked != true && (targetIDs?.contains($0.id) ?? true)}.count
-            if recipe.rows*recipe.columns<count {
+            if count>0 && (recipe.rows*recipe.columns<count || !wasRecipe) {
                 recipe.columns=min(6,max(1,Int(ceil(sqrt(Double(count))))))
                 recipe.rows=min(6,max(1,(count+recipe.columns-1)/recipe.columns))
             }
@@ -189,6 +193,12 @@ struct PageLayoutPanel:View {
         .accessibilityIdentifier("layout-individual-photo-shape")
     }
 
+    private func distribution(_ axis:WritableKeyPath<JournalRecipeGeometry.Settings,Double?>)->Binding<Double> {
+        Binding(get:{recipe[keyPath:axis] ?? 0.92},set:{value in
+            recipe[keyPath:axis]=value
+        })
+    }
+
     private var recipeControls:some View {
         VStack(alignment:.leading,spacing:6) {
             if options.composition == .grid {
@@ -212,12 +222,12 @@ struct PageLayoutPanel:View {
             } else {
                 HStack {
                     Text("Column spacing").font(.caption)
-                    Slider(value:$recipe.gapX,in:0...30,onEditingChanged:{if !$0 {commit(0)}})
+                    Slider(value:distribution(\.distributionX),in:0...1)
                         .accessibilityIdentifier("recipe-column-spacing")
                 }
                 HStack {
                     Text("Row spacing").font(.caption)
-                    Slider(value:$recipe.gapY,in:0...30,onEditingChanged:{if !$0 {commit(0)}})
+                    Slider(value:distribution(\.distributionY),in:0...1)
                         .accessibilityIdentifier("recipe-row-spacing")
                 }
             }
@@ -318,7 +328,16 @@ struct PageLayoutPanel:View {
             }
             }
             }
-            if let error {Text(error).font(.caption2).foregroundStyle(.secondary)}
+            if let error {
+                Text(error).font(.caption2).foregroundStyle(.secondary)
+                if recipeEnabled && options.composition != .stack {
+                    Button(MomentL10n.text("Fit to paper")) {
+                        recipe.fitInset=48
+                        recipe.size=0.75
+                        commit(0)
+                    }.frame(minHeight:44)
+                }
+            }
         }.foregroundStyle(theme.ink)
             .onChange(of:recipe){_,_ in if recipeEnabled || !variantIDs.isEmpty {commit(options.variant)}}
             .confirmationDialog("Rebuild this layout?",isPresented:$confirmRebuild,titleVisibility:.visible) {
@@ -343,7 +362,8 @@ struct PageLayoutPanel:View {
                 }
                 Button("Cancel",role:.cancel){templateAction=nil}
             }
-            .task(id:PreviewKey(page:source,options:options,selection:selectedIDs,recipe:recipe)) {
+            .task(id:PreviewKey(page:source,options:options,selection:selectedIDs,recipe:recipeEnabled ? recipe:nil)) {
+                guard !recipeEnabled else{previews=[:];return}
                 var result:[Int:PersonalPage]=[:]
                 var signatures=Set<String>()
                 for id in candidateIDs {

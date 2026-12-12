@@ -68,3 +68,46 @@ final class MF20261211RecipeTests: XCTestCase {
     }
 
 }
+
+extension MF20261211RecipeTests {
+    func testDistributedGridAxesRemainIndependent() throws {
+        let paper=CGRect(x:0,y:0,width:340,height:453)
+        let sizes=Array(repeating:CGSize(width:100,height:100),count:4)
+        var s=JournalRecipeGeometry.Settings()
+        s.distributionX=0
+        s.distributionY=0
+        let center=try XCTUnwrap(JournalRecipeGeometry.frames(sizes:sizes,paper:paper,settings:s))
+        XCTAssertTrue(center.allSatisfy{$0==center[0]})
+        s.distributionX=1
+        let line=try XCTUnwrap(JournalRecipeGeometry.frames(sizes:sizes,paper:paper,settings:s))
+        XCTAssertEqual(line[0].minX,20,accuracy:0.001)
+        XCTAssertEqual(line[1].maxX,320,accuracy:0.001)
+        s.distributionY=1
+        s.margin=32
+        let full=try XCTUnwrap(JournalRecipeGeometry.frames(sizes:sizes,paper:paper,settings:s))
+        for i in full.indices {
+            XCTAssertEqual(line[i].midY,center[i].midY)
+            XCTAssertEqual(full[i].size,center[i].size)
+            XCTAssertTrue(JournalRecipeGeometry.contains(paper.insetBy(dx:32,dy:32),full[i]))
+        }
+        XCTAssertEqual(full[3].maxY,421,accuracy:0.001)
+        s.distributionY = .nan
+        XCTAssertFalse(s.valid)
+    }
+
+    func testAdaptiveClusterCounts() throws {
+        let paper=CGRect(x:0,y:0,width:340,height:453)
+        for n in 1...36 {
+            let sizes=(0..<n).map{CGSize(width:$0.isMultiple(of:2) ? 100:65,height:80)}
+            var s=JournalRecipeGeometry.Settings(kind:.cluster)
+            s.distributionX=0.9
+            s.distributionY=0.9
+            let boxes=try XCTUnwrap(JournalRecipeGeometry.frames(sizes:sizes,paper:paper,settings:s))
+            XCTAssertEqual(boxes.count,n)
+            for i in sizes.indices {
+                XCTAssertEqual(boxes[i].width/sizes[i].width,boxes[0].height/sizes[0].height,accuracy:0.001)
+                XCTAssertTrue(JournalRecipeGeometry.contains(paper.insetBy(dx:20,dy:20),boxes[i]))
+            }
+        }
+    }
+}
