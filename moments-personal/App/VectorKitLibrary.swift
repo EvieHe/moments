@@ -12,7 +12,13 @@ struct VectorKitLibrary: View {
     @FocusState private var searchFocused: Bool
     @AppStorage("moments.decor.recent.v1") private var recentIDs = ""
     @AppStorage("moments.decor.favorites.v1") private var favoriteIDs = ""
-    private let categories = [("ins","INS"),("jelly","Glass"),("ink","Ink doodles"),("paper","Paper"),("tape","Washi"),("watercolor","Watercolor"),("lettering","Lettering"),("native","Shapes"),("recent","Recent"),("favorites","Favorites"),("calendar","Calendar"),("frames","Frames"),("everyday","Everyday"),("editorial","Editorial"),("food-weekly","Food & Weekly"),("shared","Shared")]
+    private var categories: [(String,String)] {
+        let series = [("ins","INS"),("jelly","Glass"),("ink","Ink doodles"),("paper","Paper"),("tape","Washi"),("watercolor","Watercolor"),("lettering","Lettering"),("color-doodle","Color doodles")]
+        let available = Set(VectorKitBundle.supplementalAssets.map(\.category))
+        return series.filter{available.contains($0.0)} + [("native","Shapes"),("recent","Recent"),("favorites","Favorites"),("digital","Digital"),("calendar","Calendar"),("frames","Frames"),("everyday","Everyday"),("editorial","Editorial"),("food-weekly","Food & Weekly"),("shared","Shared")]
+    }
+    private var activeCategory:String {categories.contains(where:{$0.0==category}) ? category:(categories.first?.0 ?? "native")}
+    private let digitalIDs:Set<String> = ["c-19","d-24","a-20","a-31","e-17","c-27","c-28","c-29","c-30","b-08","b-09","b-05","a-11","c-46"]
     private var recent: [String] { recentIDs.split(separator:"|").map(String.init) }
     private var favorites: [String] { favoriteIDs.split(separator:"|").map(String.init) }
     private func toggleFavorite(_ id:String) {
@@ -41,25 +47,26 @@ struct VectorKitLibrary: View {
             let tag=tags(asset)
             let matchesCategory:Bool
             if !searchTerm.isEmpty {matchesCategory=true}
-            else {switch category {
+            else {switch activeCategory {
+                case "digital":matchesCategory=digitalIDs.contains(asset.id)
                 case "recent":matchesCategory=recent.contains(asset.id)
                 case "favorites":matchesCategory=favorites.contains(asset.id)
                 case "calendar":matchesCategory=tag.contains("calendar")
                 case "frames":matchesCategory=tag.contains("frame")
                 case "everyday":matchesCategory=tag.contains("everyday")
-                default:matchesCategory=asset.category==category
+                default:matchesCategory=asset.category==activeCategory
             }}
             let haystack=[asset.id,asset.name,asset.category,asset.kind,tag].joined(separator:" ")
-            return matchesCategory && (kind=="all" || asset.kind==kind || (kind=="vector" && asset.kind=="bitmap")) &&
+            return matchesCategory && (kind=="all" || asset.kind==kind || (kind=="vector" && asset.kind=="bitmap") || (kind=="text-style" && asset.category=="lettering")) &&
                 (searchTerm.isEmpty || searchTerm.split(whereSeparator:{ $0.isWhitespace }).allSatisfy{ haystack.localizedCaseInsensitiveContains(String($0)) })
         }
-        if searchTerm.isEmpty && category=="recent" {return recent.compactMap { id in filtered.first{$0.id==id} }}
-        if searchTerm.isEmpty && category=="favorites" {return favorites.compactMap { id in filtered.first{$0.id==id} }}
+        if searchTerm.isEmpty && activeCategory=="recent" {return recent.compactMap { id in filtered.first{$0.id==id} }}
+        if searchTerm.isEmpty && activeCategory=="favorites" {return favorites.compactMap { id in filtered.first{$0.id==id} }}
         return filtered
     }
 
     private var matchingNative:[JournalDecorationKind] {
-        if searchTerm.isEmpty {return category == "native" ? JournalDecorationKind.nativePresets:[]}
+        if searchTerm.isEmpty {return activeCategory == "native" ? JournalDecorationKind.nativePresets:[]}
         return JournalDecorationKind.nativePresets.filter {shape in
             let words:String
             switch shape {
@@ -105,10 +112,10 @@ struct VectorKitLibrary: View {
                         } label: {
                             Text(MomentL10n.text(item.1)).font(.caption).padding(.horizontal,9)
                                 .frame(minHeight:44)
-                                .background(category == item.0 ? ink.opacity(0.10) : .clear,in:Capsule())
+                                .background(activeCategory == item.0 ? ink.opacity(0.10) : .clear,in:Capsule())
                         }.buttonStyle(.plain)
                         .accessibilityIdentifier("vector-category-"+item.0)
-                        .accessibilityAddTraits(category == item.0 ? .isSelected : [])
+                        .accessibilityAddTraits(activeCategory == item.0 ? .isSelected : [])
                     }
                 }
             }.scrollIndicators(.hidden)
@@ -128,7 +135,7 @@ struct VectorKitLibrary: View {
                     }
                 }.scrollIndicators(.hidden)
             }
-            if category != "native" || !searchTerm.isEmpty {
+            if activeCategory != "native" || !searchTerm.isEmpty {
                 HStack(spacing:14) {
                     ForEach(["all","vector","text-style","component"],id:\.self) { filter in
                         Button { kind=filter } label: {
@@ -168,7 +175,7 @@ struct VectorKitLibrary: View {
                                 }
                             }
                         }
-                    }.id(searchTerm).frame(height:searchTerm.isEmpty ? 154:80).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
+                    }.id(activeCategory+"|"+kind+"|"+searchTerm).frame(height:searchTerm.isEmpty ? 154:80).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
                 }
             }
         }
