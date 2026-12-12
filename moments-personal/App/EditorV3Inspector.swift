@@ -730,11 +730,11 @@ struct EditorV3Inspector: View {
         NavigationStack {
             VStack(spacing:8) {
                 Picker("Fonts", selection:$fontFilter) {
-                    ForEach(["Curated","Moments","Chinese","English","All","Recent","Favorites"],id:\.self) { Text($0).tag($0) }
+                    ForEach(["Curated","Moments","Chinese","English","All","Recent","Favorites"],id:\.self) { Text(MomentL10n.text($0)).tag($0) }
                 }.pickerStyle(.menu).padding(.horizontal)
                 if fontFilter == "Curated" {
                     Picker("Style",selection:$fontShelf) {ForEach(JournalDeviceFonts.Shelf.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}.pickerStyle(.segmented).padding(.horizontal)
-                    Text("Device fonts and requested title faces").font(.caption2).foregroundStyle(.secondary)
+                    Text(MomentL10n.text("Device fonts and requested title faces")).font(.caption2).foregroundStyle(.secondary)
                 }
                 let names = fontFilter == "Moments" ? JournalFontCatalog.requested.map(\.id) : fontFilter == "Curated" ? JournalDeviceFonts.curated(fontShelf) : fontFilter == "Favorites" ? favoriteFonts : fontFilter == "Recent" ? recentFonts :
                     JournalDeviceFonts.names.filter { fontFilter == "Chinese" ? JournalDeviceFonts.chinese.contains($0) : fontFilter == "English" ? JournalDeviceFonts.covers("Little moments Aa",font:$0):true }
@@ -748,7 +748,7 @@ struct EditorV3Inspector: View {
                             VStack(alignment:.leading,spacing:3) {
                                 Text(fontSample).font(fontPreview(name,size:23)).lineLimit(2)
                                 if JournalFontCatalog.requestedFont(name) != nil && !JournalFontCatalog.isInstalled(name) {
-                                    Text("Temporary system substitute · exact font not installed").font(.caption2).foregroundStyle(.secondary)
+                                    Text(MomentL10n.text("Temporary system substitute · exact font not installed")).font(.caption2).foregroundStyle(.secondary)
                                 } else if !JournalDeviceFonts.covers(fontSample,font:name) {
                                     Text("Some characters use fallback").font(.caption2).foregroundStyle(.secondary)
                                 }
