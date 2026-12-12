@@ -2647,7 +2647,8 @@ struct PersonalRoot: View {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.arrival,playBackground:currentCover==day && !bookMorphing && !reduceMotion && capture.route == .home)
+                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.arrival,playBackground:currentCover==day && !bookMorphing && !reduceMotion && capture.route == .home,
+                playbackSurface:.notebookPager)
                 .id(day)
                 .frame(width:min(size.width,size.height*340/(store.displayPage(day).paperRatio ?? .portrait).height), height:min(size.height,size.width*(store.displayPage(day).paperRatio ?? .portrait).height/340))
                 .clipShape(RoundedRectangle(cornerRadius: 22))
