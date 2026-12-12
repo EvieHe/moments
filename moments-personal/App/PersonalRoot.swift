@@ -787,7 +787,8 @@ struct PersonalRoot: View {
     // Do not embed the inactive editor tray's generic type in the launch tree.
     private var capturePaletteContent: AnyView {
         return AnyView(GeometryReader { geo in
-                    let baseHeight = geo.size.height * (paletteExpanded ? 0.93 : 0.58)
+                    let sourceOnly = showsEditorSources && !showsTrayStickers && templateSelectionID == nil && !layoutAfterPicker
+                    let baseHeight = sourceOnly ? min(235,geo.size.height * 0.58) : geo.size.height * (paletteExpanded ? 0.93 : 0.58)
                     let currentHeight = min(geo.size.height * 0.96, max(110, baseHeight - trayTranslation))
                     ZStack(alignment: .bottom) {
                         Color.black.opacity(0.13 * min(1, currentHeight / max(1, baseHeight))).ignoresSafeArea()
@@ -822,6 +823,7 @@ struct PersonalRoot: View {
                             if !showsEditorSources || showsTrayStickers || templateSelectionID != nil || layoutAfterPicker {
                                 stickerPalette
                             } else {
+                                Button(MomentL10n.text("Cancel")) { closePalette() }.frame(minHeight:44)
                                 Spacer(minLength:0)
                             }
                         }
@@ -833,8 +835,8 @@ struct PersonalRoot: View {
     }
 
     private func editorContentSources(_ day:String)->some View {
-        ScrollView(.horizontal) {
-            HStack(spacing:0) {
+        ScrollView {
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:44),spacing:0),count:4),spacing:0) {
                 editorDockButton("photo","Photos","Add original photos") {beginTrayCapture(camera:false,intent:.originals)}
                     .accessibilityIdentifier("tray-add-photo")
                 editorDockButton("livephoto","Live Photos","Add Live Photos") {beginLivePhotoImport()}
@@ -863,7 +865,7 @@ struct PersonalRoot: View {
                     librarySelection.removeAll();selectingLibrary=false;closePalette();editorSession.editorInspector = .decorLibrary
                 }
             }.padding(.horizontal,8)
-        }.scrollIndicators(.hidden).padding(.bottom,4)
+        }.scrollIndicators(.hidden).frame(maxHeight:148).padding(.bottom,4)
     }
 
     private var photoPresentation: some View {
