@@ -1080,6 +1080,96 @@
       "height": 213,
       "sha256": "a4aab0d5fb5ac44a084254b2b7c92077b8d9cdefe87261150140af155d4e2896",
       "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-quill",
+      "name": "Quill",
+      "category": "watercolor",
+      "width": 205,
+      "height": 227,
+      "sha256": "410d28343cb9ebb06a381d99159e6cc4f199d9632344725ad385f6f515435b05",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-ribbon",
+      "name": "Ribbon",
+      "category": "watercolor",
+      "width": 220,
+      "height": 200,
+      "sha256": "dfc9da64a78f1c3d3f154459f009a1cc698905b8a4074358d86aa500b492b73e",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-shell",
+      "name": "Shell",
+      "category": "watercolor",
+      "width": 204,
+      "height": 181,
+      "sha256": "b2b5b5275d4b4bb6f985153828cc5afd8e36340f9f4a8a18ebbe82ecd7d1befd",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-lettering-better-view",
+      "name": "Better View",
+      "category": "lettering",
+      "width": 200,
+      "height": 147,
+      "sha256": "9718a77ad1a5675de09efba76d6a51523b8c3d98cae134be7ceb2af98b0120b4",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-breath",
+      "name": "Breath",
+      "category": "lettering",
+      "width": 223,
+      "height": 145,
+      "sha256": "dec8a4a8016087e8123f3d7fa24769d5b94e6032d0b92909cee52a1625830967",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-closer",
+      "name": "Closer",
+      "category": "lettering",
+      "width": 199,
+      "height": 151,
+      "sha256": "a04ee5539628772dc68551bb3a762dd1b7f7a246c5abeb0635324608ab2076aa",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-december",
+      "name": "December",
+      "category": "lettering",
+      "width": 175,
+      "height": 135,
+      "sha256": "f66d44c211ae61b8a42658b2d29785b254431a890490e02b5c4dd8f73d794cb3",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-everyday",
+      "name": "Everyday",
+      "category": "lettering",
+      "width": 181,
+      "height": 184,
+      "sha256": "f34e3edf663d7fd9658fdb5ab0028b713a5fbbc938f85d519265384c6a565b10",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-good-day",
+      "name": "Good Day",
+      "category": "lettering",
+      "width": 238,
+      "height": 86,
+      "sha256": "c5ba63ffce761e5a8c346c49e867cbe5e8700a6dc71c850ce160538a608f9557",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-good-moment",
+      "name": "Good Moment",
+      "category": "lettering",
+      "width": 230,
+      "height": 116,
+      "sha256": "2dc7ef78d9d117e34cdb83b89b95f65469a5f9526bab5339c04983fdb661ade7",
+      "source": "a_clean_white_transparency_like_background_poster.png"
     }
   ]
 }
