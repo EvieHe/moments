@@ -313,7 +313,6 @@ struct WorkReceiveSheet: View {
             do {
                 let value=try await store.receiveWorkAsync(staged,destination:WorkDestination(collectionID:collectionID,
                     bookID:bookID,newBookName:newBookName))
-                guard !Task.isCancelled else{return}
                 receipt=value;clearStage();error=nil
             } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
         }
