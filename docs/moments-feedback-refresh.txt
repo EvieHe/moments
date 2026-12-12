@@ -15,3 +15,4 @@
 2026-12-12 19:30 CST — verify Apple installation eligibility of exact uploaded internal 39.1 (Actions 48967784966); no rebuild.
 2026-12-12 19:39 CST — exact 39.1 now visible and valid for notes; refresh internal test availability, not a rebuild.
 2026-12-12 20:28 CST — recheck known Apple 39.1 internal availability blocker; no rebuild or distribution change.
+2026-12-12 21:27 CST — verify actual internal testing readiness of uploaded build 43.1; no rebuild, no external change.
