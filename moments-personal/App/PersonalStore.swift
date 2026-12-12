@@ -2332,7 +2332,7 @@ final class PersonalStore: ObservableObject {
             var text=PersonalLayer(sticker:"",at:LayerPoint(x:center.x/340,y:center.y/340),kind:.text)
             text.id=JournalDraftIdentity.id(seed:draftID,key:"calendar-label-"+(dateKey ?? header ?? value))
             text.content=value;text.primaryNote=false;text.templateCompactText=true;text.autoTextWidth=false
-            text.typeface=fontSize>16 ? .serif:.mono;text.fontPostScriptName=font;text.customInk=ink;text.alignment = .center
+            text.typeface=font.flatMap(JournalFontCatalog.fallbackTypeface(for:)) ?? (fontSize>16 ? .serif:.mono);text.fontPostScriptName=font;text.customInk=ink;text.alignment = .center
             let size=max(11,min(36,fontSize));text.fontSize=size;text.scale=max(0.25,fontSize/size)
             text.textWidth=min(320,max(36,width/text.displayScale));text.objectOpacity=opacity
             text.calendarLabelDate=dateKey;text.calendarHeaderRole=header
