@@ -2260,8 +2260,9 @@ final class PersonalStore: ObservableObject {
     struct StagedLayoutMedia {
         let day:String
         let baseline:PersonalPage
-        fileprivate let keys:[String]
+        fileprivate let libraryEntries:[UUID:String]
         fileprivate let layers:[PersonalLayer]
+        fileprivate var keys:[String] {Array(libraryEntries.values)}
         fileprivate let paperRatio:JournalPaperRatio
         fileprivate var transientStills:[String:Data]=[:]
         fileprivate var transientMovies:[String:Data]=[:]
@@ -2283,15 +2284,32 @@ final class PersonalStore: ObservableObject {
         return layer
     }
 
-    func stageLayoutMedia(_ keys:[String],day:String) throws -> StagedLayoutMedia {
+    private func mergeLayoutStage(_ previous:StagedLayoutMedia?, _ incoming:StagedLayoutMedia) throws -> StagedLayoutMedia {
+        guard let previous else{return incoming}
+        guard previous.day==incoming.day,previous.baseline==incoming.baseline,
+              previous.layers.count+incoming.layers.count<=100 else {throw PersonalStorageError.invalid}
+        let stills=previous.transientStills.merging(incoming.transientStills){old,_ in old}
+        let movies=previous.transientMovies.merging(incoming.transientMovies){old,_ in old}
+        guard stills.values.reduce(0,{$0+$1.count})+movies.values.reduce(0,{$0+$1.count})<=128_000_000 else {throw PersonalStorageError.invalid}
+        var result=StagedLayoutMedia(day:previous.day,baseline:previous.baseline,
+            libraryEntries:previous.libraryEntries.merging(incoming.libraryEntries){old,_ in old},
+            layers:previous.layers+incoming.layers,paperRatio:previous.paperRatio)
+        result.transientStills=stills;result.transientMovies=movies
+        result.transientPreviews=previous.transientPreviews.merging(incoming.transientPreviews){old,_ in old}
+        return result
+    }
+
+    func stageLayoutMedia(_ keys:[String],day:String,appending previous:StagedLayoutMedia?=nil) throws -> StagedLayoutMedia {
         guard canOpen(day),(1...100).contains(keys.count) else {throw PersonalStorageError.invalid}
         let source=displayPage(day)
         let layers=try keys.map{try layoutLibraryLayer($0,in:notebook)}
-        return StagedLayoutMedia(day:day,baseline:source,keys:keys,layers:layers,
+        let entries=Dictionary(uniqueKeysWithValues:zip(layers.map(\.id),keys))
+        let incoming=StagedLayoutMedia(day:day,baseline:source,libraryEntries:entries,layers:layers,
                                  paperRatio:source.paperRatio ?? bookPaperRatio(bookRef(day)))
+        return try mergeLayoutStage(previous,incoming)
     }
 
-    func stageLayoutPhotos(_ picked:[PickedPaperBackground],day:String) throws -> StagedLayoutMedia {
+    func stageLayoutPhotos(_ picked:[PickedPaperBackground],day:String,appending previous:StagedLayoutMedia?=nil) throws -> StagedLayoutMedia {
         guard canOpen(day),(1...30).contains(picked.count) else {throw PersonalStorageError.invalid}
         let baseline=displayPage(day)
         var budget=128_000_000
@@ -2313,9 +2331,9 @@ final class PersonalStore: ObservableObject {
             }
             made.append(layer)
         }
-        var staged=StagedLayoutMedia(day:day,baseline:baseline,keys:[],layers:made,paperRatio:baseline.paperRatio ?? bookPaperRatio(bookRef(day)))
+        var staged=StagedLayoutMedia(day:day,baseline:baseline,libraryEntries:[:],layers:made,paperRatio:baseline.paperRatio ?? bookPaperRatio(bookRef(day)))
         staged.transientStills=stills;staged.transientMovies=movies;staged.transientPreviews=previews
-        return staged
+        return try mergeLayoutStage(previous,staged)
     }
 
     private func withDurableLayoutFiles(_ staged:StagedLayoutMedia?,operation:() throws -> Void) throws {
@@ -2366,11 +2384,17 @@ final class PersonalStore: ObservableObject {
         }
         guard staged.day==day,staged.source==source,
               Self.openPage(day,in:value)==staged.baseline,
-              (staged.transientStills.isEmpty ? staged.keys.count==staged.layers.count : staged.keys.isEmpty) else {throw PersonalStorageError.invalid}
-        for (key,snapshot) in zip(staged.keys,staged.layers) {
-            var current=try layoutLibraryLayer(key,in:value)
-            current.id=snapshot.id
-            guard current==snapshot else {throw PersonalStorageError.invalid}
+              Set(staged.layers.map(\.id)).count==staged.layers.count,
+              Set(staged.libraryEntries.keys).isSubset(of:Set(staged.layers.map(\.id))) else {throw PersonalStorageError.invalid}
+        for snapshot in staged.layers {
+            if let key=staged.libraryEntries[snapshot.id] {
+                var current=try layoutLibraryLayer(key,in:value)
+                current.id=snapshot.id
+                guard current==snapshot else {throw PersonalStorageError.invalid}
+            } else {
+                guard snapshot.isPhoto,staged.transientStills[snapshot.sticker] != nil,
+                      snapshot.photoMovie.map({staged.transientMovies[$0] != nil}) ?? true else {throw PersonalStorageError.invalid}
+            }
         }
     }
 

@@ -735,7 +735,7 @@ struct PersonalRoot: View {
             comparingPhotoID=nil
             refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
-            layoutDraft=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
+            discardArrangementDraft()
             revealReplay=nil
             inlineText = nil
             inlineFocused = false
@@ -3147,7 +3147,8 @@ struct PersonalRoot: View {
                             let previous = store.page(day).layers
                             let keys=items.map(\.id).filter { librarySelection.contains($0) }
                             if layoutAfterPicker {
-                                stagedLayoutMedia=try store.stageLayoutMedia(keys,day:day)
+                                stagedLayoutMedia=try store.stageLayoutMedia(keys,day:day,appending:stagedLayoutMedia)
+                                layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
                                 layoutAfterPicker=false
                                 librarySelection.removeAll();selectingLibrary=false;palette=false
                                 selection=nil;editorSession.editorInspector = .pageLayout
@@ -5025,7 +5026,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)},advance:{chooseStudioTool(.style,day:day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
                     if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
-                    if source.items.isEmpty {layoutSourceMenu(day)}
+                    if source.items.isEmpty || stagedLayoutMedia != nil || layoutDraft != nil || calendarDraft != nil {layoutSourceMenu(day)}
                     if source.paperRatio != nil && calendarLayoutDay==day {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments in
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
@@ -6086,7 +6087,7 @@ struct PersonalRoot: View {
     private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String) {
         guard capture.route == .paper(day),editing,!entries.isEmpty else{return}
         perform {
-            stagedLayoutMedia=try store.stageLayoutPhotos(entries,day:day)
+            stagedLayoutMedia=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia)
             layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
             selection=nil;editorSession.editorInspector = .pageLayout
         }

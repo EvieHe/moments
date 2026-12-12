@@ -51,6 +51,36 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook,original)
     }
 
+    func testLayoutDraftCanAppendLibraryAndExternalMediaInSelectionOrder() async throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let bitmap=try XCTUnwrap(UIImage(data:try png(.green))?.cgImage)
+        let key=try await store.collectSticker(bitmap:bitmap,original:nil,key:nil,day:day,collection:nil)
+        let before=store.notebook
+        let photo=try png(.red),live=try png(.blue)
+        let movie=Data([0,0,0,8,102,116,121,112,0,0,0,8,109,111,111,118,0,0,0,9,109,100,97,116,1])
+        let first=try store.stageLayoutPhotos([.init(still:photo,movie:nil)],day:day)
+        let second=try store.stageLayoutMedia([key],day:day,appending:first)
+        let third=try store.stageLayoutPhotos([.init(still:live,movie:movie)],day:day,appending:second)
+        XCTAssertEqual(third.source.items.map(\.id).prefix(2),second.source.items.map(\.id)[...])
+        XCTAssertEqual(third.source.items.map(\.sticker),[PersonalStore.digest(photo),key,PersonalStore.digest(live)])
+        XCTAssertEqual(third.source.items.last?.photoMovie,PersonalStore.digest(movie))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertNil(store.bytes(PersonalStore.digest(photo)))
+        XCTAssertNil(store.bytes(PersonalStore.digest(movie)))
+        store.beginHistory()
+        var options=JournalFixedLayout.Options()
+        options.composition = .cluster
+        options.recipe=JournalRecipeGeometry.Settings()
+        try store.applyLayoutRecipe(options,source:third.source,day:day,staged:third)
+        XCTAssertEqual(store.displayPage(day).items.map(\.id),third.source.items.map(\.id))
+        XCTAssertEqual(store.bytes(PersonalStore.digest(movie)),movie)
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertFalse(store.canUndoEdit)
+    }
+
     func testStagedStaticAndLiveLayoutFilesRollbackAndRetryWithSameIDs() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
