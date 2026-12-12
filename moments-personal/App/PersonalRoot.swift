@@ -528,28 +528,30 @@ struct PersonalRoot: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity))
     }
 
+    private var startupHomeRoute: AnyView {
+        if activeBook != nil { return AnyView(bookBrowser) }
+        if dailyExpanded { return AnyView(dailyCollectionView) }
+        // The navbar owns its own space, rather than underlapping the scroll.
+        return startupHomeColumn
+    }
+
     private var captureSurfaceContent: some View {
         AnyView(ZStack(alignment: .topLeading) {
             if capture.route == .home {
-                if activeBook != nil {
-                    AnyView(bookBrowser).transition(.opacity)
-                } else if dailyExpanded {
-                    AnyView(dailyCollectionView).transition(.opacity)
-                } else {
-                    // The navigation bar owns its own layout space. Inset-based
-                    // scroll underlap exposed tappable AX buttons behind the bar.
-                    startupHomeColumn.transition(.opacity)
-                }
+                // Keep the selected route out of the capture surface's generic type.
+                StartupDeferredView { startupHomeRoute }.transition(.opacity)
             }
             if let day = mountedPaperDay {
-                AnyView(paper(day)).id(day)
+                StartupDeferredView { AnyView(paper(day)) }.id(day)
                     .blur(radius: capture.route == .photo && !reduceTransparency ? 16 : 0)
                     .opacity(capture.route == .photo && reduceTransparency ? 0 : 1)
                     .allowsHitTesting(capture.route != .photo)
                     .accessibilityHidden(capture.route == .photo)
             }
-            if capture.route == .photo { AnyView(photo).transition(.opacity) }
-            if capture.route == .targets { AnyView(heldDestination).transition(.opacity) }
+            if capture.route == .photo {
+                StartupDeferredView { AnyView(photo) }.transition(.opacity)
+            }
+            if capture.route == .targets { StartupDeferredView { AnyView(heldDestination) }.transition(.opacity) }
             if palette {
                 GeometryReader { geo in
                     let baseHeight = geo.size.height * (paletteExpanded ? 0.93 : 0.58)
@@ -1221,42 +1223,50 @@ struct PersonalRoot: View {
             .offset(y:enteredHome || reduceMotion ? 0:12))
     }
 
-    private var browseHeader: some View {
-        HStack(spacing: 6) {
+    private var browseHeader: AnyView {
+        let stickerTab = tab == .library
+        return AnyView(HStack(spacing: 6) {
             Text(MomentL10n.text(tab.rawValue))
                 .font(.system(size: 29, weight: .semibold)).foregroundStyle(browseInk)
             Spacer(minLength: 0)
-            if tab == .library {
-                tool("magnifyingglass", "Search stickers") {
-                    librarySearchVisible = true; librarySearchFocused = true
-                }.accessibilityIdentifier("library-search-direct")
-                Button {
-                    librarySearchFocused=false
-                    libraryMenuGrid=false
-                    libraryMenuOpen.toggle()
-                } label: {
-                    MomentIcon("ellipsis",size:21).frame(width:44,height:44)
-                        .contentShape(Rectangle())
-                        .overlay(alignment:.topTrailing) {
-                            if recentOnly || !libraryQuery.isEmpty || selectingLibrary {
-                                Circle().fill(theme.ink).frame(width:5,height:5).padding(8).allowsHitTesting(false)
-                            }
-                        }
-                }.buttonStyle(.plain)
-                    .accessibilityLabel("Sticker options")
-                    .accessibilityIdentifier("library-options")
-                    .accessibilityValue(recentOnly ? "Recently used" : "All stickers")
-            } else {
-                tool("magnifyingglass", "Search journals") { searchText = ""; searchAnchor = nil; searchOpen = true }
-                    .accessibilityIdentifier("journal-search-direct")
-                Menu {
-                    Button("Receive work") { workReceive = true }.accessibilityIdentifier("journal-receive-work")
-                    Button("Settings") { settings = true }
-                } label: { MomentIcon("ellipsis", size: 21).frame(width: 44, height: 44) }
-                .accessibilityLabel("More")
-            }
-        }
-        .foregroundStyle(browseInk).padding(.horizontal, 18).padding(.top, 4)
+            StartupDeferredView { stickerTab ? libraryBrowseActions : journalBrowseActions }
+        }.foregroundStyle(browseInk).padding(.horizontal, 18).padding(.top, 4))
+    }
+
+    private var libraryBrowseActions: AnyView {
+        let search = AnyView(tool("magnifyingglass", "Search stickers") {
+            librarySearchVisible = true; librarySearchFocused = true
+        }.accessibilityIdentifier("library-search-direct"))
+        let options = AnyView(Button {
+            librarySearchFocused = false
+            libraryMenuGrid = false
+            libraryMenuOpen.toggle()
+        } label: {
+            MomentIcon("ellipsis", size: 21).frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .overlay(alignment: .topTrailing) {
+                    if recentOnly || !libraryQuery.isEmpty || selectingLibrary {
+                        Circle().fill(theme.ink).frame(width: 5, height: 5).padding(8).allowsHitTesting(false)
+                    }
+                }
+        }.buttonStyle(.plain)
+            .accessibilityLabel("Sticker options")
+            .accessibilityIdentifier("library-options")
+            .accessibilityValue(recentOnly ? "Recently used" : "All stickers"))
+        return AnyView(HStack(spacing: 6) { search; options })
+    }
+
+    private var journalBrowseActions: AnyView {
+        let search = AnyView(tool("magnifyingglass", "Search journals") {
+            searchText = ""; searchAnchor = nil; searchOpen = true
+        }.accessibilityIdentifier("journal-search-direct"))
+        let options = AnyView(Menu {
+            Button("Receive work") { workReceive = true }.accessibilityIdentifier("journal-receive-work")
+            Button("Settings") { settings = true }
+        } label: {
+            MomentIcon("ellipsis", size: 21).frame(width: 44, height: 44)
+        }.accessibilityLabel("More"))
+        return AnyView(HStack(spacing: 6) { search; options })
     }
 
     private struct LibraryMenuItem:Identifiable {
@@ -1397,20 +1407,21 @@ struct PersonalRoot: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 6)
         .background(ivory.ignoresSafeArea(edges: .bottom))
-        #if targetEnvironment(simulator)
-        return AnyView(bar.onAppear {
-            // Only the explicit hosted Release smoke test can write this marker.
-            // Device builds contain no test hook or persistence changes.
-            guard ProcessInfo.processInfo.environment["MOMENTS_RELEASE_SMOKE"] == "1" else { return }
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Moments-release-ready")
-            do {
-                try Data("home-mounted".utf8).write(to: url, options: .atomic)
-            } catch {
-                print("Release launch readiness marker failed: \(error)")
-            }
-        })
-        #else
         return AnyView(bar)
+    }
+
+    // A bottom-bar appearance alone can pass before the startup calendar
+    // renders. Emit the simulator marker only from an actual active day cell.
+    private func markStartupCalendarMounted() {
+        #if targetEnvironment(simulator)
+        guard ProcessInfo.processInfo.environment["MOMENTS_RELEASE_SMOKE"] == "1" else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Moments-release-ready")
+        guard !FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            try Data("home-mounted".utf8).write(to: url, options: .atomic)
+        } catch {
+            print("Release launch readiness marker failed: \(error)")
+        }
         #endif
     }
 
@@ -1471,9 +1482,9 @@ struct PersonalRoot: View {
             ScrollView {
                 VStack(spacing:12) {
                     if target {
-                        AnyView(browseMonthHeader(displayedMonth,target:true))
-                        calendarGrid(displayedMonth,target:true)
-                    } else { AnyView(calendarMonthPager) }
+                        StartupDeferredView { AnyView(browseMonthHeader(displayedMonth,target:true)) }
+                        StartupDeferredView { calendarGrid(displayedMonth,target:true) }
+                    } else { StartupDeferredView { calendarMonthPager } }
                     if target {
                         Button("Today") {
                             targetMonth = .now
@@ -1483,8 +1494,8 @@ struct PersonalRoot: View {
                             .frame(minHeight:44)
                             .frame(maxWidth:.infinity,alignment:.trailing)
                     }
-                    if !target { AnyView(dailyBanner) }
-                    AnyView(notebookBanners(target:target))
+                    if !target { StartupDeferredView { AnyView(dailyBanner) } }
+                    StartupDeferredView { AnyView(notebookBanners(target:target)) }
                 }
                 .padding(.horizontal,14).padding(.vertical,10)
                 .background {
@@ -1521,9 +1532,9 @@ struct PersonalRoot: View {
     /// adjacent month is presentation only; it cannot own the recognizer.
     private var calendarMonthPager:AnyView {
         AnyView(VStack(spacing:12) {
-            AnyView(browseMonthHeader(month))
+            StartupDeferredView { AnyView(browseMonthHeader(month)) }
                 .contentTransition(.opacity)
-            calendarGrid(month,target:false,reveal:monthSettling ? .concealed:.reveal)
+            StartupDeferredView { calendarGrid(month,target:false,reveal:monthSettling ? .concealed:.reveal) }
                 .offset(x:reduceMotion ? 0:monthDrag.offset)
                 .overlay {
                     GeometryReader { geo in
@@ -1669,8 +1680,11 @@ struct PersonalRoot: View {
                                 let index = week * 7 + column
                                 if cells.indices.contains(index), let value = cells[index] {
                                     let key = PersonalDay.key(value)
-                                    dayCell(key,target:target,reveal:target ? .immediate:reveal,order:week*2+column/3).id(key)
-                                        .frame(maxWidth: .infinity)
+                                    StartupDeferredView {
+                                        AnyView(dayCell(key,target:target,reveal:target ? .immediate:reveal,order:week*2+column/3))
+                                    }.id(key).frame(maxWidth: .infinity).onAppear {
+                                        if !target && date == month && !monthSettling { markStartupCalendarMounted() }
+                                    }
                                 } else {
                                     Color.clear.frame(maxWidth:.infinity).frame(height:target ? 63:50)
                                         .accessibilityHidden(true)
