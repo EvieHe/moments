@@ -129,7 +129,7 @@ enum PaperBackgroundLoader {
             }
         }
         guard still.count<=40_000_000 else{throw PersonalStorageError.invalid}
-        let valid=try await Task.detached(priority:.userInitiated){PaperBackgroundAsset.validImage(still)}.value
+        let valid=await Task.detached(priority:.userInitiated){PaperBackgroundAsset.validImage(still)}.value
         guard valid else{throw PersonalStorageError.invalid}
         return PickedPaperBackground(still:still,movie:nil)
     }
