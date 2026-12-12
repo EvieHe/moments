@@ -9,6 +9,7 @@ struct VectorKitLibrary: View {
     @State private var category = "native"
     @State private var kind = "all"
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @AppStorage("moments.decor.recent.v1") private var recentIDs = ""
     @AppStorage("moments.decor.favorites.v1") private var favoriteIDs = ""
     private let categories = [("native","Shapes"),("recent","Recent"),("favorites","Favorites"),("calendar","Calendar"),("frames","Frames"),("everyday","Everyday"),("editorial","Editorial"),("food-weekly","Food & Weekly"),("shared","Shared")]
@@ -77,7 +78,15 @@ struct VectorKitLibrary: View {
                 Image(systemName:"magnifyingglass").font(.caption)
                 TextField(MomentL10n.text("Search"),text:$query)
                     .font(.caption).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .focused($searchFocused).submitLabel(.search)
+                    .onSubmit { searchFocused=false }
                     .accessibilityIdentifier("decor-search")
+                if searchFocused {
+                    Button { searchFocused=false } label:{Image(systemName:"keyboard.chevron.compact.down")}
+                        .buttonStyle(.plain).frame(minWidth:44,minHeight:44)
+                        .accessibilityLabel(MomentL10n.text("Done"))
+                        .accessibilityIdentifier("decor-search-done")
+                }
                 if !query.isEmpty {
                     Button {query=""} label:{Image(systemName:"xmark.circle.fill")}
                         .buttonStyle(.plain).accessibilityLabel("Clear search")
@@ -156,7 +165,7 @@ struct VectorKitLibrary: View {
                                 }
                             }
                         }
-                    }.frame(height:154).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
+                    }.id(searchTerm).frame(height:154).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
                 }
             }
         }
