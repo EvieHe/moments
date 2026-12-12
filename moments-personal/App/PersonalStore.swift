@@ -2610,7 +2610,7 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    private func studioArranged(_ recipe:MomentTemplate,item:PersonalLayer,index:Int,bounds:CGRect) throws -> PersonalLayer {
+    private func studioArranged(_ recipe:MomentTemplate,item:PersonalLayer,index:Int,bounds:CGRect,defaults:[PageElementStyleProperty:Data]) throws -> PersonalLayer {
         var result=try recipe.arranged(item,index:index,in:bounds)
         // Preserve explicit media appearance; only the destination slot's
         // geometry and compatible crop are allowed to override it.
@@ -2632,12 +2632,34 @@ final class PersonalStore: ObservableObject {
         }
         // Includes explicitly stored none/zero; nil does not mean inherit
         // when this individual property is marked as overridden.
-        if let local=item.localStyleProperties {
-            for property in PageElementStyleProperty.allCases where local.contains(property) && property.category.accepts(item) {
+        let local=item.resolvedLocalStyle
+        let slot=recipe.slot(index)
+        for property in PageElementStyleProperty.allCases where property.category.accepts(item) {
+            if local.contains(property) {
                 property.write(property.value(item),to:&result)
+                continue
             }
-            result.localStyleProperties=local
+            // Slot declarations are per destination, never silently promoted
+            // to a new page default; absent declarations keep current defaults.
+            let declared:Bool
+            switch property {
+            case .photoShape:declared=slot.shape != nil || slot.contour != nil
+            case .photoCorners:declared=slot.corner != nil
+            case .photoBorderWidth:declared=slot.border != nil
+            case .photoBorderColor:declared=slot.borderColor != nil
+            case .photoShadow,.stickerShadow:declared=slot.shadow != nil
+            case .photoOpacity,.stickerOpacity:declared=slot.opacity != nil
+            case .stickerEdge:declared=slot.outline != nil
+            case .stickerEdgeWidth:declared=slot.outlineWidth != nil
+            case .stickerEdgeColor:declared=slot.outlineColor != nil
+            case .stickerPattern:declared=slot.outlinePattern != nil
+            default:declared=false
+            }
+            if !declared,property.supports(result),let value=defaults[property] {
+                property.write(value,to:&result)
+            }
         }
+        result.localStyleProperties=local
         return result
     }
 
@@ -2662,7 +2684,7 @@ final class PersonalStore: ObservableObject {
         var next=try recipe.apply(to:base)
         let bounds=next.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
         let byID=Dictionary(uniqueKeysWithValues:try zip(slots,selected).map { index,item in
-            (item.id,try studioArranged(recipe,item:item,index:index,bounds:bounds))
+            (item.id,try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:]))
         })
         let unchanged=Dictionary(uniqueKeysWithValues:next.items.map{($0.id,$0)})
         let originalIDs=Set(source.items.map(\.id))
@@ -2749,7 +2771,7 @@ final class PersonalStore: ObservableObject {
             let available=studioVacantSlots(in:page)
             guard selected.count<=available.count else {throw PersonalStorageError.paperOverflow}
             for (index, item) in zip(available,selected) {
-                page.items.append(try studioArranged(recipe,item:item,index:index,bounds:paper))
+                page.items.append(try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:]))
             }
             let restored=Set(ids)
             page.offPaperMedia.removeAll{restored.contains($0.id)}
