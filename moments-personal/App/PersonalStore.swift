@@ -2257,6 +2257,21 @@ final class PersonalStore: ObservableObject {
         return layer
     }
 
+    /// Rebase only the ephemeral inputs; never overwrite new saved artwork
+    /// with the baseline captured before another edit completed.
+    func rebaseLayoutStage(_ previous:StagedLayoutMedia,day:String)throws->StagedLayoutMedia {
+        guard previous.day==day,canOpen(day) else{throw PersonalStorageError.invalid}
+        let current=displayPage(day)
+        let incomingIDs=Set(previous.layers.map(\.id))
+        guard incomingIDs.isDisjoint(with:Set(current.retainedItems.map(\.id))) else{throw PersonalStorageError.invalid}
+        var next=StagedLayoutMedia(day:day,baseline:current,libraryEntries:previous.libraryEntries,
+            layers:previous.layers,paperRatio:current.paperRatio ?? bookPaperRatio(bookRef(day)))
+        next.transientStills=previous.transientStills;next.transientMovies=previous.transientMovies
+        next.transientPreviews=previous.transientPreviews
+        try validateLayoutMedia(next,source:next.source,day:day,in:notebook)
+        return next
+    }
+
     private func mergeLayoutStage(_ previous:StagedLayoutMedia?, _ incoming:StagedLayoutMedia) throws -> StagedLayoutMedia {
         guard let previous else{return incoming}
         guard previous.day==incoming.day,previous.baseline==incoming.baseline,

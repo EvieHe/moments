@@ -5079,6 +5079,7 @@ struct PersonalRoot: View {
             },discardPreview:{
                 studioDraft=nil;layoutFailure=nil
             },media:{beginStudioFill(day)},error:{show($0)})
+            layoutRecovery(day)
         }
     }
 
@@ -6401,8 +6402,10 @@ struct PersonalRoot: View {
     }
 
     private func stageStudio(_ recipe:MomentTemplate,keeping:Set<UUID>?,day:String,package:StudioPackage?=nil)->Int? {
-        let source=studioDraft?.source ?? store.displayPage(day)
-        guard capture.route == .paper(day),editing,editorSession.editorInspector == .studio,store.displayPage(day)==source else{return nil}
+        let source=store.displayPage(day)
+        guard capture.route == .paper(day),editing,editorSession.editorInspector == .studio else{return nil}
+        let existing=Set(source.studioMediaCandidates.map(\.id))
+        let keeping=keeping?.intersection(existing)
         do {
             let retainedPackage=package ?? (studioDraft?.recipe==recipe ? studioDraft?.package:nil)
             let backgroundPreview:UIImage?
@@ -6453,11 +6456,64 @@ struct PersonalRoot: View {
         }
     }
 
+    private func refreshArrangementDraft(_ day:String)->Bool {
+        guard capture.route == .paper(day),editing else{return false}
+        do {
+            let actual=store.displayPage(day)
+            if let draft=studioDraft,draft.day==day,actual != draft.source {
+                let candidates=Set(actual.studioMediaCandidates.map(\.id))
+                let keeping=draft.keeping?.intersection(candidates)
+                let proposed=try store.studioProposal(draft.recipe,source:actual,keeping:keeping)
+                studioDraft=StudioDraft(day:day,source:actual,proposed:proposed,recipe:draft.recipe,keeping:keeping,
+                    package:draft.package,importedBackgroundPreview:draft.importedBackgroundPreview)
+                layoutFailure=nil
+                show(MomentL10n.text("Page changed. Start a new preview."))
+                return true
+            }
+            let rebased:PersonalStore.StagedLayoutMedia?
+            if let staged=stagedLayoutMedia {rebased=try store.rebaseLayoutStage(staged,day:day)}
+            else {rebased=nil}
+            let source=rebased?.source ?? actual
+            if let draft=calendarDraft,draft.day==day,source != draft.source {
+                guard let paper=source.fixedBounds,let slots=draft.recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
+                let keys=Set(slots.map(\.key))
+                let ids=Set(source.items.filter{$0.hasMedia && $0.locked != true}.map(\.id))
+                let assignments=draft.assignments.filter{keys.contains($0.key) && ids.contains($0.value)}
+                let rebuilding=source.calendarSheet != nil
+                let proposed=try store.calendarProposal(draft.recipe,source:source,autoFill:draft.autoFill,
+                    rebuilding:rebuilding,draftID:draft.draftID,assignments:assignments)
+                stagedLayoutMedia=rebased
+                calendarDraft=CalendarDraft(day:day,source:source,recipe:draft.recipe,autoFill:draft.autoFill,
+                    proposed:proposed,rebuilding:rebuilding,draftID:draft.draftID,assignments:assignments)
+                layoutFailure=nil
+                show(MomentL10n.text("Page changed. Start a new preview."))
+                return true
+            }
+            if let draft=layoutDraft,draft.day==day,source != draft.source {
+                var options=draft.options
+                let ids=Set(source.items.filter{$0.hasMedia && $0.locked != true}.map(\.id))
+                if let selected=options.selected {
+                    let surviving=selected.intersection(ids)
+                    guard !surviving.isEmpty else{throw PersonalStorageError.invalid}
+                    options.selected=surviving
+                }
+                options.selectedOrder=options.selectedOrder?.filter{ids.contains($0)}
+                let proposed=try JournalFixedLayout.arrange(source,ratio:source.paperRatio ?? .portrait,options:options)
+                stagedLayoutMedia=rebased
+                layoutDraft=LayoutDraft(day:day,source:source,proposed:proposed,options:options)
+                layoutFailure=nil
+                show(MomentL10n.text("Page changed. Start a new preview."))
+                return true
+            }
+        } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription)}
+        return false
+    }
+
     @ViewBuilder private func layoutRecovery(_ day:String)->some View {
         if let failure=layoutFailure {
             Text(failure).font(.caption2).foregroundStyle(.secondary)
             HStack {
-                Button("Retry"){_ = commitEditorProposal(day,applyArrangement:true)}
+                Button("Retry"){if !refreshArrangementDraft(day) {_ = commitEditorProposal(day,applyArrangement:true)}}
                 Button("Discard",role:.cancel){discardArrangementDraft()}
             }.font(.caption).frame(minHeight:44)
         }
@@ -6498,7 +6554,8 @@ struct PersonalRoot: View {
         if stagedLayoutMedia != nil && calendarDraft == nil && layoutDraft == nil {return false}
         if let draft=studioDraft {
             guard draft.day==day,store.displayPage(day)==draft.source else {
-                show(MomentL10n.text("Page changed. Start a new preview."));return false
+                if !refreshArrangementDraft(day) {layoutFailure=MomentL10n.text("Page changed. Start a new preview.")}
+                return false
             }
             do {
                 if draft.proposed != draft.source || draft.package != nil {
@@ -6509,10 +6566,13 @@ struct PersonalRoot: View {
                     if draft.proposed != draft.source {revealReplay=reduceMotion ? nil:UUID()}
                 }
                 studioDraft=nil;selection=nil;layoutFailure=nil
-            } catch {show(error.localizedDescription);return false}
+            } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=calendarDraft {
-            guard draft.day==day,layoutBaseline(day)==draft.source else {layoutFailure="Page changed. Discard the calendar preview.";return false}
+            guard draft.day==day,layoutBaseline(day)==draft.source else {
+                if !refreshArrangementDraft(day) {layoutFailure=MomentL10n.text("Page changed. Start a new preview.")}
+                return false
+            }
             do {
                 try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments,staged:stagedLayoutMedia)
                 stagedLayoutMedia=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
@@ -6520,7 +6580,8 @@ struct PersonalRoot: View {
         }
         if let draft=layoutDraft {
             guard draft.day==day,layoutBaseline(day)==draft.source else {
-                layoutFailure="Page changed. Discard the previous layout preview.";return false
+                if !refreshArrangementDraft(day) {layoutFailure=MomentL10n.text("Page changed. Start a new preview.")}
+                return false
             }
             do {
                 if draft.options.recipe != nil {try store.applyLayoutRecipe(draft.options,source:draft.source,day:day,staged:stagedLayoutMedia)}

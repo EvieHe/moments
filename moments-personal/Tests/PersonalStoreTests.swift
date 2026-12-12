@@ -147,6 +147,30 @@ final class PersonalStoreTests: XCTestCase {
         }
     }
 
+    func testStagedLayoutRebasePreservesPendingIDsAndNewSavedArtwork() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let data=try png(.purple)
+        let staged=try store.stageLayoutPhotos([.init(still:data,movie:nil)],day:day)
+        let pending=try XCTUnwrap(staged.source.items.first)
+        let text=try store.addText("A newer saved caption",day:day)
+        let actual=store.displayPage(day)
+        let rebased=try store.rebaseLayoutStage(staged,day:day)
+        XCTAssertEqual(rebased.baseline,actual)
+        XCTAssertEqual(rebased.source.items.last,pending)
+        XCTAssertEqual(rebased.source.items.first,text)
+        XCTAssertNil(store.bytes(pending.sticker))
+        XCTAssertEqual(store.displayPage(day),actual)
+        var options=JournalFixedLayout.Options()
+        options.composition = .cluster;options.recipe=JournalRecipeGeometry.Settings()
+        options.recipe?.clusterColumns=1
+        XCTAssertThrowsError(try store.applyLayoutRecipe(options,source:staged.source,day:day,staged:staged))
+        try store.applyLayoutRecipe(options,source:rebased.source,day:day,staged:rebased)
+        XCTAssertEqual(store.displayPage(day).items.first{$0.id==text.id},text)
+        XCTAssertNotNil(store.displayPage(day).items.first{$0.id==pending.id})
+    }
+
     func testStagedStaticAndLiveLayoutFilesRollbackAndRetryWithSameIDs() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
