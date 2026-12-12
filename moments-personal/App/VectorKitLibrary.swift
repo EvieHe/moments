@@ -63,7 +63,21 @@ struct VectorKitLibrary: View {
         }
         if searchTerm.isEmpty && activeCategory=="recent" {return recent.compactMap { id in filtered.first{$0.id==id} }}
         if searchTerm.isEmpty && activeCategory=="favorites" {return favorites.compactMap { id in filtered.first{$0.id==id} }}
-        return filtered
+        guard !searchTerm.isEmpty else {return filtered}
+        // Keep global search, but bring matches in the current category and
+        // direct name/ID matches ahead of broad tag matches on the first screen.
+        func rank(_ asset:VectorKitCatalog.Asset)->Int {
+            let categoryPriority=asset.category==activeCategory ? 0:4
+            if asset.id.localizedCaseInsensitiveCompare(searchTerm) == .orderedSame ||
+                asset.name.localizedCaseInsensitiveCompare(searchTerm) == .orderedSame {return categoryPriority}
+            if asset.name.localizedCaseInsensitiveContains(searchTerm) ||
+                asset.id.localizedCaseInsensitiveContains(searchTerm) {return categoryPriority+1}
+            return categoryPriority+2
+        }
+        return filtered.enumerated().sorted {
+            let lhs=rank($0.element),rhs=rank($1.element)
+            return lhs==rhs ? $0.offset<$1.offset : lhs<rhs
+        }.map(\.element)
     }
 
     private var matchingNative:[JournalDecorationKind] {
