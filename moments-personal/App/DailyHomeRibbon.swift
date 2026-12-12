@@ -60,20 +60,7 @@ struct DailyHomeRibbon: View {
                     } else {
                         LazyHStack(spacing: 10) {
                             ForEach(records) { record in
-                                Button(action: openCollection) {
-                                    DailyStickerTile(store: store, record: record, showTime: showTime, showPlace: showPlace, height: 78)
-                                        .frame(width: cellWidth, height: 92)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(MomentL10n.text("Daily stickers"))
-                                .accessibilityIdentifier("daily-ribbon-record-" + record.id.uuidString)
-                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
-                                    let distance = Double(min(1, abs(phase.value)))
-                                    content.opacity(reduceMotion ? 1 : 1 - 0.32 * distance)
-                                        .scaleEffect(reduceMotion ? 1 : CGFloat(1 - 0.14 * distance))
-                                        .shadow(color: ink.opacity(reduceMotion ? 0 : 0.10 * (1 - distance)), radius: 3, y: 2)
-                                }
+                                tile(record,width:cellWidth)
                                 .id(record.id)
                             }
                         }
@@ -95,6 +82,23 @@ struct DailyHomeRibbon: View {
             }
         }
         .frame(height: 96)
+    }
+    private func tile(_ record:DailyStickerRecord,width:CGFloat)->some View {
+        Button(action:openCollection) {
+            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:78)
+                .frame(width:width,height:92)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(MomentL10n.text("Daily stickers"))
+        .accessibilityIdentifier("daily-ribbon-record-" + record.id.uuidString)
+        .shadow(color:ink.opacity(reduceMotion ? 0:0.08),radius:3,y:2)
+        .scrollTransition(.interactive,axis:.horizontal) { content, phase in
+            let distance:CGFloat = min(1,abs(phase.value))
+            let scale:CGFloat = reduceMotion ? 1 : 1 - 0.14*distance
+            let fading:Double = reduceMotion ? 1 : 1 - 0.32*Double(distance)
+            return content.opacity(fading).scaleEffect(scale)
+        }
     }
 }
 
