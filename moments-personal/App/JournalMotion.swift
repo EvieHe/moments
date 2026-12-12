@@ -136,7 +136,7 @@ struct JournalPageRevealRecipe: Codable, Equatable {
             return JournalStagger.delay(order, step:stagger/speed.multiplier, linearUntil:1.4, tail:0.8)
         }
         return effect == .cascade
-            ? JournalStagger.delay(order, step:0.038/speed.multiplier, linearUntil:0.38, tail:0.65)
+            ? JournalStagger.delay(order, step:0.038/speed.multiplier, linearUntil:0.38, tail:0.60)
             : 0
     }
 }
