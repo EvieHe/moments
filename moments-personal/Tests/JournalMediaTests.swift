@@ -13,6 +13,10 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertTrue(PaperBackgroundAsset.validImage(data))
         XCTAssertFalse(PaperBackgroundAsset.validImage(Data([1,2,3,4])))
         XCTAssertFalse(PaperBackgroundAsset.validImage(Data()))
+        let wideContext=CGContext(data:nil,width:8193,height:1,bitsPerComponent:8,bytesPerRow:0,
+            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)
+        let wide=try JournalSubjectLiftService.encodePNG(XCTUnwrap(wideContext?.makeImage()))
+        XCTAssertFalse(PaperBackgroundAsset.validImage(wide),"Oversized still-image dimensions must be rejected before decoding")
     }
 
     func testDynamicSubjectPreviewDecoderUsesBoundedThumbnails() async throws {
