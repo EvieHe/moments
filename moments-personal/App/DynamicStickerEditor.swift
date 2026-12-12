@@ -23,6 +23,7 @@ struct DynamicStickerResult {
         let id:Int
         let bounds:CGRect
         let image:UIImage
+        let preview:UIImage
     }
     struct Sample {
         let bounds:CGRect
@@ -118,11 +119,11 @@ struct DynamicStickerResult {
         source=image;selectionSampleTime=time
         let bounds=batch.sourceBounds,urls=batch.cutouts
         let images=try await Task.detached(priority:.userInitiated) {
-            try JournalSubjectLiftService.previewCutouts(urls)
+            try JournalSubjectLiftService.decodeCutouts(urls)
         }.value
         guard bounds.count==images.count else{throw JournalLiftError.noSubjects}
         candidates=zip(bounds,images).enumerated().map {index,pair in
-            Candidate(id:index,bounds:pair.0,image:UIImage(cgImage:pair.1))
+            Candidate(id:index,bounds:pair.0,image:UIImage(cgImage:pair.1.full),preview:UIImage(cgImage:pair.1.preview))
         }
         guard !candidates.isEmpty else{throw JournalLiftError.noSubjects}
     }
@@ -361,7 +362,7 @@ struct DynamicStickerEditor:View {
                                         if session.selected != candidate.id {session.result=nil;saveError=nil}
                                         session.selected=candidate.id
                                     } label:{
-                                        Image(uiImage:candidate.image).resizable().scaledToFit().frame(width:76,height:76)
+                                        Image(uiImage:candidate.preview).resizable().scaledToFit().frame(width:76,height:76)
                                             .padding(5).background(session.selected==candidate.id ? Color.accentColor.opacity(0.18):Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
                                     }.buttonStyle(.plain).disabled(session.working)
                                         .accessibilityLabel("Subject "+String(candidate.id+1))
