@@ -58,6 +58,13 @@ struct CalendarLayoutPanel:View {
             }),in:0...48)
         }
     }
+    private func draftTransform(_ key:WritableKeyPath<JournalCalendarRecipe.DraftTransform,Double>)->Binding<Double> {
+        Binding(get:{(recipe.draftTransform ?? .init())[keyPath:key]},set:{value in
+            var next=recipe.draftTransform ?? .init()
+            next[keyPath:key]=value
+            recipe.draftTransform=next
+        })
+    }
     private var slots:[JournalCalendarRecipe.Slot] {
         guard let paper=source.fixedBounds else{return []}
         return recipe.slots(in:paper) ?? []
@@ -155,7 +162,7 @@ struct CalendarLayoutPanel:View {
             let page=try store.calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments)
             stage(recipe,autoFill,page,draftID,assignments)
             error=nil
-        } catch {self.error=error.localizedDescription;discard()}
+        } catch {self.error=error.localizedDescription}
     }
     var body:some View {
         VStack(alignment:.leading,spacing:5) {
@@ -204,32 +211,12 @@ struct CalendarLayoutPanel:View {
                     Slider(value:Binding(get:{recipe.corner ?? 0.15},set:{recipe.corner=$0}),in:0...0.5,onEditingChanged:{active in if !active {preview()}})
                 }
             }
-            HStack {
-                Text("Size").font(.caption)
-                Slider(value:$recipe.size,in:0.45...1,onEditingChanged:{active in if !active {preview()}})
-                Text("\(Int(recipe.size*100))%").font(.caption2)
+            LayoutSpacingAdjustment(size:$recipe.size,gapX:$recipe.gapX,gapY:$recipe.gapY,
+                margin:$recipe.margin,margins:$recipe.margins,gapRange:0...30)
+            if started {
+                LayoutGroupAdjustment(horizontal:draftTransform(\.dx),vertical:draftTransform(\.dy),rotation:draftTransform(\.rotation))
             }
-            HStack {
-                Text("Margin").font(.caption)
-                Slider(value:Binding(get:{recipe.margin},set:{recipe.margin=$0;recipe.margins=nil}),in:0...48)
-                Button("More"){splitMargins.toggle()}.font(.caption2).frame(minHeight:44)
-            }
-            if splitMargins || recipe.margins != nil {
-                edgeMargin("Top",keyPath:\.top)
-                edgeMargin("Right",keyPath:\.right)
-                edgeMargin("Bottom",keyPath:\.bottom)
-                edgeMargin("Left",keyPath:\.left)
-            }
-            HStack {
-                Text("Gap").font(.caption)
-                Slider(value:Binding(get:{(recipe.gapX+recipe.gapY)/2},set:{recipe.gapX=$0;recipe.gapY=$0}),in:0...30)
-                Button("More"){splitGap.toggle()}.font(.caption2).frame(minHeight:44)
-            }
-            if splitGap || recipe.gapX != recipe.gapY {
-                HStack {Text("Horizontal").font(.caption);Slider(value:$recipe.gapX,in:0...30)}
-                HStack {Text("Vertical").font(.caption);Slider(value:$recipe.gapY,in:0...30)}
-            }
-            Text("Preview uses plain paper and available local fonts. Final background and exact licensed title font are not included.").font(.caption2).foregroundStyle(.secondary)
+
             if let error {Text(error).font(.caption2).foregroundStyle(.secondary)}
             HStack {
                 if started {
