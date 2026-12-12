@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T05:47:26.013Z",
+  "updated_at": "2026-12-12T05:51:49.600Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -627,7 +627,7 @@
       "failed_source": "2a523651b4bd492ffd37087add76dc514ba093af",
       "release_run": 48930309670,
       "observed": "Private symbolized 31.1 report confirmed thread 0 stack-guard SIGSEGV. The first product frame is captureSurfaceContent's default home VStack closure, PersonalRoot.swift:528. 24.1 had a distinct first product frame in calendar(target:).",
-      "last_action": "Exact build 32.1 upload succeeded 05:38:57Z. Owner informed 05:45Z; Apple's ready-to-test notice not yet observed at 05:46Z. Do not duplicate upload.",
+      "last_action": "32.1 Apple eligible at 05:50:34Z and owner notified. Keep P0 open pending actual launch outcome.",
       "next": "Verify actual exact build and Apple ready; notify owner of covering install and request two cold starts. Do not close on simulator evidence; do not duplicate upload.",
       "repair_source": "42f2ffcd45f11f5dc2534ececf2420d6362b48c6",
       "release_request": "201fa0d4f610e2071b73b75914f14e4ca2256ec9",
@@ -637,9 +637,26 @@
       "evidence": {
         "build": "32.1",
         "uploaded_at": "2026-12-12T05:38:57Z",
-        "apple_ready": "pending",
-        "physical_iphone": "pending"
+        "apple_ready": "confirmed",
+        "physical_iphone": "pending",
+        "apple_ready_at": "2026-12-12T05:50:34Z"
       }
+    },
+    {
+      "id": "ci-489364-shape-close-before-crop",
+      "status": "verification_requested",
+      "owner": "dot-ci-debug",
+      "lease_until": "2026-12-12T06:11:49.600Z",
+      "failed_run": 48936434832,
+      "failed_source": "42f2ffcd45f11f5dc2534ececf2420d6362b48c6",
+      "job": 150511750731,
+      "test": "testV3PhotoShapeInspectorAndOnPaperCrop",
+      "observed": "After tapping Close Shape, immediate snapshot measured 362.097 vs baseline 373 (±1); failure occurred before entering crop. Cause not certified yet.",
+      "repair_source": "3158bc771b81a8739519c8b0019cd0833ebba82f",
+      "verification_source": "3158bc771b81a8739519c8b0019cd0833ebba82f",
+      "verification_run": 48938440470,
+      "last_action": "Use bounded predicate for actual restored width, require nonzero baseline, preserve original one-point tolerance and crop/undo assertions.",
+      "next": "Read the exact native job; if paper does not settle, inspect product geometry, not test tolerance. Do not replay while in flight."
     }
   ],
   "audit": {
