@@ -123,6 +123,16 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    private func r4FitLegacyPaperIfNeeded(_ app: XCUIApplication) {
+        if !app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch.exists {
+            app.buttons["studio-page-menu"].tap()
+            app.buttons["studio-fit-legacy-paper"].tap()
+            app.alerts["Adapt legacy paper?"].buttons["Fit to notebook"].tap()
+            XCTAssertTrue(app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch.waitForExistence(timeout:5))
+        }
+    }
+
+    @MainActor
     private func r4OpenLayout(_ app: XCUIApplication) {
         let layout = app.buttons["editor-layout-menu"]
         XCTAssertTrue(layout.waitForExistence(timeout: 8)); layout.tap()
@@ -175,6 +185,7 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap(); openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 8))
+        r4FitLegacyPaperIfNeeded(app)
         let stickers = r4MediaIDs(app), photos = r4MediaIDs(app, label: "Placed photo")
         XCTAssertEqual(stickers.count, 2); XCTAssertEqual(photos.count, 1)
         let undoBefore = app.buttons["Undo edit"].isEnabled
@@ -1389,12 +1400,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["day-\(fixture.day)"].tap()
         openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
-        if !app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch.exists {
-            app.buttons["studio-page-menu"].tap()
-            app.buttons["studio-fit-legacy-paper"].tap()
-            app.alerts["Adapt legacy paper?"].buttons["Fit to notebook"].tap()
-            XCTAssertTrue(app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch.waitForExistence(timeout:5))
-        }
+        r4FitLegacyPaperIfNeeded(app)
         let ids=r4MediaIDs(app)
         let undo=app.buttons["Undo edit"], hadUndo=undo.isEnabled
         let open=app.buttons["editor-layout-menu"]
@@ -1574,6 +1580,7 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap(); openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 8))
+        r4FitLegacyPaperIfNeeded(app)
         let stickers = r4MediaIDs(app), photos = r4MediaIDs(app, label: "Placed photo")
         XCTAssertEqual(stickers.count, 2); XCTAssertEqual(photos.count, 2)
         r4OpenLayout(app)
@@ -1654,6 +1661,7 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap(); openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 8))
+        r4FitLegacyPaperIfNeeded(app)
         let ids = r4MediaIDs(app); XCTAssertEqual(ids.count, 2)
         tapEditorTool(app, "Art")
         let apply = app.buttons["canvas-art-apply"]
