@@ -39,12 +39,13 @@ struct DynamicStickerResult {
     @Published var result:DynamicStickerResult?
     private var picked:PickedPaperBackground?
     private var directory:URL?
+    private var candidateDirectory:URL?
     private var task:Task<Void,Never>?
     private var selectionSampleTime:Double=0
     func cancel() {
         task?.cancel();task=nil;working=false
         if let directory {try? FileManager.default.removeItem(at:directory)}
-        directory=nil
+        directory=nil;candidateDirectory=nil
         picked=nil;source=nil;candidates=[];selected=nil;result=nil
         duration=0;progress=0;selectionSampleTime=0
     }
@@ -111,21 +112,23 @@ struct DynamicStickerResult {
         let image=try await frame(generator,time:time)
         guard let cg=image.cgImage else{throw JournalLiftError.invalidPhoto}
         let data=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(cg)}.value
-        let output=directory.appendingPathComponent(UUID().uuidString,isDirectory:true)
-        defer{try? FileManager.default.removeItem(at:output)}
+        if let candidateDirectory {try? FileManager.default.removeItem(at:candidateDirectory);self.candidateDirectory=nil}
+        let output=directory.appendingPathComponent("selection-"+UUID().uuidString,isDirectory:true)
+        var retained=false
+        defer {if !retained {try? FileManager.default.removeItem(at:output)}}
         guard let batch=try await JournalSubjectLiftService.extractAll(data,into:output,filterFragments:true),
               batch.cutouts.count==batch.sourceBounds.count else{throw JournalLiftError.noSubjects}
         try Task.checkCancellation()
-        source=image;selectionSampleTime=time
         let bounds=batch.sourceBounds,urls=batch.cutouts
         let images=try await Task.detached(priority:.userInitiated) {
             try JournalSubjectLiftService.previewCutouts(urls)
         }.value
-        guard bounds.count==images.count else{throw JournalLiftError.noSubjects}
+        guard bounds.count==images.count,!images.isEmpty else{throw JournalLiftError.noSubjects}
         candidates=zip(bounds,images).enumerated().map {index,pair in
             Candidate(id:index,bounds:pair.0,url:pair.1,preview:UIImage(cgImage:images[index]))
         }
-        guard !candidates.isEmpty else{throw JournalLiftError.noSubjects}
+        source=image;selectionSampleTime=time
+        candidateDirectory=output;retained=true
     }
     func generate(length:Double) {
         guard !working,let selected,let first=candidates.first(where:{$0.id==selected}),let picked,let movie=picked.movie,let directory else{return}
