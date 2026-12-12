@@ -80,7 +80,7 @@ struct PageStyleDraft {
         guard !selected.isEmpty else{return false}
         let layers=targets(property.category).filter{property.supports($0)}
         guard let first=layers.first else{return false}
-        return layers.dropFirst().contains{property.value($0) != property.value(first)}
+        return layers.dropFirst().contains{property.displayValue($0) != property.displayValue(first)}
     }
     func canRestore(_ property:PageElementStyleProperty)->Bool {
         !selected.isEmpty && targets(property.category).contains{property.supports($0) && $0.resolvedLocalStyle.contains(property)}
