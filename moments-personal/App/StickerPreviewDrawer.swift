@@ -49,10 +49,11 @@ struct StickerPreviewModal<Options: View>: View {
     @State private var framingFailed = false
     @State private var discardPrompt = false
     private enum StudioTool: String { case size = "Size", outline = "Outline", background = "Background" }
-    private enum ExportAction { case save, share }
+    private enum ExportAction:Equatable { case save, share }
     private enum ExportFallback { case normal, original, smaller }
     @State private var oversizedExportPrompt=false
     @State private var oversizedExportAction:ExportAction?
+    @State private var oversizedHasRawPNG=false
     @State private var tool: StudioTool?
     private struct ColorRequest:Identifiable {
         let id=UUID()
@@ -126,9 +127,6 @@ struct StickerPreviewModal<Options: View>: View {
         original == nil ? [.card, .transparent] : [.composite, .transparent, .card]
     }
     private var currentFormat: StickerExportFormat { formats.contains(format) ? format : .card }
-    private var canExportOriginalPNGWithoutOutline:Bool {
-        loadStickerBytes()?.starts(with:[137,80,78,71,13,10,26,10]) ?? false
-    }
     private var caption: String {
         let time = created.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(MomentL10n.locale))
         let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -240,7 +238,7 @@ struct StickerPreviewModal<Options: View>: View {
         } message: { Text("The previously saved framing will be kept.") }
         .confirmationDialog("This sticker exceeds the safe full-resolution export limit.",
             isPresented:$oversizedExportPrompt,titleVisibility:.visible) {
-            if canExportOriginalPNGWithoutOutline {
+            if oversizedHasRawPNG {
                 Button("Original PNG · no outline") {
                     if let action=oversizedExportAction {performExport(action,fallback:.original)}
                 }
@@ -248,7 +246,7 @@ struct StickerPreviewModal<Options: View>: View {
             Button("Export smaller · 4096px") {
                 if let action=oversizedExportAction {performExport(action,fallback:.smaller)}
             }
-            Button("Cancel",role:.cancel){oversizedExportAction=nil}
+            Button("Cancel",role:.cancel){oversizedExportAction=nil;oversizedHasRawPNG=false}
         } message: {
             Text("The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy.")
         }
@@ -649,9 +647,11 @@ struct StickerPreviewModal<Options: View>: View {
                     }
                     feedback=MomentL10n.text("Saved to Photos.")
                 }
-                oversizedExportAction=nil
+                oversizedExportAction=nil;oversizedHasRawPNG=false
             } catch StickerShareExportError.requiresDownsample {
-                oversizedExportAction=action;oversizedExportPrompt=true
+                oversizedExportAction=action
+                oversizedHasRawPNG=loadStickerBytes()?.starts(with:[137,80,78,71,13,10,26,10]) ?? false
+                oversizedExportPrompt=true
             } catch {
                 feedback=MomentL10n.text(action == .share ? "Could not prepare the image.":"Could not save the image.")
             }
