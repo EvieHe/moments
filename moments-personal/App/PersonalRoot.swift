@@ -370,6 +370,8 @@ struct PersonalRoot: View {
     @State private var batchCompleted = 0
     @State private var batchTotal = 1
     @State private var palette = false
+    @State private var showsEditorSources=false
+    @State private var showsTrayStickers=false
     @State private var paletteExpanded = false
     @State private var subjectMenu = false
     @State private var confirmRestore: URL?
@@ -815,38 +817,53 @@ struct PersonalRoot: View {
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityAction { withAnimation(panelMotion) { paletteExpanded.toggle() } }
                             if case .paper(let day)=capture.route,templateSelectionID==nil,!layoutAfterPicker {
-                                HStack(spacing:0) {
-                                    editorDockButton("square.grid.2x2","Stickers","Stickers") {}
-                                        .accessibilityAddTraits(.isSelected)
-                                        .accessibilityIdentifier("tray-stickers-tab")
-                                    Menu {
-                                        Button("Add original photos"){beginTrayCapture(camera:false,intent:.originals)}
-                                        Button("Extract stickers"){beginTrayCapture(camera:false,intent:.extract)}
-                                        Button("Empty frame"){guard commitEditorProposal(day) else{return};closePalette();perform{let layer=try store.addEmptyPhotoFrame(day:day);selection=layer.id;editorSession.editorInspector = .shape}}
-                                    } label:{EditorV3DockGlyph(icon:"photo",title:"Photos",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
-                                        .accessibilityIdentifier("tray-add-photo")
-                                    Menu {
-                                        Button("Add Live Photos"){beginLivePhotoImport()}
-                                        Button("Extract dynamic stickers"){beginDynamicSticker()}
-                                    } label:{EditorV3DockGlyph(icon:"livephoto",title:"Live",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
-                                        .accessibilityIdentifier("tray-motion")
-                                    editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
-                                        .accessibilityIdentifier("tray-take-photo")
-                                    editorDockButton("text.cursor","Text","Write text") {
-                                        librarySelection.removeAll();selectingLibrary=false;closePalette();addTextOnPaper(day)
-                                    }
-                                    editorDockButton("square.on.circle","Decor","Decor") {
-                                        librarySelection.removeAll();selectingLibrary=false;closePalette();editorSession.editorInspector = .decorLibrary
-                                    }
-                                }.frame(maxWidth:.infinity).padding(.bottom,4)
+                                editorContentSources(day)
                             }
-                            stickerPalette
+                            if !showsEditorSources || showsTrayStickers || templateSelectionID != nil || layoutAfterPicker {
+                                stickerPalette
+                            } else {
+                                Spacer(minLength:0)
+                            }
                         }
                         .frame(height: currentHeight)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21))
                         .clipShape(RoundedRectangle(cornerRadius: 21))
                     }
         })
+    }
+
+    private func editorContentSources(_ day:String)->some View {
+        ScrollView(.horizontal) {
+            HStack(spacing:0) {
+                editorDockButton("photo","Photos","Add original photos") {beginTrayCapture(camera:false,intent:.originals)}
+                    .accessibilityIdentifier("tray-add-photo")
+                editorDockButton("livephoto","Live Photos","Add Live Photos") {beginLivePhotoImport()}
+                    .accessibilityIdentifier("tray-motion")
+                editorDockButton("scissors","Import stickers","Extract stickers") {beginTrayCapture(camera:false,intent:.extract)}
+                    .accessibilityIdentifier("tray-import-stickers")
+                editorDockButton("sparkles","Dynamic stickers","Extract dynamic stickers") {beginDynamicSticker()}
+                    .accessibilityIdentifier("tray-import-dynamic-stickers")
+                editorDockButton("square.grid.2x2","Stickers","Stickers") {
+                    showsTrayStickers.toggle()
+                    selectingLibrary=showsTrayStickers
+                    librarySelection.removeAll()
+                }.accessibilityAddTraits(showsTrayStickers ? .isSelected:[])
+                    .accessibilityIdentifier("tray-stickers-tab")
+                editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
+                    .accessibilityIdentifier("tray-take-photo")
+                editorDockButton("plus.rectangle","Empty frame","Empty frame") {
+                    guard commitEditorProposal(day) else{return}
+                    closePalette()
+                    perform{let layer=try store.addEmptyPhotoFrame(day:day);selection=layer.id;editorSession.editorInspector = .shape}
+                }
+                editorDockButton("text.cursor","Text","Write text") {
+                    librarySelection.removeAll();selectingLibrary=false;closePalette();addTextOnPaper(day)
+                }
+                editorDockButton("square.on.circle","Decor","Decor") {
+                    librarySelection.removeAll();selectingLibrary=false;closePalette();editorSession.editorInspector = .decorLibrary
+                }
+            }.padding(.horizontal,8)
+        }.scrollIndicators(.hidden).padding(.bottom,4)
     }
 
     private var photoPresentation: some View {
@@ -3114,7 +3131,7 @@ struct PersonalRoot: View {
 
     private func beginTrayCapture(camera: Bool,intent:EditorPhotoImportIntent = .choose) {
         guard case .paper(let day) = capture.route else { return }
-        palette = false
+        closePalette()
         confirmingSource = false
         if camera {beginPaperCapture(day)}
         else {beginPaperCapture(day,fromLibrary:true,intent:intent)}
@@ -3839,7 +3856,7 @@ struct PersonalRoot: View {
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:graded,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
+                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:true,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
                         .zIndex(-1)
                 } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).zIndex(-1)}
                 else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
@@ -4941,7 +4958,8 @@ struct PersonalRoot: View {
         case .media:
             layoutAfterPicker=false
             librarySelection.removeAll()
-            selectingLibrary=true
+            selectingLibrary=false
+            showsEditorSources=true;showsTrayStickers=false
             palette=true
         case .background: beginPageStyle(day,selected:[],paperOnly:true)
         case .layout: requestAutoLayout(day)
@@ -6163,7 +6181,7 @@ struct PersonalRoot: View {
                 tool("photo", "Add photo") {
                     beginPaperCapture(day,fromLibrary:true)
                 }
-                tool("square.grid.2x2", "Choose from stickers") { typing = false; palette = true }
+                tool("square.grid.2x2", "Choose from stickers") { typing = false; showsEditorSources=false; palette = true }
                 tool("doc.plaintext", "Paper finish") {
                     paperPreview = store.displayPage(day).finish
                     paperChooser = true
@@ -6959,6 +6977,7 @@ struct PersonalRoot: View {
 
     private func closePalette() {
         layoutAfterPicker=false
+        showsEditorSources=false;showsTrayStickers=false
         withAnimation(panelMotion) { palette = false }
     }
 
