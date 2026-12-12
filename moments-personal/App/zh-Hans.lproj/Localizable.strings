@@ -643,8 +643,8 @@
 "Temporary system substitute · exact font not installed" = "暂用系统替代字体 · 原字体尚未安装";
 "This sticker exceeds the safe full-resolution export limit." = "这张贴纸超出安全的原尺寸导出上限。";
 "Original PNG · no outline" = "原始 PNG · 不添加描边";
-"Export smaller · 4096px" = "导出较小版本 · 4096px";
-"The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy." = "默认导出不会静默缩小像素。你可以选择无描边原始 PNG，或明确导出较小副本。";
+"Export smaller · max 4096px" = "导出较小版本 · 最长边 4096px";
+"The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy with a 4096px maximum edge." = "默认导出不会静默缩小像素。你可以选择无描边原始 PNG，或明确导出最长边不超过 4096px 的较小副本。";
 "Some stickers exceed the safe full-resolution export limit." = "部分贴纸超出安全的原尺寸导出上限。";
-"Export all at 4096px" = "全部导出为 4096px";
-"The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker." = "原尺寸导出不会自动缩小。你可以明确选择为所有贴纸创建 4096px 较小副本。";
+"Export all · max 4096px" = "全部导出 · 最长边 4096px";
+"The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker with a 4096px maximum edge." = "原尺寸导出不会自动缩小。你可以明确选择为所有贴纸创建最长边不超过 4096px 的较小副本。";
