@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T14:54:57.591Z",
+  "updated_at": "2026-12-12T14:59:20.586Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -988,25 +988,39 @@
     },
     {
       "id": "ci-48983423088-secondary-text-create",
-      "status": "open",
-      "owner": "unclaimed",
+      "status": "repair_committed",
+      "owner": "dot-ci-supervision",
       "failed_run": 48983423088,
       "failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
       "job": 150664339358,
       "test": "testAddIndependentTextUndoRedoAndRestart",
       "observed": "Secondary text creation/undo/restart flow failed at the assertion in the latest UI-2.",
-      "next": "Read precise tap and accessibility tree near failure; treat both as one secondary text/commit investigation, run both tests after product repair."
+      "next": "Run both original UI cases after existing focus finishes. Do not claim app text data loss from earlier XCUI type mismatch.",
+      "repair_source": "b298da9aba3a20a033ae281c62688496243d2caf",
+      "last_action": "Real failure hierarchy contains persisted text as a Button, not StaticText. Tests now match the actual accessible element and still check undo/redo, reading transition, reopen and that empty text creates no object."
     },
     {
       "id": "ci-48983423088-secondary-text-empty",
-      "status": "open",
-      "owner": "unclaimed",
+      "status": "repair_committed",
+      "owner": "dot-ci-supervision",
       "failed_run": 48983423088,
       "failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
       "job": 150664339358,
       "test": "testBlankSecondaryTextDoesNotCreateAStoredObject",
       "observed": "Blank secondary text UI flow fails; paired with the independent text test, check real text entry and save routing.",
-      "next": "Read precise tap and accessibility tree near failure; treat both as one secondary text/commit investigation, run both tests after product repair."
+      "next": "Run both original UI cases after existing focus finishes. Do not claim app text data loss from earlier XCUI type mismatch.",
+      "repair_source": "b298da9aba3a20a033ae281c62688496243d2caf",
+      "last_action": "Real failure hierarchy contains persisted text as a Button, not StaticText. Tests now match the actual accessible element and still check undo/redo, reading transition, reopen and that empty text creates no object."
+    },
+    {
+      "id": "fb-20261212-long-cascade",
+      "owner": "dot-ci-supervision",
+      "status": "repair_committed",
+      "repair_source": "4d7ae9a18844aa17c3f4a8a22c00e1c46399d84c",
+      "verification_source": "03d3ab75cc4fc32fcded7ee0cc95f3207a050515",
+      "test": "testCascadeDoesNotCollapseAfterTenOfThirtyItems",
+      "observed": "Both default item reveal and custom Cascade used a hard delay cap causing late elements to appear together.",
+      "next": "Focused native test and verify 30 items in real editor/reader. Physical playback frame rate is a separate open issue."
     }
   ],
   "audit": {
