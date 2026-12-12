@@ -6,3 +6,4 @@
 2026-12-12 13:57 CST — Owner reported 32.1 immediate device launch crash. Refresh private diagnostics for the exact new build; never publish raw logs.
 
 2026-12-12 14:40 CST — owner reports immediate launch crash after latest available build; refresh exact build 33.1 diagnostics privately, retain prior reports.
+2026-12-12 14:42 CST — owner confirmed 33.1 failed on physical launch. Refresh exact private diagnostics for repair owner.
