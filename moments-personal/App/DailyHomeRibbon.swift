@@ -84,7 +84,8 @@ struct DailyHomeRibbon: View {
         .frame(height: 96)
     }
     private func tile(_ record:DailyStickerRecord,width:CGFloat)->some View {
-        Button(action:openCollection) {
+        let shouldReduceMotion=reduceMotion
+        return Button(action:openCollection) {
             DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:78)
                 .frame(width:width,height:92)
                 .contentShape(Rectangle())
@@ -92,11 +93,11 @@ struct DailyHomeRibbon: View {
         .buttonStyle(.plain)
         .accessibilityLabel(MomentL10n.text("Daily stickers"))
         .accessibilityIdentifier("daily-ribbon-record-" + record.id.uuidString)
-        .shadow(color:ink.opacity(reduceMotion ? 0:0.08),radius:3,y:2)
+        .shadow(color:ink.opacity(shouldReduceMotion ? 0:0.08),radius:3,y:2)
         .scrollTransition(.interactive,axis:.horizontal) { content, phase in
             let distance:CGFloat = min(1,abs(phase.value))
-            let scale:CGFloat = reduceMotion ? 1 : 1 - 0.14*distance
-            let fading:Double = reduceMotion ? 1 : 1 - 0.32*Double(distance)
+            let scale:CGFloat = shouldReduceMotion ? 1 : 1 - 0.14*distance
+            let fading:Double = shouldReduceMotion ? 1 : 1 - 0.32*Double(distance)
             return content.opacity(fading).scaleEffect(scale)
         }
     }
