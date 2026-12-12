@@ -43,6 +43,8 @@ enum JournalFixedLayout {
         var margin = 16.0
         var allowsOverlap = false
         var recipe:JournalRecipeGeometry.Settings? = nil
+        // Shape is independent of the geometry algorithm used by a preset.
+        var photoStyle:JournalRecipeGeometry.Settings? = nil
         var draftID=UUID()
     }
 
@@ -50,10 +52,29 @@ enum JournalFixedLayout {
         try arrange(page,ratio:ratio,options:.init())
     }
 
+    private static func styledPhoto(_ original:PersonalLayer,with recipe:JournalRecipeGeometry.Settings) -> PersonalLayer {
+        guard original.isPhoto,recipe.shape != .natural else{return original}
+        var layer=original
+        let aspect=recipe.targetAspect
+        layer.photoContour=nil
+        layer.photoShape=recipe.shape == .circle ? .circle:recipe.shape == .star ? .star:recipe.shape == .square ? .square:.original
+        layer.cornerFraction=recipe.shape == .rounded ? recipe.corner:0
+        let w=min(190,190*aspect),h=w/aspect
+        layer.photoFrameWidth=w;layer.photoFrameHeight=h;layer.photoRatioLocked=true
+        if let window=EditorV3Geometry.presetWindow(original.effectivePhotoCrop,sourceAspect:original.photoAspect ?? 1,targetAspect:aspect) {
+            layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+        }
+        return layer
+    }
+
     static func arrange(_ page:PersonalPage,ratio:JournalPaperRatio,options:Options) throws -> PersonalPage {
         var base=page
         base.paperRatio=ratio
-        let movable=page.items.filter { $0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true) }
+        let unlocked=page.items.filter { $0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true) }
+        let movable=options.recipe == nil ? unlocked.map { layer in
+            guard let style=options.photoStyle else{return layer}
+            return styledPhoto(layer,with:style)
+        } : unlocked
         let ids=Set(movable.map(\.id))
         let obstacles=page.items.filter {!ids.contains($0.id)}.map {PaperBoardGeometry.occupied([$0])}
         if movable.isEmpty && !(options.recipe != nil && options.composition == .grid) {
@@ -94,20 +115,7 @@ enum JournalFixedLayout {
             base.items.append(contentsOf:inputs.filter{!existing.contains($0.id)})
             // Derive shaped photos from the immutable draft baseline. Stickers
             // retain their cutout alpha instead of acquiring a rectangular crop.
-            let prepared=inputs.map { original -> PersonalLayer in
-                guard original.isPhoto,recipe.shape != .natural else{return original}
-                var layer=original
-                let aspect=recipe.targetAspect
-                layer.photoContour=nil
-                layer.photoShape=recipe.shape == .circle ? .circle:recipe.shape == .star ? .star:recipe.shape == .square ? .square:.original
-                layer.cornerFraction=recipe.shape == .rounded ? recipe.corner:0
-                let w=min(190,190*aspect),h=w/aspect
-                layer.photoFrameWidth=w;layer.photoFrameHeight=h;layer.photoRatioLocked=true
-                if let window=EditorV3Geometry.presetWindow(original.effectivePhotoCrop,sourceAspect:original.photoAspect ?? 1,targetAspect:aspect) {
-                    layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
-                }
-                return layer
-            }
+            let prepared=inputs.map { styledPhoto($0,with:recipe) }
             let sizes=prepared.map{$0.rotatedSize($0.logicalSize())}
             guard let frames=JournalRecipeGeometry.frames(sizes:sizes,paper:ratio.extent,settings:recipe) else {throw PersonalStorageError.paperOverflow}
             var changes:[UUID:PersonalLayer]=[:]
