@@ -2293,8 +2293,12 @@ final class PersonalNavigationTests: XCTestCase {
         tapWriteToday(reopened)
         XCTAssertTrue(reopened.descendants(matching: .any)["journal-text"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(reopened.descendants(matching: .any)["inline-object-text"].exists)
+        XCTAssertFalse(reopened.descendants(matching:.any)
+            .matching(NSPredicate(format:"identifier BEGINSWITH %@","paper-object-")).firstMatch.exists,
+                       "An empty secondary editor must not persist an object")
         reopened.buttons["journal-done"].tap()
-        XCTAssertTrue(reopened.staticTexts["Only note"].exists)
+        XCTAssertTrue(reopened.buttons["Edit journal"].waitForExistence(timeout:5))
+        XCTAssertTrue(reopened.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Only note")).firstMatch.waitForExistence(timeout:5))
     }
 
     @MainActor
@@ -2308,7 +2312,7 @@ final class PersonalNavigationTests: XCTestCase {
         field.tap(); field.typeText("First line of the day")
         XCTAssertEqual(field.value as? String, "First line of the day")
         first.buttons["journal-done"].tap()
-        XCTAssertTrue(first.staticTexts["First line of the day"].waitForExistence(timeout: 5))
+        XCTAssertTrue(first.descendants(matching:.any).matching(NSPredicate(format:"label == %@","First line of the day")).firstMatch.waitForExistence(timeout: 5))
         first.buttons["Edit journal"].tap()
         tapEditorTool(first,"Write text")
         let extra = first.descendants(matching: .any)["inline-object-text"].firstMatch
@@ -2326,7 +2330,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(edited.waitForExistence(timeout:5),first.debugDescription)
         captureScreenshot(first,name:"Independent-text-after-redo")
         first.buttons["journal-done"].tap()
-        XCTAssertTrue(first.staticTexts["Second note"].waitForExistence(timeout:5),first.debugDescription)
+        XCTAssertTrue(first.buttons["Edit journal"].waitForExistence(timeout:5))
+        XCTAssertTrue(first.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Second note")).firstMatch.waitForExistence(timeout:5),first.debugDescription)
         first.terminate()
         let reopened = app(run: run)
         openLibrary(reopened, section: "Journals")
@@ -2334,8 +2339,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
         reopened.buttons["journal-done"].tap()
-        XCTAssertTrue(reopened.staticTexts["First line of the day"].waitForExistence(timeout: 5))
-        XCTAssertTrue(reopened.staticTexts["Second note"].waitForExistence(timeout:5),reopened.debugDescription)
+        XCTAssertTrue(reopened.descendants(matching:.any).matching(NSPredicate(format:"label == %@","First line of the day")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(reopened.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Second note")).firstMatch.waitForExistence(timeout:5),reopened.debugDescription)
         captureScreenshot(reopened,name:"Independent-text-after-cold-reopen")
     }
 
