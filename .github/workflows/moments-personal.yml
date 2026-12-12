@@ -35,7 +35,9 @@ concurrency:
   # Separate groups from legacy required runs, and protect explicit release
   # validation from later iteration/diagnostic pushes.
   group: moments-personal-${{ github.ref }}-v2-${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration' }}
-  cancel-in-progress: true
+  # A new full request may replace a pending full run, but must not discard
+  # evidence already being produced by the active release validation.
+  cancel-in-progress: ${{ !((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')) }}
 
 jobs:
   draft-diagnostic-notice:
