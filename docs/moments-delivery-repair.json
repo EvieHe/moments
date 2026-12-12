@@ -696,15 +696,30 @@
     {
       "id": "testflight-33-1-launch-report",
       "priority": "P0",
-      "status": "in_progress",
+      "status": "verification_requested",
       "owner": "user-designated-33-1-repair-agent",
       "lease_until": null,
       "failed_source": "e2259b86ff78b1382cd7298a4dad8a60f98b5a92",
       "release_run": 48940013407,
-      "verification_run": 48940000626,
-      "observed": "Owner confirmed boot failed again on physical iPhone at 14:42 for 33.1. Archive, arm64 compile, and exact enhanced simulator smoke 150525053429 succeeded, but device did not open.",
-      "last_action": "Owner gave launch repair to a new Agent. Dot supervises independently and keeps CI work proceeding. Private ASC refresh requested; raw feedback remains private.",
-      "next": "CI agents must not claim this startup incident or publish same known-bad source. Only designated startup owner edits; Dot reviews exact logs/results and pursues independent CI repairs. No uninstall or data reset."
+      "verification_run": 48943155156,
+      "observed": "Two exact private 33.1 reports show main-thread stack guard SIGSEGV during Swift generic type instantiation in photoPresentation overlay; previous Release simulator calendar smoke passed. Full synchronous root presentation getter chain remained in both reports.",
+      "last_action": "Structural repair committed; active overlay branches separately erased; latest candidate also includes independently committed dynamic sticker cancellation/frame guard. Internal release requested; no ready or physical claim.",
+      "next": "Designated startup repair owner and Dot: inspect exact CI and archive jobs; fix real failures; verify Apple eligibility and exact device launch separately. Do not duplicate candidate or invite blind retry. No data deletion.",
+      "repair_source": "213675676bda8447e0a1700428028f356a1b02e3",
+      "repair_commits": [
+        "d48f3d80701cdb299116c098393f0d6158da47bc",
+        "60f14d487f00b6c4226552bbaccd76d62bed69d8"
+      ],
+      "release_request": "4a5d2706979339cb61c620915a42cdb257fb489b",
+      "release_run_repair": 48943206853,
+      "evidence": {
+        "failed_build": "33.1",
+        "physical_iphone": "failed",
+        "prior_release_smoke": "passed",
+        "new_device": "pending",
+        "new_ci": "pending",
+        "new_release": "completed"
+      }
     }
   ],
   "audit": {
