@@ -34,33 +34,38 @@ struct StickerSweepSession {
     let adding:Bool
     private(set) var selected:Set<String>
     private var visited=Set<String>()
+    private(set) var visitOrder:[String]=[]
     init(initial:Set<String>,start:String) {
         self.initial=initial;selected=initial;adding = !initial.contains(start)
         visit(start)
     }
     mutating func visit(_ key:String) {
         guard visited.insert(key).inserted else { return }
+        visitOrder.append(key)
         if adding { selected.insert(key) } else { selected.remove(key) }
     }
     mutating func traverse(from a:CGPoint,to b:CGPoint,frames:[String:CGRect],viewport:CGRect) {
         // Liang–Barsky clipping: exact intersection of a segment and a
         // visible tile, including large pointer jumps across multiple rows.
+        var hits:[(String,CGFloat)]=[]
         for (key,frame) in frames where !visited.contains(key) {
             let rect=frame.intersection(viewport)
-            guard !rect.isNull,!rect.isEmpty else { continue }
-            if Self.intersects(a,b,rect) { visit(key) }
+            guard !rect.isNull,!rect.isEmpty,let entry=Self.entry(a,b,rect) else {continue}
+            hits.append((key,entry))
         }
+        for hit in hits.sorted(by:{$0.1 == $1.1 ? $0.0 < $1.0 : $0.1 < $1.1}) {visit(hit.0)}
     }
-    static func intersects(_ a:CGPoint,_ b:CGPoint,_ rect:CGRect)->Bool {
+    static func intersects(_ a:CGPoint,_ b:CGPoint,_ rect:CGRect)->Bool {entry(a,b,rect) != nil}
+    private static func entry(_ a:CGPoint,_ b:CGPoint,_ rect:CGRect)->CGFloat? {
         let dx=b.x-a.x,dy=b.y-a.y
         var low:CGFloat=0,high:CGFloat=1
         for (p,q) in [(-dx,a.x-rect.minX),(dx,rect.maxX-a.x),(-dy,a.y-rect.minY),(dy,rect.maxY-a.y)] {
-            if abs(p)<0.0001 { if q<0 { return false };continue }
+            if abs(p)<0.0001 { if q<0 { return nil };continue }
             let r=q/p
             if p<0 { low=max(low,r) } else { high=min(high,r) }
-            if low>high { return false }
+            if low>high { return nil }
         }
-        return true
+        return low
     }
 }
 
@@ -72,6 +77,7 @@ final class StickerSweepController {
     var viewport:CGRect = .zero
     private(set) var suppressTap=false
     var active:Bool { session != nil }
+    var visitOrder:[String] {session?.visitOrder ?? []}
 
     func freshTouch() { suppressTap=false }
     func key(at point:CGPoint)->String? {

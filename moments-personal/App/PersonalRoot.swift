@@ -335,6 +335,8 @@ struct PersonalRoot: View {
     @State private var selectingLibrary = false
     @State private var layoutAfterPicker = false
     @State private var librarySelection: Set<String> = []
+    @State private var librarySelectionOrder:[String]=[]
+    @State private var libraryTouchOrderSnapshot:[String]=[]
     @State private var renameValue = ""
     @State private var renameOpen = false
     @State private var batchRemove = false
@@ -476,6 +478,7 @@ struct PersonalRoot: View {
         .onChange(of:unlocked) { _,_ in presentPendingWork() }
         .onChange(of:capture.route) { _,_ in presentPendingWork() }
         .onChange(of:detail?.id) { _,_ in closeLibraryMenu();presentPendingWork() }
+        .onChange(of:librarySelection) { _,next in if next.isEmpty {librarySelectionOrder=[]} }
         .momentsTypeBoundary()
         .onChange(of: scenePhase) { _, phase in
             if phase != .active,let restored=librarySweep.cancel() { librarySelection=restored }
@@ -3041,7 +3044,8 @@ struct PersonalRoot: View {
                 HStack {
                     Button(librarySelection == Set(items.map(\.id)) && !items.isEmpty ? "Deselect all" : "Select all") {
                         let visible=Set(items.map(\.id))
-                        librarySelection = librarySelection == visible ? [] : visible
+                        if librarySelection == visible {setLibrarySelection([])}
+                        else {setLibrarySelection(visible,ordered:items.map(\.id))}
                     }.buttonStyle(.plain).font(.system(size:13,weight:.semibold))
                         .accessibilityIdentifier("sticker-select-all").disabled(items.isEmpty)
                     Spacer()
@@ -3137,7 +3141,7 @@ struct PersonalRoot: View {
                     Button(templateSelectionID == nil ? "Add selected (\(librarySelection.count))" : "Generate (\(librarySelection.count))") {
                         guard case .paper(let day) = capture.route else { return }
                         if let id=templateSelectionID {
-                            let keys=items.map(\.id).filter { librarySelection.contains($0) }
+                            let keys=orderedLibraryKeys(items)
                             let request=JournalTemplateRequest(day:day,source:store.displayPage(day),keys:keys,initialTemplate:id)
                             librarySelection.removeAll();selectingLibrary=false;palette=false;templateSelectionID=nil
                             vectorTemplateReview=request
@@ -3145,7 +3149,7 @@ struct PersonalRoot: View {
                         }
                         perform {
                             let previous = store.page(day).layers
-                            let keys=items.map(\.id).filter { librarySelection.contains($0) }
+                            let keys=orderedLibraryKeys(items)
                             if layoutAfterPicker {
                                 stagedLayoutMedia=try store.stageLayoutMedia(keys,day:day,appending:stagedLayoutMedia)
                                 layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
@@ -6928,8 +6932,8 @@ struct PersonalRoot: View {
         return SharedStickerGrid(keys:keys,scope:scope,columns:$libraryColumns,anchor:$libraryAnchor,settling:$libraryMorphing,
             gate:libraryTouches,enabled:detail==nil && capture.route == .home && !libraryScopeSettling,
             cancelSweep:{if let restored=librarySweep.cancel(){librarySelection=restored}},
-             touchBegan:{libraryTouchScope=scope;libraryTouchSelectingSnapshot=selectingLibrary;libraryTouchSelectionSnapshot=librarySelection},
-             pinchBegan:{if libraryTouchScope==libraryScopeKey(collectionID) {selectingLibrary=libraryTouchSelectingSnapshot;librarySelection=libraryTouchSelectionSnapshot}},
+             touchBegan:{libraryTouchScope=scope;libraryTouchSelectingSnapshot=selectingLibrary;libraryTouchSelectionSnapshot=librarySelection;libraryTouchOrderSnapshot=librarySelectionOrder},
+             pinchBegan:{if libraryTouchScope==libraryScopeKey(collectionID) {selectingLibrary=libraryTouchSelectingSnapshot;librarySelection=libraryTouchSelectionSnapshot;librarySelectionOrder=libraryTouchOrderSnapshot}},
             tile:{key,columns in
                 if key == StickerLibraryScope.importKey {libraryImportTile()}
                 else if let item=records[key] {
@@ -6950,7 +6954,7 @@ struct PersonalRoot: View {
                         }
                 }
             },sweep:{
-                StickerSweepProbe(controller:librarySweep,selection:$librarySelection,
+                StickerSweepProbe(controller:librarySweep,selection:libraryOrderedBinding,
                     enabled:selectingLibrary && !libraryMorphing && capture.held==nil)
             })
             .accessibilityIdentifier("sticker-library-grid")
@@ -6967,7 +6971,7 @@ struct PersonalRoot: View {
                     shiftLibraryScope(direction)
                 })
             .onPreferenceChange(StickerSweepFrames.self){frames in
-                if let changed=librarySweep.updateFrames(frames){librarySelection=changed}
+                if let changed=librarySweep.updateFrames(frames){setLibrarySelection(changed,ordered:librarySweep.visitOrder)}
             }
     }
 
@@ -7007,14 +7011,14 @@ struct PersonalRoot: View {
                     if target { CaptureScrollProbe(tracksLayout:true) { targetListScroll.connect($0) } }
                     else {
                         if !inTray { CaptureScrollProbe(tracksLayout:true) { libraryDensityScroll.connect($0) } }
-                        StickerSweepProbe(controller:librarySweep,selection:$librarySelection,
+                        StickerSweepProbe(controller:librarySweep,selection:libraryOrderedBinding,
                             enabled:selectingLibrary && !libraryMorphing && capture.held == nil)
                     }
                 }
         }
         .coordinateSpace(name:StickerSweepFrame.space)
         .onPreferenceChange(StickerSweepFrames.self) { frames in
-            if !target,let changed=librarySweep.updateFrames(frames) { librarySelection=changed }
+            if !target,let changed=librarySweep.updateFrames(frames) { setLibrarySelection(changed,ordered:librarySweep.visitOrder) }
         }
         .background {
             if inTray && !target {
@@ -7025,6 +7029,23 @@ struct PersonalRoot: View {
         }
     }
 
+    private func setLibrarySelection(_ next:Set<String>,ordered:[String]=[]) {
+        var order=librarySelectionOrder.filter{next.contains($0)}
+        for key in ordered where next.contains(key) && !order.contains(key) {order.append(key)}
+        librarySelectionOrder=order
+        librarySelection=next
+    }
+
+    private var libraryOrderedBinding:Binding<Set<String>> {
+        Binding(get:{librarySelection},set:{setLibrarySelection($0,ordered:librarySweep.visitOrder)})
+    }
+
+    private func orderedLibraryKeys(_ items:[PersonalSticker])->[String] {
+        let visible=Set(items.map(\.id))
+        let order=librarySelectionOrder.filter{librarySelection.contains($0) && visible.contains($0)}
+        return order+items.map(\.id).filter{librarySelection.contains($0) && !order.contains($0)}
+    }
+
     private func stickerTile(_ item:PersonalSticker,columns:Int,inTray:Bool,
                              pick:@escaping(PersonalSticker)->Void,reveal:JournalRevealPhase = .immediate,revealOrder:Int=0) -> some View {
         let tier: JournalPreviewTier = columns <= 3 ? .medium : .small
@@ -7032,8 +7053,9 @@ struct PersonalRoot: View {
             guard (inTray ? !trayTouches.blocked : (!libraryTouches.blocked && !libraryMorphing && detail==nil)),
                   !selectingLibrary || !librarySweep.suppressTap else { return }
             if selectingLibrary {
-                if librarySelection.contains(item.id) { librarySelection.remove(item.id) }
-                else { librarySelection.insert(item.id) }
+                var next=librarySelection
+                if next.contains(item.id) {next.remove(item.id)} else {next.insert(item.id)}
+                setLibrarySelection(next,ordered:[item.id])
             } else { pick(item) }
         } label: {
             VStack(spacing: 6) {
@@ -7054,7 +7076,7 @@ struct PersonalRoot: View {
         .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
             if !inTray && capture.route == .home && !libraryTouches.blocked && !libraryMorphing && detail == nil {
                 selectingLibrary = true
-                librarySelection.insert(item.id)
+                setLibrarySelection(librarySelection.union([item.id]),ordered:[item.id])
             }
         }, including: inTray || selectingLibrary ? .none : .all)
     }
