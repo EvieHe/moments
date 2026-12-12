@@ -432,6 +432,23 @@ struct DynamicStickerEditor:View {
             .onDisappear{session.cancel()}
     }
 }
+enum JournalDynamicPlayback {
+    /// Decode only the resolution actually needed by the rendered artwork.
+    /// All active items can play; large pages don't allocate full-size frames
+    /// for each small sticker.
+    static func tier(logical:CGSize,unit:CGFloat,displayScale:CGFloat)->JournalPreviewTier {
+        let edge=max(logical.width,logical.height)*unit*displayScale
+        return edge.isFinite && edge<=160 ? .small:.medium
+    }
+
+    static func index(elapsed:Double,fps:Int,count:Int)->Int? {
+        guard elapsed.isFinite,elapsed>=0,(1...12).contains(fps),(2...36).contains(count) else{return nil}
+        let period=Double(count)/Double(fps)
+        let phase=elapsed.truncatingRemainder(dividingBy:period)
+        return min(count-1,Int(phase*Double(fps)))
+    }
+}
+
 struct JournalDynamicStickerFrame:View {
     let motion:JournalDynamicSticker
     let store:PersonalStore
@@ -442,24 +459,45 @@ struct JournalDynamicStickerFrame:View {
     @State private var frameKey:String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.displayScale) private var displayScale
+    @State private var playbackToken:UUID?
+    private struct Playback:Equatable {
+        let motion:JournalDynamicSticker
+        let tier:JournalPreviewTier
+        let active:Bool
+    }
     var body:some View {
-        let image=frame ?? still
+        let tier=JournalDynamicPlayback.tier(logical:layer.logicalSize(),unit:unit,displayScale:displayScale)
+        let playback=Playback(motion:motion,tier:tier,active:scenePhase == .active && !reducedMotion)
+        let image=(playback.active && motion.frames.contains(frameKey ?? "")) ? (frame ?? still):still
         let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
         let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(frameKey ?? layer.sticker)+String(describing:layer.templateStickerTrim))
         PersonalCutout(image:visible,whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
             width:layer.displayEdgeWidth,hasShadow:layer.displayShadow,customTint:layer.customEdge?.color,
             backingTint:layer.backing?.color,raised:layer.raisedShadow==true,outlinePattern:layer.outlinePattern,
             outlineGap:layer.outlineGap ?? 0,outlineUnit:unit*layer.displayScale)
-            .task(id:scenePhase == .active && !reducedMotion ? motion.frames:[]) {
-                guard scenePhase == .active,!reducedMotion,motion.valid else{frame=nil;frameKey=nil;return}
+            .task(id:playback) {
+                let token=UUID()
+                playbackToken=token;frame=nil;frameKey=nil
+                defer {if playbackToken==token {playbackToken=nil;frame=nil;frameKey=nil}}
+                guard playback.active,playback.motion.valid else{return}
                 let started=ProcessInfo.processInfo.systemUptime
-                while !Task.isCancelled {
-                    let index=Int((ProcessInfo.processInfo.systemUptime-started)*Double(motion.fps))%motion.frames.count
-                    let image=await store.paperImage(motion.frames[index],tier:.medium)
-                    guard !Task.isCancelled else{return}
-                    frame=image;frameKey=image == nil ? nil:motion.frames[index]
-                    try? await Task.sleep(nanoseconds:UInt64(1_000_000_000/motion.fps))
+                let clock=ContinuousClock()
+                let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.motion.fps))
+                while !Task.isCancelled,playbackToken==token {
+                    let deadline=clock.now+tick
+                    if let index=JournalDynamicPlayback.index(elapsed:ProcessInfo.processInfo.systemUptime-started,fps:playback.motion.fps,count:playback.motion.frames.count) {
+                        let key=playback.motion.frames[index]
+                        if key != frameKey,let decoded=await store.paperImage(key,tier:playback.tier) {
+                            guard !Task.isCancelled,playbackToken==token else{return}
+                            frame=decoded;frameKey=key
+                        }
+                    }
+                    // Retain the last valid frame on a transient decode miss;
+                    // elapsed time skips late frames rather than queuing work.
+                    do {try await clock.sleep(until:max(deadline,clock.now + .milliseconds(2)))}
+                    catch {return}
                 }
-            }.onDisappear{frame=nil}.allowsHitTesting(false)
+            }.allowsHitTesting(false)
     }
 }

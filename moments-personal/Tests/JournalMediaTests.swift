@@ -4,6 +4,16 @@ import UIKit
 
 @MainActor
 final class JournalMediaTests: XCTestCase {
+    func testDynamicPlaybackUsesVisibleResolutionAndElapsedTime() {
+        XCTAssertEqual(JournalDynamicPlayback.tier(logical:CGSize(width:80,height:90),unit:0.5,displayScale:3),.small)
+        XCTAssertEqual(JournalDynamicPlayback.tier(logical:CGSize(width:80,height:90),unit:2,displayScale:3),.medium)
+        XCTAssertEqual(JournalDynamicPlayback.index(elapsed:0,fps:10,count:20),0)
+        XCTAssertEqual(JournalDynamicPlayback.index(elapsed:0.35,fps:10,count:20),3)
+        XCTAssertEqual(JournalDynamicPlayback.index(elapsed:2.25,fps:10,count:20),2)
+        XCTAssertNil(JournalDynamicPlayback.index(elapsed:.infinity,fps:10,count:20))
+        XCTAssertNil(JournalDynamicPlayback.index(elapsed:1,fps:0,count:20))
+    }
+
     func testLivePhotoStillValidationIsBoundedAndRejectsIncompleteData() throws {
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
         let image=UIGraphicsImageRenderer(size:CGSize(width:120,height:160),format:format).image {context in
