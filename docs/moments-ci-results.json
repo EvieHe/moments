@@ -2,6 +2,22 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 48928640736,
+      "attempt": 1,
+      "source": "72714f001b5f05673fc35a75543695ef3b0fb2fa",
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 150485179366,
+          "name": "Native build (once)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-12T04:24:48Z"
+    },
+    {
       "run": 48925249546,
       "attempt": 1,
       "source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
