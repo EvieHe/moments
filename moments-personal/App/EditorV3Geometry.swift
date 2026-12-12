@@ -401,6 +401,8 @@ struct JournalDecoration: Codable, Equatable {
     var spacing: Double = 1
     var bend: Double = 0.6
     var filled = false
+    // Template grid: ordinary decoration geometry, private shape metadata.
+    var lamplightGridRows: Int?
     var caption: String = ""
     var date: String = ""
     // New enum case deliberately makes older readers fail closed rather than silently losing art.
@@ -459,7 +461,8 @@ struct JournalDecoration: Codable, Equatable {
         (0.5...12).contains(stroke) && (0...40).contains(corner) &&
         (0.5...3).contains(spacing) && (-1...1).contains(bend) &&
         color.valid && caption.count <= 60 && date.count <= 40 &&
-        kitFieldsValid && compositionFieldsValid
+        kitFieldsValid && compositionFieldsValid &&
+        (lamplightGridRows.map { kind == .rectangle && (4...6).contains($0) } ?? true)
     }
     static func preset(_ kind: JournalDecorationKind, date: String) -> Self {
         var value = Self(kind:kind)
