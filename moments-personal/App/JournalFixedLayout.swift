@@ -61,6 +61,7 @@ enum JournalFixedLayout {
         layer.photoContour=nil
         layer.photoShape=recipe.shape == .circle ? .circle:recipe.shape == .star ? .star:recipe.shape == .square ? .square:.original
         layer.cornerFraction=recipe.shape == .rounded ? recipe.corner:0
+        if !layer.displayPhotoShape.isRectangular && layer.photoFrame?.requiresRectangle == true {layer.photoFrame = .white}
         let w=min(190,190*aspect),h=w/aspect
         layer.photoFrameWidth=w;layer.photoFrameHeight=h;layer.photoRatioLocked=true
         if let window=EditorV3Geometry.presetWindow(original.effectivePhotoCrop,sourceAspect:original.photoAspect ?? 1,targetAspect:aspect) {
@@ -79,8 +80,6 @@ enum JournalFixedLayout {
                 layer.photoShape = .original
                 layer.photoContour=nil
                 layer.cornerFraction=0
-                layer.photoFrameWidth=nil;layer.photoFrameHeight=nil;layer.photoRatioLocked=nil
-                layer.crop=nil
             } else {
                 layer=styledPhoto(layer,with:custom)
             }
