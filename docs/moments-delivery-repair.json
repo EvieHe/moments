@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T04:04:25.893Z",
+  "updated_at": "2026-12-12T04:11:31.083Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -540,6 +540,16 @@
       "verification_run": null,
       "last_action": "Added a scoped keyboard Done/submit action, reset only the filtered asset scroll position, and updated the UI case to test search, inspector visibility, and tracker toggle.",
       "next": "Find accepted Push CI for exact candidate 72714f0 and verify named UI result. No duplicate focus dispatch while registration is pending. The Art panel failure remains a separate repair."
+    },
+    {
+      "id": "testflight-27-1-launch-report",
+      "status": "open",
+      "priority": "P0",
+      "failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
+      "release_run": 48925274019,
+      "observed": "Owner reports immediate launch crash again after the new personal TestFlight delivery. Exact failing device diagnostic has not yet been matched to this build. Three simulator launches passed, so simulator success is not device proof.",
+      "last_action": "Removed repeated simulator build from the diagnostic upload critical path at d8b40c0. Requested private Apple crash refresh at 41a3a86.",
+      "next": "Check freshly collected private diagnostic for build and first actionable app frame; avoid overwriting a concurrent startup repair. Submit one different fixed candidate directly to personal TestFlight once available; no same-candidate reupload, no data reset."
     }
   ],
   "audit": {
