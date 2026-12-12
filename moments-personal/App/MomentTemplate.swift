@@ -31,6 +31,10 @@ struct MomentTemplate: Codable, Equatable {
                 (border.map { (0...12).contains($0) } ?? true)
         }
     }
+    var fixed:[PersonalLayer]?
+    var background:PaperBackgroundAsset?
+    var framing:PaperBackgroundFraming?
+    var strokes:[Stroke]?
     var kind: Kind
     var year = 2026
     var month = 11
@@ -54,7 +58,7 @@ struct MomentTemplate: Codable, Equatable {
     }
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     var valid: Bool {
-        (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
+        extrasValid && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
         (motion.stagger.map { (0...0.2).contains($0) } ?? true) && slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
     }
     var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
@@ -125,8 +129,8 @@ struct MomentTemplate: Codable, Equatable {
         next.paperRatio = ratio
         next.studio = self
         next.frozenLayout = nil
-        next.paperBackground = nil
-        next.backgroundFraming = nil
+        next.paperBackground = background
+        next.backgroundFraming = framing
         next.paperColor = color
         next.revealRecipe = motion
         var index = 0
@@ -134,6 +138,8 @@ struct MomentTemplate: Codable, Equatable {
             next.items[i] = try arranged(source.items[i], index:index, in:ratio.extent)
             index += 1
         }
+        next.items.removeAll{$0.studioOrnament==true && ($0.isDecoration || $0.isText)}
+        try placeFixed(in:&next,bounds:ratio.extent)
         guard next.fitsPaper else {throw PersonalStorageError.paperOverflow}
         return next
     }
@@ -142,6 +148,12 @@ struct MomentTemplate: Codable, Equatable {
         var value = page.studio ?? Self(.summer)
         if page.studio == nil {value.ornaments = false; value.caption = ""}
         value.color = page.paperColor ?? (page.studio == nil ? JournalRGB(r:1,g:1,b:1) : nil)
+        value.background=page.paperBackground
+        value.framing=page.backgroundFraming
+        if value.background != nil {value.color=nil}
+        value.fixed=page.items.compactMap { item in
+            item.studioFixed(at:LayerPoint(x:item.at.x,y:item.at.y*340/bounds.height))
+        }
         value.motion = page.revealRecipe ?? .initial
         value.slots = page.items.filter(\.studioMedia).map { item in
             let size = item.logicalSize()
@@ -192,6 +204,11 @@ struct StudioArtwork: View {
             let paper = CGRect(x:0,y:0,width:1290,height:1720)
             if foreground {
                 if recipe.ornaments { drawMarks(&context) }
+                for stroke in recipe.strokes ?? [] {
+                    var line=Path()
+                    line.addLines(stroke.points.map {CGPoint(x:$0.x*1290,y:$0.y*1720)})
+                    context.stroke(line,with:.color(recipe.kind == .coast ? Color(red:0.24,green:0.21,blue:0.18) : .white),style:StrokeStyle(lineWidth:5,lineCap:.round,lineJoin:.round))
+                }
             } else {
                 let colors: [Color]
                 switch recipe.kind {

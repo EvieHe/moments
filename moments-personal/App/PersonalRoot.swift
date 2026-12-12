@@ -129,6 +129,7 @@ struct PersonalRoot: View {
             pageStyleDraft?.page.paperBackground != nil && paperBackgroundImport==nil &&
             pageStyleSaveTask==nil && capture.held==nil
     }
+    @State private var studioDrawing=false
     @State private var revealReplay:UUID?=nil
     @State private var paperBackgroundImport:PaperBackgroundImportRequest?
     @State private var livePhotoImportOpen=false
@@ -3076,12 +3077,12 @@ struct PersonalRoot: View {
                             let previous = store.page(day).layers
                             let keys=items.map(\.id).filter { librarySelection.contains($0) }
                             let arrange=layoutAfterPicker
-                            let inserted = try arrange ? store.reuseBatchForFixedLayout(keys,day:day) : store.reuseBatch(keys,day:day,automatic:true)
+                            let inserted = try arrange ? store.reuseBatchForFixedLayout(keys,day:day) : store.reuseBatch(keys,day:day,automatic:keys.count>1)
                             layoutAfterPicker=false
                             librarySelection.removeAll(); selectingLibrary = false; palette = false
                             selection = arrange ? nil:inserted.last?.id
                             if arrange {editorSession.editorInspector = .pageLayout;fitRequest=UUID()}
-                            else if store.displayPage(day).studio != nil {
+                            else if inserted.count>1 && store.displayPage(day).studio != nil {
                                 selection=nil
                                 beginPageStyle(day,selected:[],paperOnly:true)
                             }
@@ -3411,7 +3412,7 @@ struct PersonalRoot: View {
                                         legacyPaperPrompt=day
                                     }.accessibilityIdentifier("studio-fit-legacy-paper")
                                 }
-                                Button(studioText("导出为模板","Export as template")) {exportStudio(day)}
+                                Button(page.paperBackground == nil ? studioText("导出为模板","Export as template") : studioText("导出模板（包含背景）","Export with background")) {exportStudio(day)}
                                     .accessibilityIdentifier("studio-export")
                                 if store.hasVisibleContent(day) || PageRef.isCustom(day) {
                                     Button("Delete journal",role:.destructive) {
@@ -3865,7 +3866,18 @@ struct PersonalRoot: View {
                     else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
                 }
               }
-              .overlay {if let recipe=page.studio {StudioArtwork(recipe:recipe,foreground:true)}}
+              .overlay {
+                if let recipe=page.studio {
+                    StudioArtwork(recipe:recipe,foreground:true)
+                    if studioDrawing && editing && editorSession.editorInspector == .studio {
+                        StudioInk(dark:recipe.kind == .coast) {stroke in
+                            guard var next=store.displayPage(day).studio else {return}
+                            next.strokes=(next.strokes ?? [])+[stroke]
+                            perform {try store.applyStudio(next,day:day,metadata:true)}
+                        }
+                    }
+                }
+              }
               .journalGrade(page.pageGrade)
               if graded && editing {
                 if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
@@ -4925,22 +4937,22 @@ struct PersonalRoot: View {
         guard commitEditorProposal(day),finishInline(day) else{return}
         do {
             let value=try MomentTemplate.capture(store.displayPage(day))
-            let data=try JSONEncoder().encode(value)
+            let data=try store.studioFile(value)
             let url=FileManager.default.temporaryDirectory.appendingPathComponent("Moments-\(UUID().uuidString).json")
             try data.write(to:url,options:.atomic)
-            UserDefaults.standard.set(data,forKey:MomentTemplate.savedKey)
+            UserDefaults.standard.set(try JSONEncoder().encode(value),forKey:MomentTemplate.savedKey)
             sharedFile=JournalSharedFile(url:url)
         } catch {show(error.localizedDescription)}
     }
 
     private func studioPanel(_ day:String,surface:EditorV3Surface)->some View {
         EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
-            StudioPicker(page:store.displayPage(day),apply:{ value in
+            StudioPicker(page:store.displayPage(day),store:store,drawing:$studioDrawing,apply:{ value,keeping,metadata in
                 guard capture.route == .paper(day),editing else{return}
                 perform {
-                    try store.applyStudio(value,day:day)
+                    try store.applyStudio(value,day:day,keeping:keeping,metadata:metadata)
                     selection=nil
-                    revealReplay=reduceMotion ? nil:UUID()
+                    if !metadata {revealReplay=reduceMotion ? nil:UUID()}
                 }
             },media:{chooseStudioTool(.media,day:day)},error:{show($0)})
         }

@@ -2628,7 +2628,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(paper.waitForExistence(timeout:5))
         let initial=paper.frame
         XCTAssertGreaterThan(initial.width,0)
-        app.buttons["Content"].tap()
+        app.buttons["editor-content-drawer"].tap()
         let photos=app.buttons["tray-add-photo"]
         XCTAssertTrue(photos.waitForExistence(timeout:5))
         photos.tap()

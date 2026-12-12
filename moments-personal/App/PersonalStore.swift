@@ -176,6 +176,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var templateCompactText: Bool?
     var templateStickerBaseEdge: Double?
     var templateStickerTrim: TemplateStickerTrim?
+    var studioOrnament:Bool?
     var compositionGenerated: Bool?
     var compositionTextCurve: Double?
     var dailyPlacementEvent: DailyPlacementEvent?
@@ -1527,6 +1528,12 @@ final class PersonalStore: ObservableObject {
                 if let before=previous[page.items[i].id]?.first,before != page.items[i] {page.items[i].compositionGenerated=nil}
             }
         }
+        if let old=notebook.pages[day],old.studio != nil {
+            let before=Dictionary(grouping:old.items,by:\.id)
+            for i in page.items.indices where page.items[i].studioOrnament==true {
+                if let prior=before[page.items[i].id]?.first,prior != page.items[i] {page.items[i].studioOrnament=nil}
+            }
+        }
         notebook.pages[day] = page.hasContent || PageRef.isCustom(day) ? page : nil
         if case .notebook(let bookID, _)? = PageRef(key: day),
            let index = notebook.books?.firstIndex(where: { $0.id == bookID }) {
@@ -2456,17 +2463,55 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func applyStudio(_ recipe: MomentTemplate?, day: String) throws {
+    func studioFile(_ recipe:MomentTemplate) throws -> Data {
+        guard let asset=recipe.background else {return try JSONEncoder().encode(recipe)}
+        let package=StudioPackage(template:recipe,still:bytes(asset.still),movie:asset.movie.flatMap{bytes($0)})
+        try package.validate()
+        let data=try JSONEncoder().encode(package)
+        guard data.count<=StudioPackage.limit else {throw PersonalStorageError.backupTooLarge}
+        return data
+    }
+
+    func registerStudio(_ package:StudioPackage) throws {
+        try package.validate()
+        guard let asset=package.template.background,let still=package.still else{return}
+        _ = try stage(still)
+        if let movie=package.movie,let key=asset.movie {
+            let url=mediaDirectory.appendingPathComponent(key)
+            if !FileManager.default.fileExists(atPath:url.path){try movie.write(to:url,options:.atomic)}
+        }
+        if !paperBackgroundAssets.contains(asset) {
+            try write(record:false) {value in
+                value.paperBackgrounds=(value.paperBackgrounds ?? [])+[asset]
+                try Self.validateNotebook(value)
+            }
+        }
+    }
+
+    func applyStudio(_ recipe: MomentTemplate?, day: String, keeping:Set<UUID>?=nil, metadata:Bool=false) throws {
         try write { value in
             var page = Self.openPage(day,in:value)
             if let recipe {
-                if let old=page.studio, old.kind==recipe.kind, old.year==recipe.year,
-                   old.month==recipe.month,old.slots==recipe.slots,
-                   old.ornaments != recipe.ornaments || old.caption != recipe.caption {
+                guard recipe.valid else {throw PersonalStorageError.invalid}
+                if let keeping {
+                    let available=Set(page.items.filter(\.studioMedia).map(\.id))
+                    guard !keeping.isEmpty, keeping.isSubset(of:available), keeping.count<=recipe.capacity
+                    else {throw PersonalStorageError.invalid}
+                    page.items.removeAll{$0.studioMedia && !keeping.contains($0.id)}
+                    if let id=page.representative,!page.items.contains(where:{$0.id==id}) {page.representative=nil}
+                }
+                if metadata, page.studio?.kind==recipe.kind {
                     page.studio=recipe
-                } else {page = try recipe.apply(to:page)}
+                } else {
+                    if let asset=recipe.background {
+                        guard (value.paperBackgrounds ?? []).contains(asset) || page.paperBackground==asset else {throw PersonalStorageError.unavailable}
+                    }
+                    page = try recipe.apply(to:page)
+                }
+            } else {
+                page.studio = nil
+                for i in page.items.indices {page.items[i].studioOrnament=nil}
             }
-            else {page.studio = nil}
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }

@@ -69,3 +69,32 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertThrowsError(try recipe.apply(to:source))
     }
 }
+
+extension MomentTemplateTests {
+    func testAuthoredElementsRoundTripWithoutPrivateMedia() throws {
+        var p=try MomentTemplate(.summer).apply(to:page(2))
+        var text=PersonalLayer(sticker:"",at:.center,kind:.text)
+        text.content="Late summer"
+        text.sourcePhoto="private-origin"
+        p.items.append(text)
+        p.studio?.strokes=[.init(points:[.center,.init(x:0.6,y:0.8)])]
+        let data=try JSONEncoder().encode(MomentTemplate.capture(p))
+        XCTAssertFalse(String(decoding:data,as:UTF8.self).contains("private-origin"))
+        let recipe=try JSONDecoder().decode(MomentTemplate.self,from:data)
+        let loaded=try recipe.apply(to:page(2))
+        XCTAssertEqual(loaded.studio?.strokes?.count,1)
+        XCTAssertEqual(loaded.allText,"Late summer")
+        XCTAssertEqual(try recipe.apply(to:loaded).items.filter(\.isText).count,1)
+    }
+
+    func testRejectMediaInjectionAndDanglingBackground() throws {
+        var recipe=MomentTemplate(.summer)
+        recipe.fixed=page(1).items
+        XCTAssertFalse(recipe.valid)
+        recipe.fixed=nil
+        recipe.background=PaperBackgroundAsset(still:String(repeating:"b",count:64))
+        XCTAssertThrowsError(try StudioPackage(template:recipe).validate())
+        recipe.strokes=[.init(points:[.center,.init(x:-1,y:0)])]
+        XCTAssertFalse(recipe.valid)
+    }
+}

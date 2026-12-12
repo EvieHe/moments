@@ -55,7 +55,17 @@ struct StudioBookmarks: View {
 
 struct StudioPicker: View {
     let page: PersonalPage
-    let apply: (MomentTemplate?) -> Void
+    let store:PersonalStore
+    @Binding var drawing:Bool
+    let apply: (MomentTemplate?,Set<UUID>?,Bool) -> Void
+    @State private var choice:StudioSelection?
+    @State private var reading=false
+    private func request(_ value:MomentTemplate) {
+        drawing=false
+        let candidates=page.items.filter(\.studioMedia)
+        if candidates.count>value.capacity {choice=StudioSelection(recipe:value,layers:candidates)}
+        else {apply(value,nil,false)}
+    }
     let media: () -> Void
     let error: (String) -> Void
     @AppStorage(MomentTemplate.savedKey) private var saved = Data()
@@ -73,6 +83,11 @@ struct StudioPicker: View {
                 HStack {
                     Text(page.studio?.kind.title ?? StudioTool.template.title).font(.subheadline.bold())
                     Spacer()
+                    if page.studio != nil {
+                        Button {drawing.toggle()} label:{
+                            Image(systemName:drawing ? "checkmark":"pencil.tip").frame(width:44,height:44)
+                        }.accessibilityLabel(Text(studioText("手绘","Draw")))
+                    }
                     Button(studioText("选择素材  ›","Add media  ›"),action:media)
                         .accessibilityIdentifier("studio-choose-media")
                 }.frame(minHeight:44)
@@ -98,9 +113,9 @@ struct StudioPicker: View {
                     HStack {
                         Button(studioText("改文字","Caption")) {caption=current.caption;editing=true}
                         Spacer()
-                        Button(studioText("装饰","Ornaments")) {var next=current; next.ornaments.toggle();apply(next)}
+                        Button(studioText("装饰","Ornaments")) {var next=current; next.ornaments.toggle();apply(next,nil,true)}
                         Spacer()
-                        Button(studioText("解除模板","Detach")) {apply(nil)}
+                        Button(studioText("解除模板","Detach")) {apply(nil,nil,false)}
                     }.frame(minHeight:44)
                     Button(studioText("设为默认模板","Set as default")) {
                         do {preferred = try JSONEncoder().encode(MomentTemplate.capture(page))}
@@ -112,26 +127,40 @@ struct StudioPicker: View {
                 }
             }.font(.subheadline).buttonStyle(.plain)
         }
+        .onDisappear {drawing=false}
+        .sheet(item:$choice){ item in
+            StudioMediaChoice(choice:item,store:store){ ids in apply(item.recipe,ids,false) }
+        }
+        .disabled(reading)
         .alert(studioText("文字","Caption"),isPresented:$editing) {
             TextField("",text:$caption)
             Button(studioText("确定","Done")) {
-                if var recipe=page.studio {recipe.caption=String(caption.prefix(300));apply(recipe)}
+                if var recipe=page.studio {recipe.caption=String(caption.prefix(300));apply(recipe,nil,true)}
             }
             Button(studioText("取消","Cancel"),role:.cancel){}
         }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
-            do {
-                let url=try result.get()
-                let accessed=url.startAccessingSecurityScopedResource()
-                defer {if accessed {url.stopAccessingSecurityScopedResource()}}
-                let file=try FileHandle(forReadingFrom:url)
-                defer {try? file.close()}
-                guard let data=try file.read(upToCount:1_048_577),data.count<=1_048_576 else {throw PersonalStorageError.invalid}
-                let recipe=try JSONDecoder().decode(MomentTemplate.self,from:data)
-                guard recipe.valid else {throw PersonalStorageError.invalid}
-                saved=try JSONEncoder().encode(recipe)
-                apply(recipe)
-            } catch {self.error(error.localizedDescription)}
+            guard case .success(let url)=result else{return}
+            reading=true
+            Task { @MainActor in
+                defer {reading=false}
+                do {
+                    let package = try await Task.detached(priority:.userInitiated) {
+                        let accessed=url.startAccessingSecurityScopedResource()
+                        defer {if accessed {url.stopAccessingSecurityScopedResource()}}
+                        let file=try FileHandle(forReadingFrom:url)
+                        defer {try? file.close()}
+                        guard let data=try file.read(upToCount:StudioPackage.limit+1),data.count<=StudioPackage.limit else {throw PersonalStorageError.invalid}
+                        let decoder=JSONDecoder()
+                        if let file=try? decoder.decode(StudioPackage.self,from:data) {return file}
+                        let value=try decoder.decode(MomentTemplate.self,from:data)
+                        return StudioPackage(template:value)
+                    }.value
+                    try store.registerStudio(package)
+                    saved=try JSONEncoder().encode(package.template)
+                    request(package.template)
+                } catch {self.error(error.localizedDescription)}
+            }
         }
     }
     private func month(_ delta:Int,_ current:MomentTemplate) {
@@ -140,18 +169,32 @@ struct StudioPicker: View {
         next.month=MomentTemplate.calendar.component(.month,from:date)
         next.year=MomentTemplate.calendar.component(.year,from:date)
         next.slots=[]
-        apply(next)
+        request(next)
     }
     private func card(_ recipe:MomentTemplate,_ name:String)->some View {
-        Button {apply(recipe)} label:{
+        Button {request(recipe)} label:{
             VStack(spacing:5) {
                 ZStack {
-                    StudioArtwork(recipe:recipe)
+                    if let bg=recipe.background {
+                        JournalThumbnail(store:store,key:bg.still,tier:.small,showProgress:false){ image in
+                            Image(uiImage:image).resizable().scaledToFill()
+                        }.frame(width:66,height:88).clipped()
+                    } else if let color=recipe.color {color.color}
+                    else {StudioArtwork(recipe:recipe)}
+                    let media=page.items.filter(\.studioMedia)
                     ForEach(0..<min(recipe.capacity,31),id:\.self) { i in
                         let frame=recipe.slot(i).frame
-                        if recipe.kind != .lamp || i%3 == 1 {
-                            Rectangle().fill(Color.black.opacity(0.18))
-                                .frame(width:frame.width*66,height:frame.height*88)
+                        if i<media.count || recipe.kind != .lamp || i%3 == 1 {
+                            Group {
+                                if i<media.count {
+                                    JournalThumbnail(store:store,key:media[i].sticker,tier:.small,showProgress:false){ image in
+                                        Image(uiImage:image).resizable().scaledToFill()
+                                    }
+                                } else {
+                                    Image(i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
+                                }
+                            }
+                                .frame(width:frame.width*66,height:frame.height*88).clipped().clipShape(JournalEditorPhotoMask(shape:recipe.slot(i).shape ?? .original,fraction:recipe.slot(i).corner,contour:recipe.slot(i).contour))
                                 .position(x:frame.midX*66,y:frame.midY*88)
                         }
                     }
@@ -161,5 +204,80 @@ struct StudioPicker: View {
                 Text(verbatim:name).font(.caption)
             }
         }.accessibilityLabel(Text(verbatim:name))
+    }
+}
+
+private struct StudioSelection: Identifiable {
+    let id=UUID()
+    let recipe:MomentTemplate
+    let layers:[PersonalLayer]
+}
+
+private struct StudioMediaChoice:View {
+    let choice:StudioSelection
+    let store:PersonalStore
+    let commit:(Set<UUID>)->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected=Set<UUID>()
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:92),spacing:6)],spacing:6) {
+                    ForEach(choice.layers) {layer in
+                        Button {
+                            if selected.contains(layer.id) {selected.remove(layer.id)}
+                            else if choice.recipe.capacity==1 {selected=[layer.id]}
+                            else if selected.count<choice.recipe.capacity {selected.insert(layer.id)}
+                        } label:{
+                            JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
+                                Image(uiImage:image).resizable().scaledToFit()
+                            }
+                            .frame(height:106).frame(maxWidth:.infinity)
+                            .background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:10))
+                            .overlay(alignment:.topTrailing) {
+                                if selected.contains(layer.id) {
+                                    Image(systemName:"checkmark.circle.fill").symbolRenderingMode(.palette)
+                                        .foregroundStyle(.white,Color.accentColor).padding(6)
+                                }
+                            }
+                        }.accessibilityAddTraits(selected.contains(layer.id) ? .isSelected:[])
+                    }
+                }.padding()
+            }
+            .navigationTitle(studioText("选择保留的素材","Choose media to keep"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction){Button(studioText("取消","Cancel")){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){
+                    Button(studioText("保留","Keep")+" \(selected.count)/\(choice.recipe.capacity)") {
+                        commit(selected)
+                        dismiss()
+                    }.disabled(selected.isEmpty)
+                }
+            }
+        }
+    }
+}
+
+struct StudioInk:View {
+    let dark:Bool
+    let commit:(MomentTemplate.Stroke)->Void
+    @State private var points:[LayerPoint]=[]
+    var body:some View {
+        GeometryReader { proxy in
+            let s=proxy.size
+            Path { p in p.addLines(points.map{CGPoint(x:$0.x*s.width,y:$0.y*s.height)}) }
+                .stroke(dark ? Color(red:0.24,green:0.21,blue:0.18):.white,style:StrokeStyle(lineWidth:s.width*5/1290,lineCap:.round,lineJoin:.round))
+                .contentShape(Rectangle())
+                .highPriorityGesture(DragGesture(minimumDistance:0).onChanged { value in
+                    guard s.width>0,s.height>0 else{return}
+                    if points.count>=512 {points=stride(from:0,to:512,by:2).map{points[$0]}}
+                    points.append(LayerPoint(x:min(1,max(0,value.location.x/s.width)),y:min(1,max(0,value.location.y/s.height))))
+                }.onEnded { _ in
+                    let stroke=MomentTemplate.Stroke(points:points)
+                    points=[]
+                    if stroke.valid {commit(stroke)}
+                })
+        }
     }
 }
