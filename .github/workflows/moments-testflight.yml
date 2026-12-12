@@ -439,7 +439,7 @@ jobs:
     name: Publish exact TestFlight update notes
     continue-on-error: true
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -475,4 +475,35 @@ jobs:
           grep -q "upload failed notification was skipped" <<< "$failure"
           success="$(env -u GMAIL_APP_PASSWORD UPLOAD_STATUS=success python3 scripts/send-testflight-notification.py 2>&1)"
           grep -q "upload succeeded notification was skipped" <<< "$success"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+          from tempfile import TemporaryDirectory
+          from unittest.mock import patch
+          script = Path("scripts/send-testflight-notification.py").resolve()
+          sha = "a" * 40
+          with TemporaryDirectory() as directory:
+              os.chdir(directory)
+              for state, label in (
+                  ("pending", "CI 未确认全量通过"),
+                  ("failed", "CI 有失败项"),
+                  ("not_run", "CI 尚未运行"),
+                  ("passed", "CI 结果待核实"),
+              ):
+                  request = dict(source=sha, batch="check", stage="repair-diagnostic",
+                                 ci_state=state, ci_run=None)
+                  Path("TestFlightRequest.txt").write_text(
+                      "MOMENTS_RELEASE_V1 " + json.dumps(request), encoding="utf-8")
+                  with patch.dict(os.environ, {"GMAIL_APP_PASSWORD": "test-only",
+                                               "UPLOAD_STATUS": "success", "SOURCE_SHA": sha,
+                                               "CI_API_TOKEN": ""}), patch("smtplib.SMTP_SSL") as smtp:
+                      runpy.run_path(str(script), run_name="__main__")
+                      sent = smtp.return_value.__enter__.return_value.send_message
+                      sent.assert_called_once()
+                      message = sent.call_args.args[0]
+                      assert label in str(message["Subject"]), message["Subject"]
+                      assert label in message.get_content()
+          PY
           echo "Success and failure notification branches validated without sending mail."
