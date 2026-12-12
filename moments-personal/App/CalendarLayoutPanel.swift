@@ -20,6 +20,7 @@ struct CalendarLayoutPanel:View {
     var canvasRecipe:JournalCalendarRecipe?=nil
     var canvasAssignments:[String:UUID]?=nil
     var canvasDraftID:UUID?=nil
+    var previewImage:((String)->UIImage?)?=nil
     private let autoFill=false
     @State private var manualAssignments=false
     @State private var started=false
@@ -83,7 +84,7 @@ struct CalendarLayoutPanel:View {
     private func slotLabel(_ key:String)->String {slots.first{$0.key==key}?.label ?? key}
     @ViewBuilder
     private func mediaThumbnail(_ key:String,size:CGFloat,fallback:String)->some View {
-        if let image=store.cachedPaperImage(key) {
+        if let image=previewImage?(key) ?? store.cachedPaperImage(key) {
             Image(uiImage:image).resizable().scaledToFill()
                 .frame(width:size,height:size).clipped()
                 .clipShape(RoundedRectangle(cornerRadius:8))
@@ -198,7 +199,15 @@ struct CalendarLayoutPanel:View {
                     let next=JournalCalendarRecipe(kind:recipe.kind,date:value,timeZone:TimeZone(identifier:recipe.timeZoneID) ?? .current)
                     recipe.year=next.year;recipe.month=next.month;recipe.day=next.day;preview()
                 }
-            DisclosureGroup(MomentL10n.text("Choose media")) {assignmentControls}
+            DisclosureGroup {
+                assignmentControls
+            } label:{
+                HStack {
+                    Text(MomentL10n.text("Choose media"))
+                    Spacer()
+                    Text("\(assignments.count) / \(slots.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
             Menu {
                 Button("Template default"){recipe.shape=nil;recipe.aspect=nil;recipe.corner=nil;preview()}
                 ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self) {shape in

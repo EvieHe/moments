@@ -149,6 +149,12 @@ struct PersonalRoot: View {
     @State private var calendarDraft:CalendarDraft?
     @State private var calendarLayoutDay:String?
     @State private var calendarSlotImportTarget:String?
+    private var explicitFillRemaining:Int? {
+        if let studioFillRemaining {return studioFillRemaining}
+        guard let target=calendarSlotImportTarget,let draft=calendarDraft else{return nil}
+        let vacant=draft.proposed.items.filter{$0.isEmptyPhotoFrame && $0.locked != true}.compactMap(\.calendarSlotDate)
+        return vacant.contains(target) ? vacant.count:0
+    }
     @State private var calendarSlotDragID:UUID?
     @State private var calendarSlotDragOffset:CGSize = .zero
     @State private var calendarRebuildConfirm=false
@@ -452,7 +458,7 @@ struct PersonalRoot: View {
         }
         // One photo picker on the persistent root: route changes and the
         // camera's cover must not replace its presentation coordinator.
-        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? max(1,min(30,studioFillRemaining ?? 30)) : 1, selectionBehavior:.ordered, matching: .images)
+        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? max(1,min(30,explicitFillRemaining ?? 30)) : 1, selectionBehavior:.ordered, matching: .images)
         .onChange(of: picker) { _, _ in consumePickerSelection() }
         .onChange(of: gallery) { _, shown in
             if !shown {consumePickerSelection()}
@@ -1208,7 +1214,7 @@ struct PersonalRoot: View {
             }
         }
         .startupBoundSheet(isPresented:$livePhotoImportOpen) {
-            LiveForegroundPicker(limit:livePhotoReplacement == nil ? max(1,min(9,studioFillRemaining ?? 9)):1) {providers in
+            LiveForegroundPicker(limit:livePhotoReplacement == nil ? max(1,min(9,explicitFillRemaining ?? 9)):1) {providers in
                 let day=livePhotoImportDay,replacement=livePhotoReplacement
                 livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false
                 if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement)}
@@ -3191,9 +3197,9 @@ struct PersonalRoot: View {
                             selection=inserted.last?.id
                             show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })
                         }
-                    }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty || librarySelection.count > (studioFillRemaining ?? Int.max))
+                    }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty || librarySelection.count > (explicitFillRemaining ?? Int.max))
                         .accessibilityIdentifier(templateSelectionID == nil ? "tray-add-selected" : "generate-vector-template")
-                    if let remaining=studioFillRemaining {
+                    if let remaining=explicitFillRemaining {
                         Text("\(librarySelection.count) / \(remaining)").font(.caption.monospacedDigit())
                     }
                 }
@@ -5089,7 +5095,7 @@ struct PersonalRoot: View {
                                 editorSession.editorInspector=nil
                                 layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                             }
-                        },canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasDraftID:calendarDraft?.draftID)
+                        },canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
                     } else if source.calendarSheet != nil {
                         VStack(alignment:.leading,spacing:8) {
                             Text("Calendar structure is saved. Select a date to edit its photo.").font(.caption)
@@ -5689,7 +5695,7 @@ struct PersonalRoot: View {
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments)
                             layoutFailure=nil
-                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasDraftID:calendarDraft?.draftID)
+                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
                     } else {
                         PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current,selectedOrder:paperMultiOrder,canvasOptions:layoutDraft?.options) {proposed,options in
                             stageLayout(proposed,options:options,day:day)
@@ -5839,7 +5845,7 @@ struct PersonalRoot: View {
         let forFill=studioFillDay==day && forDraft
         let baseline=store.displayPage(day)
         let target=calendarSlotImportTarget
-        let batch=Array(providers.prefix(replacement == nil ? min(9,studioFillRemaining ?? 9):1))
+        let batch=Array(providers.prefix(replacement == nil ? min(9,explicitFillRemaining ?? 9):1))
         importTotal=batch.count;importDone=0
         livePhotoImportTask=Task { @MainActor in
             defer {livePhotoImportTask=nil;if forDraft && layoutExternalImportDay==day {layoutExternalImportDay=nil}}
@@ -6299,7 +6305,10 @@ struct PersonalRoot: View {
             let added=staged.source.items.filter{$0.hasMedia && !oldIDs.contains($0.id)}
             var assignments=calendarAssignments(draft)
             var vacant=draft.proposed.items.filter{$0.isEmptyPhotoFrame && $0.locked != true}.compactMap(\.calendarSlotDate)
-            if let target=calendarSlotImportTarget,vacant.contains(target) {vacant.removeAll{$0==target};vacant.insert(target,at:0)}
+            if let target=calendarSlotImportTarget {
+                guard vacant.contains(target),added.count<=vacant.count else{throw PersonalStorageError.paperOverflow}
+                vacant.removeAll{$0==target};vacant.insert(target,at:0)
+            }
             for (slot,item) in zip(vacant,added) {assignments[slot]=item.id}
             let proposed=try store.calendarProposal(draft.recipe,source:staged.source,autoFill:draft.autoFill,
                 rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments)
