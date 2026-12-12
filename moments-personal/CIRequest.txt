@@ -26,3 +26,5 @@ MF-20261211-03 r6 cumulative repair: all units (including Kit layout phase evide
 Repair-first native regression for current r6 layout freeze, media path and fixed workspace [ci:repair]
 
 CI-Tests: testCompositionCurrentPagePreviewCancelApplyUndo,testAutoLayoutPreviewCancelApplyAndUndo,testKitPhotoLayoutSeparateFromStickerTemplates,testObjectAtlasNormalTrayPreviewApplyUndo,testObjectAtlasAlternativePreviewThenApply,testPaperChoiceCommitsUndoAndRestart,testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel,testV3PhotoShapeInspectorAndOnPaperCrop
+
+MF-20261211-03 r6 follow-up: validate Kit photo-layout rollback after corrupt slot or late storage conflict; all native units and exact photo-template UI. Preserve already-running repair-first run 48920075034 and frozen TestFlight 48920174143.
