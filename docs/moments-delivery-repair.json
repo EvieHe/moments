@@ -703,22 +703,22 @@
       "release_run": 48940013407,
       "verification_run": 48943155156,
       "observed": "Two exact private 33.1 reports show main-thread stack guard SIGSEGV during Swift generic type instantiation in photoPresentation overlay; previous Release simulator calendar smoke passed. Full synchronous root presentation getter chain remained in both reports.",
-      "last_action": "Structural repair committed; active overlay branches separately erased; latest candidate also includes independently committed dynamic sticker cancellation/frame guard. Internal release requested; no ready or physical claim.",
+      "last_action": "Structural repair committed; active overlay branches separately erased; latest candidate also includes independently committed dynamic sticker cancellation/frame guard. Internal release requested; no ready or physical claim. First request was skipped due to missing commit marker; trigger corrected with the same frozen source.",
       "next": "Designated startup repair owner and Dot: inspect exact CI and archive jobs; fix real failures; verify Apple eligibility and exact device launch separately. Do not duplicate candidate or invite blind retry. No data deletion.",
       "repair_source": "213675676bda8447e0a1700428028f356a1b02e3",
       "repair_commits": [
         "d48f3d80701cdb299116c098393f0d6158da47bc",
         "60f14d487f00b6c4226552bbaccd76d62bed69d8"
       ],
-      "release_request": "4a5d2706979339cb61c620915a42cdb257fb489b",
-      "release_run_repair": 48943206853,
+      "release_request": "6e6310e6499756e2714da85b23778bffedb19209",
+      "release_run_repair": 48943270245,
       "evidence": {
         "failed_build": "33.1",
         "physical_iphone": "failed",
         "prior_release_smoke": "passed",
         "new_device": "pending",
         "new_ci": "pending",
-        "new_release": "completed"
+        "new_release": "in_progress"
       }
     }
   ],
