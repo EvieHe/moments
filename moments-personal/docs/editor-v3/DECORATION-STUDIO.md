@@ -60,3 +60,16 @@ DS01/02：唯一素材入口，原库查询和收藏存储迁移兼容，主题�
 ## 原型、验收证据与审批
 
 [浏览原型](../../design-assets/decoration-studio-r1/prototype.html) 展示添加、选区、透明度、对齐与撤销（浏览器预览，非 iOS；完整交互以本文为准）。[编辑前后](../../design-assets/decoration-studio-r1/edit-comparison.svg) 展示单线颜色/粗细/曲率与批量统一颜色/对齐/间距的视觉示意。八个 3:4 页面由同批 SVG 构图：日常、旅行、穿搭、宠物、阅读、日历/情绪、美食、纪念日；收藏可用旅行/图注/票根组合，真实照片场景与原生截图仍待补。素材初稿与设计交付并不等于功能已开发。三维自审：DS01–06 均有三维映射，原请求六大章节均覆盖设计条目；小红书原始案例、完整历史审计、实拍搭配与视觉审核未完成，不能称为全量验收。后续顺序：资产审核/分类映射→resolver+renderer→共用 Inspector/transaction→浏览与批量替换→回归及 TestFlight。需要负责人审批 R1 范围、视觉系列及混选默认交集/显式部分应用方案；批准前保持 review-only。
+
+## R2 补充审计（待评审；不启动运行时代码）
+
+审计基线 bb3885f2050b2e088642b06b19ba08c4c976cc03。实际回读 main:MF-20261211-03、MF-20261212-REPAIR-HANDOFF 及集成分支 MASTER-ACCEPTANCE、V3 ACCEPTANCE、V31、M04、UNIFIED-INTERACTION。V31-07/F04/F18/A08/A09/A14 是原生装饰既有验收；F05/F18/F29 与 M04-02/03/04/06/07 约束入口、叠放、播放、格线及事务；交接 I03/A01/A02/O02/K03 属共享风险，不能重复修复或关闭其他 Agent 的验收。ED09 对应 M04 装饰命中与历史兼容，原始 ED 详细独立文件未定位，继续沿 M04/MASTER 映射而不宣称已穷尽。
+
+补充真实案例：Zinnia [1.44 Studio](https://support.pixiteapps.com/hc/en-us/articles/48375608462099-Zinnia-1-44) 支持编辑中浏览及扩展聚焦素材；Canva [元素颜色](https://www.canva.com/help/element-color/) 明确无色槽即不可改色；[图层管理](https://www.canva.com/en_in/help/finding-and-arranging-layers/) 为重叠对象提供直接定位；[日本旅行数字手帐](https://note.com/wandereryuko/n/ne12a9adf463a?hl=en) 重复使用统一风格和版式以减少空白页决策负担；[真实旅行手帐示例](https://www.lemon8-app.com/%40maddycramos/7232061906050105862?region=us) 以地图、门票、名片等真实纪念物为主，胶带和手绘仅引导。小红书公开原笔记仍无可核实结果，不当作已调研。上述图像仅参考，不进入资产。
+
+- [完整八场景图集](../../design-assets/decoration-studio-r1/scene-gallery.svg) 从远端八张实际 SVG 组合，不是外部图或原生截图。
+- [属性契约](../../design-assets/decoration-studio-r1/property-contract.json)：32 项逐资产类型、适用属性、默认值、几何规则。旧素材的 editableFields 是声明而非事实；有效能力取适配器支持与声明交集。旧字形 artwork 不变成可编辑文本。宽度/高度纸面逻辑 pt；线宽、图案间距等从素材设计坐标适配一次，改变长度时不偷偷改变线宽。dash gap、pattern pitch、calendar pitch、文字行距、齿孔 pitch 不跨语义批量修改。日期默认插入时解析并持久化；示例日期不硬编码为真实作品日期。方向性及文字组件不翻转。锁定或不适用项不改；混选适用项选择明确 N/M。页面默认仅作用其声明的媒体/样式语义；不把装饰 fill/ink 默认为照片颜色。
+- [旧库路由](../../design-assets/decoration-studio-r1/legacy-routing.json)：187+1 项保留 ID 和外观，设计分类仅作索引，原 photo-layout 不混入装饰。旧 UI 文案资源留 Legacy，不推荐为日常装饰；未经原生核实的组件不开放新属性。分类可在评审修订，不做存储迁移。
+- [回归矩阵](../../design-assets/decoration-studio-r1/acceptance.json)：14 条可观察用例，全部 NOT_RUN，审批后转入当前验收台账，保留现有用例。静态检查或素材路径存在不等于软件通过。
+
+新增范围仍待明确批准。R2 当前限制：八场景为插画构图研究，真实照片作为视觉主角的对照未交付；未完成全资产逐文件 XML 解析和本地渲染检查；视觉及交互方案未完成真机验证。当前不声明生产级设计完成。

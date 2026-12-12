@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "status": "review-only",
+  "baseline": "bb3885f2050b2e088642b06b19ba08c4c976cc03",
+  "cases": [
+    {
+      "id": "DS01-01",
+      "scenario": "old catalog id mapping",
+      "assertion": "188 entries unique; 187 frozen plus headphones; no layout/legacy-ui added to recommended decor; old archive can reopen",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS01-02",
+      "scenario": "new asset contract",
+      "assertion": "all proposed fields typed and defaulted, files and thumbnails exist; adapter support intersection; invalid asset cannot insert",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS02-01",
+      "scenario": "search and add",
+      "assertion": "Chinese/English tags; explicit decor route on free/template page; three consecutive adds; each creates distinct UUID, exact order and history; recent only after successful save",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS02-02",
+      "scenario": "failure and cancel",
+      "assertion": "inject write failure; no page/undo/recent mutation; close/cancel replacement restores baseline; old favorites remain reachable",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS03-01",
+      "scenario": "single semantic properties",
+      "assertion": "stroke thickness independent of width; ink and fill distinct; no tint on original multicolor cup; ratio lock; date resolved at insertion once",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS03-02",
+      "scenario": "motion and hit test",
+      "assertion": "grid and empty line interior do not steal media selection; layer strip can select; double finger cancels pending single; reader/thumbnail/static export deterministic; motion paused or reduce motion",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS04-01",
+      "scenario": "mixed selection",
+      "assertion": "two differently colored marks + locked mark + photo; default intersection hides ink if photo incompatible; explicit subset scope applies only eligible unlocked marks; exact changed UUIDs",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS04-02",
+      "scenario": "units and common value",
+      "assertion": "dash gap, tape pattern pitch, caption spacing not interchangeable; mixed indicator before touch; same-field coalesced slider commits once",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS04-03",
+      "scenario": "alignment",
+      "assertion": "rotated AABB alignment and three-object distribution; retain z-order; locked and unselected unchanged; out-of-bounds rejected atomically",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS04-04",
+      "scenario": "replace and stale draft",
+      "assertion": "replace compatible style only; target UUID and z retained; lock or page revision changed before commit refuses stale draft; undo exactly restores baseline",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS05-01",
+      "scenario": "template persistence",
+      "assertion": "M04 grid once; delete remains deleted; manual decorations preserved after 4→1→4, undo, relaunch, backup and restore; no new hidden media refs",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS05-02",
+      "scenario": "share/export",
+      "assertion": "local asset reference + recipe version, no private data in portable template; legacy decode fallback never deletes asset; unknown future recipe preserved or explicit unsupported; same render path across PNG/PDF/movie",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    },
+    {
+      "id": "DS06-01",
+      "scenario": "visual gate",
+      "assertion": "same actual six real-photo pages with decor on/off; at least 3 single and 3 batch changes; each screenshot records candidate SHA; typography contrast, no overlap or clipping; user taste approval",
+      "state": "NOT_RUN",
+      "requiredEvidence": "visual/native/owner"
+    },
+    {
+      "id": "DS06-02",
+      "scenario": "performance",
+      "assertion": "20/50/100 layers; low memory, scroll, pinch, view transitions; bounded cache; release cold start and focused then full native evidence",
+      "state": "NOT_RUN",
+      "requiredEvidence": "source+native"
+    }
+  ]
+}

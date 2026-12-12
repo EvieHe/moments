@@ -1,0 +1,2239 @@
+{
+  "schemaVersion": 1,
+  "status": "review-only",
+  "baseline": "bb3885f2050b2e088642b06b19ba08c4c976cc03",
+  "counts": {
+    "labels": 77,
+    "atmosphere": 22,
+    "legacy": 7,
+    "marks": 31,
+    "layout": 17,
+    "frames": 4,
+    "illustrations": 9,
+    "paper": 2,
+    "legacy-ui": 8,
+    "layout-not-decoration": 10,
+    "tape": 1
+  },
+  "entries": [
+    {
+      "id": "a-01",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-02",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-03",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-04",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-05",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-06",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-07",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-08",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-09",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-10",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-11",
+      "proposedCategory": "legacy",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-12",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "number"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-13",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-14",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-15",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-16",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-17",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-18",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-19",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-20",
+      "proposedCategory": "layout",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "value"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-21",
+      "proposedCategory": "legacy",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-22",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-23",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-24",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-25",
+      "proposedCategory": "legacy",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-26",
+      "proposedCategory": "frames",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-27",
+      "proposedCategory": "frames",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-28",
+      "proposedCategory": "illustrations",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-29",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-30",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-31",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "date"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-32",
+      "proposedCategory": "legacy",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-33",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-34",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-35",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "a-36",
+      "proposedCategory": "frames",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-01",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-02",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-03",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-04",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-05",
+      "proposedCategory": "layout",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "startDate",
+        "endDate"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-06",
+      "proposedCategory": "layout",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "date"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-07",
+      "proposedCategory": "layout",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "date"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-08",
+      "proposedCategory": "layout",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "days"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-09",
+      "proposedCategory": "layout",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "items"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-10",
+      "proposedCategory": "layout",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "value",
+        "unit"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-11",
+      "proposedCategory": "layout",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "value",
+        "unit"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-12",
+      "proposedCategory": "layout",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "value",
+        "unit"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-13",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-14",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-15",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-16",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-17",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-18",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-19",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-20",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-21",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-22",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-23",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-24",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-25",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-26",
+      "proposedCategory": "labels",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-27",
+      "proposedCategory": "frames",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-28",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-29",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-30",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-31",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-32",
+      "proposedCategory": "marks",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-33",
+      "proposedCategory": "marks",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-34",
+      "proposedCategory": "marks",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-35",
+      "proposedCategory": "marks",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "b-36",
+      "proposedCategory": "paper",
+      "legacyCategory": "food-weekly",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-01",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-02",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-03",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-04",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-05",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-06",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-07",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-08",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-09",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-10",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-11",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-12",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-13",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-14",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-15",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-16",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-17",
+      "proposedCategory": "illustrations",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-18",
+      "proposedCategory": "illustrations",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-19",
+      "proposedCategory": "layout",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "title",
+        "subtitle",
+        "progress"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-20",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-21",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-22",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-23",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-24",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "number"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-25",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-26",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-27",
+      "proposedCategory": "legacy",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-28",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-29",
+      "proposedCategory": "legacy",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-30",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-31",
+      "proposedCategory": "illustrations",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-32",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-33",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-34",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-35",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-36",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-37",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-38",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-39",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-40",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-41",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-42",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-43",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-44",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-45",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-46",
+      "proposedCategory": "legacy",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-47",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-48",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-40-ui",
+      "proposedCategory": "legacy-ui",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-41-ui",
+      "proposedCategory": "legacy-ui",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-42-ui",
+      "proposedCategory": "legacy-ui",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-43-ui",
+      "proposedCategory": "legacy-ui",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-44-ui",
+      "proposedCategory": "legacy-ui",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "c-45-ui",
+      "proposedCategory": "legacy-ui",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-01",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-02",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-03",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-04",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-05",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-06",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-07",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-08",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-09",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-10",
+      "proposedCategory": "layout-not-decoration",
+      "legacyCategory": "photo-layout",
+      "legacyKind": "layout",
+      "legacyDeclaredFields": [
+        "media"
+      ],
+      "runtimePolicy": "retain-layout-path",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-11",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-12",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-13",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-14",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-15",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-16",
+      "proposedCategory": "layout",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "title",
+        "definition"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-17",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-18",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-19",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-20",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-21",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-22",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-23",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-24",
+      "proposedCategory": "layout",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "title",
+        "subtitle",
+        "progress"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-25",
+      "proposedCategory": "legacy-ui",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "title",
+        "value"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-26",
+      "proposedCategory": "legacy-ui",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "title",
+        "message"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-27",
+      "proposedCategory": "illustrations",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-28",
+      "proposedCategory": "layout",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "colors"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-29",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-30",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-31",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text",
+        "color",
+        "fontSize"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-32",
+      "proposedCategory": "labels",
+      "legacyCategory": "editorial",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text",
+        "foreground",
+        "background"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-33",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-34",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-35",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "d-36",
+      "proposedCategory": "marks",
+      "legacyCategory": "editorial",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-01",
+      "proposedCategory": "illustrations",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-02",
+      "proposedCategory": "marks",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-03",
+      "proposedCategory": "marks",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-04",
+      "proposedCategory": "marks",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-05",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-06",
+      "proposedCategory": "labels",
+      "legacyCategory": "shared",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-07",
+      "proposedCategory": "illustrations",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-08",
+      "proposedCategory": "marks",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-09",
+      "proposedCategory": "layout",
+      "legacyCategory": "shared",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "colors"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-10",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-11",
+      "proposedCategory": "marks",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-12",
+      "proposedCategory": "marks",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-13",
+      "proposedCategory": "labels",
+      "legacyCategory": "shared",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-14",
+      "proposedCategory": "labels",
+      "legacyCategory": "shared",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-15",
+      "proposedCategory": "labels",
+      "legacyCategory": "shared",
+      "legacyKind": "text-style",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "preserve-outlined-artwork-no-text-editor-unless-native",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-16",
+      "proposedCategory": "atmosphere",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-17",
+      "proposedCategory": "labels",
+      "legacyCategory": "shared",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "date"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-18",
+      "proposedCategory": "paper",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-19",
+      "proposedCategory": "marks",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-20",
+      "proposedCategory": "illustrations",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-21",
+      "proposedCategory": "layout",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-22",
+      "proposedCategory": "labels",
+      "legacyCategory": "shared",
+      "legacyKind": "component",
+      "legacyDeclaredFields": [
+        "text"
+      ],
+      "runtimePolicy": "require-existing-KitComponentSpec-match",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-23",
+      "proposedCategory": "tape",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-24",
+      "proposedCategory": "layout",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "e-25",
+      "proposedCategory": "layout",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    },
+    {
+      "id": "moments-headphones-01",
+      "proposedCategory": "illustrations",
+      "legacyCategory": "shared",
+      "legacyKind": "vector",
+      "legacyDeclaredFields": [],
+      "runtimePolicy": "preserve-original-renderer",
+      "keepID": true,
+      "keepOriginalAppearance": true
+    }
+  ]
+}
