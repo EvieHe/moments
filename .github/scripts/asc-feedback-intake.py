@@ -60,7 +60,18 @@ def crash_diagnostic(jwt, submission_id):
         log = re.sub(r"(?im)^(Incident Identifier|CrashReporter Key|Beta Identifier|Hardware Model|Path|Identifier|Parent Process|Coalition):.*$", "", log)
         log = re.sub(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "[uuid]", log)
         log = re.sub(r"https?://[^\s\"]+", "[url]", log)
-        return {"state":"available", "excerpt":log[:18000]}
+        # A stack overflow can repeat Swift runtime frames until after the
+        # preview limit. Keep the diagnostic header, but also send up to twelve
+        # application frames from the entire sanitized log, in order. This only
+        # goes to the same private mailbox, not to Actions, artifacts, or Git.
+        app_frames = []
+        for line in log.splitlines():
+            if re.match(r"^\s*\d+\s+MomentsPersonal\s+0x[0-9a-f]+\b", line, re.I):
+                app_frames.append(line.strip()[:500])
+                if len(app_frames) == 12:
+                    break
+        return {"state":"available", "excerpt":log[:18000],
+                "app_frames":app_frames, "truncated":len(log) > 18000}
     except urllib.error.HTTPError as e:
         return {"state":"http_"+str(e.code)}
     except (TimeoutError, urllib.error.URLError, ValueError, TypeError):
