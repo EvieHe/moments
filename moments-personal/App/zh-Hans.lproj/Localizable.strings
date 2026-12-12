@@ -639,7 +639,6 @@
 "Tint" = "色偏";
 "Fade" = "褪色";
 
-/* Moments r6: requested fonts and explicit oversized PNG export */
 "Device fonts and requested title faces" = "设备字体与指定标题字体";
 "Temporary system substitute · exact font not installed" = "暂用系统替代字体 · 原字体尚未安装";
 "This sticker exceeds the safe full-resolution export limit." = "这张贴纸超出安全的原尺寸导出上限。";
