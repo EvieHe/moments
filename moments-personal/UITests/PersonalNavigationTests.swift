@@ -324,8 +324,17 @@ final class PersonalNavigationTests: XCTestCase {
         let strip=app.scrollViews["daily-ribbon-"+fixture.day].firstMatch
         let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout:5))
-        for _ in 0..<4 where !strip.isHittable { browse.swipeUp() }
-        XCTAssertTrue(strip.waitForExistence(timeout:8),app.debugDescription)
+        func ribbonVisible() -> Bool {
+            guard strip.exists, strip.isHittable else { return false }
+            let frame=strip.frame
+            return !frame.isEmpty && browse.frame.insetBy(dx:-1,dy:-1).contains(frame)
+                && frame.maxY <= app.buttons["write-today"].frame.minY
+        }
+        for _ in 0..<4 where !ribbonVisible() {
+            browse.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.75)).press(
+                forDuration:0.05,thenDragTo:browse.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)))
+        }
+        XCTAssertTrue(ribbonVisible(), app.debugDescription)
 
         XCTAssertEqual(app.buttons["daily-open-collection"].value as? String,"5",
                        "The validated backup must restore all five unique daily records")
@@ -337,7 +346,8 @@ final class PersonalNavigationTests: XCTestCase {
         for _ in 0..<6 {
             for card in cards.allElementsBoundByIndex where card.isHittable { seen.insert(card.identifier) }
             if seen.count == recordIDs.count { break }
-            strip.swipeLeft()
+            strip.coordinate(withNormalizedOffset:CGVector(dx:0.88,dy:0.45)).press(
+                forDuration:0.05,thenDragTo:strip.coordinate(withNormalizedOffset:CGVector(dx:0.16,dy:0.45)))
         }
         XCTAssertEqual(seen,Set(recordIDs.map{"daily-ribbon-record-"+$0}))
         XCTAssertTrue(strip.exists,"Same-day scroll must not leave the selected date")
@@ -2196,6 +2206,11 @@ final class PersonalNavigationTests: XCTestCase {
         let sticker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
+        // Back from the sticker library returns to the source tier without writing.
+        XCTAssertTrue(app.buttons["tray-stickers-tab"].waitForExistence(timeout:5))
+        XCTAssertFalse(sticker.exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertFalse(app.buttons["tray-stickers-tab"].exists)
         app.buttons["journal-back"].tap()
         // Text-only journal entry is now the date route. The existing
         // library filter must still survive the trip through that route.

@@ -78,7 +78,11 @@ struct DailyHomeRibbon: View {
             .scrollBounceBehavior(.always, axes: .horizontal)
             .scrollPosition(id: $position, anchor: .center)
             .onAppear {
-                if enterAtEnd { position = records.last?.id }
+                // An explicit day selection starts at the first photo; entering
+                // from the following day starts at the last photo instead.
+                // Do not jump when the existing ribbon merely reappears.
+                guard position == nil else { return }
+                position = enterAtEnd ? records.last?.id : records.first?.id
             }
         }
         .frame(height: 96)
