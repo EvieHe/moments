@@ -95,11 +95,11 @@ enum JournalFixedLayout {
     }
 
     static func arrange(_ page:PersonalPage,ratio:JournalPaperRatio,options:Options) throws -> PersonalPage {
-        var result = try arrangeUntranslated(page,ratio:ratio,options:options)
+        let result = try arrangeUntranslated(page,ratio:ratio,options:options)
         let shift = options.translation
         guard shift.width.isFinite, shift.height.isFinite, options.groupRotation.isFinite else { throw PersonalStorageError.invalid }
         guard shift != .zero || options.groupRotation != 0 else {return result}
-        guard let paper=result.fixedBounds else{return result}
+        guard result.fixedBounds != nil else{return result}
         let old=Set(page.items.map(\.id))
         let slots=Set(page.frozenLayout?.members ?? [])
         let moving=Set(result.items.filter { item in
@@ -107,10 +107,17 @@ enum JournalFixedLayout {
                 (item.isEmptyPhotoFrame && (!old.contains(item.id) ||
                     (slots.contains(item.id) && (options.selected?.contains(item.id) ?? true)))))
         }.map(\.id))
+        return try transformDraft(result,ids:moving,translation:shift,rotation:options.groupRotation)
+    }
+
+    static func transformDraft(_ page:PersonalPage,ids moving:Set<UUID>,translation shift:CGSize,rotation:Double)throws->PersonalPage {
+        guard shift.width.isFinite,shift.height.isFinite,rotation.isFinite else{throw PersonalStorageError.invalid}
+        guard (shift != .zero || rotation != 0), let paper=page.fixedBounds else{return page}
+        var result=page
         var box=PaperBoardGeometry.occupied(result.items.filter{moving.contains($0.id)})
         guard !box.isNull else {return result}
-        if options.groupRotation != 0 {
-            let radians=options.groupRotation * .pi / 180
+        if rotation != 0 {
+            let radians=rotation * .pi / 180
             let css=CGFloat(cos(radians)),snn=CGFloat(sin(radians))
             let center=CGPoint(x:box.midX,y:box.midY)
             for i in result.items.indices where moving.contains(result.items[i].id) {
@@ -118,7 +125,7 @@ enum JournalFixedLayout {
                 let y=CGFloat(result.items[i].at.y)*340-center.y
                 result.items[i].at.x=Double((center.x+x*css-y*snn)/340)
                 result.items[i].at.y=Double((center.y+x*snn+y*css)/340)
-                result.items[i].angle=(result.items[i].angle+options.groupRotation).truncatingRemainder(dividingBy:360)
+                result.items[i].angle=(result.items[i].angle+rotation).truncatingRemainder(dividingBy:360)
             }
             box=PaperBoardGeometry.occupied(result.items.filter{moving.contains($0.id)})
         }
