@@ -11,6 +11,22 @@ final class WorkExchangeStoreTests: XCTestCase {
         }.pngData())
     }
 
+    func testWorkPackagePreviewIsDownsampledBeforeUIRendering() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let source=UIGraphicsImageRenderer(size:CGSize(width:1200,height:800),format:format).image {context in
+            UIColor.systemIndigo.setFill();context.cgContext.fill(CGRect(x:0,y:0,width:1200,height:800))
+        }
+        let data=try XCTUnwrap(source.pngData()),url=root.appendingPathComponent("source.png")
+        try data.write(to:url,options:.atomic)
+        let preview=try WorkPackageCodec.previewPNG(at:url,maximumPixelSize:128)
+        let decoded=try XCTUnwrap(UIImage(data:preview)?.cgImage)
+        XCTAssertEqual(decoded.width,128)
+        XCTAssertLessThanOrEqual(decoded.height,128)
+    }
+
     func testLibraryOnlyCollectAndAssignPreserveEveryJournalPage() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer { try? FileManager.default.removeItem(at:root) }
