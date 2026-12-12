@@ -473,7 +473,7 @@ struct PersonalRoot: View {
                     .zIndex(1)
             }
         }
-        .sheet(isPresented: $bookCreation, onDismiss: {
+        .startupBoundSheet(isPresented: $bookCreation, onDismiss: {
             guard let key = pendingCreatedBookPage else { return }
             pendingCreatedBookPage = nil
             guard store.canOpen(key) else { show(MomentL10n.text("This page is unavailable.")); return }
@@ -881,7 +881,7 @@ struct PersonalRoot: View {
                 }.allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        .fullScreenCover(isPresented: $camera, onDismiss: finishCameraPresentation) {
+        .startupBoundCover(isPresented: $camera, onDismiss: finishCameraPresentation) {
             JournalCaptureCamera(allowLive:cameraAllowsLive,onGallery:{
                 cameraChoice = .gallery;camera=false
             },onCancel:{
@@ -894,13 +894,13 @@ struct PersonalRoot: View {
 
     private var notebookPresentation: some View {
         AnyView(photoPresentation)
-        .sheet(isPresented: $bookJump, onDismiss: {
+        .startupBoundSheet(isPresented: $bookJump, onDismiss: {
             if let key = pendingBookJump {
                 pendingBookJump = nil
                 changeBookDensity(1, focus: key)
             }
         }) { bookJumpSheet }
-        .sheet(isPresented: Binding(get: { copyPageKey != nil }, set: { if !$0 { copyPageKey = nil } })) { copyPageSheet }
+        .startupBoundSheet(isPresented: Binding(get: { copyPageKey != nil }, set: { if !$0 { copyPageKey = nil } })) { copyPageSheet }
         .alert("Rename notebook", isPresented: $bookRename) {
             TextField("Notebook name", text: $notebookRenameValue)
             Button("Cancel", role: .cancel) {}
@@ -929,31 +929,31 @@ struct PersonalRoot: View {
     // Explicit type-erasure boundaries keep each presentation stack shallow on device.
     private var settingsPresentation: AnyView {
         AnyView(AnyView(notebookPresentation)
-        .sheet(isPresented: $settings) { settingsView }
-        .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
-        .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
-        .sheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
+        .startupBoundSheet(isPresented: $settings) { settingsView }
+        .startupBoundSheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
+        .startupBoundSheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
+        .startupBoundSheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
         )
     }
 
     private var stickerPresentation: AnyView {
         AnyView(settingsPresentation
-        .sheet(item:$batchStickerShare) { request in BatchStickerShareSheet(store:store,request:request) }
-        .sheet(item:$batchOutlineRequest) {request in BatchStickerOutlineSheet(store:store,request:request)}
-        .sheet(item:$libraryArtRequest) { request in
+        .startupBoundSheet(item:$batchStickerShare) { request in BatchStickerShareSheet(store:store,request:request) }
+        .startupBoundSheet(item:$batchOutlineRequest) {request in BatchStickerOutlineSheet(store:store,request:request)}
+        .startupBoundSheet(item:$libraryArtRequest) { request in
             LibraryStickerArtSheet(request:request,store:store,theme:theme) {
                 selectingLibrary=false;librarySelection.removeAll()
                 show(MomentL10n.text("Saved to stickers."))
             }
         }
-        .sheet(isPresented:$workReceive,onDismiss:{presentPendingWork()}) { WorkReceiveSheet(store:store) }
-        .sheet(item:$workOpen,onDismiss:{presentPendingWork()}) { request in WorkReceiveSheet(store:store,initialURL:request.url) }
+        .startupBoundSheet(isPresented:$workReceive,onDismiss:{presentPendingWork()}) { WorkReceiveSheet(store:store) }
+        .startupBoundSheet(item:$workOpen,onDismiss:{presentPendingWork()}) { request in WorkReceiveSheet(store:store,initialURL:request.url) }
         )
     }
 
     private var layoutPresentation: AnyView {
         AnyView(stickerPresentation
-        .sheet(item: $layoutReview) { request in
+        .startupBoundSheet(item: $layoutReview) { request in
             JournalLayoutReview(request:request,store:store,theme:theme,apply:{ proposed in
                 try store.applyAutoLayout(proposed,source:request.source,day:request.day)
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
@@ -965,7 +965,7 @@ struct PersonalRoot: View {
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
             })
         }
-        .sheet(item:$pageStyleArtRequest) {request in
+        .startupBoundSheet(item:$pageStyleArtRequest) {request in
             CanvasStickerArtReview(request:request,store:store,theme:theme,
                 configure:{art in
                     guard var draft=pageStyleDraft,capture.route == .paper(request.day),
@@ -973,19 +973,19 @@ struct PersonalRoot: View {
                     draft.setArt(art);pageStyleDraft=draft;applyPageStyle(request.day)
                 }) {_,_,_ in throw PersonalStorageError.invalid}
         }
-        .sheet(item:$canvasArtRequest) { request in
+        .startupBoundSheet(item:$canvasArtRequest) { request in
             CanvasStickerArtReview(request:request,store:store,theme:theme) { selected,recipe,files in
                 try store.applyCanvasArt(source:request.source,day:request.day,selected:selected,recipe:recipe,rendered:files)
                 if paperMultiSelection != nil {exitPaperMulti(request.day)}
             }
         }
-        .sheet(item:$vectorTemplateReview) { request in
+        .startupBoundSheet(item:$vectorTemplateReview) { request in
             JournalTemplateReview(request:request,store:store,theme:theme) { proposal,ids,recipe,files in
                 try store.applyVectorTemplate(proposal,selected:ids,recipe:recipe,rendered:files)
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
             }
         }
-        .sheet(item:$kitPhotoLayoutReview) { request in
+        .startupBoundSheet(item:$kitPhotoLayoutReview) { request in
             KitPhotoLayoutReview(request:request,store:store,theme:theme) { proposal in
                 try store.applyKitPhotoLayout(proposal)
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
@@ -996,8 +996,8 @@ struct PersonalRoot: View {
 
     private var mediaPresentation: AnyView {
         AnyView(layoutPresentation
-        .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
-        .sheet(item:$refineLayer){layer in
+        .startupBoundSheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
+        .startupBoundSheet(item:$refineLayer){layer in
             if let image=store.image(layer.sticker),let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
                 JournalStickerRefineEditor(image:visible,initial:layer.refinement){recipe in
                     guard let day=refineDay,capture.route == .paper(day),store.displayPage(day).items.contains(layer) else{return false}
@@ -1006,7 +1006,7 @@ struct PersonalRoot: View {
                 }
             } else {Text("Sticker image unavailable")}
         }
-        .sheet(isPresented:$dynamicStickerOpen,onDismiss:{
+        .startupBoundSheet(isPresented:$dynamicStickerOpen,onDismiss:{
             dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerDay=nil
         }){
             DynamicStickerBatchEditor(initialSources:dynamicStickerSources) {results in
@@ -1026,14 +1026,14 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .sheet(isPresented:$livePhotoImportOpen) {
+        .startupBoundSheet(isPresented:$livePhotoImportOpen) {
             LiveForegroundPicker(limit:livePhotoReplacement == nil ? 9:1) {providers in
                 let day=livePhotoImportDay,replacement=livePhotoReplacement
                 livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false
                 if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement)}
             }
         }
-        .sheet(isPresented:$paperBackgroundImportOpen) {
+        .startupBoundSheet(isPresented:$paperBackgroundImportOpen) {
             PaperBackgroundPicker {provider in
                 let day=paperBackgroundImportDay
                 paperBackgroundImportOpen=false;paperBackgroundImportDay=nil
@@ -1045,8 +1045,8 @@ struct PersonalRoot: View {
 
     private var navigationPresentation: AnyView {
         AnyView(mediaPresentation
-        .sheet(isPresented: $searchOpen) { searchView }
-        .sheet(isPresented: $monthJump) {
+        .startupBoundSheet(isPresented: $searchOpen) { searchView }
+        .startupBoundSheet(isPresented: $monthJump) {
             NavigationStack {
                 JournalMonthPicker(date: $jumpDate).padding()
                     .navigationTitle("Go to month")
@@ -1056,9 +1056,9 @@ struct PersonalRoot: View {
                     }
             }.presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $paperChooser, onDismiss: { paperPreview = nil }) { paperChooserView }
-        .sheet(isPresented: $transferOpen) { transferView }
-        .sheet(isPresented: Binding(
+        .startupBoundSheet(isPresented: $paperChooser, onDismiss: { paperPreview = nil }) { paperChooserView }
+        .startupBoundSheet(isPresented: $transferOpen) { transferView }
+        .startupBoundSheet(isPresented: Binding(
             get: { collectionAddID != nil },
             set: { if !$0 { collectionAddID = nil } }
         )) {
@@ -1077,8 +1077,8 @@ struct PersonalRoot: View {
 
     private var auxiliaryPresentation: AnyView {
         AnyView(navigationPresentation
-         .sheet(isPresented: $subjectMenu) { subjects }
-        .sheet(isPresented: $objectStyle, onDismiss: { stylePreview = nil }) {
+         .startupBoundSheet(isPresented: $subjectMenu) { subjects }
+        .startupBoundSheet(isPresented: $objectStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route {
                 if let layer = store.displayPage(day).items.first(where: { $0.id == selection }) {
                     PaperObjectEditor(layer: layer, image: layer.isPhoto ? store.image(layer.sticker) : nil, creating: false) { revised in
@@ -1092,7 +1092,7 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .sheet(isPresented: $stickerStyle, onDismiss: { stylePreview = nil }) {
+        .startupBoundSheet(isPresented: $stickerStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route,
                let layer = store.page(day).layers.first(where: { $0.id == selection }),
                let image = store.image(layer.sticker) {
@@ -7754,4 +7754,34 @@ private struct StickerStyleEditor: View {
 private extension View {
     /// Break nested ModifiedContent metadata without changing view state ownership.
     func momentsTypeBoundary() -> AnyView { AnyView(self) }
+
+    // Each modifier stores a concrete AnyView for both its base and its
+    // destination. Erasing only after a group leaves the nested destination
+    // types in Swift metadata and can overflow the smaller iPhone startup stack.
+    func startupBoundSheet<Destination: View>(
+        isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Destination
+    ) -> AnyView {
+        AnyView(AnyView(self).sheet(isPresented: isPresented, onDismiss: onDismiss) {
+            AnyView(content())
+        })
+    }
+
+    func startupBoundSheet<Item: Identifiable, Destination: View>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> Destination
+    ) -> AnyView {
+        AnyView(AnyView(self).sheet(item: item, onDismiss: onDismiss) { value in
+            AnyView(content(value))
+        })
+    }
+
+    func startupBoundCover<Destination: View>(
+        isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Destination
+    ) -> AnyView {
+        AnyView(AnyView(self).fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
+            AnyView(content())
+        })
+    }
 }
