@@ -58,14 +58,20 @@ struct StudioPicker: View {
     let store:PersonalStore
     @Binding var drawing:Bool
     let apply: (MomentTemplate?,Set<UUID>?,Bool) -> Void
+    let preview: (MomentTemplate,Set<UUID>?) -> Int?
+    let commitPreview: () -> Bool
+    let discardPreview: () -> Void
     @State private var choice:StudioSelection?
+    @State private var selectedTemplate:MomentTemplate?
+    @State private var unplacedCount=0
     @State private var reading=false
-    private func request(_ value:MomentTemplate) {
+    private var mediaCandidates:[PersonalLayer] {page.items.filter(\.studioMedia) + page.offPaperMedia}
+    private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil) {
         drawing=false
-        let candidates=page.items.filter(\.studioMedia)
-        if candidates.count>value.capacity {choice=StudioSelection(recipe:value,layers:candidates)}
-        else {apply(value,nil,false)}
+        guard let count=preview(value,keeping) else{return}
+        selectedTemplate=value;unplacedCount=count
     }
+    private func resetChoice() {selectedTemplate=nil;unplacedCount=0}
     let media: () -> Void
     let error: (String) -> Void
     @AppStorage(MomentTemplate.savedKey) private var saved = Data()
@@ -83,7 +89,7 @@ struct StudioPicker: View {
                 HStack {
                     Text(page.studio?.kind.title ?? StudioTool.template.title).font(.subheadline.bold())
                     Spacer()
-                    if page.studio != nil {
+                    if page.studio != nil && selectedTemplate == nil {
                         Button {drawing.toggle()} label:{
                             Image(systemName:drawing ? "checkmark":"pencil.tip").frame(width:44,height:44)
                         }.accessibilityLabel(Text(studioText("手绘","Draw")))
@@ -102,7 +108,21 @@ struct StudioPicker: View {
                         }
                     }.padding(.horizontal,3).padding(.top,3)
                 }
-                if let current = page.studio {
+                if let selectedTemplate {
+                    HStack {
+                        Button(studioText("取消","Cancel"),role:.cancel) {discardPreview();resetChoice()}
+                            .accessibilityIdentifier("studio-cancel-preview")
+                        if unplacedCount>0 {
+                            Button(studioText("未上纸 \(unplacedCount)","Off paper \(unplacedCount)")) {
+                                choice=StudioSelection(recipe:selectedTemplate,layers:mediaCandidates)
+                            }.accessibilityIdentifier("studio-unplaced-preview")
+                        }
+                        Spacer()
+                        Button(studioText("应用模板","Apply template")) {if commitPreview() {resetChoice()}}
+                            .accessibilityIdentifier("studio-apply-preview")
+                    }.frame(minHeight:44)
+                }
+                if selectedTemplate == nil,let current = page.studio {
                     if current.kind == .lamp {
                         HStack {
                             Button {month(-1,current)} label:{Image(systemName:"chevron.left").frame(width:44,height:44)}
@@ -129,7 +149,7 @@ struct StudioPicker: View {
         }
         .onDisappear {drawing=false}
         .sheet(item:$choice){ item in
-            StudioMediaChoice(choice:item,store:store){ ids in apply(item.recipe,ids,false) }
+            StudioMediaChoice(choice:item,store:store){ ids in request(item.recipe,keeping:ids) }
         }
         .disabled(reading)
         .alert(studioText("文字","Caption"),isPresented:$editing) {
@@ -181,7 +201,7 @@ struct StudioPicker: View {
                         }.frame(width:66,height:88).clipped()
                     } else if let color=recipe.color {color.color}
                     else {StudioArtwork(recipe:recipe)}
-                    let media=page.items.filter(\.studioMedia)
+                    let media=mediaCandidates
                     ForEach(0..<min(recipe.capacity,31),id:\.self) { i in
                         let slot=recipe.slot(i)
                         let frame=slot.frame
@@ -202,7 +222,7 @@ struct StudioPicker: View {
                     }
                     StudioArtwork(recipe:recipe,foreground:true)
                 }.frame(width:66,height:88).clipShape(RoundedRectangle(cornerRadius:7))
-                 .overlay {if recipe == page.studio {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
+                 .overlay {if recipe == (selectedTemplate ?? page.studio) {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
                 Text(verbatim:name).font(.caption)
             }
         }.accessibilityLabel(Text(verbatim:name))
