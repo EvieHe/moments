@@ -202,8 +202,6 @@ struct PersonalRoot: View {
     @StateObject private var boardScroll = PaperBoardScroll()
     @StateObject private var targetListScroll = PaperBoardScroll()
     @State private var paperPinching = false
-    @State private var temporaryPaperZoom = false
-    @State private var temporaryZoomToken = UUID()
     @State private var paperPinchAnchor: LayerPoint?
     @State private var boardFitting = false
     @GestureState private var objectGestureActive = false
@@ -3339,6 +3337,11 @@ struct PersonalRoot: View {
         }
         .onChange(of: selection) { previous, next in
             if previous != next { placementActions = nil }
+            // Drafts own selection until explicitly applied or discarded.
+            if layoutDraft != nil || calendarDraft != nil || studioDraft != nil || stagedLayoutMedia != nil {
+                if next != nil {selection=nil}
+                return
+            }
             if let proposal = editorSession.inspectorProposal, proposal.id != next {
                 if !commitEditorProposal(day) {
                     selection = previous
@@ -3768,7 +3771,6 @@ struct PersonalRoot: View {
 
     private func setBoardZoom(_ zoom: CGFloat) {
         guard capture.held == nil, transformOwner == nil, !typing, inlineText == nil else { return }
-        temporaryPaperZoom=false
         if case .paper(let day)=capture.route,store.displayPage(day).paperRatio != nil {
             paperZoom=min(3,max(1,zoom))
         } else {paperZoom=min(4,max(0.00001,zoom))}
@@ -3851,7 +3853,6 @@ struct PersonalRoot: View {
                           paper.width>0,paper.height>0 else { return }
                     let local=CGPoint(x:viewport.minX+point.x-paper.minX,y:viewport.minY+point.y-paper.minY)
                     paperPinchAnchor=board.logical(local)
-                    temporaryPaperZoom=false;temporaryZoomToken=UUID()
                     paperFeedback.begin(anchor:UnitPoint(x:local.x/paper.width,y:local.y/paper.height))
                     paperPinching=true
                 },
@@ -3866,8 +3867,6 @@ struct PersonalRoot: View {
                         if !cancelled && capture.route == .paper(day) {
                             let fixed=page.paperRatio != nil
                             paperZoom=fixed ? min(3,max(1,paperZoom*scale)):min(4,max(0.00001,paperZoom*scale))
-                            temporaryPaperZoom=fixed && editing && paperZoom>1.001
-                            temporaryZoomToken=UUID()
                             boardScroll.preserveOrigin(delta:CGPoint(x:-translation.width,y:-translation.height))
                         }
                         paperFeedback.reset()
@@ -3883,18 +3882,6 @@ struct PersonalRoot: View {
         // scroll recognizer mid-sequence can cancel its active gesture.
         .scrollDisabled(framingPaper || (transformOwner != nil && objectMoveSession == nil) || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
         .scrollDismissesKeyboard(inlineText != nil || typing ? .never : .interactively)
-        .task(id: temporaryZoomToken) {
-            guard temporaryPaperZoom else{return}
-            try? await Task.sleep(nanoseconds:800_000_000)
-            guard !Task.isCancelled,temporaryPaperZoom,capture.route == .paper(day),editing,
-                  !paperPinching,transformOwner==nil,!objectGestureActive,!objectHandleActive,
-                  !cropGestureActive,capture.held==nil,inlineText==nil,!typing,
-                  selection==nil,editorSession.editorInspector==nil else{return}
-            temporaryPaperZoom=false;boardFitting=true
-            boardScroll.cancelRebase();paperPinchAnchor=nil
-            withAnimation(JournalMotion.panel(reduced:reduceMotion)){paperZoom=1}
-            fitRequest=UUID()
-        }
         .task(id: day) {
             // Visible paper items load independently first. Only a bounded
             // number of neighboring medium previews is warmed.
@@ -4392,6 +4379,7 @@ struct PersonalRoot: View {
             }
             .onChanged { value in
                 guard !paperTouches.blocked,!paperPinching,capture.held==nil,layer.locked != true,
+                      layoutDraft==nil,calendarDraft==nil,studioDraft==nil,stagedLayoutMedia==nil,
                       widthProposal==nil,inlineText==nil,editorSession.cropOriginal==nil,
                       editorSession.inspectorProposal==nil else { return }
                 guard transformOwner==nil || transformOwner==layer.id else { return }
@@ -4441,6 +4429,7 @@ struct PersonalRoot: View {
                     resetTransform()
                     guard editing,capture.route == .paper(day),paperMultiSelection == nil,!paperTouches.blocked,!paperPinching,
                           capture.held==nil,selection==layer.id,
+                          layoutDraft==nil,calendarDraft==nil,studioDraft==nil,stagedLayoutMedia==nil,
                           let current=store.displayPage(day).items.first(where: { $0.id==layer.id }),
                           current==session.original,current.locked != true,
                           translation.width.isFinite,translation.height.isFinite else { return }
@@ -4862,7 +4851,9 @@ struct PersonalRoot: View {
         do {
             let next = revised.isText && revised.at == previous.at && revised.scale == previous.scale && revised.angle == previous.angle ? previous.anchoredLayout(revised) : revised
             try store.update(next, day: day)
-            show(MomentL10n.text("Updated."), undo: { try store.update(previous, day: day) })
+            // The editing history is the single source of truth. A second
+            // inverse write from the toast would itself create a new command.
+            show(MomentL10n.text("Updated."), undo: store.historyActive ? nil : { try store.update(previous, day: day) })
             return true
         } catch {
             show(error.localizedDescription)
