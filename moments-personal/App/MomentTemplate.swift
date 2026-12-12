@@ -214,8 +214,8 @@ func studioText(_ zh:String,_ en:String) -> String {
 extension PersonalPage {
     /// Import only fills an existing page template. Choosing a template is
     /// an explicit editor action, never a side effect of adding media.
-    func studioBatch(_ items: [PersonalLayer], stickers: Bool = false, automatic _: Bool = false) throws -> [PersonalLayer] {
-        guard let studio, let bounds = fixedBounds else {
+    func studioBatch(_ items: [PersonalLayer], stickers: Bool = false, automatic _: Bool = false, fillTemplate:Bool = false) throws -> [PersonalLayer] {
+        guard fillTemplate, let studio, let bounds = fixedBounds else {
             return try stickers ? arrangedBatch(items,columns:3) : centeredMediaBatch(items)
         }
         let start = self.items.filter(\.studioMedia).count
