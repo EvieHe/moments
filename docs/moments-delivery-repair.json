@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12",
+  "updated_at": "2026-12-12T09:07:00+08:00",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -272,6 +272,46 @@
       "verification_source": "5110c178df84544fc02b71bdcaaed0f6241cfe4a",
       "verification_run": null,
       "next": "Read push workflow runs for verification_source; request committed with [ci:focus], no run visible on initial read. Do not duplicate while awaiting registration; full gate remains required."
+    },
+    {
+      "id": "ci-48907299720-calendar-assignment",
+      "status": "verification_requested",
+      "failed_source": "bf96465315bab45c1ee672292ccd7ac09ff606d6",
+      "failed_run": 48907299720,
+      "job": 150413428041,
+      "test": "testCalendarAssignmentPersistsAndMovesOutOfPeriodMediaWithoutDuplication",
+      "observed": "invalid at applyCalendarRecipe: test invoked initial setup on already frozen calendar without rebuilding=true",
+      "repair_source": "10624233d752376580a4f06a8d34042c4ba02cb8",
+      "repair": "Use explicit rebuild path for frozen swap; add assertion that implicit setup is rejected and page unchanged (0a33927). Preserve all media identity/history assertions.",
+      "verification_source": "0a339274dd126535998e92dfa7237ac8315218f5",
+      "verification_run": 48910926072,
+      "next": "Read exact full native test logs; close only when named method passes."
+    },
+    {
+      "id": "ci-48907299720-daily-representative",
+      "status": "verification_requested",
+      "failed_source": "bf96465315bab45c1ee672292ccd7ac09ff606d6",
+      "failed_run": 48907299720,
+      "job": 150413428041,
+      "test": "testStoreDailyRepresentativeUsesTheSameAmbiguityRuleAsCalendar",
+      "observed": "Daily records 0 vs 2, then test crashed on array index. Fixture passed custom notebook page key, not Gregorian day.",
+      "repair_source": "10624233d752376580a4f06a8d34042c4ba02cb8",
+      "repair": "Use PersonalDay.today for daily record path, safely unwrap second record; retain exact count, ambiguity and persistence assertions.",
+      "verification_source": "0a339274dd126535998e92dfa7237ac8315218f5",
+      "verification_run": 48910926072,
+      "next": "Read exact full native test logs; close only when named method passes."
+    },
+    {
+      "id": "ci-48907299720-kit-photo-file-removal",
+      "status": "verification_requested",
+      "failed_source": "bf96465315bab45c1ee672292ccd7ac09ff606d6",
+      "failed_run": 48907299720,
+      "job": 150413428041,
+      "test": "testOptionalKitPhotoLayoutsAtomicNativePhotos",
+      "observed": "NSCocoaErrorDomain Code=4, tmp UUID path couldn't be removed, POSIX ENOENT, after preceding test process crashed/restarted. Root cause not established. Reviewed prepare/applyKitPhotoLayout, stage, restore and persist; no direct throwing removeItem at that path found.",
+      "verification_source": "0a339274dd126535998e92dfa7237ac8315218f5",
+      "verification_run": 48910926072,
+      "next": "Read full native test result, if repeated identify exact throwing phase and path; do not classify as runner fault or weaken assertions without evidence."
     }
   ],
   "audit": {
