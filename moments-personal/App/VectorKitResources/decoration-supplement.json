@@ -180,6 +180,96 @@
       "height": 177,
       "sha256": "2a90636e726fe44b59e86e710f7f1fe37e936258cdb71cc6ceebf03ba5198627",
       "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-blue-bow",
+      "name": "Blue Bow",
+      "category": "jelly",
+      "width": 315,
+      "height": 259,
+      "sha256": "5fe8909c87ebdc222899f70bf175e93a9d09381f73a26b49db31de7e28adaf60",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-blue-cherries",
+      "name": "Blue Cherries",
+      "category": "jelly",
+      "width": 226,
+      "height": 260,
+      "sha256": "02d63780bcadd96943b3b795cf5e70bcca9dfdb47092065c3e28a457c9ef89be",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-blue-flower-ice",
+      "name": "Blue Flower Ice",
+      "category": "jelly",
+      "width": 207,
+      "height": 200,
+      "sha256": "47bc730537ad1459d8415653afc63161103716825d9c9f1bd4b19b7a2d145417",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-bubble",
+      "name": "Bubble",
+      "category": "jelly",
+      "width": 211,
+      "height": 223,
+      "sha256": "999d76c8ec5b7ca42ec5a0ee1fa009911f686da0979713d741150f3010efa329",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-butterfly",
+      "name": "Butterfly",
+      "category": "jelly",
+      "width": 249,
+      "height": 199,
+      "sha256": "ce07be471ac0564fe2d172cb44e0fbbe5d23039b20648e3e6a6ffa28bbe4192c",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-cake",
+      "name": "Cake",
+      "category": "jelly",
+      "width": 184,
+      "height": 261,
+      "sha256": "a790e2733df64d87f2588fe2312b2ca7e52b1e142e5e6365dbe7e8063093eec7",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-carabiner",
+      "name": "Carabiner",
+      "category": "jelly",
+      "width": 224,
+      "height": 185,
+      "sha256": "d742fac187045a67a5529d9fdbf3800563a9bd2e5803880edb2db1d624ad4d3b",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-cat",
+      "name": "Cat",
+      "category": "jelly",
+      "width": 277,
+      "height": 225,
+      "sha256": "5037cd702593d0e6944c4f0575054856643d4f3943160d8f64c89bdb8e57b8fe",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-cherry",
+      "name": "Cherry",
+      "category": "jelly",
+      "width": 171,
+      "height": 245,
+      "sha256": "a7ce06725d19a268ff17539ea06d6715e9c4aeacd0832defd5bbeb897e0b9992",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-clover",
+      "name": "Clover",
+      "category": "jelly",
+      "width": 215,
+      "height": 247,
+      "sha256": "44a30dc8c90a0d59f0eab036e0219148b8f91818ee8f9b5c065f6865f57902e9",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
     }
   ]
 }
