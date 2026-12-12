@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T13:32:48.203Z",
+  "updated_at": "2026-12-12T13:48:09.258Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -894,6 +894,39 @@
       "job": 150640006148,
       "observed": "Xcode Release archive ~9m44s, export/upload ~48s. Whole-module Swift compilation lasted ~8m51s (13:08:45 to 13:17:36 UTC), not signing, notes or upload. SDK iPhoneOS26.2 verified in actual compilation commands.",
       "next": "Compare an ordinary Release archive with Swift timing diagnostics; identify actual type-check/codegen hot spots before changing Release flags. Preserve startup safety, no timing-only rebuild."
+    },
+    {
+      "id": "ci-48976395061-share",
+      "status": "open",
+      "owner": "dot-ci-supervision",
+      "failed_run": 48976395061,
+      "job": 150645524925,
+      "failed_source": "b81b0a4fde8db5125eb8b8704587a92aee1ce58f",
+      "test": "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing",
+      "observed": "journal-share-direct missing immediately after Done; diagnose state transition/routing rather than assume removed.",
+      "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof."
+    },
+    {
+      "id": "ci-48976395061-pinch",
+      "status": "open",
+      "owner": "agent-1",
+      "failed_run": 48976395061,
+      "job": 150645524925,
+      "failed_source": "b81b0a4fde8db5125eb8b8704587a92aee1ce58f",
+      "test": "testPhysicalStickerPinchDoesNotOpenOrSelectTile",
+      "observed": "Physical sticker-grid pinch regression at line 1658; confirm actual gesture target/state.",
+      "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof."
+    },
+    {
+      "id": "ci-48976395061-template",
+      "status": "open",
+      "owner": "agent-2",
+      "failed_run": 48976395061,
+      "job": 150645524925,
+      "failed_source": "b81b0a4fde8db5125eb8b8704587a92aee1ce58f",
+      "test": "testVectorKitTemplateNormalTrayPreviewAndApply",
+      "observed": "Template preview/apply state no longer reaches old asserted control at line 1353; preserve the agreed M04 route and real application, not a weaker test.",
+      "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof."
     }
   ],
   "audit": {
@@ -1040,7 +1073,7 @@
       "asc_probe_run": 48980180456,
       "asc_probe_job": 150650945702,
       "notes_job": 150646825347,
-      "notes_recovery_run": 48980212937,
+      "notes_recovery_run": 48981676409,
       "notes_pipeline_fix": "c795c89eaaeb96a99a0b96dc9d96379297ac7af4"
     }
   }
