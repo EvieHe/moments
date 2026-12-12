@@ -220,6 +220,21 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),applied)
     }
 
+    func testOrderedDraftImportRetainsOriginalSelectionAfterFirstItemRetry() throws {
+        let a=try png(.red),b=try png(.blue),c=try png(.green)
+        let movie=Data([0,0,0,8,102,116,121,112,0,0,0,8,109,111,111,118,0,0,0,9,109,100,97,116,1])
+        for live in [false,true] {
+            var pending=PersonalStore.OrderedLayoutImport()
+            XCTAssertTrue(pending.insert(.init(still:b,movie:live ? movie:nil),at:1))
+            XCTAssertTrue(pending.insert(.init(still:c,movie:live ? movie:nil),at:2))
+            XCTAssertEqual(pending.ordered.map(\.still),[b,c])
+            XCTAssertTrue(pending.insert(.init(still:a,movie:live ? movie:nil),at:0))
+            XCTAssertEqual(pending.ordered.map(\.still),[a,b,c])
+            XCTAssertFalse(pending.insert(.init(still:c,movie:nil),at:0))
+            XCTAssertEqual(pending.ordered.map(\.still),[a,b,c])
+        }
+    }
+
     func testMonthNavigationRetainsDeletedGridAndExplicitPresetRestoresIt() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

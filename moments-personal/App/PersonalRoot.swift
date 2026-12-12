@@ -119,8 +119,17 @@ struct PersonalRoot: View {
     @State private var layoutExternalImportDay:String?
     @State private var arrangementEpoch=UUID()
     @State private var layoutImportEpoch:UUID?
+    private struct PendingOrderedImport {
+        let retry:()->Void
+        let useLoaded:(()->Void)?
+        let loaded:Int
+        let total:Int
+    }
+    @State private var pendingOrderedImport:PendingOrderedImport?
+    @State private var orderedImportChoice=false
     private func invalidateArrangementImports() {
         arrangementEpoch=UUID()
+        pendingOrderedImport=nil;orderedImportChoice=false
         if layoutImportEpoch != nil {photoReadTask?.cancel();livePhotoImportTask?.cancel()}
     }
     private func arrangementImportIsCurrent(_ epoch:UUID?,day:String)->Bool {
@@ -1050,6 +1059,17 @@ struct PersonalRoot: View {
                 action?()
             }
             Button(MomentL10n.text("Keep editing"),role:.cancel) {pendingDraftExit=nil}
+        }
+        .confirmationDialog(MomentL10n.text("Could not open these photos."),isPresented:$orderedImportChoice,titleVisibility:.visible) {
+            if let pending=pendingOrderedImport {
+                Button(MomentL10n.text("Retry")) {pendingOrderedImport=nil;pending.retry()}
+                if let useLoaded=pending.useLoaded {
+                    Button(MomentL10n.text("Apply")) {pendingOrderedImport=nil;useLoaded()}
+                }
+            }
+            Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
+        } message:{
+            if let pending=pendingOrderedImport {Text("\(pending.loaded) / \(pending.total)")}
         }
         .confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
             if let day=studioFillDay {
@@ -5937,7 +5957,8 @@ struct PersonalRoot: View {
             livePhotoImportOpen=true
         }
     }
-    private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil) {
+    private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil,
+                                positions:[Int]?=nil,prior:PersonalStore.OrderedLayoutImport = .init()) {
         guard livePhotoImportTask==nil else{return}
         let epoch=layoutImportEpoch
         let forDraft=epoch != nil && replacement==nil
@@ -5945,30 +5966,42 @@ struct PersonalRoot: View {
         let forFill=studioFillDay==day && forDraft
         let baseline=store.displayPage(day)
         let target=calendarSlotImportTarget
-        let batch=Array(providers.prefix(replacement == nil ? min(9,explicitFillRemaining ?? 9):1))
-        importTotal=batch.count;importDone=0
+        let batch=positions == nil ? Array(providers.prefix(replacement == nil ? min(9,explicitFillRemaining ?? 9):1)):providers
+        let indices=positions ?? Array(batch.indices)
+        guard batch.count==indices.count else{return}
+        importTotal=batch.count+prior.entries.count;importDone=prior.entries.count
         livePhotoImportTask=Task { @MainActor in
             defer {livePhotoImportTask=nil;if forDraft && layoutImportEpoch==epoch {layoutExternalImportDay=nil;layoutImportEpoch=nil}}
-            var loaded:[PickedPaperBackground]=[]
+            var ordered=prior
             var failed:[NSItemProvider]=[]
-            var totalBytes=0
-            for provider in batch {
+            var failedPositions:[Int]=[]
+            for (index,provider) in zip(indices,batch) {
                 defer {importDone+=1}
                 guard !Task.isCancelled,editing,capture.route == .paper(day),!forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
                 do {
                     let picked=try await PaperBackgroundLoader.load(provider)
                     try Task.checkCancellation()
-                    guard let movie=picked.movie,picked.still.count+movie.count<=128_000_000-totalBytes else {
-                        failed.append(provider);continue
+                    guard picked.movie != nil,ordered.insert(picked,at:index) else {
+                        failed.append(provider);failedPositions.append(index);continue
                     }
-                    totalBytes+=picked.still.count+movie.count
-                    loaded.append(picked)
                 } catch {
                     if Task.isCancelled {return}
-                    failed.append(provider)
+                    failed.append(provider);failedPositions.append(index)
                 }
             }
             guard !Task.isCancelled,editing,capture.route == .paper(day),store.displayPage(day)==baseline,!forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
+            let loaded=ordered.ordered
+            if forDraft {
+                if failed.isEmpty {_=acceptLayoutPhotos(loaded,day:day)}
+                else {
+                    let retained=ordered,missing=failed,missingPositions=failedPositions
+                    presentOrderedImport(day:day,epoch:epoch,baseline:baseline,forFill:forFill,target:target,
+                        loaded:loaded,missingCount:missing.count,retry:{
+                            loadLivePhotos(missing,day:day,replacement:replacement,positions:missingPositions,prior:retained)
+                        })
+                }
+                return
+            }
             @MainActor func reportRetry(_ remaining:[NSItemProvider],count:Int) {
                 guard !remaining.isEmpty else{return}
                 let expected=store.displayPage(day),stagedSource=stagedLayoutMedia?.source
@@ -5988,12 +6021,6 @@ struct PersonalRoot: View {
                 })
             }
             guard !loaded.isEmpty else{reportRetry(batch,count:0);return}
-            if forDraft {
-                guard arrangementImportIsCurrent(epoch,day:day) else{return}
-                if acceptLayoutPhotos(loaded,day:day) {reportRetry(failed,count:loaded.count)}
-                else {reportRetry(batch,count:0)}
-                return
-            }
             do {
                 if let replacement {
                     guard store.displayPage(day).items.first(where:{$0.id==replacement.id})==replacement,let picked=loaded.first,let movie=picked.movie else {show("Photo changed. Select it again.");return}
@@ -6481,42 +6508,65 @@ struct PersonalRoot: View {
         } catch {show(error.localizedDescription);return false}
     }
 
-    private func readLayoutPhotos(_ items:[PhotosPickerItem],day:String) {
+    private func presentOrderedImport(day:String,epoch:UUID?,baseline:PersonalPage,forFill:Bool,target:String?,
+                                      loaded:[PickedPaperBackground],missingCount:Int,retry:@escaping ()->Void) {
+        let expectedStage=stagedLayoutMedia?.source
+        let expectedCalendar=calendarDraft?.draftID
+        // Keep successful bytes in the pending transaction. Retrying fills
+        // the original selection indices; never append a successful suffix
+        // ahead of a failed earlier item.
+        let restore:()->Bool = {
+            guard arrangementEpoch==epoch,capture.route == .paper(day),editing,
+                  !loadingPhoto,livePhotoImportTask==nil,store.displayPage(day)==baseline,
+                  stagedLayoutMedia?.source==expectedStage,calendarDraft?.draftID==expectedCalendar else{return false}
+            if forFill {
+                guard editorSession.editorInspector == .studio else{return false}
+                studioFillDay=day;studioFillBaseline=baseline
+            } else {guard editorSession.editorInspector == .pageLayout else{return false}}
+            layoutExternalImportDay=day;layoutImportEpoch=epoch;calendarSlotImportTarget=target
+            return true
+        }
+        let useLoaded:(()->Void)? = loaded.isEmpty ? nil:{
+            guard restore() else{return}
+            defer {layoutExternalImportDay=nil;layoutImportEpoch=nil}
+            _=acceptLayoutPhotos(loaded,day:day)
+        }
+        pendingOrderedImport=PendingOrderedImport(retry:{if restore(){retry()}},useLoaded:useLoaded,
+            loaded:loaded.count,total:loaded.count+missingCount)
+        orderedImportChoice=true
+    }
+
+    private func readLayoutPhotos(_ items:[PhotosPickerItem],day:String,positions:[Int]?=nil,
+                                  prior:PersonalStore.OrderedLayoutImport = .init()) {
         let epoch=layoutImportEpoch
         guard arrangementImportIsCurrent(epoch,day:day) else{return}
         let forFill=studioFillDay==day
-        let baseline=store.displayPage(day)
-        loadingPhoto=true;importTotal=items.count;importDone=0
+        let baseline=store.displayPage(day),target=calendarSlotImportTarget
+        let indices=positions ?? Array(items.indices)
+        guard indices.count==items.count else{return}
+        loadingPhoto=true;importTotal=items.count+prior.entries.count;importDone=prior.entries.count
         photoReadTask=Task { @MainActor in
             defer {loadingPhoto=false;photoReadTask=nil;if layoutImportEpoch==epoch {layoutExternalImportDay=nil;layoutImportEpoch=nil}}
-            var loaded:[PickedPaperBackground]=[]
+            var ordered=prior
             var failed:[PhotosPickerItem]=[]
-            var budget=128_000_000
-            for item in items {
+            var failedPositions:[Int]=[]
+            for (index,item) in zip(indices,items) {
                 defer {importDone+=1}
                 guard !Task.isCancelled,arrangementImportIsCurrent(epoch,day:day) else{return}
-                if let data=try? await item.loadTransferable(type:Data.self),data.count<=min(budget,40_000_000),PersonalStore.previewImage(data) != nil {
-                    loaded.append(PickedPaperBackground(still:data,movie:nil));budget-=data.count
-                } else {failed.append(item)}
+                if let data=try? await item.loadTransferable(type:Data.self),
+                   data.count<=min(128_000_000-ordered.byteCount,40_000_000),PersonalStore.previewImage(data) != nil,
+                   ordered.insert(.init(still:data,movie:nil),at:index) {continue}
+                failed.append(item);failedPositions.append(index)
             }
             guard !Task.isCancelled,arrangementImportIsCurrent(epoch,day:day),store.displayPage(day)==baseline else{return}
-            let target=calendarSlotImportTarget
-            let accepted = !loaded.isEmpty && acceptLayoutPhotos(loaded,day:day)
-            if !accepted {failed=items}
-            if !failed.isEmpty {
-                let missing=failed
-                let expected=stagedLayoutMedia?.source,pageAfter=store.displayPage(day)
-                show(!accepted ? MomentL10n.text("Could not open these photos."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(loaded.count),Int64(missing.count)),retry:{
-                    guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==pageAfter,
-                          stagedLayoutMedia?.source==expected,arrangementEpoch==epoch else{return}
-                    if forFill {
-                        guard editorSession.editorInspector == .studio,store.studioVacantSlots(in:pageAfter).count>=missing.count else{return}
-                        studioFillDay=day;studioFillBaseline=pageAfter
-                    } else {guard editorSession.editorInspector == .pageLayout else{return}}
-                    calendarSlotImportTarget=accepted ? nil:target
-                    layoutExternalImportDay=day;layoutImportEpoch=epoch
-                    readLayoutPhotos(missing,day:day)
-                })
+            let loaded=ordered.ordered
+            if failed.isEmpty {_=acceptLayoutPhotos(loaded,day:day)}
+            else {
+                let retained=ordered,missing=failed,missingPositions=failedPositions
+                presentOrderedImport(day:day,epoch:epoch,baseline:baseline,forFill:forFill,target:target,
+                    loaded:loaded,missingCount:missing.count,retry:{
+                        readLayoutPhotos(missing,day:day,positions:missingPositions,prior:retained)
+                    })
             }
         }
     }

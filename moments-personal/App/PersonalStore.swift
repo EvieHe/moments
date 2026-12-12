@@ -2230,6 +2230,17 @@ final class PersonalStore: ObservableObject {
 
     /// Library media chosen inside a layout exists only in this value
     /// until confirmed. Stable IDs are shared by preview and final placement.
+    struct OrderedLayoutImport {
+        private(set) var entries:[Int:PickedPaperBackground]=[:]
+        var ordered:[PickedPaperBackground] {entries.sorted{$0.key<$1.key}.map(\.value)}
+        var byteCount:Int {entries.values.reduce(0){$0+$1.still.count+($1.movie?.count ?? 0)}}
+        mutating func insert(_ picked:PickedPaperBackground,at index:Int)->Bool {
+            guard index>=0,entries[index]==nil,
+                  picked.still.count+(picked.movie?.count ?? 0)<=128_000_000-byteCount else{return false}
+            entries[index]=picked;return true
+        }
+    }
+
     struct StagedLayoutMedia {
         let day:String
         let baseline:PersonalPage
