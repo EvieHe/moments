@@ -41,3 +41,5 @@ Calendar verified cross-period slots have ordinal semantics; regenerate empty pl
 Verify M04 legacy paper conversion is explicit: Done/read/share and preserving the photo inspector conversion path.
 
 Verify the selected home calendar day renders all five photos below the calendar; independent from editor calendar templates and notebook playback.
+
+Cumulative exact UI verification for editor sources, calendar, actions and text; all native units cover layout, import and motion.
