@@ -13,3 +13,7 @@ Device SDK job 149595554576, run 48670673666: native compiler line 59 BatchStick
 MF-20261211-03 r6 — repair-first verification of cumulative source after exact compiler fixes.
 [ci:repair] Native units + priority UI + exact affected regression.
 CI-Tests: testWorkReceiveFilePreviewDestinationAndDuplicateReceipt
+
+MF-20261211-03 r6 — isolate the recurring Kit Photo Layout native test error; diagnostic phase labels preserve all original assertions.
+[ci:focus] Exact native regression only.
+CI-Tests: testOptionalKitPhotoLayoutsAtomicNativePhotos
