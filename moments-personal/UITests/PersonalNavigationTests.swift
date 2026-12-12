@@ -1112,6 +1112,19 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testSettingsShowsInstalledAndVerifiedHistoricalBuildNotes() {
+        let app=app(run:UUID().uuidString,language:"en")
+        app.buttons["More"].tap()
+        app.buttons["Settings"].tap()
+        let notes=app.buttons["settings-release-notes"]
+        XCTAssertTrue(notes.waitForExistence(timeout:5))
+        notes.tap()
+        XCTAssertTrue(app.staticTexts["installed-build"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.staticTexts["1.0.0 (38.1)"].exists)
+        XCTAssertTrue(app.staticTexts["手帐正文动态播放"].exists)
+    }
+
+    @MainActor
     func testThemePersistsAndCancelPhotoSourceKeepsEditorOpen() {
         let run = UUID().uuidString
         let first = app(run: run)
