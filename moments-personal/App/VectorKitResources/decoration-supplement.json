@@ -360,6 +360,96 @@
       "height": 229,
       "sha256": "dcb8a4f138084aeabd29ba04e50028b0be3678853ea648ef6e304e8d1f070fd1",
       "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-star",
+      "name": "Star",
+      "category": "jelly",
+      "width": 189,
+      "height": 217,
+      "sha256": "8d34e0186e6b24cd8ad77f2725e205bdc35884c746e92354bf9b835dc82a4bb8",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-tulip",
+      "name": "Tulip",
+      "category": "jelly",
+      "width": 178,
+      "height": 220,
+      "sha256": "a2545fc3d50d9016f74200aa5fde6bc77f7ea80c03608c2e378777268b057a44",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-water-heart",
+      "name": "Water Heart",
+      "category": "jelly",
+      "width": 231,
+      "height": 205,
+      "sha256": "3c6d79fd00b664a309c9f11c59a767a05a58774c5ca99809bb173e838b0bac98",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-ink-bicycle",
+      "name": "Bicycle",
+      "category": "ink",
+      "width": 195,
+      "height": 148,
+      "sha256": "bbe0414885140af93d6d01038e7ccfa98940124b2595b52466de3314672ac74f",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-book",
+      "name": "Book",
+      "category": "ink",
+      "width": 197,
+      "height": 142,
+      "sha256": "8b61b1340e84368dc6bad0322ffed3752f5bfcaff4c8bc16b4670939e420cd27",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-bow",
+      "name": "Bow",
+      "category": "ink",
+      "width": 192,
+      "height": 185,
+      "sha256": "b8ba96a5e91eabe292d9e7ad66616c070187e03616b90f27b46b6be6d17b9bbb",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-cat",
+      "name": "Cat",
+      "category": "ink",
+      "width": 198,
+      "height": 106,
+      "sha256": "ed74abc0c6a0676068ffedfa2241d163de766d08836f0fffa01cd20621c3c3da",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-cloud-sleeper",
+      "name": "Cloud Sleeper",
+      "category": "ink",
+      "width": 181,
+      "height": 164,
+      "sha256": "56bd7481b06bda0e8345de904fd23bc76803389a6a344dc900e52d88df1194d7",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-doorway",
+      "name": "Doorway",
+      "category": "ink",
+      "width": 187,
+      "height": 174,
+      "sha256": "c113be654f716a64ebc3519e03e918704675d89e9d2772477552a63bf6a0778b",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-flag",
+      "name": "Flag",
+      "category": "ink",
+      "width": 173,
+      "height": 166,
+      "sha256": "662d2329adcf8d42eb4a90bb46d80ba8e74fb6b72fc96f7386c5831152100067",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
     }
   ]
 }
