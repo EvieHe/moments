@@ -1583,6 +1583,28 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testMediaCornerActionsOpenForPhotoAndSticker() throws {
+        let fixture = try mixedJournalBackup()
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        for name in ["Placed photo", "Placed sticker"] {
+            let item = app.descendants(matching:.any).matching(NSPredicate(format:"label == %@",name)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout:5))
+            item.tap()
+            let actions = app.buttons["paper-object-more-actions"]
+            XCTAssertTrue(actions.waitForExistence(timeout:5))
+            XCTAssertTrue(actions.isHittable)
+            actions.tap()
+            XCTAssertTrue(app.buttons["Duplicate"].waitForExistence(timeout:5))
+            XCTAssertTrue(app.buttons["Delete"].exists)
+            XCTAssertEqual(app.buttons["Live Photo"].exists,name == "Placed photo")
+            app.buttons["Cancel"].tap()
+        }
+    }
+
+    @MainActor
     func testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing() throws {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
