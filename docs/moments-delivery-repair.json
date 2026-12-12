@@ -450,6 +450,18 @@
       "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
       "verification_run": 48920075034,
       "next": "Priority 8 UI + all units; exact remaining UI complement after priority passes. Do not treat submitted changes as passing."
+    },
+    {
+      "id": "kit-photo-layout-atomic-staging-r6",
+      "status": "verification_requested",
+      "observed": "Source audit found applyKitPhotoLayout staged files before validating the complete proposal and did not roll back newly staged files when a later slot or manifest commit failed. This is an independent data-integrity defect; not a proven cause of the recurring Kit ENOENT.",
+      "repair_source": "d767d504e6efd2344629c49c99af160171fdd0c2",
+      "test_source": "9c86824b7544bd831a10598508ce0b57004e3f4c",
+      "test": "testKitPhotoLayoutRejectsCorruptSlotAndRollsBackStagedMedia",
+      "verification_source": "1866bfe65de3c5156236bbbaaad5a2d668bd5415",
+      "verification_run": 48920720231,
+      "repair": "Prevalidate all media digests and candidate manifest; reject conflicts with existing media; roll back only newly created unreferenced files if staging or commit fails. Regression injects bad slot and late destination-directory conflict, then asserts retry, persisted contents and undo.",
+      "next": "Read actual native unit results of checkpoint 48920720231 and phase evidence of existing repair-first 48920075034. Preserve frozen diagnostic TestFlight 48920174143; do not duplicate upload. Re-freeze only after new cumulative repair decisions."
     }
   ],
   "audit": {
