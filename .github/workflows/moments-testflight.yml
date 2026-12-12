@@ -63,7 +63,7 @@ jobs:
               ...repo, run_id: request.ci_run, attempt_number: run.run_attempt, per_page: 100
             });
             for (const name of ['Native build (once)', 'Device SDK build (unsigned arm64)',
-                               'Full regression gate and verified simulator app']) {
+                               'Full regression gate and verified simulator app', 'Release cold-start smoke']) {
               const matches = jobs.filter(job => job.name === name);
               if (matches.length !== 1 || matches[0].status !== 'completed' || matches[0].conclusion !== 'success') {
                 throw new Error(`Required CI job is not successful: ${name}`);
@@ -135,7 +135,7 @@ jobs:
           [[ "$source" =~ ^[0-9a-f]{40}$ ]]
           git cat-file -e "$source^{commit}"
           git merge-base --is-ancestor "$source" HEAD
-          git diff --exit-code "$source" HEAD -- moments-personal/App moments-personal/Tests moments-personal/UITests moments-personal/project.yml moments-personal/design-assets
+          git diff --exit-code "$source" HEAD -- moments-personal/App moments-personal/Tests moments-personal/UITests moments-personal/project.yml moments-personal/design-assets moments-personal/scripts/ci-release-launch.sh .github/workflows/moments-personal.yml .github/workflows/moments-testflight.yml
           echo "Verified exact candidate $source"
       - name: Check toolchain and generate isolated distribution project
         run: |
