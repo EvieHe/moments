@@ -66,3 +66,85 @@ extension PersonalLayer {
         localStyleProperties ?? Set(PageElementStyleProperty.allCases.filter{$0.supports(self) && $0.isAuthored(self)})
     }
 }
+
+extension PersonalPage {
+    /// Materialization is shared by editor, reader, thumbnail and export:
+    /// they already read the same persisted PersonalLayer appearance.
+    mutating func setElementStyle(_ property:PageElementStyleProperty,value:Data,selected:Set<UUID>) {
+        if selected.isEmpty {
+            var defaults=elementStyleDefaults ?? [:]
+            defaults[property]=value
+            elementStyleDefaults=defaults
+        }
+        for i in items.indices {
+            var layer=items[i]
+            guard layer.locked != true,property.supports(layer),
+                  selected.isEmpty || selected.contains(layer.id) else{continue}
+            var local=layer.resolvedLocalStyle
+            if selected.isEmpty && local.contains(property) {continue}
+            guard property.write(value,to:&layer),layer.editorPropertiesValid else{continue}
+            if !selected.isEmpty {local.insert(property)}
+            layer.localStyleProperties=local
+            items[i]=layer
+        }
+    }
+
+    mutating func restoreStyle(_ property:PageElementStyleProperty,at index:Int) {
+        var layer=items[index]
+        guard layer.locked != true,property.supports(layer) else{return}
+        var local=layer.resolvedLocalStyle
+        guard local.contains(property) else{return}
+        local.remove(property)
+        guard property.write(elementStyleDefaults?[property],to:&layer),layer.editorPropertiesValid else{return}
+        layer.localStyleProperties=local
+        items[index]=layer
+    }
+
+    /// Existing single-element tools can keep their ordinary update path.
+    /// Infer only properties actually changed, not every materialized value.
+    mutating func resolveStyleBeforeSave(previous:PersonalPage?) {
+        let defaults=elementStyleDefaults ?? [:]
+        let previousItems=Dictionary(grouping:previous?.retainedItems ?? [],by:\.id)
+        for i in items.indices {
+            var layer=items[i]
+            guard layer.locked != true,layer.calendarLabelDate==nil,layer.calendarHeaderRole==nil,
+                  layer.studioOrnament != true,layer.compositionGenerated != true, !layer.isEmptyPhotoFrame else{continue}
+            if let old=previousItems[layer.id]?.first {
+                if previous?.elementStyleDefaults == elementStyleDefaults,
+                   old.localStyleProperties == layer.localStyleProperties {
+                    var local=old.resolvedLocalStyle
+                    let changed=PageElementStyleProperty.allCases.filter {
+                        $0.supports(layer) && $0.value(old) != $0.value(layer)
+                    }
+                    if !changed.isEmpty {
+                        local.formUnion(changed)
+                        layer.localStyleProperties=local
+                    }
+                }
+                // A nonrectangular photo ignores the page radius. When later
+                // made rectangular, an inherited radius becomes applicable.
+                if let corners=defaults[.photoCorners],
+                   !PageElementStyleProperty.photoCorners.supports(old),
+                   PageElementStyleProperty.photoCorners.supports(layer),
+                   !(layer.localStyleProperties ?? []).contains(.photoCorners) {
+                    let backup=layer
+                    if PageElementStyleProperty.photoCorners.write(corners,to:&layer),
+                       layer.editorPropertiesValid {
+                        layer.localStyleProperties=backup.resolvedLocalStyle.subtracting([.photoCorners])
+                    } else {layer=backup}
+                }
+            } else if !defaults.isEmpty && layer.localStyleProperties == nil {
+                // New ordinary additions inherit defaults, even when their
+                // source-library preview supplied baseline visual values.
+                var applied=false
+                for (property,bytes) in defaults where property.supports(layer) {
+                    let old=layer
+                    if property.write(bytes,to:&layer),layer.editorPropertiesValid {applied=true}
+                    else {layer=old}
+                }
+                if applied {layer.localStyleProperties=[]}
+            }
+            items[i]=layer
+        }
+    }
+}
