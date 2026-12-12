@@ -2441,6 +2441,10 @@ final class PersonalStore: ObservableObject {
         next.flippedX=source.flippedX
         next.flippedY=source.flippedY
         next.angle=source.angle
+        next.objectOpacity=source.objectOpacity
+        next.shadow=source.shadow
+        next.dailyPlacementEvent=source.dailyPlacementEvent
+        next.localStyleProperties=source.resolvedLocalStyle
         if source.isEmptyPhotoFrame {
             next.kind = .photo
             next.emptyPhotoFrame=true
@@ -2464,6 +2468,9 @@ final class PersonalStore: ObservableObject {
             next.photoBorderColor=source.photoBorderColor
             next.dynamicSticker=nil
             next.photoAspect=source.photoAspect
+            for property in source.resolvedLocalStyle where property.category.accepts(source) {
+                property.write(property.value(source),to:&next)
+            }
             guard let window=EditorV3Geometry.replacementWindow(source.effectivePhotoCrop,sourceAspect:source.photoAspect ?? 1,targetAspect:slot.logicalAspect) else {
                 throw PersonalStorageError.invalid
             }
@@ -2505,7 +2512,10 @@ final class PersonalStore: ObservableObject {
         next.cornerFraction=nil
         next.emptyPhotoFrame=nil
         next.crop=nil
-        var natural=source
+        for property in source.resolvedLocalStyle where property.category.accepts(source) {
+            property.write(property.value(source),to:&next)
+        }
+        var natural=next
         natural.scale=1
         let base=natural.logicalSize()
         let target=slot.logicalSize()

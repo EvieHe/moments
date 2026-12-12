@@ -447,7 +447,7 @@ struct PersonalRoot: View {
         }
         // One photo picker on the persistent root: route changes and the
         // camera's cover must not replace its presentation coordinator.
-        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 30 : 1, matching: .images)
+        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 30 : 1, selectionBehavior:.ordered, matching: .images)
         .onChange(of: picker) { _, _ in consumePickerSelection() }
         .onChange(of: gallery) { _, shown in
             if !shown {consumePickerSelection()}
@@ -1194,6 +1194,7 @@ struct PersonalRoot: View {
                 let day=livePhotoImportDay,replacement=livePhotoReplacement
                 livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false
                 if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement)}
+                else {layoutExternalImportDay=nil;calendarSlotImportTarget=nil}
             }
         }
         .startupBoundSheet(item:$paperBackgroundImport) { request in
@@ -6207,17 +6208,29 @@ struct PersonalRoot: View {
         photoReadTask=Task { @MainActor in
             defer {loadingPhoto=false;photoReadTask=nil;if layoutExternalImportDay==day {layoutExternalImportDay=nil}}
             var loaded:[PickedPaperBackground]=[]
+            var failed:[PhotosPickerItem]=[]
             var budget=128_000_000
             for item in items {
                 defer {importDone+=1}
                 guard !Task.isCancelled,capture.route == .paper(day),layoutExternalImportDay==day else{return}
-                if let data=try? await item.loadTransferable(type:Data.self),data.count<=budget,UIImage(data:data) != nil {
+                if let data=try? await item.loadTransferable(type:Data.self),data.count<=min(budget,40_000_000),PersonalStore.previewImage(data) != nil {
                     loaded.append(PickedPaperBackground(still:data,movie:nil));budget-=data.count
-                }
+                } else {failed.append(item)}
             }
             guard !Task.isCancelled,capture.route == .paper(day),layoutExternalImportDay==day,store.displayPage(day)==baseline else{return}
-            guard !loaded.isEmpty else{show(MomentL10n.text("Could not open these photos."));return}
-            acceptLayoutPhotos(loaded,day:day)
+            let target=calendarSlotImportTarget
+            if !loaded.isEmpty {acceptLayoutPhotos(loaded,day:day)}
+            if !failed.isEmpty {
+                let missing=failed
+                let expected=stagedLayoutMedia?.source
+                show(loaded.isEmpty ? MomentL10n.text("Could not open these photos."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(loaded.count),Int64(missing.count)),retry:{
+                    guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==baseline,
+                          stagedLayoutMedia?.source==expected,editorSession.editorInspector == .pageLayout else{return}
+                    calendarSlotImportTarget=loaded.isEmpty ? target:nil
+                    layoutExternalImportDay=day
+                    readLayoutPhotos(missing,day:day)
+                })
+            }
         }
     }
 
