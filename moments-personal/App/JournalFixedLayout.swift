@@ -161,16 +161,28 @@ enum JournalFixedLayout {
             base.items.append(contentsOf:inputs.filter{!existing.contains($0.id)})
             // Derive shaped photos from the immutable draft baseline. Stickers
             // retain their cutout alpha instead of acquiring a rectangular crop.
-            let prepared=inputs.map { layoutPhoto($0,style:recipe,options:options) }
+            let rowCluster = recipe.kind == .cluster && recipe.clusterColumns != nil
+            let prepared = rowCluster ? inputs : inputs.map { layoutPhoto($0,style:recipe,options:options) }
             let sizes=prepared.map{$0.rotatedSize($0.logicalSize())}
-            guard let frames=JournalRecipeGeometry.frames(sizes:sizes,paper:ratio.extent,settings:recipe) else {throw PersonalStorageError.paperOverflow}
+            let frames: [CGRect]?
+            if rowCluster {
+                let limits=prepared.map { layer -> ClosedRange<CGFloat> in
+                    CGFloat(0.25/layer.displayScale)...CGFloat(2.5/layer.displayScale)
+                }
+                frames=JournalRecipeGeometry.clusterFrames(sizes:sizes,paper:ratio.extent,settings:recipe,scaleLimits:limits)
+            } else {
+                frames=JournalRecipeGeometry.frames(sizes:sizes,paper:ratio.extent,settings:recipe)
+            }
+            guard let frames,frames.count==prepared.count else {throw PersonalStorageError.paperOverflow}
             var changes:[UUID:PersonalLayer]=[:]
             for i in prepared.indices {
                 var layer=prepared[i]
                 let frame=frames[i],size=sizes[i]
                 let scale=layer.displayScale*Double(min(frame.width/size.width,frame.height/size.height))
                 guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
-                if scale<0.25 && layer.isPhoto && (recipe.shape != .natural || layer.isEmptyPhotoFrame || layer.layoutPhotoShapePinned == true) {
+                if rowCluster {
+                    layer.scale=min(2.5,max(0.25,scale))
+                } else if scale<0.25 && layer.isPhoto && (recipe.shape != .natural || layer.isEmptyPhotoFrame || layer.layoutPhotoShapePinned == true) {
                     // At high grid densities, the logical frame can be smaller
                     // than the default photo object. Keep a legal layer scale
                     // by adjusting the explicit frame, not the original pixels.
@@ -192,7 +204,7 @@ enum JournalFixedLayout {
                 // Cluster anchors inner edges to a shared cross even when a
                 // very small source reaches the maximum permitted scale.
                 var x=frame.midX,y=frame.midY
-                if recipe.kind == .cluster && prepared.count==4 && !recipe.usesDistribution {
+                if !rowCluster && recipe.kind == .cluster && prepared.count==4 && !recipe.usesDistribution {
                     x=i%2==0 ? frame.maxX-actual.width/2 : frame.minX+actual.width/2
                     y=i/2==0 ? frame.maxY-actual.height/2 : frame.minY+actual.height/2
                 }
