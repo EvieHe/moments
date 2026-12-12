@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T10:36:58.216Z",
+  "updated_at": "2026-12-12T11:32:42.715Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -831,6 +831,17 @@
       "verification_run": 48964011979,
       "last_action": "One typed presentation request; Photo/Live routes enforce expected media kind and loader progress. Updated legacy DynamicStickerEditor call after initial arm64 compiler failure.",
       "next": "Verify exact arm64 and native/typed tests, then prompt release of safe ready changes. Real photo-picker selection remains device acceptance."
+    },
+    {
+      "id": "testflight-release-latency-39-1",
+      "priority": "P0",
+      "status": "open",
+      "release_run": 48967784966,
+      "job": 150611482004,
+      "owner": "dot-ci-supervision",
+      "observed": "39.1 Release archive 11m01s (11:18:13 to 11:29:15 UTC), then export/sign and upload 49s. 31.1 matched direct archive path reference 9m12s total. No simulator work on release critical path.",
+      "last_action": "Verified build and upload timestamps from archive job; history bundling completed before isolated project, and ASC metadata job is independent.",
+      "next": "Measure comparable Release compilation phases and Swift frontend hotspots on next real archive; preserve signing and startup/data safeguards. No diagnostic re-upload solely for timing."
     }
   ],
   "audit": {
@@ -928,6 +939,20 @@
       "related_repair_run": 48959965024,
       "physical_iphone": "unknown",
       "next": "Owner notified in private chat and email; do not send again."
+    },
+    "current_pager": {
+      "batch": "MF-20261212-01",
+      "source": "5b5ee08fc38d9e492e96763b9cdf201663f4a6f6",
+      "request": "74b2a92559e96cf1a1493d6fef0f91fd3988aa4a",
+      "build": "39.1",
+      "run": 48967784966,
+      "archive_job": 150611482004,
+      "notes_job": 150615046816,
+      "ci_run": 48965963781,
+      "ci_status": "291 unit tests, 4 focused UI tests and unsigned arm64 passed; not full",
+      "status": "upload_verified_apple_eligibility_pending",
+      "uploaded_at": "2026-12-12T11:30:04Z",
+      "next": "Verify exact 39.1 Apple eligibility and release-note readback; 11:31 ASC probe was still reporting 38.1. No duplicate archive."
     }
   }
 }
