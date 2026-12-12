@@ -39,7 +39,7 @@ struct StudioMarks:View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var progress:CGFloat=1
     var body:some View {
-        StudioArtwork(recipe:recipe,foreground:true,progress:seconds.map { min(1,max(0,($0-0.24)/0.78)) } ?? progress)
+        StudioArtwork(recipe:recipe,foreground:true,progress:seconds.map { min(1,max(0,($0-0.24)/0.78)) } ?? progress,drawLamplightGrid:false)
             .task(id:replay) {
                 guard replay != nil,!reduced,recipe.motion.effect != .none,recipe.kind != .lamp else {progress=1;return}
                 progress=0
