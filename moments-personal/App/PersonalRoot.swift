@@ -53,8 +53,7 @@ struct PersonalRoot: View {
     // Non-persistent capture intent: never open/create a journal until media is chosen.
     @State private var globalCaptureDay: String?
     @State private var dailyDay = PersonalDay.today
-    @State private var ribbonDays:[String]=[]
-    @State private var ribbonPosition:String?
+    @State private var dailyRibbonTailDay: String?
     @State private var dailyExpanded = false
     @State private var dailyDraft: DailyCaptureDraft?
     @State private var dailyPhotoIndex=0
@@ -1768,107 +1767,61 @@ struct PersonalRoot: View {
         )
     }
 
-    private let dailyRibbonColumns = 3
-
-    private func dailyRibbonHeight(for count: Int) -> CGFloat {
-        let rows = max(1, (count + dailyRibbonColumns - 1) / dailyRibbonColumns)
-        return 98 + CGFloat(rows - 1) * 66
-    }
-
-    private func dailyRibbonTile(_ key:String, width:CGFloat) -> some View {
-        let entries=store.dailyRecords(key)
-        let selected=key==dailyDay
-        // Neighboring dates remain light previews. The selected day displays every record.
-        let visibleEntries=selected ? entries:Array(entries.prefix(dailyRibbonColumns))
-        let columns=Array(repeating:GridItem(.flexible(minimum:0),spacing:2),count:dailyRibbonColumns)
-        let dateLabel=String(key.suffix(5)).replacingOccurrences(of:"-",with:".")
-        let remainder=entries.count-visibleEntries.count
-        let caption=dateLabel+"  ·  "+(remainder > 0 ? "+\(remainder)" : String(entries.count))
-        let shouldReduceMotion=reduceMotion
-        return Button {
-            if !selected {
-                withAnimation(reduceMotion ? nil:.easeOut(duration:0.24)){ribbonPosition=key;dailyDay=key}
-            } else if entries.isEmpty {beginDailyCapture(key)}
-            else {openDailyCollection()}
-        } label:{
-            VStack(spacing:2) {
-                if entries.isEmpty {
-                    Image(systemName:"plus").font(.system(size:21,weight:.light))
-                        .foregroundStyle(browseInk.opacity(0.42))
-                        .frame(maxWidth:.infinity,minHeight:74)
-                } else {
-                    LazyVGrid(columns:columns,alignment:.leading,spacing:2) {
-                        ForEach(visibleEntries) {record in
-                            DailyStickerTile(store:store,record:record,showTime:dailyBannerTime,showPlace:dailyBannerPlace,height:64)
-                                .frame(maxWidth:.infinity)
-                        }
-                    }.frame(minHeight:74,alignment:.top)
-                }
-                Text(caption)
-                    .font(.system(size:11,weight:.medium,design:.monospaced))
-                    .foregroundStyle(browseInk.opacity(selected ? 0.88:0.52))
-            }.frame(width:width,height:dailyRibbonHeight(for:visibleEntries.count),alignment:.top).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .accessibilityIdentifier(selected && entries.isEmpty ? "daily-add-empty":"daily-ribbon-"+key)
-            .accessibilityValue("\(visibleEntries.count)/\(entries.count)")
-            .accessibilityAddTraits(selected ? .isSelected:[])
-            .scrollTransition(.interactive,axis:.horizontal) {content,phase in
-                let distance=CGFloat(min(1,abs(phase.value)))
-                let scale:CGFloat=shouldReduceMotion ? 1:1-0.22*distance
-                let opacity:Double=shouldReduceMotion ? 1:1-0.35*Double(distance)
-                let offset:CGFloat=shouldReduceMotion ? 0:6*distance
-                return content.scaleEffect(scale).opacity(opacity).offset(y:offset)
+    private func stepHomeRibbon(_ amount: Int) {
+        guard amount == -1 || amount == 1,
+              !dailyExpanded, capture.route == .home, tab == .time, activeBook == nil,
+              let date = PersonalDay.date(dailyDay),
+              let next = PersonalDay.calendar.date(byAdding: .day, value: amount, to: date)
+        else { return }
+        let key = PersonalDay.key(next)
+        guard key <= PersonalDay.today else { return }
+        withAnimation(JournalMotion.local(reduced: reduceMotion)) {
+            dailyRibbonTailDay = amount < 0 ? key : nil
+            dailyDay = key
+            dailySelection.removeAll()
+            if !PersonalDay.calendar.isDate(next, equalTo: month, toGranularity: .month) {
+                month = next
             }
-            .id(key)
+        }
     }
 
     private var dailyBanner: some View {
         let records = store.dailyRecords(dailyDay)
-        return VStack(alignment: .trailing, spacing: 3) {
-            GeometryReader { geometry in
-                let tileWidth=min(220,max(110,geometry.size.width*0.58))
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment:.top,spacing:8) {
-                        ForEach(ribbonDays,id:\.self) { key in
-                            StartupDeferredView { AnyView(dailyRibbonTile(key, width:tileWidth)) }
-                        }
-                    }.scrollTargetLayout()
-                }.contentMargins(.horizontal,max(0,(geometry.size.width-tileWidth)/2),for:.scrollContent)
-                    .scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)
-                    .scrollPosition(id:$ribbonPosition,anchor:.center)
-            }.frame(height:dailyRibbonHeight(for:records.count)+8)
-                .onAppear {
-                    ribbonDays=DailyPageWindow.keys(around:dailyDay,today:PersonalDay.today)
-                    ribbonPosition=dailyDay
-                }
-                .onChange(of:ribbonPosition){_,key in
-                    if let key,key != dailyDay,key<=PersonalDay.today {dailyDay=key}
-                }
-                .onChange(of:dailyDay){_,key in
-                    if !ribbonDays.contains(key) {ribbonDays=DailyPageWindow.keys(around:key,today:PersonalDay.today)}
-                    if ribbonPosition != key {ribbonPosition=key}
-                }
-            HStack(spacing: 12) {
-                Button {open(dailyDay)} label:{
-                    Text(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal":"New journal"))
-                        .font(.caption2).frame(minWidth:44,minHeight:44)
-                        .contentShape(Rectangle())
+        return VStack(spacing: 2) {
+            DailyHomeRibbon(day: dailyDay, store: store, records: records, enterAtEnd: dailyRibbonTailDay == dailyDay,
+                            showTime: dailyBannerTime, showPlace: dailyBannerPlace, ink: browseInk,
+                            openCollection: openDailyCollection, add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon)
+                .id(dailyDay)
+            HStack(spacing: 8) {
+                // Keep the existing journal entry even though the strip no longer
+                // repeats the selected date or highlights a date/count button.
+                Button { open(dailyDay) } label: {
+                    Text(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal" : "New journal"))
+                        .font(.caption2).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("daily-open-journal")
                 Spacer()
+                Button(action: openDailyCollection) {
+                    Image(systemName: "square.grid.2x2").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(MomentL10n.text("Daily stickers"))
+                    .accessibilityValue(Text(String(records.count)))
+                    .accessibilityIdentifier("daily-open-collection")
                 Menu {
+                    Button { stepHomeRibbon(-1) } label: {
+                        Label(MomentL10n.text("Previous day"), systemImage: "chevron.left")
+                    }
+                    Button { stepHomeRibbon(1) } label: {
+                        Label(MomentL10n.text("Next day"), systemImage: "chevron.right")
+                    }.disabled(dailyDay >= PersonalDay.today)
+                    Divider()
                     Toggle(MomentL10n.text("Time stamp"), isOn: $dailyBannerTime)
                     Toggle(MomentL10n.text("Place stamp"), isOn: $dailyBannerPlace)
-                } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
-                .accessibilityLabel(MomentL10n.text("Daily stickers")).accessibilityIdentifier("daily-banner-options")
-                Button { openDailyCollection() } label: {
-                    Text("\(dailyDay.suffix(5).replacingOccurrences(of: "-", with: ".")) · \(records.count)")
-                        .font(.custom("AvenirNext-Regular", size: 11)).monospacedDigit()
-                        .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("daily-open-collection")
+                } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+                .accessibilityLabel(MomentL10n.text("Daily sticker options")).accessibilityIdentifier("daily-banner-options")
             }.foregroundStyle(browseInk.opacity(0.76))
-        }.padding(.horizontal, 4)
-        .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
-
+        }
+        .padding(.horizontal, 4)
+        .matchedGeometryEffect(id: "daily-panel", in: dailyMotion, isSource: !dailyExpanded)
     }
 
     private func openDailyCollection() {
@@ -2257,6 +2210,7 @@ struct PersonalRoot: View {
                       capture.route == .home, tab == .time, activeBook == nil,
                       PersonalDay.date(day).map({ PersonalDay.calendar.isDate($0, equalTo: month, toGranularity: .month) }) == true else { return }
                 withAnimation(JournalMotion.local(reduced: reduceMotion)) {
+                    dailyRibbonTailDay = nil
                     dailyDay = day
                     dailySelection.removeAll()
                 }
