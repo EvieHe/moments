@@ -8,6 +8,7 @@ struct PageLayoutPanel:View {
     let store:PersonalStore
     let theme:PaperTheme
     var selectedIDs:Set<UUID>?=nil
+    var selectedOrder:[UUID]?=nil
     let apply:(PersonalPage,JournalFixedLayout.Options)->Void
     @State private var rebuilding=false
     @State private var hasPreview=false
@@ -33,7 +34,7 @@ struct PageLayoutPanel:View {
     private var candidateIDs:[Int] {Array(0..<max(1,min(6,source.items.filter{$0.hasMedia && $0.locked != true && (targetIDs?.contains($0.id) ?? true)}.count)))}
     private var variantIDs:[Int] {previews.isEmpty ? candidateIDs:previews.keys.sorted()}
     private func settings(_ variant:Int)->JournalFixedLayout.Options {
-        var settings=options;settings.variant=variant;settings.selected=targetIDs
+        var settings=options;settings.variant=variant;settings.selected=targetIDs;settings.selectedOrder=selectedOrder
         settings.recipe=recipeEnabled ? recipe:nil
         settings.photoStyle=recipeEnabled ? nil:recipe
         return settings
