@@ -298,9 +298,12 @@ final class PersonalNavigationTests: XCTestCase {
         root["notebook"]=notebook;root["version"]=4
         let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
         app.buttons["day-"+fixture.day].tap()
-        revealDailyAction(app,"daily-open-collection")
         let strip=app.buttons["daily-ribbon-"+fixture.day]
-        XCTAssertTrue(strip.waitForExistence(timeout:8))
+        let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout:5))
+        // Stay on the home strip: opening the collection replaces this view.
+        for _ in 0..<4 where !strip.isHittable { browse.swipeUp() }
+        XCTAssertTrue(strip.waitForExistence(timeout:8),app.debugDescription)
         XCTAssertEqual(strip.value as? String,"5/5","Selected day must render all five records instead of the first three")
         XCTAssertGreaterThan(strip.frame.height,98,"A fourth and fifth record need a real second row")
     }
