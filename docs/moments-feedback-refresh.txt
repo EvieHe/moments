@@ -1,1 +1,2 @@
 2026-12-11 14:43 CST — owner requested immediate feedback refresh after internal build 23.1; verify ASC status and collect new feedback.
+2026-12-12 — P0 owner reports immediate launch crash after latest TestFlight install; refresh private crash feedback and exact build status.
