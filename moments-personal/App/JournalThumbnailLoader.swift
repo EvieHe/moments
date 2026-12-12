@@ -33,6 +33,11 @@ final class JournalThumbnailLoader {
         cache.object(forKey: cacheKey(url, tier) as NSString)
     }
 
+    func prime(_ image: UIImage, at url: URL, tier: JournalPreviewTier) {
+        cache.setObject(image, forKey: cacheKey(url, tier) as NSString,
+                        cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 1)
+    }
+
     func image(_ url: URL, tier: JournalPreviewTier) async -> UIImage? {
         if Task.isCancelled { return nil }
         if let image = cached(url, tier: tier) { return image }
@@ -69,8 +74,7 @@ final class JournalThumbnailLoader {
         if requests[key]?.id == id { requests[key] = nil }
         guard version == generation else { return nil }
         if let image {
-            cache.setObject(image, forKey: key as NSString,
-                            cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 1)
+            prime(image, at: url, tier: tier)
         }
         return Task.isCancelled ? nil : image
     }

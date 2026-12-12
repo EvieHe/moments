@@ -1657,7 +1657,7 @@ final class PersonalStore: ObservableObject {
     @discardableResult
     func importPaperBackground(_ picked:PickedPaperBackground,day:String,framing:PaperBackgroundFraming = .initial) throws ->PaperBackgroundAsset {
         guard framing.valid,Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
-              picked.still.count<=40_000_000,Self.previewImage(picked.still) != nil else {throw PersonalStorageError.invalid}
+              picked.still.count<=40_000_000,let poster=Self.previewImage(picked.still) else {throw PersonalStorageError.invalid}
         if let movie=picked.movie {guard PaperBackgroundAsset.validMovie(movie) else {throw PersonalStorageError.invalid}}
         let asset=PaperBackgroundAsset(still:Self.digest(picked.still),movie:picked.movie.map(Self.digest))
         guard asset.valid else {throw PersonalStorageError.invalid}
@@ -1678,6 +1678,9 @@ final class PersonalStore: ObservableObject {
                 try Self.validateNotebook(value)
             }
         }
+        // The first saved render must already have its still. Warm the
+        // same bounded cache used by editor/reader, only after durable save.
+        if let url=thumbnailURL(asset.still) {thumbnailLoader.prime(poster,at:url,tier:.detail)}
         return asset
     }
 

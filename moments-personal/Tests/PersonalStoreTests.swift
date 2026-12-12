@@ -924,7 +924,9 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNil(store.bytes(PersonalStore.digest(incoming)))
         XCTAssertEqual(store.bytes(key),Data([1,2,3]))
         try FileManager.default.removeItem(at:occupied)
-        _=try store.importPaperBackground(picked,day:day)
+        let saved=try store.importPaperBackground(picked,day:day)
+        XCTAssertNotNil(store.cachedThumbnail(saved.still,tier:.detail),
+            "A saved Live background must have a still available before video decoding")
         XCTAssertEqual(store.paperBackgroundAssets.count,1)
         XCTAssertEqual(store.bytes(key),movie)
         try store.undoEdit()

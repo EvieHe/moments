@@ -348,7 +348,6 @@ struct PaperBackgroundSurface:View {
     var store:PersonalStore?
     var image:UIImage?
     var play=false
-    var rasterFrames=false
     var framing:PaperBackgroundFraming = .initial
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -364,8 +363,10 @@ struct PaperBackgroundSurface:View {
                 }
                 if play,scenePhase == .active,!reduced,let movie=asset.movie,
                    let url=store?.paperMovieURL(movie) {
-                    if rasterFrames {PaperRasterMovie(url:url).id(movie)}
-                    else {PaperMovieView(url:url).id(movie)}
+                    // A UIKit player layer produces the system's yellow
+                    // placeholder when a parent canvas is composited. Every
+                    // surface uses real SwiftUI pixels, graded or ungraded.
+                    PaperRasterMovie(url:url).id(movie)
                 }
             }.frame(width:geo.size.width,height:geo.size.height).clipped()
                 .scaleEffect(framing.valid ? framing.zoom:1)
@@ -374,43 +375,6 @@ struct PaperBackgroundSurface:View {
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
-
-private struct PaperMovieView:UIViewRepresentable {
-    let url:URL
-    final class PlayerView:UIView {
-        override class var layerClass:AnyClass {AVPlayerLayer.self}
-        var playerLayer:AVPlayerLayer {layer as! AVPlayerLayer}
-    }
-    final class Coordinator {
-        var player:AVQueuePlayer?
-        var looper:AVPlayerLooper?
-        var temp:URL?
-        func stop() {
-            player?.pause();looper=nil;player?.removeAllItems();player=nil
-            if let temp {try? FileManager.default.removeItem(at:temp)}
-            temp=nil
-        }
-    }
-    func makeCoordinator()->Coordinator {Coordinator()}
-    func makeUIView(context:Context)->PlayerView {
-        let view=PlayerView();view.backgroundColor = .clear;view.playerLayer.videoGravity = .resizeAspectFill
-        let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
-        do {
-            try FileManager.default.linkItem(at:url,to:temp)
-            context.coordinator.temp=temp
-            let item=AVPlayerItem(url:temp),player=AVQueuePlayer()
-            player.isMuted=true;player.actionAtItemEnd = .advance
-            context.coordinator.player=player;context.coordinator.looper=AVPlayerLooper(player:player,templateItem:item)
-            view.playerLayer.player=player;player.play()
-        } catch {try? FileManager.default.removeItem(at:temp)}
-        return view
-    }
-    func updateUIView(_ view:PlayerView,context:Context) {}
-    static func dismantleUIView(_ view:PlayerView,coordinator:Coordinator) {
-        view.playerLayer.player=nil;coordinator.stop()
-    }
-}
-
 
 // SwiftUI-owned pixels allow page grading without filtering a UIKit video layer.
 @MainActor

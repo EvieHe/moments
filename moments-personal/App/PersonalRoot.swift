@@ -4054,7 +4054,7 @@ struct PersonalRoot: View {
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:true,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
+                    PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
                         .zIndex(-1)
                 } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).zIndex(-1)}
                 else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}

@@ -99,7 +99,7 @@ struct JournalStaticCanvas: View {
         }
         .frame(width: board.size.width, height: visibleHeight)
         .background {
-            if let asset=page.paperBackground {PaperBackgroundSurface(asset:asset,store:store,image:images[asset.still],play:playBackground,rasterFrames:page.pageGrade?.nonNeutral != nil,framing:page.backgroundFraming ?? .initial)}
+            if let asset=page.paperBackground {PaperBackgroundSurface(asset:asset,store:store,image:images[asset.still],play:playBackground,framing:page.backgroundFraming ?? .initial)}
             else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe)}
             else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight)}
         }
