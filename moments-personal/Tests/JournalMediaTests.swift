@@ -15,6 +15,25 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertFalse(PaperBackgroundAsset.validImage(Data()))
     }
 
+    func testDynamicSubjectPreviewDecoderUsesBoundedThumbnails() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:1200,height:800),format:format).image {context in
+            UIColor.systemOrange.setFill();context.cgContext.fill(CGRect(x:0,y:0,width:1200,height:800))
+        }
+        let url=root.appendingPathComponent("cutout.png")
+        try XCTUnwrap(image.pngData()).write(to:url,options:.atomic)
+        let decoded=try await Task.detached(priority:.userInitiated) {
+            try JournalSubjectLiftService.previewCutouts([url],maximumPixelSize:128)
+        }.value
+        let preview=try XCTUnwrap(decoded.first)
+        XCTAssertEqual(preview.width,128)
+        XCTAssertEqual(preview.height,85)
+        XCTAssertEqual(decoded.count,1)
+    }
+
     func testDynamicFrameCompositorProducesBoundedPixelOnlyFrames() throws {
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
         let image=UIGraphicsImageRenderer(size:CGSize(width:32,height:24),format:format).image {context in
