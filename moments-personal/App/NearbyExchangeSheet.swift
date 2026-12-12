@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Debug-only physical acceptance surface until the TLS and two-phone matrix
-/// has passed. Release builds do not start nearby discovery.
+/// Explicit opt-in device-to-device transfer. Both phones verify a pairing code,
+/// the receiver chooses the destination, and a durable receipt is acknowledged.
 @MainActor
 struct NearbyExchangeSheet:View {
     @ObservedObject var store:PersonalStore
@@ -14,6 +14,8 @@ struct NearbyExchangeSheet:View {
     @State private var collectionID:UUID?
     @State private var bookID:UUID?
     @State private var bookName="Received moments"
+    @State private var previewTask:Task<Void,Never>?
+    @State private var previews:[UUID:Data]=[:]
     private let ink=Color(red:0.22,green:0.23,blue:0.20)
     private let tint=Color(red:0.63,green:0.68,blue:0.58)
 
@@ -60,12 +62,14 @@ struct NearbyExchangeSheet:View {
         }
         .interactiveDismissDisabled(exchange.stage == .transferring || exchange.stage == .review)
         .onAppear { restart() }
-        .onDisappear { exchange.cancel() }
+        .onDisappear {previewTask?.cancel();exchange.cancel()}
         .onChange(of:scenePhase) { _,phase in
-            if phase == .background && exchange.stage != .done { exchange.cancel();dismiss() }
+            if phase == .background && exchange.stage != .done {previewTask?.cancel();exchange.cancel();dismiss()}
         }
         .onChange(of:exchange.stage) { _,stage in
-            if stage == .compare || stage == .done { UIImpactFeedbackGenerator(style:.soft).impactOccurred() }
+            if stage == .compare || stage == .done {UIImpactFeedbackGenerator(style:.soft).impactOccurred()}
+            if stage == .review {loadPreviews()}
+            else {previewTask?.cancel();previewTask=nil;previews=[:]}
         }
         .onChange(of:exchange.phonesClose) { _,close in
             if close { UIImpactFeedbackGenerator(style:.soft).impactOccurred() }
@@ -115,11 +119,12 @@ struct NearbyExchangeSheet:View {
             if let staged=exchange.staged {
                 Text("Choose where to keep this work").font(.headline)
                 let work=staged.manifest
-                HStack {
-                    ForEach(Array(work.stickers.prefix(4))) { item in
-                        if let data=try? Data(contentsOf:staged.directory.appendingPathComponent(item.asset),options:.mappedIfSafe),
-                           let image=PersonalStore.previewImage(data) {
+                HStack(spacing:8) {
+                    ForEach(Array(work.stickers.prefix(4))) {item in
+                        if let data=previews[item.id],let image=UIImage(data:data) {
                             PersonalCutout(image:image,edge:.original,hasShadow:false).frame(width:56,height:56)
+                        } else {
+                            RoundedRectangle(cornerRadius:12).fill(.secondary.opacity(0.08)).frame(width:56,height:56)
                         }
                     }
                 }
@@ -139,11 +144,12 @@ struct NearbyExchangeSheet:View {
                     }
                     if bookID==nil { TextField("Notebook name",text:$bookName).textFieldStyle(.roundedBorder) }
                 }
-                Button("Receive work") {
+                if exchange.importing {ProgressView("Saving work…").frame(maxWidth:.infinity)}
+                Button(exchange.importing ? "Saving…" : "Receive work") {
                     exchange.importWork(store:store,destination:WorkDestination(collectionID:collectionID,bookID:bookID,newBookName:bookName))
                 }.buttonStyle(.borderedProminent).tint(ink)
-                    .disabled(!work.pages.isEmpty && bookID==nil && bookName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                Button("Decline",role:.destructive) { exchange.decide(false) }
+                    .disabled(exchange.importing || (!work.pages.isEmpty && bookID==nil && bookName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
+                Button("Decline",role:.destructive) {exchange.decide(false)}.disabled(exchange.importing)
             }
         case .done:
             Text(outgoing == nil ? "Received" : "Your friend received it").font(.title2.weight(.medium))
@@ -152,6 +158,29 @@ struct NearbyExchangeSheet:View {
             Text(exchange.receiverSaved ? "Saved here; confirmation interrupted" : "Connection interrupted").font(.headline)
             Button("Retry") { restart() }.buttonStyle(.borderedProminent).tint(ink)
             Button("Close") { dismiss() }
+        }
+    }
+
+    private func loadPreviews() {
+        previewTask?.cancel();previews=[:]
+        guard let staged=exchange.staged else{return}
+        let manifestID=staged.manifest.id
+        let entries=Array(staged.manifest.stickers.prefix(4)).map{($0.id,$0.asset)}
+        let directory=staged.directory
+        previewTask=Task { @MainActor in
+            let worker=Task.detached(priority:.userInitiated) {
+                var result:[UUID:Data]=[:]
+                for (id,asset) in entries {
+                    try Task.checkCancellation()
+                    result[id]=try WorkPackageCodec.previewPNG(at:directory.appendingPathComponent(asset))
+                }
+                return result
+            }
+            do {
+                let result=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+                guard !Task.isCancelled,exchange.staged?.manifest.id==manifestID else{return}
+                previews=result
+            } catch {}
         }
     }
 }
