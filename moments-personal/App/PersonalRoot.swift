@@ -842,7 +842,7 @@ struct PersonalRoot: View {
             Button("Keep writing") { confirmingSource = false }
         }
 
-        .overlay { StartupDeferredView { AnyView(photoImportOverlay) } }
+        .overlay { StartupDeferredView { photoImportOverlay } }
         .momentsTypeBoundary()
         .onPreferenceChange(DailyPhotoFrames.self) {dailySourceFrames=$0}
         .onPreferenceChange(DailyTargetFrames.self) {dailyTargetFrames=$0}
@@ -882,17 +882,17 @@ struct PersonalRoot: View {
         }
     }
 
-    @ViewBuilder private var photoImportOverlay: some View {
+    private var photoImportOverlay: AnyView {
             if let draft=dailyDraft {
-                DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
+                return AnyView(DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
                     selectedIndex:$dailyPhotoIndex,busy:batchTask != nil,progress:batchProgress,
                     cancel:{ if batchTask != nil {batchTask?.cancel()} else {dailyDraft=nil;globalCaptureDay=nil;batchImportMessage=nil}},
                     add:{prepared in recordDailyDraft(draft,prepared:prepared)})
-                    .transition(.opacity)
+                    .transition(.opacity))
             } else if batchTask != nil && dailyFlights.isEmpty && dailyLandingIDs.isEmpty {
-                batchImportProgress
+                return AnyView(batchImportProgress)
             } else if let choice = batchSelection {
-                JournalPhotoBatchChooser(selection: choice, ink: theme.ink, paper: ivory,
+                return AnyView(JournalPhotoBatchChooser(selection: choice, ink: theme.ink, paper: ivory,
                     message: batchImportMessage,
                     onCancel: { batchSelection = nil; batchImportMessage = nil },
                     onStickers: { startBatch(day: choice.day, sourceID: nil, count: choice.items.count) { index in
@@ -904,11 +904,12 @@ struct PersonalRoot: View {
                     onPhotos: {
                         batchSelection = nil; batchImportMessage = nil
                         importPhotos(choice.items, day: choice.day, keepRaw: true)
-                    })
+                    }))
             } else if loadingPhoto {
-                ProgressView("Opening photos…").padding(22)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                return AnyView(ProgressView("Opening photos…").padding(22)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)))
             }
+            return AnyView(EmptyView())
     }
 
     private var notebookPresentation: some View {
