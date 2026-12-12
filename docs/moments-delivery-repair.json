@@ -1021,6 +1021,15 @@
       "test": "testCascadeDoesNotCollapseAfterTenOfThirtyItems",
       "observed": "Both default item reveal and custom Cascade used a hard delay cap causing late elements to appear together.",
       "next": "Focused native test and verify 30 items in real editor/reader. Physical playback frame rate is a separate open issue."
+    },
+    {
+      "id": "fb-20261212-layout-exit-individual",
+      "status": "repair_committed",
+      "owner": "dot-ci-supervision",
+      "repair_source": "b9c3a9582cdb8407859cd6dcef8ee25afb7a0ad2",
+      "verification_source": "de76fa46407c957bdae7e660b7c740e124f14c3e",
+      "test": "testLayoutPreviewMovesAsAGroupButAppliedObjectsEditIndependently",
+      "next": "Use next exact CI once 48986997024 finishes; exercise ordinary Layout mixed media, preview movement and cancel, later independent edit, explicit rebuild. Calendar slot handling is independent."
     }
   ],
   "audit": {
