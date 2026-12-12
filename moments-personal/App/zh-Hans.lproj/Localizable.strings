@@ -648,3 +648,4 @@
 "Some stickers exceed the safe full-resolution export limit." = "部分贴纸超出安全的原尺寸导出上限。";
 "Export all · max 4096px" = "全部导出 · 最长边 4096px";
 "The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker with a 4096px maximum edge." = "原尺寸导出不会自动缩小。你可以明确选择为所有贴纸创建最长边不超过 4096px 的较小副本。";
+"Choose media" = "选择素材";
