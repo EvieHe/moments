@@ -14,15 +14,19 @@ enum JournalContentTransition {
     static let neighborOpacity:Double=0.88
     static let neighborScale:CGFloat=0.985
 
+    static func isHorizontalIntent(_ translation:CGSize,startX:CGFloat)->Bool {
+        startX>reservedLeadingEdge &&
+        abs(translation.width)>abs(translation.height)*horizontalIntentRatio
+    }
+
     static func direction(_ translation:CGSize,startX:CGFloat)->Int {
-        guard startX>reservedLeadingEdge,
-              abs(translation.width)>commitDistance,
-              abs(translation.width)>abs(translation.height)*horizontalIntentRatio else{return 0}
+        guard isHorizontalIntent(translation,startX:startX),
+              abs(translation.width)>commitDistance else{return 0}
         return translation.width<0 ? 1:-1
     }
 
-    static func dragOffset(_ translation:CGSize)->CGFloat {
-        guard abs(translation.width)>abs(translation.height)*horizontalIntentRatio else{return 0}
+    static func dragOffset(_ translation:CGSize,startX:CGFloat)->CGFloat {
+        guard isHorizontalIntent(translation,startX:startX) else{return 0}
         return min(maxDragOffset,max(-maxDragOffset,translation.width*dragDamping))
     }
 
