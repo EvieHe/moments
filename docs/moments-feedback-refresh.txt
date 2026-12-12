@@ -13,3 +13,4 @@
 2026-12-12 17:33 CST — owner reports fresh feedback; collect exact private TestFlight records before requirement review.
 2026-12-12 18:35 CST — confirm Apple status of uploaded 38.1; no duplicate archive.
 2026-12-12 19:30 CST — verify Apple installation eligibility of exact uploaded internal 39.1 (Actions 48967784966); no rebuild.
+2026-12-12 19:39 CST — exact 39.1 now visible and valid for notes; refresh internal test availability, not a rebuild.
