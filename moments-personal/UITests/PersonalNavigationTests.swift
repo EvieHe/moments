@@ -1485,6 +1485,20 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testGridLayoutShowsIndependentSpacingControls() throws {
+        let fixture = try mixedJournalBackup(twoPhotos: true)
+        let app = app(run: UUID().uuidString, backup: fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
+        r4OpenLayout(app)
+        let grid = app.buttons["layout-composition-Grid"]
+        XCTAssertTrue(grid.waitForExistence(timeout: 8))
+        grid.tap()
+        XCTAssertTrue(app.sliders["recipe-column-spacing"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sliders["recipe-row-spacing"].exists)
+    }
+
+    @MainActor
     func testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce() throws {
 
         let fixture = try mixedJournalBackup()
