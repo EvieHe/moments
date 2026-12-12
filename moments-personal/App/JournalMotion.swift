@@ -133,9 +133,21 @@ struct JournalPageRevealRecipe: Codable, Equatable {
     var lift:CGFloat {effect == .drift ? 6:0}
     func delay(_ order:Int)->Double {
         if let stagger, (0...0.2).contains(stagger) {
-            return min(1.4,Double(max(0,order))*stagger/speed.multiplier)
+            return JournalStagger.delay(order, step:stagger/speed.multiplier, linearUntil:1.4, tail:0.8)
         }
-        return effect == .cascade ? min(0.38,Double(max(0,order))*0.038/speed.multiplier):0
+        return effect == .cascade
+            ? JournalStagger.delay(order, step:0.038/speed.multiplier, linearUntil:0.38, tail:0.65)
+            : 0
+    }
+}
+
+/// Keep the familiar first few beats, then compress intervals smoothly.
+/// A hard cap assigns identical delays to the rest of a large page.
+enum JournalStagger {
+    static func delay(_ order:Int, step:Double, linearUntil:Double, tail:Double)->Double {
+        let elapsed = Double(max(0,order))*step
+        guard elapsed > linearUntil else { return elapsed }
+        return linearUntil + tail * (1 - exp(-(elapsed - linearUntil) / tail))
     }
 }
 
@@ -159,7 +171,7 @@ enum JournalRevealStyle {
         case .paper: step=0.018;base=0.045
         case .tile: step=0.022;base=0.015
         }
-        return base+Double(min(7,max(0,order)))*step
+        return base + JournalStagger.delay(order, step:step, linearUntil:7*step, tail:0.58)
     }
 }
 
