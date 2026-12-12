@@ -5057,6 +5057,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)},advance:{chooseStudioTool(.style,day:day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
                     if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
+                    if source.items.isEmpty {layoutSourceMenu(day)}
                     if source.paperRatio != nil && calendarLayoutDay==day {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments in
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
@@ -5096,9 +5097,6 @@ struct PersonalRoot: View {
                             }
                         }
                     } else {
-                        if source.items.isEmpty {
-                            layoutSourceMenu(day)
-                        }
                         PageLayoutPanel(source:source,store:store,theme:theme,canvasOptions:layoutDraft?.options,apply:{proposed,options in
                             stageLayout(proposed,options:options,day:day)
                         })
