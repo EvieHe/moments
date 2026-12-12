@@ -4102,7 +4102,7 @@ struct PersonalRoot: View {
                 .position(board.local(layer.at))
                 .accessibilityLabel("View original photo")
             } else {
-                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && JournalPlaybackBudget.foregroundIDs(store.displayPage(day)).contains(layer.id) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil)
+                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil)
                     .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
@@ -5546,7 +5546,6 @@ struct PersonalRoot: View {
         guard capture.route == .paper(day),!reduceMotion,!paperPinching,readerTurn==nil,capture.held==nil,
               !editing || (motionPreviewLayerID==layer.id && editorSession.cropOriginal?.id != layer.id),
               layer.motionPaused != true,let key=layer.photoMovie else{return nil}
-        guard editing || JournalPlaybackBudget.foregroundIDs(store.displayPage(day)).contains(layer.id) else{return nil}
         return store.paperMovieURL(key)
     }
 
