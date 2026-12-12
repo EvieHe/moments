@@ -17,6 +17,7 @@ enum StudioTool: Int, CaseIterable {
 struct StudioBookmarks: View {
     let active: StudioTool?
     let theme: PaperTheme
+    var offPaperCount=0
     let choose: (StudioTool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var marker
@@ -30,6 +31,14 @@ struct StudioBookmarks: View {
                 } label: {
                     VStack(spacing:3) {
                         Image(systemName:tool.icon).font(.system(size:17)).frame(height:21)
+                            .overlay(alignment:.topTrailing) {
+                                if tool == .media && offPaperCount>0 {
+                                    Text(String(offPaperCount)).font(.system(size:9,weight:.medium)).monospacedDigit()
+                                        .padding(.horizontal,4).padding(.vertical,2)
+                                        .background(theme.ink.opacity(0.13),in:Capsule())
+                                        .offset(x:12,y:-5).allowsHitTesting(false).accessibilityHidden(true)
+                                }
+                            }
                         Text(verbatim:tool.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.78)
                     }
                     .padding(.horizontal,2)
@@ -45,6 +54,7 @@ struct StudioBookmarks: View {
                     }
                 }.buttonStyle(.plain)
                 .accessibilityLabel(Text(verbatim:tool.title))
+                .accessibilityValue(Text(verbatim:tool == .media && offPaperCount>0 ? String(offPaperCount):""))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier(tool.identifier)
             }

@@ -3347,6 +3347,7 @@ struct PersonalRoot: View {
                 if next != nil {selection=nil}
                 return
             }
+            if paperMultiSelection != nil && next == nil {return}
             if let proposal = editorSession.inspectorProposal, proposal.id != next {
                 if !commitEditorProposal(day) {
                     selection = previous
@@ -3718,6 +3719,12 @@ struct PersonalRoot: View {
         guard capture.held == nil, transformOwner == nil, editorSession.cropOriginal == nil,
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
+        if tab != .paper,let id=selection,page.items.contains(where:{$0.id==id && $0.hasMedia && $0.locked != true}) {
+            enterPaperMulti(day)
+            guard paperMultiSelection?.contains(id)==true else{return}
+            editorSession.editorInspector = .pageLayout
+            return
+        }
         typing=false;selection=nil
         if tab == .paper {beginPageStyle(day,selected:[],paperOnly:true);return}
         if page.items.isEmpty || page.calendarSheet != nil || page.paperRatio != nil {editorSession.editorInspector = .pageLayout;return}
@@ -5299,9 +5306,13 @@ struct PersonalRoot: View {
                         _ = commitEditorStyle(next,day:day)
                     }.accessibilityIdentifier("editor-motion-playback")
                 }
+                if !isTyping && layer.hasMedia && layer.locked != true {
+                    editorDockButton("rectangle.3.group","Layout","Layout") {requestAutoLayout(day)}
+                        .accessibilityIdentifier("editor-layout-selected")
+                }
                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
             } else {
-                StudioBookmarks(active:activeStudioTool,theme:theme) { tool in
+                StudioBookmarks(active:activeStudioTool,theme:theme,offPaperCount:page.offPaperMedia.count) { tool in
                     chooseStudioTool(tool,day:day)
                 }
             }
@@ -5663,7 +5674,7 @@ struct PersonalRoot: View {
     }
 
     private func exitPaperMulti(_ day:String) {
-        guard commitEditorProposal(day) else {return}
+        guard !promptBeforeDraftExit(day,{exitPaperMulti(day)}),commitEditorProposal(day) else {return}
         let previous=paperMultiPrevious
         paperMultiSelection=nil;paperMultiPrevious=nil
         if editorSession.editorInspector == .pageLayout {editorSession.editorInspector=nil}
@@ -5744,7 +5755,7 @@ struct PersonalRoot: View {
                 }.frame(minHeight:44).accessibilityIdentifier("paper-multi-all").disabled(ids.isEmpty)
                 Spacer()
                 editorDockButton("paintbrush","Style","Style") {
-                    beginPageStyle(day,selected:current)
+                    if !promptBeforeDraftExit(day,{beginPageStyle(day,selected:current)}) {beginPageStyle(day,selected:current)}
                 }.disabled(current.isEmpty).accessibilityIdentifier("paper-multi-style")
                 editorDockButton("paintbrush.pointed","Art","Art") {
                     guard !stickers.isEmpty,pageStyleDraft==nil else {return}
@@ -5771,7 +5782,7 @@ struct PersonalRoot: View {
                         Image(systemName:"align.horizontal.center").font(.system(size:17))
                         Text(MomentL10n.text("Arrange")).font(.system(size:10))
                     }.frame(minWidth:44,minHeight:44)
-                }.disabled(current.count<2 || pageStyleDraft != nil)
+                }.disabled(current.isEmpty || pageStyleDraft != nil)
                     .accessibilityIdentifier("paper-multi-arrange")
                 Spacer()
                 Button(MomentL10n.text("Cancel")) {exitPaperMulti(day)}
