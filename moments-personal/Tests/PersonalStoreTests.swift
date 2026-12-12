@@ -2377,8 +2377,8 @@ final class PersonalStoreTests: XCTestCase {
     }
     func testOptionalKitPhotoLayoutsAtomicNativePhotos() throws {
         func checked<T>(_ phase:String,_ operation:() throws ->T)throws->T {
-            do {return try operation()}
-            catch {XCTFail("Kit photo layout phase [\\(phase)] failed: \\(error)");throw error}
+            do {print("KIT_LAYOUT_PHASE \(phase) start");let result=try operation();print("KIT_LAYOUT_PHASE \(phase) success");return result}
+            catch {XCTFail("Kit photo layout phase [\(phase)] failed: \(error)");throw error}
         }
         let root=directory(),destination=directory()
         defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination) }
@@ -2398,7 +2398,7 @@ final class PersonalStoreTests: XCTestCase {
         for asset in assets {
             let layout=try XCTUnwrap(asset.layout)
             let request=KitPhotoLayoutRequest(day:day,source:source)
-            let proposal=try checked("preview-\\(asset.id)"){try store.prepareKitPhotoLayout(request,layoutID:asset.id,data:Array(data.prefix(layout.slots.count)))}
+            let proposal=try checked("preview-\(asset.id)"){try store.prepareKitPhotoLayout(request,layoutID:asset.id,data:Array(data.prefix(layout.slots.count)))}
             XCTAssertEqual(store.notebook,before)
             XCTAssertEqual(proposal.page.items.first,existing)
             let photos=Array(proposal.page.items.dropFirst(source.items.count))
@@ -2430,7 +2430,7 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.page(day).items.last,changed)
         try checked("undo"){try store.undoEdit()}
         XCTAssertEqual(store.page(day),proposal.page)
-        try store.undoEdit()
+        try checked("undo-layout"){try store.undoEdit()}
         XCTAssertEqual(store.notebook,before)
     }
 
