@@ -63,6 +63,32 @@ final class JournalSubjectLiftService {
         return output as Data
     }
 
+    static func previewCutouts(_ urls:[URL],maximumPixelSize:Int=512)throws->[CGImage] {
+        guard urls.count<=36,(128...1024).contains(maximumPixelSize) else{throw JournalLiftError.invalidMask}
+        var output:[CGImage]=[];output.reserveCapacity(urls.count)
+        for url in urls {
+            try Task.checkCancellation()
+            let attrs=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+            guard attrs.isRegularFile==true,attrs.isSymbolicLink != true,
+                  let size=attrs.fileSize,(1...40_000_000).contains(size) else{throw JournalLiftError.invalidPhoto}
+            let data=try Data(contentsOf:url,options:.mappedIfSafe)
+            guard let source=CGImageSourceCreateWithData(data as CFData,nil),
+                  CGImageSourceGetCount(source)==1,CGImageSourceGetStatus(source) == .statusComplete,
+                  let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+                  let width=(properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+                  let height=(properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+                  (1...8192).contains(width),(1...8192).contains(height),width<=32_000_000/height,
+                  let image=CGImageSourceCreateThumbnailAtIndex(source,0,[
+                    kCGImageSourceCreateThumbnailFromImageAlways:true,
+                    kCGImageSourceCreateThumbnailWithTransform:true,
+                    kCGImageSourceThumbnailMaxPixelSize:maximumPixelSize,
+                    kCGImageSourceShouldCacheImmediately:true
+                  ] as CFDictionary) else{throw JournalLiftError.invalidPhoto}
+            output.append(image)
+        }
+        return output
+    }
+
     static func renderAnimationFrames(_ samples:[(bounds:CGRect,cutout:Data)],union:CGRect,size:CGSize)throws->[Data] {
         guard !samples.isEmpty,!union.isNull,!union.isEmpty,union.width>0,union.height>0 else {
             throw JournalLiftError.invalidMask
