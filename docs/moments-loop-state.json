@@ -18,10 +18,11 @@
       "calendar_period_ordinal": {
         "owner": "dot-ci-supervision",
         "status": "verification_requested",
-        "lease_until": "2026-12-12T12:22:00Z",
-        "source": "caff647f5f29f5e94c021f26d7bcf726caa04344",
-        "run": 48971816409,
-        "scope": "Store visual-slot remapping across periods; preserve overflow media identity; focused regression. Agent 2 keeps layout geometry and panel/selection."
+        "lease_until": "2026-12-12T12:39:00Z",
+        "source": "9e3bb66aa3b76274dbc7b9ead8ae1dc96946a151",
+        "run": 48973318951,
+        "scope": "Ordinal carryover test passed; fixed empty-frame collision and migrated old date-binding expectations. Await new native tests, layout UI, arm64.",
+        "prior_full": 48971816409
       }
     }
   }
