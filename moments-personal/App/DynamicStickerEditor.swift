@@ -132,7 +132,7 @@ struct DynamicStickerResult {
                 let fps=12,count=min(36,Int(floor(span*Double(fps))))
                 guard count>=2,let source else{throw JournalLiftError.invalidPhoto}
                 let generator=try generator();defer{generator.cancelAllCGImageGeneration()}
-                guard let firstCG=first.cutout.cgImage else{throw JournalLiftError.invalidPhoto}
+                guard let firstCG=first.image.cgImage else{throw JournalLiftError.invalidPhoto}
                 let firstData=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(firstCG)}.value
                 var previous=first.bounds,samples:[(bounds:CGRect,cutout:Data)]=[(first.bounds,firstData)]
                 for i in 1..<count {
