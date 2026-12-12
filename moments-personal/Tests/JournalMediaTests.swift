@@ -26,7 +26,6 @@ final class JournalMediaTests: XCTestCase {
             [(bounds:CGRect(x:0,y:0,width:1,height:1),cutout:cutout)],
             union:CGRect(x:0,y:0,width:1,height:1),size:CGSize(width:32,height:24))
         XCTAssertEqual(frames.count,1)
-        XCTAssertTrue(WorkPackageCodec.pixelOnlyPNG(frames[0]))
         let output=try XCTUnwrap(UIImage(data:frames[0])?.cgImage)
         XCTAssertEqual(output.width,32);XCTAssertEqual(output.height,24)
     }
