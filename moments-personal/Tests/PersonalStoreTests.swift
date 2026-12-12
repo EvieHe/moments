@@ -2434,6 +2434,52 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook,before)
     }
 
+    func testKitPhotoLayoutRejectsCorruptSlotAndRollsBackStagedMedia() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let original=try store.addText("Keep me",day:day)
+        let source=store.displayPage(day),before=store.notebook
+        let data=try [png(.red),png(.blue),png(.green)]
+        let request=KitPhotoLayoutRequest(day:day,source:source)
+        let proposal=try store.prepareKitPhotoLayout(request,layoutID:"d-10",data:data)
+        let first=try XCTUnwrap(proposal.records.first)
+        let last=try XCTUnwrap(proposal.records.last)
+        XCTAssertNotEqual(first.key,last.key)
+        let invalidRecord=KitPhotoLayoutMedia(key:last.key,bytes:Data([0,1,2]),aspect:last.aspect)
+        let invalid=KitPhotoLayoutProposal(request:request,layoutID:proposal.layoutID,
+            records:Array(proposal.records.dropLast())+[invalidRecord],page:proposal.page,images:proposal.images)
+        store.beginHistory()
+        XCTAssertThrowsError(try store.applyKitPhotoLayout(invalid))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertFalse(store.canUndoEdit)
+        for record in proposal.records {XCTAssertNil(store.bytes(record.key))}
+        // Deterministic late-slot storage conflict: the first valid slot is
+        // staged before this conflict, and must be rolled back without
+        // deleting an object that already existed at the destination.
+        let media=root.appendingPathComponent("Media",isDirectory:true)
+        let occupied=media.appendingPathComponent(last.key,isDirectory:true)
+        try FileManager.default.createDirectory(at:occupied,withIntermediateDirectories:false)
+        XCTAssertThrowsError(try store.applyKitPhotoLayout(proposal))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertFalse(store.canUndoEdit)
+        for record in proposal.records.dropLast() {
+            XCTAssertFalse(FileManager.default.fileExists(atPath:media.appendingPathComponent(record.key).path))
+        }
+        var isDirectory:ObjCBool=false
+        XCTAssertTrue(FileManager.default.fileExists(atPath:occupied.path,isDirectory:&isDirectory))
+        XCTAssertTrue(isDirectory.boolValue)
+        try FileManager.default.removeItem(at:occupied)
+        try store.applyKitPhotoLayout(proposal)
+        XCTAssertEqual(store.page(day).items.first,original)
+        XCTAssertEqual(store.page(day),proposal.page)
+        XCTAssertTrue(store.canUndoEdit)
+        for record in proposal.records {XCTAssertEqual(store.bytes(record.key),record.bytes)}
+        XCTAssertEqual(PersonalStore(root:root).page(day),proposal.page)
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+    }
+
     func testTemplateAlphaTrimPreservesOriginalAndExportGeometry() async throws {
         let root=directory(),destination=directory()
         defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination) }
