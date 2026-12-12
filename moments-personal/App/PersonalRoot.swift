@@ -3890,6 +3890,8 @@ struct PersonalRoot: View {
         let detached=graded || (editing && (layer.isPhoto || layer.isSticker))
         if !layer.hasMedia {
             paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+        } else if let image=stagedLayoutMedia?.previewImage(layer.sticker) {
+            paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
         } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
             paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
         } else {
