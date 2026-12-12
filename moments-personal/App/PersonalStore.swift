@@ -553,7 +553,11 @@ struct PersonalPage: Codable, Equatable {
         var result=incoming
         for i in result.indices {
             var layer=result[i]
-            layer.angle = result.count == 1 ? 0 : Double((i%5)-2)*2
+            // Direct photo imports should keep their upright source orientation.
+            // Leave existing objects untouched; only stickers keep the fan effect.
+            if !layer.isPhoto {
+                layer.angle = result.count == 1 ? 0 : Double((i%5)-2)*2
+            }
             let s=layer.logicalSize()
             guard s.width.isFinite,s.height.isFinite,s.width>0,s.height>0 else {throw PersonalStorageError.invalid}
             let factor=min(sqrt(area/(s.width*s.height)),target.width*0.65/s.width,target.height*0.65/s.height)
