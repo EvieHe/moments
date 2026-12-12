@@ -4,13 +4,13 @@ import Foundation
 /// registry's typed Codable fields; an encoded nil is an explicit setting.
 enum PageElementStyleProperty: String, CaseIterable, Codable, Hashable {
     case photoShape, photoCorners, photoBorderWidth, photoBorderColor, photoShadow, photoOpacity
-    case stickerEdge, stickerEdgeWidth, stickerEdgeColor, stickerShadow, stickerOpacity
+    case stickerEdge, stickerEdgeWidth, stickerEdgeColor, stickerShadow, stickerOpacity, stickerPattern, stickerGap, stickerBacking
     case textColor, decorOpacity
 
     var category:PageStyleCategory {
         switch self {
         case .photoShape,.photoCorners,.photoBorderWidth,.photoBorderColor,.photoShadow,.photoOpacity:return .photos
-        case .stickerEdge,.stickerEdgeWidth,.stickerEdgeColor,.stickerShadow,.stickerOpacity:return .stickers
+        case .stickerEdge,.stickerEdgeWidth,.stickerEdgeColor,.stickerShadow,.stickerOpacity,.stickerPattern,.stickerGap,.stickerBacking:return .stickers
         case .textColor:return .text
         case .decorOpacity:return .decor
         }
@@ -35,6 +35,10 @@ enum PageElementStyleProperty: String, CaseIterable, Codable, Hashable {
             return true
         })
     }
+    private struct ShadowBox:Codable {
+        var enabled:Bool?
+        var raised:Bool?
+    }
     private struct ShapeBox:Codable {
         var shape:JournalPhotoShape?
         var contour:JournalPhotoContour?
@@ -56,7 +60,21 @@ enum PageElementStyleProperty: String, CaseIterable, Codable, Hashable {
         case .photoCorners:return Self.field(\.cornerFraction)
         case .photoBorderWidth:return Self.field(\.photoBorderWidth)
         case .photoBorderColor:return Self.field(\.photoBorderColor)
-        case .photoShadow,.stickerShadow:return Self.field(\.shadow)
+        case .photoShadow:return Self.field(\.shadow)
+        case .stickerShadow:
+            return Field(get:{layer in
+                let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+                return try? encoder.encode(ShadowBox(enabled:layer.shadow,raised:layer.raisedShadow))
+            },isPresent:{$0.shadow != nil || $0.raisedShadow != nil},set:{bytes,layer in
+                if let bytes {
+                    guard bytes.count<=256,let value=try? JSONDecoder().decode(ShadowBox.self,from:bytes) else{return false}
+                    layer.shadow=value.enabled;layer.raisedShadow=value.raised
+                } else {layer.shadow=nil;layer.raisedShadow=nil}
+                return true
+            })
+        case .stickerPattern:return Self.field(\.outlinePattern)
+        case .stickerGap:return Self.field(\.outlineGap)
+        case .stickerBacking:return Self.field(\.backing)
         case .photoOpacity,.stickerOpacity,.decorOpacity:return Self.field(\.objectOpacity)
         case .stickerEdge:return Self.field(\.edge)
         case .stickerEdgeWidth:return Self.field(\.edgeWidth)
