@@ -117,6 +117,15 @@ struct PersonalRoot: View {
     @State private var layoutDraft:LayoutDraft?
     @State private var stagedLayoutMedia:PersonalStore.StagedLayoutMedia?
     @State private var layoutExternalImportDay:String?
+    @State private var arrangementEpoch=UUID()
+    @State private var layoutImportEpoch:UUID?
+    private func invalidateArrangementImports() {
+        arrangementEpoch=UUID()
+        if layoutImportEpoch != nil {photoReadTask?.cancel();livePhotoImportTask?.cancel()}
+    }
+    private func arrangementImportIsCurrent(_ epoch:UUID?,day:String)->Bool {
+        epoch==arrangementEpoch && layoutImportEpoch==epoch && capture.route == .paper(day) && editing
+    }
     private struct StudioDraft {
         let day:String
         let source:PersonalPage
@@ -1287,7 +1296,7 @@ struct PersonalRoot: View {
                 let day=livePhotoImportDay,replacement=livePhotoReplacement
                 livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false
                 if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement)}
-                else {layoutExternalImportDay=nil;calendarSlotImportTarget=nil;clearStudioFill()}
+                else {layoutExternalImportDay=nil;layoutImportEpoch=nil;calendarSlotImportTarget=nil;clearStudioFill()}
             }
         }
         .startupBoundSheet(item:$paperBackgroundImport) { request in
@@ -5053,6 +5062,7 @@ struct PersonalRoot: View {
     private func layoutMode(_ day:String)->some View {
         Picker(MomentL10n.text("Layout"),selection:Binding(get:{calendarLayoutDay==day},set:{calendar in
             guard (calendarLayoutDay==day) != calendar else{return}
+            invalidateArrangementImports()
             layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
             calendarLayoutDay=calendar ? day:nil
             UISelectionFeedbackGenerator().selectionChanged()
@@ -5120,6 +5130,7 @@ struct PersonalRoot: View {
         guard !store.studioVacantSlots(in:source).isEmpty else {
             show(MomentL10n.format("Fill %lld template slots",Int64(0)));return
         }
+        invalidateArrangementImports()
         studioFillDay=day;studioFillBaseline=source;studioFillChoice=true
     }
 
@@ -5146,7 +5157,7 @@ struct PersonalRoot: View {
             },commitPreview:{
                 commitEditorProposal(day,applyArrangement:true)
             },discardPreview:{
-                studioDraft=nil;layoutFailure=nil
+                invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
             },media:{beginStudioFill(day)},error:{show($0)})
             layoutRecovery(day)
         }
@@ -5166,7 +5177,7 @@ struct PersonalRoot: View {
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed,rebuilding:source.calendarSheet != nil,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
                             layoutFailure=nil
-                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{
+                        },discard:{invalidateArrangementImports();calendarDraft=nil;layoutFailure=nil},chooseMedia:{
                             calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
                             if source.items.isEmpty {
                                 editorSession.editorInspector=nil
@@ -5781,7 +5792,7 @@ struct PersonalRoot: View {
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
                             layoutFailure=nil
-                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasOverflowIDs:calendarDraft?.overflowIDs,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
+                        },discard:{invalidateArrangementImports();calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasOverflowIDs:calendarDraft?.overflowIDs,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
                     } else {
                         PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current,selectedOrder:paperMultiOrder,canvasOptions:layoutDraft?.options) {proposed,options in
                             stageLayout(proposed,options:options,day:day)
@@ -5917,6 +5928,7 @@ struct PersonalRoot: View {
         } else {livePhotoReplacement=nil}
         if !layoutDraftOnly {clearStudioFill()}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
+        layoutImportEpoch=layoutDraftOnly ? arrangementEpoch:nil
         livePhotoImportDay=day;palette=false
         // Present only after the Content drawer has relinquished presentation.
         Task { @MainActor in
@@ -5927,20 +5939,22 @@ struct PersonalRoot: View {
     }
     private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil) {
         guard livePhotoImportTask==nil else{return}
-        let forDraft=layoutExternalImportDay==day && replacement==nil
+        let epoch=layoutImportEpoch
+        let forDraft=epoch != nil && replacement==nil
+        guard !forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
         let forFill=studioFillDay==day && forDraft
         let baseline=store.displayPage(day)
         let target=calendarSlotImportTarget
         let batch=Array(providers.prefix(replacement == nil ? min(9,explicitFillRemaining ?? 9):1))
         importTotal=batch.count;importDone=0
         livePhotoImportTask=Task { @MainActor in
-            defer {livePhotoImportTask=nil;if forDraft && layoutExternalImportDay==day {layoutExternalImportDay=nil}}
+            defer {livePhotoImportTask=nil;if forDraft && layoutImportEpoch==epoch {layoutExternalImportDay=nil;layoutImportEpoch=nil}}
             var loaded:[PickedPaperBackground]=[]
             var failed:[NSItemProvider]=[]
             var totalBytes=0
             for provider in batch {
                 defer {importDone+=1}
-                guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
+                guard !Task.isCancelled,editing,capture.route == .paper(day),!forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
                 do {
                     let picked=try await PaperBackgroundLoader.load(provider)
                     try Task.checkCancellation()
@@ -5954,7 +5968,7 @@ struct PersonalRoot: View {
                     failed.append(provider)
                 }
             }
-            guard !Task.isCancelled,editing,capture.route == .paper(day),store.displayPage(day)==baseline else{return}
+            guard !Task.isCancelled,editing,capture.route == .paper(day),store.displayPage(day)==baseline,!forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
             @MainActor func reportRetry(_ remaining:[NSItemProvider],count:Int) {
                 guard !remaining.isEmpty else{return}
                 let expected=store.displayPage(day),stagedSource=stagedLayoutMedia?.source
@@ -5962,20 +5976,20 @@ struct PersonalRoot: View {
                     MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(count),Int64(remaining.count))
                 show(message,retry:{
                     guard capture.route == .paper(day),editing,livePhotoImportTask==nil,!loadingPhoto,
-                          store.displayPage(day)==expected,stagedLayoutMedia?.source==stagedSource else{return}
+                          store.displayPage(day)==expected,stagedLayoutMedia?.source==stagedSource,!forDraft || arrangementEpoch==epoch else{return}
                     if forDraft {
                         if forFill {
                             guard editorSession.editorInspector == .studio,store.studioVacantSlots(in:expected).count>=remaining.count else{return}
                             studioFillDay=day;studioFillBaseline=expected
                         } else {guard editorSession.editorInspector == .pageLayout else{return}}
-                        layoutExternalImportDay=day;calendarSlotImportTarget=count==0 ? target:nil
+                        layoutExternalImportDay=day;layoutImportEpoch=epoch;calendarSlotImportTarget=count==0 ? target:nil
                     }
                     loadLivePhotos(remaining,day:day,replacement:replacement)
                 })
             }
             guard !loaded.isEmpty else{reportRetry(batch,count:0);return}
             if forDraft {
-                guard layoutExternalImportDay==day else{return}
+                guard arrangementImportIsCurrent(epoch,day:day) else{return}
                 if acceptLayoutPhotos(loaded,day:day) {reportRetry(failed,count:loaded.count)}
                 else {reportRetry(batch,count:0)}
                 return
@@ -6468,22 +6482,24 @@ struct PersonalRoot: View {
     }
 
     private func readLayoutPhotos(_ items:[PhotosPickerItem],day:String) {
+        let epoch=layoutImportEpoch
+        guard arrangementImportIsCurrent(epoch,day:day) else{return}
         let forFill=studioFillDay==day
         let baseline=store.displayPage(day)
         loadingPhoto=true;importTotal=items.count;importDone=0
         photoReadTask=Task { @MainActor in
-            defer {loadingPhoto=false;photoReadTask=nil;if layoutExternalImportDay==day {layoutExternalImportDay=nil}}
+            defer {loadingPhoto=false;photoReadTask=nil;if layoutImportEpoch==epoch {layoutExternalImportDay=nil;layoutImportEpoch=nil}}
             var loaded:[PickedPaperBackground]=[]
             var failed:[PhotosPickerItem]=[]
             var budget=128_000_000
             for item in items {
                 defer {importDone+=1}
-                guard !Task.isCancelled,capture.route == .paper(day),layoutExternalImportDay==day else{return}
+                guard !Task.isCancelled,arrangementImportIsCurrent(epoch,day:day) else{return}
                 if let data=try? await item.loadTransferable(type:Data.self),data.count<=min(budget,40_000_000),PersonalStore.previewImage(data) != nil {
                     loaded.append(PickedPaperBackground(still:data,movie:nil));budget-=data.count
                 } else {failed.append(item)}
             }
-            guard !Task.isCancelled,capture.route == .paper(day),layoutExternalImportDay==day,store.displayPage(day)==baseline else{return}
+            guard !Task.isCancelled,arrangementImportIsCurrent(epoch,day:day),store.displayPage(day)==baseline else{return}
             let target=calendarSlotImportTarget
             let accepted = !loaded.isEmpty && acceptLayoutPhotos(loaded,day:day)
             if !accepted {failed=items}
@@ -6492,13 +6508,13 @@ struct PersonalRoot: View {
                 let expected=stagedLayoutMedia?.source,pageAfter=store.displayPage(day)
                 show(!accepted ? MomentL10n.text("Could not open these photos."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(loaded.count),Int64(missing.count)),retry:{
                     guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==pageAfter,
-                          stagedLayoutMedia?.source==expected else{return}
+                          stagedLayoutMedia?.source==expected,arrangementEpoch==epoch else{return}
                     if forFill {
                         guard editorSession.editorInspector == .studio,store.studioVacantSlots(in:pageAfter).count>=missing.count else{return}
                         studioFillDay=day;studioFillBaseline=pageAfter
                     } else {guard editorSession.editorInspector == .pageLayout else{return}}
                     calendarSlotImportTarget=accepted ? nil:target
-                    layoutExternalImportDay=day
+                    layoutExternalImportDay=day;layoutImportEpoch=epoch
                     readLayoutPhotos(missing,day:day)
                 })
             }
@@ -6521,6 +6537,7 @@ struct PersonalRoot: View {
     private func stageStudio(_ recipe:MomentTemplate,keeping:Set<UUID>?,day:String,package:StudioPackage?=nil,preserveGrid:Bool=false)->Int? {
         let source=store.displayPage(day)
         guard capture.route == .paper(day),editing,editorSession.editorInspector == .studio else{return nil}
+        invalidateArrangementImports()
         let existing=Set(source.studioMediaCandidates.map(\.id))
         let keeping=keeping?.intersection(existing)
         do {
@@ -6540,6 +6557,7 @@ struct PersonalRoot: View {
     }
 
     private func discardArrangementDraft() {
+        invalidateArrangementImports()
         offPaperDrag=nil
         clearStudioFill()
         arrangementGesture=nil;multiTransformPreview=nil;layoutExternalImportDay=nil;calendarSlotImportTarget=nil
@@ -6685,7 +6703,7 @@ struct PersonalRoot: View {
                     if let importedRecipe {UserDefaults.standard.set(importedRecipe,forKey:MomentTemplate.savedKey)}
                     if draft.proposed != draft.source {revealReplay=reduceMotion ? nil:UUID()}
                 }
-                studioDraft=nil;selection=nil;layoutFailure=nil
+                invalidateArrangementImports();studioDraft=nil;selection=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=calendarDraft {
@@ -6695,7 +6713,7 @@ struct PersonalRoot: View {
             }
             do {
                 try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments,overflowIDs:draft.overflowIDs,staged:stagedLayoutMedia)
-                stagedLayoutMedia=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
+                invalidateArrangementImports();stagedLayoutMedia=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=layoutDraft {
@@ -6708,7 +6726,7 @@ struct PersonalRoot: View {
                 else if (draft.options.photoStyle?.shape ?? .natural) != .natural || !draft.options.individualPhotoShapes.isEmpty || !draft.options.releaseIndividualPhotoShapes.isEmpty {
                     try store.applyStyledAutoLayout(draft.options,source:draft.source,day:day)
                 } else {try store.applyAutoLayout(draft.proposed,source:draft.source,day:day,markLayout:true)}
-                stagedLayoutMedia=nil;layoutDraft=nil;layoutFailure=nil
+                invalidateArrangementImports();stagedLayoutMedia=nil;layoutDraft=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=pageStyleDraft {
@@ -8245,8 +8263,9 @@ struct PersonalRoot: View {
         let choice=cameraChoice,context=cameraContext
         cameraChoice=nil;cameraContext=nil
         guard let context,context==activeCameraContext,let choice else {
-            globalCaptureDay=nil;libraryImportTarget=nil;replacementID=nil;layoutExternalImportDay=nil;clearStudioFill();return
+            globalCaptureDay=nil;libraryImportTarget=nil;replacementID=nil;layoutExternalImportDay=nil;layoutImportEpoch=nil;clearStudioFill();return
         }
+        if let epoch=layoutImportEpoch,epoch != arrangementEpoch {layoutImportEpoch=nil;layoutExternalImportDay=nil;return}
         switch choice {
         case .gallery:
             // The same dismiss-then-picker sequence applies to all destinations.
@@ -8256,8 +8275,9 @@ struct PersonalRoot: View {
                 gallery=true
             }
         case .photo(let shot):
-            if case .paper(let day,nil)=context,layoutExternalImportDay==day {
-                layoutExternalImportDay=nil
+            if case .paper(let day,nil)=context,let epoch=layoutImportEpoch {
+                defer {layoutImportEpoch=nil;layoutExternalImportDay=nil}
+                guard arrangementImportIsCurrent(epoch,day:day) else{return}
                 if let movie=shot.movie {
                     acceptLayoutPhotos([PickedPaperBackground(still:shot.still,movie:movie)],day:day)
                 } else {
@@ -8334,6 +8354,7 @@ struct PersonalRoot: View {
         if let replacing, !store.displayPage(day).items.contains(where:{$0.id==replacing && $0.isPhoto}) {return}
         if !layoutDraftOnly {clearStudioFill()}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
+        layoutImportEpoch=layoutDraftOnly ? arrangementEpoch:nil
         libraryImportTarget=nil;globalCaptureDay=nil;picker=[]
         pickerDay=day;replacementID=replacing;typing=false
         editorPhotoImportIntent=replacing == nil ? intent:.choose
@@ -8380,7 +8401,10 @@ struct PersonalRoot: View {
             return
         }
         guard capture.route == .paper(day) else {replacementID=nil;return}
-        if layoutExternalImportDay==day {readLayoutPhotos(items,day:day);return}
+        if let epoch=layoutImportEpoch {
+            guard arrangementImportIsCurrent(epoch,day:day) else{layoutImportEpoch=nil;layoutExternalImportDay=nil;return}
+            readLayoutPhotos(items,day:day);return
+        }
         let intent=editorPhotoImportIntent;editorPhotoImportIntent = .choose
         if intent == .extract,replacementID == nil,items.count>1 {
             startBatch(day:day,sourceID:nil,count:items.count){index in
