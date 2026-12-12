@@ -198,6 +198,8 @@ struct WorkReceiveSheet: View {
                         #if DEBUG
                         Button("Receive nearby") { nearbyOpen=true }.buttonStyle(.borderedProminent).tint(.black)
                             .accessibilityIdentifier("work-receive-nearby").disabled(busy)
+                        Button("Load invalid file") {loadInvalidFixture()}
+                            .accessibilityIdentifier("work-receive-invalid-fixture").disabled(busy)
                         Button("Load sample file") {loadFixture()}
                             .accessibilityIdentifier("work-receive-fixture").disabled(busy)
                         #endif
@@ -234,12 +236,22 @@ struct WorkReceiveSheet: View {
     }
 
     #if DEBUG
+    private func loadInvalidFixture() {
+        guard !busy else{return}
+        let root=fixtureDirectory ?? FileManager.default.temporaryDirectory.appendingPathComponent("MomentsReceiveFixture-"+UUID().uuidString,isDirectory:true)
+        do {
+            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+            let url=root.appendingPathComponent("Invalid.momentspage")
+            try Data([1,2,3,4]).write(to:url,options:.atomic)
+            fixtureDirectory=root;open(url)
+        } catch {try? FileManager.default.removeItem(at:root);self.error=error.localizedDescription}
+    }
     private func loadFixture() {
         guard !busy else{return}
         if let fixtureURL {open(fixtureURL);return}
-        let root=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsReceiveFixture-"+UUID().uuidString,isDirectory:true)
+        let root=fixtureDirectory ?? FileManager.default.temporaryDirectory.appendingPathComponent("MomentsReceiveFixture-"+UUID().uuidString,isDirectory:true)
         do {
-            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
+            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
             let sender=PersonalStore(root:root.appendingPathComponent("Sender",isDirectory:true))
             let day=PersonalDay.today
             let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
