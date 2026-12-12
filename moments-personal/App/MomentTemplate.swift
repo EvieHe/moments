@@ -212,15 +212,9 @@ func studioText(_ zh:String,_ en:String) -> String {
 }
 
 extension PersonalPage {
-    mutating func studioBatch(_ items: [PersonalLayer], stickers: Bool = false, automatic: Bool = false) throws -> [PersonalLayer] {
-        if automatic, studio == nil, self.items.isEmpty, !items.isEmpty, paperRatio != nil,
-           calendarSheet == nil, compositionPaper == nil, paperColor == nil, paperBackground == nil {
-            let preferred = UserDefaults.standard.data(forKey:MomentTemplate.defaultKey)
-                .flatMap {try? JSONDecoder().decode(MomentTemplate.self,from:$0)}
-            let suggested = MomentTemplate(items.count == 1 && items[0].isPhoto ? .coast : items.count <= 4 ? .summer : .lamp)
-            let preset = [preferred,suggested].compactMap { $0 }.first { $0.valid && items.count <= $0.capacity }
-            if let preset, let proposed = try? preset.apply(to:self) {self = proposed}
-        }
+    /// Import only fills an existing page template. Choosing a template is
+    /// an explicit editor action, never a side effect of adding media.
+    func studioBatch(_ items: [PersonalLayer], stickers: Bool = false, automatic _: Bool = false) throws -> [PersonalLayer] {
         guard let studio, let bounds = fixedBounds else {
             return try stickers ? arrangedBatch(items,columns:3) : centeredMediaBatch(items)
         }
