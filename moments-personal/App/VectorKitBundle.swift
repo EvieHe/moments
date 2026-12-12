@@ -43,9 +43,10 @@ enum VectorKitBundle {
               let data=try? Data(contentsOf:url) else {return []}
         return (try? supplementalCatalog(data)) ?? []
     }()
-    static var editorAssets:[VectorKitCatalog.Asset] {(bundledCatalog?.assets ?? [])+[originalHeadphones]+supplementalAssets}
+    static let editorAssets:[VectorKitCatalog.Asset] = (bundledCatalog?.assets ?? [])+[originalHeadphones]+supplementalAssets
+    private static let assetIndex = Dictionary(uniqueKeysWithValues:editorAssets.map{($0.id,$0)})
     static func asset(_ id: String) -> VectorKitCatalog.Asset? {
-        editorAssets.first { $0.id == id }
+        assetIndex[id]
     }
     static func isVectorArtwork(_ asset: VectorKitCatalog.Asset) -> Bool {
         asset.kind == "vector" || asset.kind == "text-style" || asset.kind == "bitmap"

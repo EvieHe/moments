@@ -1481,12 +1481,45 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(r4MediaIDs(app), ids, "Changing and undoing Paper must preserve art placement identity")
     }
 
+
+    private func selectDecorationCategory(_ app:XCUIApplication,_ category:String) {
+        let strip=app.scrollViews["decor-category-strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout:5))
+        let target=app.buttons["vector-category-"+category]
+        for _ in 0..<10 {
+            if target.exists && target.isHittable {break}
+            strip.swipeLeft()
+        }
+        XCTAssertTrue(target.exists && target.isHittable,"Decoration category must be reachable: "+category)
+        if target.exists && target.isHittable {target.tap()}
+    }
+
+    @MainActor
+    func testSupplementalDecorationSearchInsertAndUndo() throws {
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        tapEditorTool(app,"Decor")
+        selectDecorationCategory(app,"ins")
+        let search=app.textFields["decor-search"]
+        XCTAssertTrue(search.waitForExistence(timeout:5))
+        search.tap();search.typeText("headphones")
+        let done=app.buttons["decor-search-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:5));done.tap()
+        let asset=app.buttons["vector-add-ds2-ins-headphones"]
+        XCTAssertTrue(asset.waitForExistence(timeout:5))
+        XCTAssertTrue(asset.isHittable);asset.tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        captureScreenshot(app,name:"DecorationSupplement-ins-headphones")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
     @MainActor
     func testVectorKitNativeLabelEditingAndUndo() throws {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
         tapEditorTool(app,"Decor")
-        app.buttons["vector-category-editorial"].tap()
+        selectDecorationCategory(app,"editorial")
         app.buttons["vector-kind-component"].tap()
         let label=app.buttons["vector-add-a-02"]
         XCTAssertTrue(label.waitForExistence(timeout:5));label.tap()
@@ -1537,7 +1570,7 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
         tapEditorTool(app,"Decor")
-        app.buttons["vector-category-food-weekly"].tap()
+        selectDecorationCategory(app,"food-weekly")
         app.buttons["vector-kind-component"].tap()
         let tracker=app.buttons["vector-add-b-08"]
         let assetGrid=app.scrollViews["vector-assets-grid"]
@@ -1565,7 +1598,7 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
         tapEditorTool(app,"Decor")
-        app.buttons["vector-category-editorial"].tap()
+        selectDecorationCategory(app,"editorial")
         let asset=app.buttons["vector-add-a-01"]
         XCTAssertTrue(asset.waitForExistence(timeout:5))
         asset.tap()

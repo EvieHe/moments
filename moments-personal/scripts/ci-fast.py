@@ -27,6 +27,8 @@ SUITES = {
         "App/JournalTemplateComposition.swift", "App/KitPhotoLayoutReview.swift", "App/VectorKitResources/asset-manifest.json",
         "App/VectorKitResources/compression.json", "App/VectorKitResources/objects.json", "App/VectorKitResources/food-notes.json",
         "scripts/vector-kit-contract-check.swift", "scripts/verify-vector-kit-contract.sh",
+        "App/SupplementalDecorSearch.swift", "App/VectorKitResources/decoration-supplement.json",
+        "scripts/verify-decoration-supplement.py",
     }),
     "editor-geometry": ("verify-editor-v3-geometry.sh", {
         "App/EditorV3Geometry.swift", "App/EditorV3CropArtwork.swift",
@@ -62,6 +64,8 @@ def selection(paths, full=False):
     if full or control or relative & SHARED:
         return sorted(SUITES)
     selected = {key for key, (_, deps) in SUITES.items() if relative & deps}
+    if any(x.startswith("App/MomentsVectorKit.xcassets/moments-decoration-ds2-") for x in relative):
+        selected.add("vector-kit")
     # New/unknown app code has no known dependency edges. Exercise all portable
     # contracts, and explicitly report the unclassified native behavior.
     mapped = set().union(*(deps for _, deps in SUITES.values()))

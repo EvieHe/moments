@@ -1987,6 +1987,9 @@ final class PersonalStore: ObservableObject {
 
     func addDecoration(_ value: JournalDecoration, day: String,motion:JournalDecorationMotion?=nil) throws -> PersonalLayer {
         guard VectorKitBundle.valid(value) else { throw PersonalStorageError.invalid }
+        if let id=value.kitAssetID,JournalDecoration.isSupplementalArtworkID(id) {
+            guard let asset=VectorKitBundle.asset(id),UIImage(named:asset.xcodeAssetName) != nil else {throw PersonalStorageError.invalid}
+        }
         var object = PersonalLayer(sticker:"",at:.center,kind:.decoration)
         guard motion?.valid ?? true else{throw PersonalStorageError.invalid}
         object.decoration = value;object.decorationMotion=motion

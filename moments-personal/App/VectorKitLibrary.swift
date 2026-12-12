@@ -49,6 +49,7 @@ struct VectorKitLibrary: View {
             if !searchTerm.isEmpty {matchesCategory=true}
             else {switch activeCategory {
                 case "digital":matchesCategory=digitalIDs.contains(asset.id)
+                case "lettering":matchesCategory=asset.category=="lettering" || asset.kind=="text-style" || (VectorKitBundle.isNativeComponent(asset) && ["a-02","a-05","a-09","a-13","a-14","a-15","a-31","e-06","e-17"].contains(asset.id))
                 case "recent":matchesCategory=recent.contains(asset.id)
                 case "favorites":matchesCategory=favorites.contains(asset.id)
                 case "calendar":matchesCategory=tag.contains("calendar")
@@ -118,7 +119,7 @@ struct VectorKitLibrary: View {
                         .accessibilityAddTraits(activeCategory == item.0 ? .isSelected : [])
                     }
                 }
-            }.scrollIndicators(.hidden)
+            }.scrollIndicators(.hidden).accessibilityIdentifier("decor-category-strip")
             }
             if !matchingNative.isEmpty {
                 ScrollView(.horizontal) {
@@ -166,6 +167,10 @@ struct VectorKitLibrary: View {
                                         .accessibilityIdentifier("vector-add-"+asset.id)
                                     HStack(spacing:4) {
                                         Text(asset.name).font(.system(size:9)).lineLimit(1)
+                                        if VectorKitBundle.isNativeComponent(asset) {
+                                            Image(systemName:"pencil.circle").font(.caption2)
+                                                .accessibilityLabel(MomentL10n.text("Editable component"))
+                                        }
                                         Spacer(minLength:0)
                                         Button {toggleFavorite(asset.id)} label:{
                                             Image(systemName:favorites.contains(asset.id) ? "heart.fill":"heart").font(.caption2)

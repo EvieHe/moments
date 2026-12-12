@@ -51,4 +51,54 @@ final class DecorationSupplementTests:XCTestCase {
         XCTAssertThrowsError(try store.addDecoration(unknown,day:day))
         XCTAssertEqual(store.page(day),before)
     }
+
+    func testSupplementalMixedBatchOpacityBackupAndExport() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let destination=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        try FileManager.default.createDirectory(at:destination,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination)}
+        let store=PersonalStore(root:root),day="2026-12-12"
+        let ink=try XCTUnwrap(VectorKitBundle.asset("ds2-ink-cat"))
+        let color=try XCTUnwrap(VectorKitBundle.asset("ds2-jelly-heart"))
+        var first=try store.addDecoration(VectorKitBundle.decoration(ink,day:day),day:day)
+        first.decoration?.kitTint=JournalRGB(r:0.15,g:0.4,b:0.7)
+        try store.update(first,day:day)
+        let second=try store.addDecoration(VectorKitBundle.decoration(color,day:day),day:day)
+        var locked=try store.addDecoration(.preset(.star,date:day),day:day)
+        locked.locked=true;try store.update(locked,day:day)
+        store.beginHistory()
+        let before=store.displayPage(day)
+        var draft=PageStyleDraft(source:before,selected:[first.id,second.id,locked.id])
+        XCTAssertEqual(Set(draft.targets(.decor).map(\.id)),Set([first.id,second.id]))
+        draft.editProperty(.decorOpacity){$0.objectOpacity=0.55}
+        XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id}),locked)
+        try store.applyPageStyle(draft,day:day)
+        let after=store.page(day)
+        XCTAssertEqual(after.items.map(\.id),before.items.map(\.id))
+        XCTAssertEqual(after.items.first(where:{$0.id==first.id})?.displayOpacity,0.55)
+        XCTAssertEqual(after.items.first(where:{$0.id==second.id})?.displayOpacity,0.55)
+        XCTAssertEqual(after.items.first(where:{$0.id==first.id})?.decoration?.kitTint,first.decoration?.kitTint)
+        XCTAssertNil(after.items.first(where:{$0.id==second.id})?.decoration?.kitTint)
+        XCTAssertTrue(PersonalStore.referencedKeys(store.notebook).isEmpty)
+        XCTAssertEqual(PersonalStore(root:root).page(day),after)
+        let restored=PersonalStore(root:destination)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.page(day),after)
+        let rendered=try JournalExport.render(day:day,page:after,theme:.coffee,images:[:],trimmedImages:[:])
+        XCTAssertGreaterThan(rendered.cgImage?.width ?? 0,0)
+        try store.undoEdit()
+        XCTAssertEqual(store.page(day),before)
+    }
+
+    func testSupplementalManifestRejectsDuplicatesAndInvalidCategory() throws {
+        let url=try XCTUnwrap(Bundle.main.url(forResource:"decoration-supplement",withExtension:"json"))
+        let object=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:url)) as? [String:Any])
+        let rows=try XCTUnwrap(object["assets"] as? [[String:Any]])
+        let row=try XCTUnwrap(rows.first)
+        var bad=object;bad["assets"]=[row,row]
+        XCTAssertThrowsError(try VectorKitBundle.supplementalCatalog(JSONSerialization.data(withJSONObject:bad)))
+        var mismatch=row;mismatch["category"]="invalid";bad["assets"]=[mismatch]
+        XCTAssertThrowsError(try VectorKitBundle.supplementalCatalog(JSONSerialization.data(withJSONObject:bad)))
+    }
 }
