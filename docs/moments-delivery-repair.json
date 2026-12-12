@@ -846,21 +846,27 @@
     {
       "id": "ci-48971816409-sticker-rotation-entry",
       "owner": "dot-ci-supervision",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "failed_run": 48971816409,
       "failed_source": "caff647f5f29f5e94c021f26d7bcf726caa04344",
       "job": 150625084382,
       "test": "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement",
       "observed": "Rotate sticker is no longer fully reachable after contextual tool consolidation; exact line 673.",
-      "last_action": "Agent 3: original job 150664339387 confirms rotation inaccessible. Dot repair e6b4458 exists; verification 48990487846 failed native/arm64 before UI. HEAD e96283460e809a97883800963c546cb447cf7cfc active run 48998860369; preserve it.",
-      "next": "Agent 1: after 48998860369 completes check exact rotation test; if absent trigger moments-personal/CIRequest.txt with [ci:repair-only] and CI-Tests: testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement. Close only on exact pass.",
+      "last_action": "Agent 3 read original failure and exact named passing test in raw UI-3 log at 2026-12-12T21:40:05.2170620Z (42.318 seconds); shard exact_pass true 21/21.",
+      "next": "Agent 1: retain cumulative regression; no duplicate rotation CI. Other shards failed independently. PR HEAD at verification audit: 52258d0d3c7289e410e9fa9ce326fccb9be55f75",
       "latest_failed_run": 48983423088,
       "latest_failed_job": 150664339387,
       "latest_failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
       "repair_source": "e6b4458180e60840d559056bdd6b35831a6bde25",
-      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
-      "verification_run": 48990487846,
-      "waiting_run": 48998860369
+      "verification_source": "774cc831a29cbc2e8caa7229d0de5bf0a6e1d8db",
+      "verification_run": 49027465496,
+      "verification_job": 150807241533,
+      "evidence": {
+        "source": "774cc831a29cbc2e8caa7229d0de5bf0a6e1d8db",
+        "run": 49027465496,
+        "job": 150807241533,
+        "result": "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement passed (42.318 seconds); exact_pass true 21/21"
+      }
     },
     {
       "id": "ci-48971816409-sticker-drag-undo",
