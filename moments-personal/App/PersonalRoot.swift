@@ -6353,10 +6353,8 @@ struct PersonalRoot: View {
             .simultaneousGesture(DragGesture(minimumDistance:24)
                 .updating($librarySwipeOffset){value,state,tx in
                     guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking,
-                          JournalContentTransition.direction(value.translation,startX:value.startLocation.x) != 0 ||
-                          (value.startLocation.x>JournalContentTransition.reservedLeadingEdge &&
-                           abs(value.translation.width)>abs(value.translation.height)*JournalContentTransition.horizontalIntentRatio) else{return}
-                    tx.animation=nil;state=JournalContentTransition.dragOffset(value.translation)
+                          JournalContentTransition.isHorizontalIntent(value.translation,startX:value.startLocation.x) else{return}
+                    tx.animation=nil;state=JournalContentTransition.dragOffset(value.translation,startX:value.startLocation.x)
                 }.onEnded{value in
                     guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking else{return}
                     let direction=JournalContentTransition.direction(value.translation,startX:value.startLocation.x)
