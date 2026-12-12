@@ -4,6 +4,34 @@ import UIKit
 
 @MainActor
 final class JournalMediaTests: XCTestCase {
+    func testMovieFrameRenderDoesNotUseStaticTrimForMovingSticker() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        func frame(_ color:UIColor)->UIImage {
+            UIGraphicsImageRenderer(size:CGSize(width:80,height:80),format:format).image {ctx in
+                color.setFill();ctx.cgContext.fill(CGRect(x:20,y:20,width:40,height:40))
+            }
+        }
+        let red=frame(.red),blue=frame(.blue)
+        let first=try XCTUnwrap(red.pngData()),second=try XCTUnwrap(blue.pngData())
+        let a=PersonalStore.digest(first),b=PersonalStore.digest(second)
+        let rect=TemplateStickerTrim(x:0.25,y:0.25,width:0.5,height:0.5)
+        var layer=PersonalLayer(sticker:a,at:.center)
+        layer.stickerAspect=1;layer.templateStickerTrim=rect
+        layer.dynamicSticker=JournalDynamicSticker(frames:[a,b],fps:2,sourceMovie:String(repeating:"a",count:64))
+        XCTAssertTrue(layer.dynamicSticker?.valid == true)
+        var page=PersonalPage();page.paperRatio = .portrait;page.items=[layer]
+        let cached=try XCTUnwrap(JournalStickerAlpha.crop(red,trim:rect))
+        let samples=[a:first,b:second]
+        let start=try StudioMovie.renderFrame(page:page,theme:.coffee,images:[a:red],trim:[layer.id:cached],samples:[:],time:0,frameData:{samples[$0]})
+        let end=try StudioMovie.renderFrame(page:page,theme:.coffee,images:[a:red],trim:[layer.id:cached],samples:[:],time:0.5,frameData:{samples[$0]})
+        // Same crop and placement, but different source pixels must reach the
+        // exact compositor used by the MP4 writer.
+        XCTAssertEqual(start.size,end.size)
+        XCTAssertNotEqual(try XCTUnwrap(start.pngData()),try XCTUnwrap(end.pngData()))
+        let withoutCache=try StudioMovie.renderFrame(page:page,theme:.coffee,images:[a:red],trim:[:],samples:[:],time:0.5,frameData:{samples[$0]})
+        XCTAssertEqual(end.pngData(),withoutCache.pngData())
+    }
+
     func testDynamicPlaybackUsesVisibleResolutionAndElapsedTime() {
         XCTAssertEqual(JournalDynamicPlayback.tier(logical:CGSize(width:80,height:90),unit:0.5,displayScale:3),.small)
         XCTAssertEqual(JournalDynamicPlayback.tier(logical:CGSize(width:80,height:90),unit:2,displayScale:3),.medium)

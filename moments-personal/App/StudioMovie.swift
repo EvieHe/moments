@@ -28,6 +28,31 @@ struct StudioSample:ViewModifier {
 /// Sample movie time, sticker frames and reveal time from one monotonic clock.
 @MainActor
 enum StudioMovie {
+    static func renderFrame(page:PersonalPage,theme:PaperTheme,images:[String:UIImage],trim:[UUID:UIImage],
+                            samples:[String:UIImage],time:Double,frameData:(String)->Data?)throws->UIImage {
+        var rendered=page,media=images,frameTrim=trim
+        if let bg=page.paperBackground,let key=bg.movie {
+            guard let sample=samples[key] else{throw PersonalStorageError.invalid}
+            media[bg.still]=sample
+        }
+        for (i,item) in page.items.enumerated() where item.motionPaused != true {
+            let key=item.id.uuidString
+            if let movie=item.photoMovie {
+                guard let sample=samples[movie] else{throw PersonalStorageError.invalid}
+                media[key]=sample
+            } else if let sequence=item.dynamicSticker,sequence.valid {
+                guard let index=JournalDynamicPlayback.index(elapsed:time,fps:sequence.fps,count:sequence.frames.count),
+                      let bytes=frameData(sequence.frames[index]) else{throw PersonalStorageError.invalid}
+                media[key]=try StickerShareExport.decode(bytes,maximum:512)
+            } else {continue}
+            rendered.items[i].sticker=key
+            // A cached cover crop belongs to the still, not the sampled frame.
+            // The normalized layer trim is applied to each sample exactly once.
+            frameTrim.removeValue(forKey:item.id)
+        }
+        return try JournalExport.render(day:"",page:rendered,theme:theme,images:media,trimmedImages:frameTrim,sampleTime:time)
+    }
+
     static func export(page:PersonalPage, store:PersonalStore, theme:PaperTheme,
                        images:[String:UIImage],trim:[UUID:UIImage]) async throws -> URL {
         guard let bounds=page.fixedBounds else {throw PersonalStorageError.invalid}
@@ -81,24 +106,8 @@ enum StudioMovie {
                 try await Task.sleep(nanoseconds:5_000_000)
             }
             try autoreleasepool {
-                var rendered=page,media=images,frameTrim=trim
-                if let bg=page.paperBackground,let key=bg.movie {media[bg.still]=samples[key]}
-                for (i,item) in page.items.enumerated() where item.motionPaused != true {
-                    let key=item.id.uuidString
-                    if let movie=item.photoMovie {
-                        media[key]=samples[movie]
-                    } else if let sequence=item.dynamicSticker,sequence.valid {
-                        let source=sequence.frames[Int(time*Double(sequence.fps))%sequence.frames.count]
-                        guard let bytes=store.bytes(source) else{throw PersonalStorageError.invalid}
-                        media[key]=try StickerShareExport.decode(bytes,maximum:512)
-                    } else {continue}
-                    rendered.items[i].sticker=key
-                    // A cached cover crop belongs to the still, not the sampled
-                    // frame. Preserve the normalized trim on the layer and let
-                    // PaperObjectArt crop each sampled frame exactly once.
-                    frameTrim.removeValue(forKey:item.id)
-                }
-                let image=try JournalExport.render(day:"",page:rendered,theme:theme,images:media,trimmedImages:frameTrim,sampleTime:time)
+                let image=try renderFrame(page:page,theme:theme,images:images,trim:trim,
+                    samples:samples,time:time,frameData:{store.bytes($0)})
                 var target:CVPixelBuffer?
                 guard let raster=image.cgImage,CVPixelBufferPoolCreatePixelBuffer(nil,pool,&target)==kCVReturnSuccess,
                       let target,CVPixelBufferLockBaseAddress(target,[])==kCVReturnSuccess else {throw PersonalStorageError.unavailable}
