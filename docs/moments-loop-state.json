@@ -17,12 +17,15 @@
     "progress": {
       "calendar_period_ordinal": {
         "owner": "dot-ci-supervision",
-        "status": "verification_requested",
-        "lease_until": "2026-12-12T12:39:00Z",
+        "status": "focused_verified_archive_running",
+        "lease_until": null,
         "source": "9e3bb66aa3b76274dbc7b9ead8ae1dc96946a151",
         "run": 48973318951,
         "scope": "Ordinal carryover test passed; fixed empty-frame collision and migrated old date-binding expectations. Await new native tests, layout UI, arm64.",
-        "prior_full": 48971816409
+        "prior_full": 48971816409,
+        "release_run": 48976040691,
+        "release_request": "87b87d05b1581e4ab14d59c16996f47167a146cb",
+        "verification": "292 native units, 2 focused UI tests, and unsigned arm64 passed. Remaining layout scope stays open."
       }
     }
   }
