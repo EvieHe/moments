@@ -5065,7 +5065,7 @@ struct PersonalRoot: View {
                                 editorSession.editorInspector=nil
                                 layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                             }
-                        })
+                        },canvasTransform:calendarDraft?.recipe.draftTransform)
                     } else if source.calendarSheet != nil {
                         VStack(alignment:.leading,spacing:8) {
                             Text("Calendar structure is saved. Select a date to edit its photo.").font(.caption)
@@ -5100,7 +5100,7 @@ struct PersonalRoot: View {
                                 layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                             }.font(.caption).frame(minHeight:44).accessibilityIdentifier("layout-choose-media")
                         }
-                        PageLayoutPanel(source:source,store:store,theme:theme,apply:{proposed,options in
+                        PageLayoutPanel(source:source,store:store,theme:theme,canvasOptions:layoutDraft?.options,apply:{proposed,options in
                             stageLayout(proposed,options:options,day:day)
                         })
                     }
@@ -5672,9 +5672,9 @@ struct PersonalRoot: View {
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments)
                             layoutFailure=nil
-                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder)
+                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform)
                     } else {
-                        PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current,selectedOrder:paperMultiOrder) {proposed,options in
+                        PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current,selectedOrder:paperMultiOrder,canvasOptions:layoutDraft?.options) {proposed,options in
                             stageLayout(proposed,options:options,day:day)
                         }
                     }
