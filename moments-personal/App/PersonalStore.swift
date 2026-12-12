@@ -3085,6 +3085,25 @@ final class PersonalStore: ObservableObject {
         try applyAutoLayout(proposed,source:source,day:day)
     }
 
+    /// A temporary multi-selection transforms only geometry; it does not
+    /// create a layout group, update a template, or re-run packing.
+    func applySelectionTransform(_ proposed:PersonalPage,source:PersonalPage,ids:Set<UUID>,day:String)throws {
+        guard !ids.isEmpty,proposed.items.map(\.id)==source.items.map(\.id),proposed.fitsPaper else{throw PersonalStorageError.invalid}
+        var allowed=source
+        for i in source.items.indices {
+            let old=source.items[i],new=proposed.items[i]
+            if ids.contains(old.id),old.hasMedia,old.locked != true {
+                allowed.items[i].at=new.at;allowed.items[i].scale=new.scale;allowed.items[i].angle=new.angle
+            }
+        }
+        guard allowed==proposed,proposed.items.allSatisfy(\.editorPropertiesValid) else{throw PersonalStorageError.invalid}
+        try write {value in
+            guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+            try Self.save(proposed,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     func applyAutoLayout(_ proposed: PersonalPage, source: PersonalPage, day: String, markLayout:Bool=false) throws {
         try write {
             let current = Self.openPage(day, in: $0)

@@ -125,7 +125,7 @@ enum JournalFixedLayout {
 
     static func transformDraft(_ page:PersonalPage,ids moving:Set<UUID>,translation shift:CGSize,rotation:Double,scale:Double=1)throws->PersonalPage {
         guard shift.width.isFinite,shift.height.isFinite,rotation.isFinite,(0.25...2.5).contains(scale) else{throw PersonalStorageError.invalid}
-        guard (shift != .zero || rotation != 0 || scale != 1), let paper=page.fixedBounds else{return page}
+        guard shift != .zero || rotation != 0 || scale != 1 else{return page}
         var result=page
         var box=PaperBoardGeometry.occupied(result.items.filter{moving.contains($0.id)})
         guard !box.isNull else {return result}
@@ -145,14 +145,17 @@ enum JournalFixedLayout {
             }
             box=PaperBoardGeometry.occupied(result.items.filter{moving.contains($0.id)})
         }
-        guard box.width<=paper.width+0.01,box.height<=paper.height+0.01 else {throw PersonalStorageError.paperOverflow}
-        let dx=min(paper.maxX-box.maxX,max(paper.minX-box.minX,shift.width))
-        let dy=min(paper.maxY-box.maxY,max(paper.minY-box.minY,shift.height))
+        let dx:CGFloat,dy:CGFloat
+        if let paper=page.fixedBounds {
+            guard box.width<=paper.width+0.01,box.height<=paper.height+0.01 else{throw PersonalStorageError.paperOverflow}
+            dx=min(paper.maxX-box.maxX,max(paper.minX-box.minX,shift.width))
+            dy=min(paper.maxY-box.maxY,max(paper.minY-box.minY,shift.height))
+        } else {dx=shift.width;dy=shift.height}
         for i in result.items.indices where moving.contains(result.items[i].id) {
             result.items[i].at.x += Double(dx/340)
             result.items[i].at.y += Double(dy/340)
         }
-        guard result.fitsPaper else {throw PersonalStorageError.paperOverflow}
+        guard result.fitsPaper,result.items.allSatisfy({PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y)}) else {throw PersonalStorageError.paperOverflow}
         return result
     }
 

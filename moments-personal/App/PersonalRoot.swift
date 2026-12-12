@@ -152,8 +152,12 @@ struct PersonalRoot: View {
         let box:CGRect
         let layout:LayoutDraft?
         let calendar:CalendarDraft?
+        let multiSource:PersonalPage?
+        let multiIDs:Set<UUID>
     }
     @State private var arrangementGesture:ArrangementGesture?
+    @State private var multiTransformPreview:PersonalPage?
+    @GestureState private var arrangementHandleActive=false
     private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage;let rebuilding:Bool;let draftID:UUID;let assignments:[String:UUID];var overflowIDs:Set<UUID>=[]}
     @State private var calendarDraft:CalendarDraft?
     @State private var calendarLayoutDay:String?
@@ -1029,7 +1033,7 @@ struct PersonalRoot: View {
                 let action=pendingDraftExit;pendingDraftExit=nil
                 guard case .paper(let day)=capture.route,commitEditorProposal(day,applyArrangement:true) else{return}
                 action?()
-            }
+            }.disabled(stagedLayoutMedia != nil && layoutDraft==nil && calendarDraft==nil)
             Button(MomentL10n.text("Discard and continue"),role:.destructive) {
                 let action=pendingDraftExit;pendingDraftExit=nil
                 discardArrangementDraft()
@@ -3346,7 +3350,7 @@ struct PersonalRoot: View {
     }
 
     private func paper(_ day: String) -> AnyView {
-        var page=pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? store.displayPage(day)
+        var page=multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? store.displayPage(day)
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
@@ -6300,6 +6304,12 @@ struct PersonalRoot: View {
             guard !members.isEmpty else{return nil}
             return PaperBoardGeometry.occupied(members)
         }
+        if let selected=paperMultiSelection,editorSession.editorInspector == nil,pageStyleDraft==nil {
+            let page=multiTransformPreview ?? store.displayPage(day)
+            let members=page.items.filter{selected.contains($0.id) && $0.hasMedia && $0.locked != true}
+            guard !members.isEmpty else{return nil}
+            return PaperBoardGeometry.occupied(members)
+        }
         return nil
     }
 
@@ -6310,20 +6320,41 @@ struct PersonalRoot: View {
             .background(theme.tint,in:Circle()).frame(width:44,height:44).contentShape(Rectangle())
             .position(point)
             .gesture(DragGesture(minimumDistance:3,coordinateSpace:.named("personalCapture"))
+                .updating($arrangementHandleActive){_,state,_ in state=true}
                 .onChanged { value in
                     guard capture.route == .paper(day),!paperPinching,!paperTouches.blocked,board.unit>0 else{return}
                     if arrangementGesture==nil {
-                        arrangementGesture=ArrangementGesture(day:day,handle:op,box:box,layout:layoutDraft,calendar:calendarDraft)
+                        let multi=(layoutDraft==nil && calendarDraft==nil && editorSession.editorInspector==nil) ? paperMultiSelection:nil
+                        let source=multi.map{_ in store.displayPage(day)}
+                        let ids=Set(source?.items.filter{($0.hasMedia && $0.locked != true && (multi?.contains($0.id) ?? false))}.map(\.id) ?? [])
+                        guard layoutDraft != nil || calendarDraft != nil || !ids.isEmpty else{return}
+                        arrangementGesture=ArrangementGesture(day:day,handle:op,box:box,layout:layoutDraft,calendar:calendarDraft,multiSource:source,multiIDs:ids)
                     }
                     updateArrangementGesture(day,op:op,dx:value.translation.width/board.unit,dy:value.translation.height/board.unit)
                 }
-                .onEnded { _ in arrangementGesture=nil })
+                .onEnded { _ in
+                    guard let seed=arrangementGesture,seed.day==day,seed.handle==op else{return}
+                    let proposed=multiTransformPreview
+                    arrangementGesture=nil;multiTransformPreview=nil
+                    if let source=seed.multiSource,let proposed,!paperTouches.blocked,!paperPinching,capture.route == .paper(day) {
+                        perform {try store.applySelectionTransform(proposed,source:source,ids:seed.multiIDs,day:day)}
+                    }
+                })
+            .onChange(of:arrangementHandleActive){was,active in
+                if was && !active,arrangementGesture?.handle==op {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !arrangementHandleActive,arrangementGesture?.handle==op {cancelArrangementGesture()}
+                    }
+                }
+            }
             .accessibilityLabel(MomentL10n.text(label))
             .accessibilityIdentifier("arrangement-handle-"+String(describing:op))
     }
 
     private func cancelArrangementGesture() {
         calendarSlotDragID=nil;calendarSlotDragOffset = .zero
+        multiTransformPreview=nil
         guard let seed=arrangementGesture else{return}
         arrangementGesture=nil
         guard capture.route == .paper(seed.day) else{return}
@@ -6336,7 +6367,20 @@ struct PersonalRoot: View {
         let diagonal=max(1,hypot(seed.box.width,seed.box.height))
         let delta=Double((dx*seed.box.width+dy*seed.box.height)/(diagonal*diagonal))
         let factor=min(2.5,max(0.25,1+delta))
-        if let draft=seed.layout {
+        if let source=seed.multiSource {
+            guard source==store.displayPage(day) else{cancelArrangementGesture();return}
+            var shift=CGSize.zero,rotation=0.0,scale=1.0
+            switch op {
+            case .move:shift=CGSize(width:dx,height:dy)
+            case .rotation:rotation=min(180,max(-180,Double(dx)*0.7))
+            case .scale:
+                scale=factor
+                shift=CGSize(width:seed.box.width*(CGFloat(factor)-1)/2,height:seed.box.height*(CGFloat(factor)-1)/2)
+            }
+            if let page=try? JournalFixedLayout.transformDraft(source,ids:seed.multiIDs,translation:shift,rotation:rotation,scale:scale) {
+                multiTransformPreview=page
+            }
+        } else if let draft=seed.layout {
             var options=draft.options
             switch op {
             case .move: options.translation.width+=dx;options.translation.height+=dy
@@ -6491,7 +6535,7 @@ struct PersonalRoot: View {
     private func discardArrangementDraft() {
         offPaperDrag=nil
         clearStudioFill()
-        arrangementGesture=nil;layoutExternalImportDay=nil;calendarSlotImportTarget=nil
+        arrangementGesture=nil;multiTransformPreview=nil;layoutExternalImportDay=nil;calendarSlotImportTarget=nil
         calendarSlotDragID=nil;calendarSlotDragOffset = .zero
         layoutDraft=nil;calendarDraft=nil;studioDraft=nil;stagedLayoutMedia=nil;calendarLayoutDay=nil;layoutFailure=nil
     }
@@ -6507,7 +6551,7 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func layoutDraftActions(_ day:String)->some View {
-        if layoutDraft?.day == day || calendarDraft?.day == day {
+        if layoutDraft?.day == day || calendarDraft?.day == day || stagedLayoutMedia?.day==day {
             HStack {
                 Button(MomentL10n.text("Cancel preview"),role:.cancel) {
                     discardArrangementDraft()
@@ -6519,6 +6563,7 @@ struct PersonalRoot: View {
                     paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil
                     editorSession.editorInspector=nil;calendarLayoutDay=nil
                 }.accessibilityIdentifier("layout-apply")
+                    .disabled(layoutDraft==nil && calendarDraft==nil)
             }.font(.caption).frame(minHeight:44)
         }
     }

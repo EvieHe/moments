@@ -1793,6 +1793,29 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.text(day), "Keep this edit")
     }
 
+    func testTemporarySelectedMediaTransformDoesNotRepackOrMoveLockedPeers() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let photos=try store.keepPhotos([try png(.red),try png(.blue),try png(.green)],day:day)
+        var locked=photos[2];locked.locked=true
+        try store.update(locked,day:day)
+        let before=store.displayPage(day),ids=Set(photos.prefix(2).map(\.id))
+        let proposed=try JournalFixedLayout.transformDraft(before,ids:ids,translation:.zero,rotation:12,scale:0.85)
+        XCTAssertNotEqual(proposed,before)
+        XCTAssertEqual(proposed.items[2],locked)
+        store.beginHistory()
+        try store.applySelectionTransform(proposed,source:before,ids:ids,day:day)
+        XCTAssertEqual(store.displayPage(day),proposed)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),proposed)
+        XCTAssertThrowsError(try store.applySelectionTransform(proposed,source:before,ids:ids,day:day))
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),before)
+        XCTAssertFalse(store.canUndoEdit)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),proposed)
+    }
+
     func testSelectedStickerMoveOnlyChangesOnePlacementAndPersistsEachUndo() throws {
         let root=directory()
         defer { try? FileManager.default.removeItem(at:root) }
