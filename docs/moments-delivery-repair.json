@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T10:03:15.046Z",
+  "updated_at": "2026-12-12T10:36:58.216Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -821,6 +821,16 @@
       "observed": "A shared foreground playback budget limited the reader to three items, or two with a moving background.",
       "last_action": "Separate active-page playback eligibility from visible cover-preview resource budget. Add mixed media, background and pause coverage.",
       "next": "Check exact unit/UI and device SDK results, then actual device behavior/performance; do not interpret this change as import/picker repair."
+    },
+    {
+      "id": "fb-20261212-background-picker-route",
+      "status": "verification_requested",
+      "owner": "dot-ci-supervision",
+      "observed": "Transient blank picker can appear when presentation flag and target page are separate; both tabs opened an untyped picker.",
+      "repair_source": "330a283d5580727f31ebade29921fae75de77951",
+      "verification_run": 48964011979,
+      "last_action": "One typed presentation request; Photo/Live routes enforce expected media kind and loader progress. Updated legacy DynamicStickerEditor call after initial arm64 compiler failure.",
+      "next": "Verify exact arm64 and native/typed tests, then prompt release of safe ready changes. Real photo-picker selection remains device acceptance."
     }
   ],
   "audit": {
@@ -903,6 +913,21 @@
       "internal_beta_state": "MISSING_EXPORT_COMPLIANCE",
       "apple_ready_at": "2026-12-12T09:36:04Z",
       "device_validation": "unverified"
+    },
+    "current_motion": {
+      "batch": "MF-20261212-01",
+      "source": "2e38089ba17d84b40ddebac4a9a6b9d72af4e223",
+      "request": "28aef806f388892ede7563b247d8ca71776e37e0",
+      "run": 48962470666,
+      "archive_job": 150594655351,
+      "build": "38.1",
+      "status": "ready_to_test",
+      "uploaded_at": "2026-12-12T10:33:53Z",
+      "apple_ready_at": "2026-12-12T10:36:04Z",
+      "ci_run": 48960931947,
+      "related_repair_run": 48959965024,
+      "physical_iphone": "unknown",
+      "next": "Owner notified in private chat and email; do not send again."
     }
   }
 }
