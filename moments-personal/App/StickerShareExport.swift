@@ -2,6 +2,9 @@ import SwiftUI
 import UIKit
 import ImageIO
 
+/// Large source media must never be silently downsampled for a single-sticker PNG.
+enum StickerShareExportError:Error,Equatable { case requiresDownsample }
+
 /// Ephemeral share appearance, deliberately independent of collection and page instances.
 struct StickerShareStyle {
     var pattern: JournalStrokePattern? = nil // nil preserves approved legacy white contour
@@ -15,6 +18,10 @@ struct StickerShareStyle {
 @MainActor
 enum StickerShareExport {
     static let targetWidth: CGFloat = 2160
+    static let originalPixelLimit=24_000_000
+    static func canDecodeOriginalPixels(width:Int,height:Int)->Bool {
+        width>0 && height>0 && width<=originalPixelLimit/height
+    }
     /// Decode directly from immutable media bytes, not PersonalStore's 1600px cache.
     /// ImageIO applies EXIF orientation and bounds allocation before decoding.
     static func decode(_ data: Data, maximum: Int = 4096) throws -> UIImage {
@@ -36,8 +43,9 @@ enum StickerShareExport {
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0, width <= 24_000_000 / height else {
-            throw PersonalStorageError.invalid
+              width>0,height>0 else { throw PersonalStorageError.invalid }
+        guard canDecodeOriginalPixels(width:width,height:height) else {
+            throw StickerShareExportError.requiresDownsample
         }
         let image = try decode(data, maximum: max(width,height))
         guard let cg = image.cgImage,
@@ -50,6 +58,18 @@ enum StickerShareExport {
     static func singleStickerPNG(_ data: Data, style: StickerShareStyle) throws -> Data {
         if style.pattern == JournalStrokePattern.none { return try rawPNG(data) }
         return try styledPNG(image: decodeOriginalPixels(data), style: style)
+    }
+
+    /// Explicit user-selected fallback. This path is never used silently by
+    /// the normal export; the UI offers it only after the original-pixel limit.
+    static func singleStickerPNGDownsampled(_ data:Data,style:StickerShareStyle,maximum:Int=4096)throws->Data {
+        guard (256...8192).contains(maximum) else {throw PersonalStorageError.invalid}
+        let image=try decode(data,maximum:maximum)
+        if style.pattern == JournalStrokePattern.none {
+            guard let png=image.pngData() else {throw PersonalStorageError.invalid}
+            return try WorkPackageCodec.canonicalEncodedPNG(png)
+        }
+        return try styledPNG(image:image,style:style)
     }
 
     static func rawPNG(_ data: Data) throws -> Data {
