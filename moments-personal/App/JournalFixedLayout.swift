@@ -50,6 +50,7 @@ enum JournalFixedLayout {
         var releaseIndividualPhotoShapes:Set<UUID> = []
         var draftID=UUID()
         var translation:CGSize = .zero
+        var groupRotation:Double = 0
     }
 
     static func generate(_ page:PersonalPage,ratio:JournalPaperRatio) throws -> PersonalPage {
@@ -96,8 +97,9 @@ enum JournalFixedLayout {
     static func arrange(_ page:PersonalPage,ratio:JournalPaperRatio,options:Options) throws -> PersonalPage {
         var result = try arrangeUntranslated(page,ratio:ratio,options:options)
         let shift = options.translation
-        guard shift.width.isFinite, shift.height.isFinite else { throw PersonalStorageError.invalid }
-        guard shift != .zero,let paper=result.fixedBounds else {return result}
+        guard shift.width.isFinite, shift.height.isFinite, options.groupRotation.isFinite else { throw PersonalStorageError.invalid }
+        guard shift != .zero || options.groupRotation != 0 else {return result}
+        guard let paper=result.fixedBounds else{return result}
         let old=Set(page.items.map(\.id))
         let slots=Set(page.frozenLayout?.members ?? [])
         let moving=Set(result.items.filter { item in
@@ -105,8 +107,22 @@ enum JournalFixedLayout {
                 (item.isEmptyPhotoFrame && (!old.contains(item.id) ||
                     (slots.contains(item.id) && (options.selected?.contains(item.id) ?? true)))))
         }.map(\.id))
-        let box=PaperBoardGeometry.occupied(result.items.filter{moving.contains($0.id)})
+        var box=PaperBoardGeometry.occupied(result.items.filter{moving.contains($0.id)})
         guard !box.isNull else {return result}
+        if options.groupRotation != 0 {
+            let radians=options.groupRotation * .pi / 180
+            let css=CGFloat(cos(radians)),snn=CGFloat(sin(radians))
+            let center=CGPoint(x:box.midX,y:box.midY)
+            for i in result.items.indices where moving.contains(result.items[i].id) {
+                let x=CGFloat(result.items[i].at.x)*340-center.x
+                let y=CGFloat(result.items[i].at.y)*340-center.y
+                result.items[i].at.x=Double((center.x+x*css-y*snn)/340)
+                result.items[i].at.y=Double((center.y+x*snn+y*css)/340)
+                result.items[i].angle=(result.items[i].angle+options.groupRotation).truncatingRemainder(dividingBy:360)
+            }
+            box=PaperBoardGeometry.occupied(result.items.filter{moving.contains($0.id)})
+        }
+        guard box.width<=paper.width+0.01,box.height<=paper.height+0.01 else {throw PersonalStorageError.paperOverflow}
         let dx=min(paper.maxX-box.maxX,max(paper.minX-box.minX,shift.width))
         let dy=min(paper.maxY-box.maxY,max(paper.minY-box.minY,shift.height))
         for i in result.items.indices where moving.contains(result.items[i].id) {
