@@ -305,7 +305,6 @@ final class MF20261211CalendarTests:XCTestCase {
         store.beginHistory()
         try store.applyCalendarRecipe(recipe,source:applied,day:day,autoFill:false,
             assignments:[slots[0].key:media[2].id])
-        store.endHistory()
         let swapped=store.displayPage(day)
         let replacement=try XCTUnwrap(swapped.items.first{$0.id==media[2].id})
         let returned=try XCTUnwrap(swapped.items.first{$0.id==media[0].id})
@@ -321,6 +320,7 @@ final class MF20261211CalendarTests:XCTestCase {
         for index in media.indices {XCTAssertEqual(store.bytes(media[index].sticker),images[index])}
         try store.redoEdit()
         XCTAssertEqual(store.displayPage(day),swapped)
+        store.endHistory()
         for index in media.indices {XCTAssertEqual(store.bytes(media[index].sticker),images[index])}
         let nextDate=try XCTUnwrap(recipe.calendar.date(byAdding:.month,value:1,to:try XCTUnwrap(recipe.date)))
         let next=JournalCalendarRecipe(kind:.quiet,date:nextDate,timeZone:recipe.calendar.timeZone)
