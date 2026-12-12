@@ -2,6 +2,22 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49000752053,
+      "attempt": 1,
+      "source": "153ebcb2f6c15a12c0ab3a9587226ce919a5fe14",
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 150720701750,
+          "name": "Test (ui-0)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-12T17:23:37Z"
+    },
+    {
       "run": 49000528528,
       "attempt": 1,
       "source": "1d86ee2557df5b14c8e74cd65f2a2a8800ed0e0b",
@@ -507,16 +523,6 @@
         }
       ],
       "completed_at": "2026-12-12T10:35:39Z"
-    },
-    {
-      "run": 48960931947,
-      "attempt": 1,
-      "source": "2e38089ba17d84b40ddebac4a9a6b9d72af4e223",
-      "branch": "integration/ios-v1",
-      "conclusion": "success",
-      "full_gate": false,
-      "failed_jobs": [],
-      "completed_at": "2026-12-12T10:15:34Z"
     }
   ]
 }
