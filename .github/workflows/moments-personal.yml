@@ -32,14 +32,78 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  # Separate groups from legacy required runs, and protect explicit release
-  # validation from later iteration/diagnostic pushes.
-  group: moments-personal-${{ github.ref }}-v2-${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration' }}
-  # A new full request may replace a pending full run, but must not discard
-  # evidence already being produced by the active release validation.
-  cancel-in-progress: ${{ !((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')) }}
+  # Latest-only across all CI modes on the sole product branch.
+  # Keep PR gates and legacy branches isolated.
+  group: moments-personal-${{ github.ref }}-v2-${{ github.ref == 'refs/heads/integration/ios-v1' && 'latest' || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration') }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/integration/ios-v1' || (!((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full'))) }}
 
 jobs:
+  latest-source:
+    name: Supersede obsolete CI and prioritize TestFlight
+    if: github.ref == 'refs/heads/integration/ios-v1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Cancel older integration CI runs and give the internal archive first access to a Mac
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const repo = context.repo;
+            const branch = 'integration/ios-v1';
+            const active = new Set(['queued', 'in_progress', 'pending', 'waiting', 'requested']);
+            const {data: current} = await github.rest.actions.getWorkflowRun({...repo, run_id: context.runId});
+            // Include runs from the retired per-mode concurrency groups.
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              ...repo, workflow_id: current.workflow_id, branch, per_page: 100
+            });
+            for (const run of runs) {
+              if (!active.has(run.status) || run.id === current.id || run.run_number >= current.run_number ||
+                  !['push', 'workflow_dispatch'].includes(run.event) ||
+                  run.head_branch !== branch ||
+                  run.head_repository?.full_name?.toLowerCase() !== (repo.owner + '/' + repo.repo).toLowerCase()) continue;
+              try {
+                await github.rest.actions.cancelWorkflowRun({...repo, run_id: run.id});
+                core.info('Cancellation requested for obsolete CI ' + run.id + ' (' + run.head_sha + ')');
+              } catch (error) {
+                const {data: fresh} = await github.rest.actions.getWorkflowRun({...repo, run_id: run.id});
+                if (active.has(fresh.status)) throw error;
+                core.info('Obsolete CI ' + run.id + ' already ended: ' + fresh.status);
+              }
+            }
+            // Fast feedback runs independently. Native CI waits on Linux, not
+            // a Mac, until an already-requested internal archive gets a runner.
+            // Bound this preference so cloud capacity cannot block CI forever.
+            const deadline = Date.now() + 9 * 60 * 1000;
+            while (true) {
+              const {data} = await github.rest.actions.listWorkflowRuns({
+                ...repo, workflow_id: 'moments-testflight.yml', branch, per_page: 20
+              });
+              const outstanding = data.workflow_runs.filter(run => active.has(run.status));
+              if (!outstanding.length) {
+                core.info('No outstanding internal TestFlight request.');
+                break;
+              }
+              let waiting = false;
+              for (const run of outstanding) {
+                const {data: jobs} = await github.rest.actions.listJobsForWorkflowRun({...repo, run_id: run.id, per_page: 100});
+                const archive = jobs.jobs.find(job => job.name === 'Archive and upload TestFlight beta');
+                if (!archive || (archive.status !== 'in_progress' && archive.status !== 'completed')) waiting = true;
+              }
+              if (!waiting) {
+                core.info('Internal archive has a runner or has ended; native CI may proceed.');
+                break;
+              }
+              if (Date.now() >= deadline) {
+                core.warning('TestFlight runner still unavailable after bounded priority window; proceeding with latest CI only.');
+                break;
+              }
+              core.info('Internal archive is waiting for a Mac; holding native CI on Linux.');
+              await new Promise(resolve => setTimeout(resolve, 15000));
+            }
+
   draft-diagnostic-notice:
     name: Draft integration — push diagnostics only (not merge acceptance)
     if: github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.head.ref == 'integration/ios-v1' && github.event.pull_request.head.repo.full_name == github.repository
@@ -64,7 +128,8 @@ jobs:
           python3 moments-personal/scripts/ci-fast.py
 
   build:
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast')
+    needs: latest-source
+    if: ${{ !cancelled() && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
     name: Native build (once)
     runs-on: macos-latest
     timeout-minutes: 30
@@ -331,7 +396,8 @@ jobs:
 
   device-build:
     name: Device SDK build (unsigned arm64)
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast')
+    needs: latest-source
+    if: ${{ !cancelled() && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
     # Match the current TestFlight Archive toolchain; simulator CI still builds Debug.
     runs-on: macos-15
     env:
