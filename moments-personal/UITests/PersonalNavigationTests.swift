@@ -2548,6 +2548,13 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertNotEqual(changed,original)
         XCTAssertEqual(paper.frame.width,secondaryWidth,accuracy:1)
         app.buttons["Close Style"].tap()
+        // XCUI can snapshot the paper while the drawer close animation is still
+        // presenting. Require the original width after it settles, with the same tolerance.
+        let restoredPaperWidth = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in paper.exists && abs(paper.frame.width - width) <= 1 },
+            object: paper
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredPaperWidth], timeout: 5), .completed)
         XCTAssertEqual(paper.frame.width,width,accuracy:1)
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
