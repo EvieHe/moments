@@ -2403,13 +2403,21 @@ final class PersonalStoreTests: XCTestCase {
             XCTAssertEqual(proposal.page.items.first,existing)
             let photos=Array(proposal.page.items.dropFirst(source.items.count))
             XCTAssertEqual(photos.count,layout.slots.count)
+            XCTAssertTrue(proposal.page.fitsPaper,"Every preview must be committable on the fixed paper")
+            let nominal=layout.frames(width:280)
+            let factor=try XCTUnwrap(photos.first).logicalSize().width / (try XCTUnwrap(nominal.first)).width
+            XCTAssertGreaterThan(factor,0)
+            XCTAssertLessThanOrEqual(factor,1.00001)
+            if asset.id=="d-10" {
+                XCTAssertLessThan(factor,1,"The tall layout needs to fit below the existing text")
+            }
             for (i,photo) in photos.enumerated() {
                 XCTAssertTrue(photo.isPhoto)
                 XCTAssertEqual(photo.sticker,PersonalStore.digest(data[i]))
                 XCTAssertNil(store.bytes(photo.sticker),"Preview must not stage media")
-                let frame=layout.frames(width:280)[i],size=photo.logicalSize()
-                XCTAssertEqual(size.width,frame.width,accuracy:0.00001)
-                XCTAssertEqual(size.height,frame.height,accuracy:0.00001)
+                let size=photo.logicalSize()
+                XCTAssertEqual(size.width,nominal[i].width*factor,accuracy:0.00001)
+                XCTAssertEqual(size.height,nominal[i].height*factor,accuracy:0.00001)
                 XCTAssertTrue(photo.normalizedCrop.valid)
             }
         }
