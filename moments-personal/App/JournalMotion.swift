@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Shared horizontal scope transition policy for Daily and collection paging.
-/// Native scroll remains the gesture owner in Daily; collection tabs use the
-/// same intent thresholds, drag resistance and 240ms settle curve.
+/// Daily retains native interactive paging and these neighbour-easing tokens;
+/// collection tabs use the same intent thresholds, drag resistance and 240ms settle.
 enum JournalContentTransition {
     static let reservedLeadingEdge:CGFloat=24
     static let horizontalIntentRatio:CGFloat=1.7
