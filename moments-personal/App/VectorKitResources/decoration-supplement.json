@@ -90,6 +90,96 @@
       "height": 362,
       "sha256": "2aba1f133d4f258b8274d304c9f6f04648bde3663b159d9957a057ec4ec1efa8",
       "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-lily",
+      "name": "Lily",
+      "category": "ins",
+      "width": 198,
+      "height": 179,
+      "sha256": "8ac78e8882d156551df603400edbc4a4979e4ae497e9e52a65a732e5d0749653",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-matcha",
+      "name": "Matcha",
+      "category": "ins",
+      "width": 212,
+      "height": 287,
+      "sha256": "8c796ea30ee39c47625a3d326c32f16271e93a6329057fbf80af3a9141980495",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-pink-bow",
+      "name": "Pink Bow",
+      "category": "ins",
+      "width": 318,
+      "height": 345,
+      "sha256": "ed24083d16d3dfb5241a4cca8582611924d1409895af93baca66e2475857a5cf",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-silver-flower",
+      "name": "Silver Flower",
+      "category": "ins",
+      "width": 92,
+      "height": 88,
+      "sha256": "bf829a54f2fb17c876b12e75c66e3103014d6a021e3d2845a5e3c93e73fa65d7",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-silver-ring",
+      "name": "Silver Ring",
+      "category": "ins",
+      "width": 151,
+      "height": 100,
+      "sha256": "f0fdaa8c8881ecc57f04c0f0cb6895474ba78ec90ba32038d784f667c895b1b4",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-silver-star",
+      "name": "Silver Star",
+      "category": "ins",
+      "width": 163,
+      "height": 153,
+      "sha256": "097ed7f0206e0b2797a7ef543fb0b2309e8198c9170598ef551838923b61c991",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-sky-polaroid",
+      "name": "Sky Polaroid",
+      "category": "ins",
+      "width": 205,
+      "height": 256,
+      "sha256": "eb9b7a14c068546095741327a5065025c2cb1fb1e0b59b36ff7b115a21d34181",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-sunglasses",
+      "name": "Sunglasses",
+      "category": "ins",
+      "width": 345,
+      "height": 115,
+      "sha256": "ee0c1cb9a3a5be7a449f73e6386fed58e57433a8ae145527b447629ef6544c8b",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-jelly-bear",
+      "name": "Bear",
+      "category": "jelly",
+      "width": 189,
+      "height": 260,
+      "sha256": "8a6b6b749f41c20d3b96467d9a1fc6f1e77bfe83e2cc18c63e49321fc9551210",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-blossom",
+      "name": "Blossom",
+      "category": "jelly",
+      "width": 200,
+      "height": 177,
+      "sha256": "2a90636e726fe44b59e86e710f7f1fe37e936258cdb71cc6ceebf03ba5198627",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
     }
   ]
 }
