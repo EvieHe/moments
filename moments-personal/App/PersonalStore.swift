@@ -1990,6 +1990,27 @@ final class PersonalStore: ObservableObject {
         return object
     }
 
+    func replaceWithCollectedSticker(_ key:String,target:PersonalLayer,day:String)throws {
+        guard let record=notebook.stickers[key],target.locked != true,
+              target.hasMedia || target.isEmptyPhotoFrame else{throw PersonalStorageError.invalid}
+        var next=record.snapshotLayer(id:target.id,source:record.sourcePhoto,at:target.at)
+        next.stickerAspect=mediaAspect(next.sticker).map{min(100,max(0.01,$0))}
+        next.angle=target.angle
+        next.calendarSlotDate=target.calendarSlotDate
+        next.objectOpacity=target.objectOpacity
+        let box=target.logicalSize(),natural=next.logicalSize()
+        let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))
+        guard scale.isFinite,scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+        next.scale=min(2.5,scale)
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            guard let i=page.items.firstIndex(where:{$0==target}),value.stickers[key]==record else{throw PersonalStorageError.invalid}
+            page.items[i]=next
+            try Self.save(page,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     func replacePhoto(_ data: Data, objectID: UUID, day: String, movie:Data?=nil) throws {
         guard let image = UIImage(data: data), image.size.height > 0 else { throw PersonalStorageError.invalid }
         guard movie.map(PaperBackgroundAsset.validMovie) ?? true else{throw PersonalStorageError.invalid}

@@ -353,6 +353,16 @@ struct PersonalRoot: View {
         return nil
     }
     @State private var loadingPhoto = false
+    @State private var photoReadTask:Task<Void,Never>?
+    @State private var importDone=0
+    @State private var importTotal=0
+    private struct StickerTarget:Identifiable {
+        let day:String
+        let item:PersonalLayer
+        var id:UUID {item.id}
+    }
+    @State private var stickerTarget:StickerTarget?
+    @State private var emptyTarget:StickerTarget?
     @State private var batchSelection: JournalPhotoSelection?
     @State private var batchTask: Task<Void, Never>?
     @State private var batchProgress = ""
@@ -688,7 +698,7 @@ struct PersonalRoot: View {
             resetTransform()
             resetReaderTurn()
             paperBackgroundImport=nil
-            livePhotoImportTask?.cancel();livePhotoImportDay=nil;livePhotoReplacement=nil
+            photoReadTask?.cancel();livePhotoImportTask?.cancel();livePhotoImportDay=nil;livePhotoReplacement=nil
             paperPreview = nil
             paperPinchAnchor = nil
             paperPinching = false
@@ -912,8 +922,13 @@ struct PersonalRoot: View {
                         batchSelection = nil; batchImportMessage = nil
                         importPhotos(choice.items, day: choice.day, keepRaw: true)
                     }))
-            } else if loadingPhoto {
-                return AnyView(ProgressView("Opening photos…").padding(22)
+            } else if loadingPhoto || livePhotoImportTask != nil {
+                return AnyView(VStack(spacing:12) {
+                    ProgressView()
+                    Text(MomentL10n.text("Opening photos…"))
+                    Text("\(importDone) / \(importTotal)").font(.caption.monospacedDigit())
+                    Button("Cancel") {photoReadTask?.cancel();livePhotoImportTask?.cancel()}.frame(minHeight:44)
+                }.padding(22)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)))
             }
             return AnyView(EmptyView())
@@ -957,6 +972,18 @@ struct PersonalRoot: View {
     private var settingsPresentation: AnyView {
         AnyView(StartupDeferredView { AnyView(notebookPresentation) }
         .startupBoundSheet(isPresented: $settings) { settingsView }
+        .startupBoundSheet(item:$stickerTarget) {target in
+            PlacementStickerPicker(store:store) {key in
+                guard capture.route == .paper(target.day),editing else{return}
+                try store.replaceWithCollectedSticker(key,target:target.item,day:target.day)
+                selection=target.id;stickerTarget=nil
+            }
+        }
+        .confirmationDialog(MomentL10n.text("Choose media"),isPresented:Binding(get:{emptyTarget != nil},set:{if !$0 {emptyTarget=nil}}),presenting:emptyTarget) {target in
+            Button("Photo"){beginPaperCapture(target.day,replacing:target.id,fromLibrary:true)}
+            Button("Live Photo"){beginLivePhotoImport(replacing:target.id)}
+            Button("Stickers"){stickerTarget=target}
+        }
         .startupBoundSheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
         .startupBoundSheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
         .startupBoundSheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
@@ -4353,7 +4380,10 @@ struct PersonalRoot: View {
             }
             .onTapGesture {
                 guard !paperTouches.blocked,!paperPinching else { return }
-                if editing && commitEditorProposal(day) && finishInline(day) { typing = false; selection = layer.id }
+                if editing && commitEditorProposal(day) && finishInline(day) {
+                    typing=false;selection=layer.id
+                    if layer.isEmptyPhotoFrame {emptyTarget=StickerTarget(day:day,item:layer)}
+                }
             }
             .onLongPressGesture(minimumDuration: 0.4) {
                 guard !paperTouches.blocked,!paperPinching else { return }
@@ -4464,26 +4494,48 @@ struct PersonalRoot: View {
         }
     }
 
+    private func placementMenu(_ layer:PersonalLayer,day:String)->some View {
+        Menu {
+            if layer.isPhoto {
+                Button("Photo"){beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
+                Button("Live Photo"){beginLivePhotoImport(replacing:layer.id)}
+            }
+            Button(MomentL10n.text("Stickers")) {
+                if commitEditorProposal(day) {stickerTarget=StickerTarget(day:day,item:layer)}
+            }
+            Divider()
+            Button(MomentL10n.text("Duplicate")) {
+                guard commitEditorProposal(day) else{return}
+                perform {selection=try store.duplicateLayer(layer,day:day).id}
+            }
+            Button(MomentL10n.text("Lock")) {
+                var next=layer;next.locked=true
+                _=commitEditorStyle(next,day:day,expected:layer)
+            }
+            Button(role:.destructive) {
+                guard commitEditorProposal(day),store.displayPage(day).items.contains(layer) else{return}
+                perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
+            } label:{Label(MomentL10n.text("Delete"),systemImage:"trash")}
+        } label:{
+            Image(systemName:"ellipsis").font(.system(size:12,weight:.semibold)).foregroundStyle(theme.ink)
+                .frame(width:21,height:21).background(theme.tint,in:Circle())
+                .frame(width:44,height:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(layer.isPhoto ? "More photo actions":"More sticker actions")
+    }
+
     private func transformHandles(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint, board: PaperBoardGeometry) -> some View {
         GeometryReader { proxy in
             let root: CGPoint = capture.frames[.paper(day)]?.origin ?? .zero
             let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
-            let handleSize = proxy.size
-            let compact=handleSize.width<88 || handleSize.height<88
-            let corners: [Int] = (layer.isText || layer.isPhoto) && compact ? [3] : [0, 1, 2, 3]
+            let compact=proxy.size.width<88 || proxy.size.height<88
+            let handleSize=proxy.size
+            let corners: [Int] = layer.isText && compact ? [3] : [0, 1, 2, 3]
             if layer.decoration?.kind == .curve {
                 curveEndpointHandles(layer, day: day, size: handleSize, board: board)
             } else {
                 ForEach(corners, id: \.self) { corner in
-                    if layer.isPhoto && corner==2 {
-                        Button {
-                            guard commitEditorProposal(day) else{return}
-                            editorSession.editorInspector = .layers
-                        } label:{
-                            Image(systemName:"ellipsis").font(.system(size:12,weight:.semibold)).foregroundStyle(theme.ink)
-                                .frame(width:21,height:21).background(theme.tint,in:Circle())
-                                .frame(width:44,height:44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).position(x:0,y:handleSize.height).accessibilityLabel("More photo actions")
+                    if (layer.isPhoto || layer.isSticker) && corner==2 {
+                        placementMenu(layer,day:day).position(x:0,y:handleSize.height)
                     } else {
                         objectCornerHandle(layer, day: day, corner: corner, handleSize: handleSize,
                                            anchor: anchor, size: size, aspect: aspect, center: center, board: board)
@@ -4511,8 +4563,12 @@ struct PersonalRoot: View {
             }
             .onEnded { value in
                 guard !paperTouches.blocked,!paperPinching else { resetTransform();return }
-                if layer.isPhoto && corner==0 && hypot(value.translation.width,value.translation.height)<4 {
-                    resetTransform();beginEditorCrop(layer,day:day);return
+                if (layer.isPhoto || layer.isSticker) && corner<2 && hypot(value.translation.width,value.translation.height)<4 {
+                    resetTransform()
+                    if layer.isEmptyPhotoFrame {emptyTarget=StickerTarget(day:day,item:layer)}
+                    else if layer.isPhoto {beginEditorCrop(layer,day:day)}
+                    else if corner==0 && commitEditorProposal(day) {refineDay=day;refineLayer=layer}
+                    return
                 }
                 guard let original = widthOriginal, let next = widthProposal,
                       original.id == layer.id, capture.route == .paper(day),
@@ -4526,8 +4582,8 @@ struct PersonalRoot: View {
                 }
             }
         let artwork=AnyView(Group {
-            if layer.isPhoto {
-                Image(systemName:corner==0 ? "crop":corner==1 ? "rotate.right":"arrow.up.left.and.arrow.down.right")
+            if layer.isPhoto || layer.isSticker {
+                Image(systemName:corner==0 ? (layer.isPhoto ? "crop":"eraser"):corner==1 ? (layer.isPhoto ? "aspectratio":"rotate.right"):"arrow.up.left.and.arrow.down.right")
                     .font(.system(size:11,weight:.semibold)).foregroundStyle(theme.ink)
                     .frame(width:21,height:21).background(theme.tint,in:Circle())
             } else {
@@ -4536,7 +4592,7 @@ struct PersonalRoot: View {
         }.frame(width:44,height:44).contentShape(Rectangle()).position(x:x,y:y))
         return artwork.highPriorityGesture(gesture)
             .accessibilityLabel(layer.isPhoto ? (corner==0 ? "Crop photo":corner==1 ? "Rotate photo":"Resize photo"):"Resize object")
-            .accessibilityHidden(!layer.isPhoto)
+            .accessibilityHidden(!layer.isPhoto && !layer.isSticker)
     }
 
     private func updateObjectCorner(_ layer: PersonalLayer, day: String, corner: Int, aspect: Double,
@@ -4555,7 +4611,7 @@ struct PersonalRoot: View {
         let fixedBounds = store.displayPage(day).fixedBounds
         let sx: CGFloat = corner.isMultiple(of: 2) ? -1 : 1
         let sy: CGFloat = corner < 2 ? -1 : 1
-        if original.isPhoto && corner==1 {
+        if (original.isPhoto || original.isSticker) && corner==1 {
             guard let frame=capture.frames[.paper(day)] else{return}
             let center=board.local(original.at)
             let rootCenter=CGPoint(x:frame.minX+center.x,y:frame.minY+center.y)
@@ -5581,11 +5637,13 @@ struct PersonalRoot: View {
     }
     private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil) {
         guard livePhotoImportTask==nil else{return}
+        importTotal=min(providers.count,replacement == nil ? 9:1);importDone=0
         livePhotoImportTask=Task { @MainActor in
             defer {livePhotoImportTask=nil}
             var loaded:[PickedPaperBackground]=[]
             var failed=0,totalBytes=0
             for provider in providers.prefix(replacement == nil ? 9:1) {
+                defer {importDone+=1}
                 guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
                 do {
                     let picked=try await PaperBackgroundLoader.load(provider)
@@ -7478,24 +7536,33 @@ struct PersonalRoot: View {
             return
         }
         let replacement = replacementID
-        loadingPhoto = true
-        Task { @MainActor in
-            defer { loadingPhoto = false; picker = []; replacementID = nil }
+        guard livePhotoImportTask==nil else{return}
+        let baseline=store.displayPage(day)
+        loadingPhoto=true;importTotal=items.count;importDone=0
+        photoReadTask=Task { @MainActor in
+            defer {loadingPhoto=false;picker=[];replacementID=nil;photoReadTask=nil}
             do {
-                var photos: [Data] = []
+                var photos:[Data]=[]
+                var remaining=256_000_000
                 for item in items {
-                    guard let data = try await item.loadTransferable(type: Data.self) else { throw PersonalStorageError.invalid }
-                    photos.append(data)
+                    guard !Task.isCancelled,capture.route == .paper(day) else{return}
+                    defer {importDone+=1}
+                    if let data=try? await item.loadTransferable(type:Data.self),data.count<=remaining,
+                       UIImage(data:data) != nil {
+                        photos.append(data);remaining-=data.count
+                    }
                 }
-                guard capture.route == .paper(day), let first = photos.first else { return }
+                guard !Task.isCancelled,capture.route == .paper(day) else{return}
+                guard store.displayPage(day)==baseline,let first=photos.first else{throw PersonalStorageError.invalid}
                 if let replacement { try store.replacePhoto(first, objectID: replacement, day: day) }
-                else if photos.count == 1 && !keepRaw { openPhoto(first, day: day) }
+                else if items.count == 1 && !keepRaw { openPhoto(first, day: day) }
                 else {
                     let added = try store.keepPhotos(photos, day: day)
                     if let item = added.last {
                         selection = item.id
                         revealPaperEnd = UUID()
-                        show(MomentL10n.text("Photos added."))
+                        let failed=items.count-photos.count
+                        show(failed==0 ? MomentL10n.text("Photos added."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(failed)))
                     } else { show(MomentL10n.text("Photos already in this journal.")) }
                 }
             } catch { show(MomentL10n.text("Could not open these photos.")) }
