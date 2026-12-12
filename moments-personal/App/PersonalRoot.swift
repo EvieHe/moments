@@ -115,6 +115,7 @@ struct PersonalRoot: View {
         let options:JournalFixedLayout.Options
     }
     @State private var layoutDraft:LayoutDraft?
+    @State private var stagedLayoutMedia:PersonalStore.StagedLayoutMedia?
     private struct StudioDraft {
         let day:String
         let source:PersonalPage
@@ -3127,12 +3128,16 @@ struct PersonalRoot: View {
                         perform {
                             let previous = store.page(day).layers
                             let keys=items.map(\.id).filter { librarySelection.contains($0) }
-                            let arrange=layoutAfterPicker
-                            let inserted = try arrange ? store.reuseBatchForFixedLayout(keys,day:day) : store.reuseBatch(keys,day:day,automatic:keys.count>1)
-                            layoutAfterPicker=false
+                            if layoutAfterPicker {
+                                stagedLayoutMedia=try store.stageLayoutMedia(keys,day:day)
+                                layoutAfterPicker=false
+                                librarySelection.removeAll();selectingLibrary=false;palette=false
+                                selection=nil;editorSession.editorInspector = .pageLayout
+                                return
+                            }
+                            let inserted = try store.reuseBatch(keys,day:day,automatic:keys.count>1)
                             librarySelection.removeAll(); selectingLibrary = false; palette = false
-                            selection = arrange ? nil:inserted.last?.id
-                            if arrange {editorSession.editorInspector = .pageLayout;fitRequest=UUID()}
+                            selection=inserted.last?.id
                             show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })
                         }
                     }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty)
@@ -5032,11 +5037,11 @@ struct PersonalRoot: View {
                 studioPanel(day,surface:surface)
             } else if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)},advance:{chooseStudioTool(.style,day:day)}) {
-                    let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
+                    let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
                     if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
                     if source.paperRatio != nil && calendarLayoutDay==day {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments in
-                            guard capture.route == .paper(day),store.displayPage(day)==source else{return}
+                            guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed,rebuilding:source.calendarSheet != nil,draftID:draftID,assignments:assignments)
                             layoutFailure=nil
                         },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{
@@ -5645,11 +5650,11 @@ struct PersonalRoot: View {
             }
             if editorSession.editorInspector == .pageLayout,pageStyleDraft==nil {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
-                    let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
+                    let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
                     if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
                     if calendarLayoutDay==day && source.calendarSheet==nil {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,stage:{recipe,_,proposed,draftID,assignments in
-                            guard capture.route == .paper(day),store.displayPage(day)==source else{return}
+                            guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments)
                             layoutFailure=nil
                         },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder)
@@ -5983,9 +5988,15 @@ struct PersonalRoot: View {
         }
     }
 
+    private func layoutBaseline(_ day:String)->PersonalPage {
+        let actual=store.displayPage(day)
+        if let staged=stagedLayoutMedia,staged.day==day,staged.baseline==actual {return staged.source}
+        return actual
+    }
+
     private func stageLayout(_ proposed:PersonalPage,options:JournalFixedLayout.Options,day:String) {
-        let source=layoutDraft?.source ?? store.displayPage(day)
-        guard capture.route == .paper(day),store.displayPage(day)==source else{return}
+        let source=layoutDraft?.source ?? layoutBaseline(day)
+        guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
         layoutDraft=LayoutDraft(day:day,source:source,proposed:proposed,options:options)
         layoutFailure=nil
     }
@@ -6004,7 +6015,7 @@ struct PersonalRoot: View {
     }
 
     private func discardArrangementDraft() {
-        layoutDraft=nil;calendarDraft=nil;studioDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
+        layoutDraft=nil;calendarDraft=nil;studioDraft=nil;stagedLayoutMedia=nil;calendarLayoutDay=nil;layoutFailure=nil
     }
 
     private func promptBeforeDraftExit(_ day:String,_ action:@escaping () -> Void)->Bool {
@@ -6017,7 +6028,7 @@ struct PersonalRoot: View {
         if layoutDraft?.day == day || calendarDraft?.day == day {
             HStack {
                 Button(MomentL10n.text("Cancel preview"),role:.cancel) {
-                    layoutDraft=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
+                    discardArrangementDraft()
                     editorSession.editorInspector=nil
                 }.accessibilityIdentifier("layout-cancel-preview")
                 Spacer()
@@ -6083,22 +6094,22 @@ struct PersonalRoot: View {
             } catch {show(error.localizedDescription);return false}
         }
         if let draft=calendarDraft {
-            guard draft.day==day,store.displayPage(day)==draft.source else {layoutFailure="Page changed. Discard the calendar preview.";return false}
+            guard draft.day==day,layoutBaseline(day)==draft.source else {layoutFailure="Page changed. Discard the calendar preview.";return false}
             do {
-                try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments)
-                calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
+                try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments,staged:stagedLayoutMedia)
+                stagedLayoutMedia=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=layoutDraft {
-            guard draft.day==day,store.displayPage(day)==draft.source else {
+            guard draft.day==day,layoutBaseline(day)==draft.source else {
                 layoutFailure="Page changed. Discard the previous layout preview.";return false
             }
             do {
-                if draft.options.recipe != nil {try store.applyLayoutRecipe(draft.options,source:draft.source,day:day)}
+                if draft.options.recipe != nil {try store.applyLayoutRecipe(draft.options,source:draft.source,day:day,staged:stagedLayoutMedia)}
                 else if (draft.options.photoStyle?.shape ?? .natural) != .natural || !draft.options.individualPhotoShapes.isEmpty || !draft.options.releaseIndividualPhotoShapes.isEmpty {
                     try store.applyStyledAutoLayout(draft.options,source:draft.source,day:day)
                 } else {try store.applyAutoLayout(draft.proposed,source:draft.source,day:day,markLayout:true)}
-                layoutDraft=nil;layoutFailure=nil
+                stagedLayoutMedia=nil;layoutDraft=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=pageStyleDraft {
