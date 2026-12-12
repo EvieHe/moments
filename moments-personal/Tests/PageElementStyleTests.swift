@@ -83,6 +83,24 @@ final class PageElementStyleTests: XCTestCase {
         XCTAssertTrue(draft.page.items.allSatisfy{$0.photoBorderWidth == 3})
     }
 
+    func testLegacyStickerWithoutOutlineIsLocalAndEffectiveMixedValuesAreAccurate() throws {
+        var page=PersonalPage()
+        var authored=PersonalLayer(sticker:"fixture",at:.center)
+        authored.whiteEdge=false
+        let inherited=PersonalLayer(sticker:"fixture",at:.center)
+        page.items=[authored,inherited]
+        var sample=inherited;sample.edge = .cream
+        page.setElementStyle(.stickerEdge,value:try XCTUnwrap(PageElementStyleProperty.stickerEdge.value(sample)),selected:[])
+        XCTAssertEqual(page.items[0].displayEdge,.original)
+        XCTAssertTrue(page.items[0].resolvedLocalStyle.contains(.stickerEdge))
+        XCTAssertEqual(page.items[1].displayEdge,.cream)
+        page.restoreStyle(.stickerEdge,at:0)
+        XCTAssertEqual(page.items[0].displayEdge,.cream)
+        var explicit=inherited;explicit.shadow=true;explicit.edge = .white
+        XCTAssertEqual(PageElementStyleProperty.stickerShadow.displayValue(inherited),PageElementStyleProperty.stickerShadow.displayValue(explicit))
+        XCTAssertEqual(PageElementStyleProperty.stickerEdge.displayValue(inherited),PageElementStyleProperty.stickerEdge.displayValue(explicit))
+    }
+
     func testPageRoundTripKeepsExplicitNoneDistinctFromDefault() throws {
         var page=PersonalPage()
         let a=photo()

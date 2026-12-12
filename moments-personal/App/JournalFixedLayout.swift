@@ -66,6 +66,15 @@ enum JournalFixedLayout {
         return next
     }
 
+    static func rotationDelta(box:CGRect,translation:CGSize)->Double {
+        let x=box.width/2,y = -box.height/2
+        guard hypot(x,y)>0.001 else{return 0}
+        let nextX=x+translation.width,nextY=y+translation.height
+        guard hypot(nextX,nextY)>0.001 else{return 0}
+        let raw=Double((atan2(nextY,nextX)-atan2(y,x))*180/CGFloat.pi)
+        return raw>180 ? raw-360:raw < -180 ? raw+360:raw
+    }
+
     static func generate(_ page:PersonalPage,ratio:JournalPaperRatio) throws -> PersonalPage {
         try arrange(page,ratio:ratio,options:.init())
     }

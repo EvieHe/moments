@@ -35,6 +35,10 @@ enum PageElementStyleProperty: String, CaseIterable, Codable, Hashable {
             return true
         })
     }
+    private struct EdgeBox:Codable {
+        var value:StickerEdge?
+        var whiteEdge:Bool?
+    }
     private struct ShadowBox:Codable {
         var enabled:Bool?
         var raised:Bool?
@@ -76,7 +80,18 @@ enum PageElementStyleProperty: String, CaseIterable, Codable, Hashable {
         case .stickerGap:return Self.field(\.outlineGap)
         case .stickerBacking:return Self.field(\.backing)
         case .photoOpacity,.stickerOpacity,.decorOpacity:return Self.field(\.objectOpacity)
-        case .stickerEdge:return Self.field(\.edge)
+        case .stickerEdge:
+            return Field(get:{layer in
+                let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+                return try? encoder.encode(EdgeBox(value:layer.edge,whiteEdge:layer.whiteEdge))
+            },isPresent:{$0.edge != nil || !$0.whiteEdge},set:{bytes,layer in
+                if let bytes {
+                    guard bytes.count<=256,let value=try? JSONDecoder().decode(EdgeBox.self,from:bytes) else{return false}
+                    layer.edge=value.value
+                    layer.whiteEdge=value.whiteEdge ?? (value.value != .original)
+                } else {layer.edge=nil;layer.whiteEdge=true}
+                return true
+            })
         case .stickerEdgeWidth:return Self.field(\.edgeWidth)
         case .stickerEdgeColor:return Self.field(\.customEdge)
         case .textColor:return Self.field(\.customInk)
@@ -92,9 +107,14 @@ enum PageElementStyleProperty: String, CaseIterable, Codable, Hashable {
         switch self {
         case .photoCorners:displayed.cornerFraction=layer.cornerFraction ?? 0
         case .photoBorderWidth:displayed.photoBorderWidth=layer.photoBorderWidth ?? 0
-        case .photoShadow,.stickerShadow:
+        case .photoShadow:
             displayed.shadow=layer.shadow == true
-            displayed.raisedShadow=layer.shadow == true && layer.raisedShadow == true
+        case .stickerShadow:
+            displayed.shadow=layer.displayShadow
+            displayed.raisedShadow=layer.displayShadow && layer.raisedShadow == true
+        case .stickerEdge:
+            displayed.edge=layer.displayEdge
+            displayed.whiteEdge=layer.displayEdge != .original
         case .photoOpacity,.stickerOpacity,.decorOpacity:displayed.objectOpacity=layer.displayOpacity
         case .stickerEdgeWidth:displayed.edgeWidth=layer.displayEdgeWidth
         case .stickerGap:displayed.outlineGap=layer.outlineGap ?? 0
@@ -164,6 +184,9 @@ extension PersonalPage {
             if let old=previousItems[layer.id]?.first {
                 if previous?.elementStyleDefaults == elementStyleDefaults,
                    previous?.studio == studio,
+                   previous?.calendarSheet == calendarSheet,
+                   previous?.frozenLayout == frozenLayout,
+                   old.calendarSlotDate == layer.calendarSlotDate,
                    old.localStyleProperties == layer.localStyleProperties {
                     var local=old.resolvedLocalStyle
                     let changed=PageElementStyleProperty.allCases.filter {

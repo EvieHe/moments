@@ -6367,12 +6367,13 @@ struct PersonalRoot: View {
         let diagonal=max(1,hypot(seed.box.width,seed.box.height))
         let delta=Double((dx*seed.box.width+dy*seed.box.height)/(diagonal*diagonal))
         let factor=min(2.5,max(0.25,1+delta))
+        let rotationDelta=JournalFixedLayout.rotationDelta(box:seed.box,translation:CGSize(width:dx,height:dy))
         if let source=seed.multiSource {
             guard source==store.displayPage(day) else{cancelArrangementGesture();return}
             var shift=CGSize.zero,rotation=0.0,scale=1.0
             switch op {
             case .move:shift=CGSize(width:dx,height:dy)
-            case .rotation:rotation=min(180,max(-180,Double(dx)*0.7))
+            case .rotation:rotation=rotationDelta
             case .scale:
                 scale=factor
                 shift=CGSize(width:seed.box.width*(CGFloat(factor)-1)/2,height:seed.box.height*(CGFloat(factor)-1)/2)
@@ -6384,11 +6385,13 @@ struct PersonalRoot: View {
             var options=draft.options
             switch op {
             case .move: options.translation.width+=dx;options.translation.height+=dy
-            case .rotation:options.groupRotation=min(180,max(-180,options.groupRotation+Double(dx)*0.7))
+            case .rotation:options.groupRotation=min(180,max(-180,options.groupRotation+rotationDelta))
             case .scale:
-                options.groupScale=min(2.5,max(0.25,options.groupScale*factor))
-                options.translation.width+=seed.box.width*(CGFloat(factor)-1)/2
-                options.translation.height+=seed.box.height*(CGFloat(factor)-1)/2
+                let originalScale=options.groupScale
+                options.groupScale=min(2.5,max(0.25,originalScale*factor))
+                let actual=options.groupScale/originalScale
+                options.translation.width+=seed.box.width*(CGFloat(actual)-1)/2
+                options.translation.height+=seed.box.height*(CGFloat(actual)-1)/2
             }
             guard let page=try? JournalFixedLayout.arrange(draft.source,ratio:draft.source.paperRatio ?? .portrait,options:options) else{return}
             stageLayout(page,options:options,day:day)
@@ -6397,11 +6400,14 @@ struct PersonalRoot: View {
             var change=recipe.draftTransform ?? .init()
             switch op {
             case .move:change.dx+=Double(dx);change.dy+=Double(dy)
-            case .rotation:change.rotation=min(180,max(-180,change.rotation+Double(dx)*0.7))
+            case .rotation:change.rotation=min(180,max(-180,change.rotation+rotationDelta))
             case .scale:
-                change.scale=min(2.5,max(0.25,(change.scale ?? 1)*factor))
-                change.dx+=Double(seed.box.width)*(factor-1)/2
-                change.dy+=Double(seed.box.height)*(factor-1)/2
+                let originalScale=change.scale ?? 1
+                let nextScale=min(2.5,max(0.25,originalScale*factor))
+                change.scale=nextScale
+                let actual=nextScale/originalScale
+                change.dx+=Double(seed.box.width)*(actual-1)/2
+                change.dy+=Double(seed.box.height)*(actual-1)/2
             }
             recipe.draftTransform=change
             guard let page=try? store.calendarProposal(recipe,source:draft.source,autoFill:draft.autoFill,rebuilding:draft.rebuilding,
