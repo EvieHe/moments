@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T12:36:34.203Z",
+  "updated_at": "2026-12-12T12:56:54.108Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -991,6 +991,21 @@
       "run": 48970540067,
       "job": 150620095993,
       "scope": "Separate pending, not run, evidence unverified and real CI failure; exact gate requirement unchanged. No archived build 40.1."
+    },
+    "calendar_period_beta": {
+      "source": "9e3bb66aa3b76274dbc7b9ead8ae1dc96946a151",
+      "run": 48976040691,
+      "status": "cancelled_superseded_no_upload_verified",
+      "superseded_by": 48976769049
+    },
+    "current_studio_m04": {
+      "source": "b81b0a4fde8db5125eb8b8704587a92aee1ce58f",
+      "request": "42e8043b607620390b5d85e739b7c4f464ecb3a3",
+      "run": 48976769049,
+      "archive_job": 150640006148,
+      "ci_run": 48976395061,
+      "status": "archive_queued",
+      "next": "Read real archive exact version and Apple test eligibility, no duplicate older Calendar release. Confirmed inherited calendar ordinal fix in frozen M04 source."
     }
   }
 }
