@@ -5,6 +5,52 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testStagedEmptyLayoutLibraryMediaDoesNotCreatePageUntilAtomicApply() async throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var keys:[String]=[]
+        let colors:[UIColor]=[.red,.blue,.yellow,.green]
+        for color in colors {
+            let bitmap=try XCTUnwrap(UIImage(data:try png(color))?.cgImage)
+            keys.append(try await store.collectSticker(bitmap:bitmap,original:nil,key:nil,day:day,collection:nil))
+        }
+        let original=store.notebook
+        XCTAssertNil(original.pages[day])
+        store.beginHistory()
+        let prior=try store.stageLayoutMedia(keys,day:day)
+        XCTAssertEqual(prior.baseline.items,[])
+        XCTAssertEqual(prior.source.paperRatio,.portrait)
+        XCTAssertEqual(prior.source.items.map(\.sticker),keys)
+        XCTAssertEqual(prior.source.items.map(\.id),prior.source.items.map(\.id))
+        XCTAssertEqual(store.notebook,original,"Picking library objects must not create a journal or update usage")
+        XCTAssertFalse(store.canUndoEdit)
+
+        let staged=try store.stageLayoutMedia(keys,day:day)
+        var options=JournalFixedLayout.Options()
+        options.composition = .cluster
+        options.recipe=JournalRecipeGeometry.Settings()
+        try store.applyLayoutRecipe(options,source:staged.source,day:day,staged:staged)
+        let result=store.displayPage(day)
+        XCTAssertEqual(result.items.filter(\.hasMedia).map(\.id),staged.source.items.map(\.id))
+        XCTAssertTrue(result.fitsPaper)
+        XCTAssertTrue(keys.allSatisfy{store.notebook.stickers[$0]?.lastUsed != nil})
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,original,"One undo restores both paper and library recency")
+        XCTAssertFalse(store.canUndoEdit)
+
+        let recipe=JournalCalendarRecipe(kind:.blue,date:.now)
+        let bounds=try XCTUnwrap(prior.source.fixedBounds)
+        let slots=try XCTUnwrap(recipe.slots(in:bounds))
+        let assignments=Dictionary(uniqueKeysWithValues:zip(slots.map(\.key),prior.source.items.map(\.id)))
+        try store.applyCalendarRecipe(recipe,source:prior.source,day:day,autoFill:false,assignments:assignments,staged:prior)
+        XCTAssertEqual(Set(store.displayPage(day).items.filter(\.hasMedia).map(\.id)),Set(prior.source.items.map(\.id)))
+        XCTAssertThrowsError(try store.applyLayoutRecipe(options,source:prior.source,day:day,staged:prior),
+                             "A stale staged source cannot overwrite the saved journal")
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,original)
+    }
+
     func testStudioOverflowKeepsFourItemsAcrossPreviewUndoColdStartAndArchive() throws {
         let root=directory(), backupRoot=directory(), archiveRoot=directory()
         let file=directory().appendingPathExtension("momentsarchive")
