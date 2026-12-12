@@ -383,6 +383,17 @@ struct PersonalPage: Codable, Equatable {
     // Single ordered collection for every object; v1 properties below are
     // compatibility projections, not a second source of truth.
     var items: [PersonalLayer] = []
+    /// Persisted but not rendered or included in portable templates or work.
+    var offPaperMedia: [PersonalLayer] = []
+    var studioMediaOrder: [UUID]?
+    var retainedItems: [PersonalLayer] { items + offPaperMedia }
+    var studioMediaCandidates: [PersonalLayer] {
+        let media=retainedItems.filter(\.studioMedia)
+        guard let studioMediaOrder else {return media}
+        let ordered=Set(studioMediaOrder)
+        let grouped=Dictionary(grouping:media,by:\.id)
+        return studioMediaOrder.compactMap{grouped[$0]?.first}+media.filter{!ordered.contains($0.id)}
+    }
     var finish: PaperFinish = .fine
     var representative: UUID?
     var paperRatio: JournalPaperRatio?
@@ -406,7 +417,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        studio != nil || calendarSheet != nil || frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
+        !offPaperMedia.isEmpty || studio != nil || calendarSheet != nil || frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -419,7 +430,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, offPaperMedia, studioMediaOrder }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -433,6 +444,8 @@ struct PersonalPage: Codable, Equatable {
         calendarSheet=try c.decodeIfPresent(JournalCalendarRecipe.self,forKey:.calendarSheet)
         frozenLayout=try c.decodeIfPresent(JournalFrozenLayout.self,forKey:.frozenLayout)
         layoutApplied=try c.decodeIfPresent(Bool.self,forKey:.layoutApplied)
+        offPaperMedia=try c.decodeIfPresent([PersonalLayer].self,forKey:.offPaperMedia) ?? []
+        studioMediaOrder=try c.decodeIfPresent([UUID].self,forKey:.studioMediaOrder)
         revealRecipe=try c.decodeIfPresent(JournalPageRevealRecipe.self,forKey:.revealRecipe)
         backgroundFraming=try c.decodeIfPresent(PaperBackgroundFraming.self,forKey:.backgroundFraming)
         pageGrade=try c.decodeIfPresent(ArtStudioColorGrade.self,forKey:.pageGrade)?.nonNeutral
@@ -468,6 +481,8 @@ struct PersonalPage: Codable, Equatable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(items, forKey: .items)
+        if !offPaperMedia.isEmpty {try c.encode(offPaperMedia, forKey: .offPaperMedia)}
+        try c.encodeIfPresent(studioMediaOrder, forKey: .studioMediaOrder)
         try c.encode(finish, forKey: .finish)
         try c.encodeIfPresent(representative, forKey: .representative)
         try c.encodeIfPresent(paperRatio,forKey:.paperRatio)
@@ -540,7 +555,7 @@ struct PersonalPage: Codable, Equatable {
         }
     }
 
-    var hasContent: Bool { studio != nil || pageGrade?.nonNeutral != nil || paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    var hasContent: Bool { !offPaperMedia.isEmpty || studio != nil || pageGrade?.nonNeutral != nil || paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     var allText: String { items.filter(\.isText).compactMap(\.content).joined(separator: "\n") }
     var paperHeight: Double { max(340, bottom + 24, compositionPaper?.reserve.maxY ?? 0) }
     private var bottom: Double {
@@ -855,6 +870,9 @@ struct PersonalNotebook: Codable, Equatable {
     var paperBackgrounds:[PaperBackgroundAsset]?
     var savedLayouts:[JournalSavedLayout]?
     var savedCalendars:[JournalSavedCalendar]?
+    var requiresOffPaperReader:Bool {
+        pages.values.contains{!$0.offPaperMedia.isEmpty} || (deletedPages ?? [:]).values.contains{!$0.offPaperMedia.isEmpty}
+    }
     var requiresEditorReader:Bool {
         !(savedLayouts ?? []).isEmpty || !(savedCalendars ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(where: \.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
     }
@@ -1517,6 +1535,12 @@ final class PersonalStore: ObservableObject {
         guard page.fitsPaper else {throw PersonalStorageError.paperOverflow}
         if case .notebook(let id,_)?=PageRef(key:day),let ratio=notebook.books?.first(where:{$0.id==id})?.paperRatio, page.paperRatio != ratio {throw PersonalStorageError.invalid}
         var page=page
+        if let previous=page.studioMediaOrder {
+            let media=page.retainedItems.filter(\.studioMedia).map(\.id)
+            let live=Set(media), known=Set(previous)
+            let order=previous.filter{live.contains($0)}+media.filter{!known.contains($0)}
+            page.studioMediaOrder=order.isEmpty ? nil:order
+        }
         if let recipe=page.calendarSheet {
             let filled=Set(page.items.filter{$0.calendarSlotDate != nil && !$0.isEmptyPhotoFrame && $0.hasMedia}.compactMap(\.calendarSlotDate))
             for i in page.items.indices {
@@ -2496,30 +2520,158 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func applyStudio(_ recipe: MomentTemplate?, day: String, keeping:Set<UUID>?=nil, metadata:Bool=false) throws {
+    func studioAvailableSlots(_ recipe:MomentTemplate, source:PersonalPage) -> [Int] {
+        guard recipe.valid else {return []}
+        let paper=source.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
+        let locked=source.items.filter{ $0.locked == true && $0.hasMedia }
+        return (0..<recipe.capacity).filter { index in
+            let frame=recipe.slot(index).frame
+            let target=CGRect(x:frame.minX*paper.width,y:frame.minY*paper.height,
+                              width:frame.width*paper.width,height:frame.height*paper.height)
+            return !locked.contains {
+                let center=CGPoint(x:$0.at.x*340,y:$0.at.y*340)
+                return target.contains(center)
+            }
+        }
+    }
+
+    private func studioArranged(_ recipe:MomentTemplate,item:PersonalLayer,index:Int,bounds:CGRect) throws -> PersonalLayer {
+        var result=try recipe.arranged(item,index:index,in:bounds)
+        // Preserve explicit media appearance; only the destination slot's
+        // geometry and compatible crop are allowed to override it.
+        result.objectOpacity=item.objectOpacity ?? result.objectOpacity
+        result.flippedX=item.flippedX ?? result.flippedX
+        result.flippedY=item.flippedY ?? result.flippedY
+        result.shadow=item.shadow ?? result.shadow
+        result.outlinePattern=item.outlinePattern ?? result.outlinePattern
+        if item.isPhoto {
+            result.photoGrade=item.photoGrade ?? result.photoGrade
+            result.photoFilter=item.photoFilter ?? result.photoFilter
+            result.photoBrightness=item.photoBrightness ?? result.photoBrightness
+            result.photoSaturation=item.photoSaturation ?? result.photoSaturation
+        } else {
+            result.whiteEdge=item.whiteEdge
+            result.edge=item.edge ?? result.edge
+            result.edgeWidth=item.edgeWidth ?? result.edgeWidth
+            result.customEdge=item.customEdge ?? result.customEdge
+        }
+        return result
+    }
+
+    /// Side-effect-free preview. Always recompute from the unmodified page
+    /// snapshot, never from the preceding preview's partially filled paper.
+    func studioProposal(_ recipe:MomentTemplate, source:PersonalPage, keeping:Set<UUID>?=nil) throws -> PersonalPage {
+        guard recipe.valid else {throw PersonalStorageError.invalid}
+        if keeping == nil, source.studio == recipe {return source}
+        let candidates=source.studioMediaCandidates
+        let slots=studioAvailableSlots(recipe,source:source)
+        let selected:[PersonalLayer]
+        if let keeping {
+            let available=Set(candidates.map(\.id))
+            guard keeping.isSubset(of:available), keeping.count<=slots.count else {throw PersonalStorageError.invalid}
+            selected=candidates.filter{keeping.contains($0.id)}
+        } else {
+            selected=Array(candidates.prefix(slots.count))
+        }
+        let selectedIDs=Set(selected.map(\.id))
+        var base=source
+        base.items.removeAll(where:\.studioMedia)
+        var next=try recipe.apply(to:base)
+        let bounds=next.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
+        let byID=Dictionary(uniqueKeysWithValues:try zip(slots,selected).map { index,item in
+            (item.id,try studioArranged(recipe,item:item,index:index,bounds:bounds))
+        })
+        let unchanged=Dictionary(uniqueKeysWithValues:next.items.map{($0.id,$0)})
+        let originalIDs=Set(source.items.map(\.id))
+        let paperItems=source.items.compactMap{byID[$0.id] ?? unchanged[$0.id]}
+        let restored=selected.filter{!originalIDs.contains($0.id)}.compactMap{byID[$0.id]}
+        let ornaments=next.items.filter{!originalIDs.contains($0.id)}
+        next.items=paperItems+restored+ornaments
+        next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)}
+        next.studioMediaOrder=candidates.isEmpty ? nil:candidates.map(\.id)
+        if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
+        guard next.fitsPaper,next.paperGeometryValid else {throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
+    func applyStudio(_ recipe: MomentTemplate?, day: String, keeping:Set<UUID>?=nil, metadata:Bool=false,
+                     expected:PersonalPage?=nil) throws {
         try write { value in
             var page = Self.openPage(day,in:value)
+            if let expected,expected != page {throw PersonalStorageError.invalid}
             if let recipe {
                 guard recipe.valid else {throw PersonalStorageError.invalid}
-                if let keeping {
-                    let available=Set(page.items.filter(\.studioMedia).map(\.id))
-                    guard !keeping.isEmpty, keeping.isSubset(of:available), keeping.count<=recipe.capacity
-                    else {throw PersonalStorageError.invalid}
-                    page.items.removeAll{$0.studioMedia && !keeping.contains($0.id)}
-                    if let id=page.representative,!page.items.contains(where:{$0.id==id}) {page.representative=nil}
-                }
                 if metadata, page.studio?.kind==recipe.kind {
                     page.studio=recipe
                 } else {
                     if let asset=recipe.background {
                         guard (value.paperBackgrounds ?? []).contains(asset) || page.paperBackground==asset else {throw PersonalStorageError.unavailable}
                     }
-                    page = try recipe.apply(to:page)
+                    page = try studioProposal(recipe,source:page,keeping:keeping)
                 }
             } else {
                 page.studio = nil
                 for i in page.items.indices {page.items[i].studioOrnament=nil}
             }
+            try Self.save(page,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
+    @discardableResult
+    func restoreOffPaperMedia(_ id:UUID, day:String, at:LayerPoint?=nil) throws -> PersonalLayer {
+        var restored:PersonalLayer?
+        try write { value in
+            var page=Self.openPage(day,in:value)
+            guard let index=page.offPaperMedia.firstIndex(where:{$0.id==id}) else {throw PersonalStorageError.invalid}
+            var item=page.offPaperMedia.remove(at:index)
+            let requested=at ?? item.at
+            guard requested.x.isFinite,requested.y.isFinite,
+                  let target=page.clampedFixedPosition(for:item,near:requested) else {throw PersonalStorageError.paperOverflow}
+            item.at=target
+            page.items.append(item)
+            try Self.save(page,day:day,in:&value)
+            try Self.validateNotebook(value)
+            restored=item
+        }
+        guard let restored else {throw PersonalStorageError.invalid}
+        return restored
+    }
+
+    /// Explicit fill does not reapply a preset or rearrange existing layers.
+    func fillStudioFromOffPaper(_ ids:[UUID],day:String) throws {
+        guard !ids.isEmpty,Set(ids).count==ids.count else {throw PersonalStorageError.invalid}
+        try write { value in
+            var page=Self.openPage(day,in:value)
+            guard let recipe=page.studio,let paper=page.fixedBounds else {throw PersonalStorageError.invalid}
+            let byID=Dictionary(uniqueKeysWithValues:page.offPaperMedia.map{($0.id,$0)})
+            let selected=try ids.map { id in
+                guard let item=byID[id] else {throw PersonalStorageError.invalid}
+                return item
+            }
+            let current=page.items.filter(\.hasMedia)
+            let available=studioAvailableSlots(recipe,source:page).filter { index in
+                let frame=recipe.slot(index).frame
+                return !current.contains{
+                    frame.contains(CGPoint(x:$0.at.x,y:$0.at.y*340/paper.height))
+                }
+            }
+            guard selected.count<=available.count else {throw PersonalStorageError.paperOverflow}
+            for (index, item) in zip(available,selected) {
+                page.items.append(try studioArranged(recipe,item:item,index:index,bounds:paper))
+            }
+            let restored=Set(ids)
+            page.offPaperMedia.removeAll{restored.contains($0.id)}
+            try Self.save(page,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
+    func removeOffPaperMedia(_ id:UUID, day:String) throws {
+        try write { value in
+            var page=Self.openPage(day,in:value)
+            guard let index=page.offPaperMedia.firstIndex(where:{$0.id==id}) else {throw PersonalStorageError.invalid}
+            page.offPaperMedia.remove(at:index)
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }
@@ -2631,6 +2783,7 @@ final class PersonalStore: ObservableObject {
             guard current == source,
                   proposed.items.map(\.id) == source.items.map(\.id),
                   proposed.finish == source.finish, proposed.representative == source.representative,
+                  proposed.offPaperMedia == source.offPaperMedia,proposed.studioMediaOrder == source.studioMediaOrder,
                   proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.calendarSheet==source.calendarSheet,proposed.studio==source.studio,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
                 throw PersonalStorageError.invalid
             }
@@ -3860,7 +4013,7 @@ final class PersonalStore: ObservableObject {
         let assets=(notebook.paperBackgrounds ?? [])+(Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)).compactMap(\.paperBackground)
         let pages=Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)
         let records=Array(notebook.stickers.values)+Array((notebook.retainedDailyStickers ?? [:]).values)
-        return Set(assets.compactMap(\.movie)+pages.flatMap{$0.items.compactMap(\.photoMovie)}+pages.flatMap{$0.items.compactMap{$0.dynamicSticker?.sourceMovie}}+records.compactMap{$0.dynamicSticker?.sourceMovie})
+        return Set(assets.compactMap(\.movie)+pages.flatMap{$0.retainedItems.compactMap(\.photoMovie)}+pages.flatMap{$0.retainedItems.compactMap{$0.dynamicSticker?.sourceMovie}}+records.compactMap{$0.dynamicSticker?.sourceMovie})
     }
 
     nonisolated static func referencedKeys(_ notebook: PersonalNotebook) -> Set<String> {
@@ -3885,13 +4038,13 @@ final class PersonalStore: ObservableObject {
         for asset in notebook.paperBackgrounds ?? [] {result.formUnion(asset.keys)}
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
             if let asset=page.paperBackground {result.formUnion(asset.keys)}
-            result.formUnion(page.items.filter(\.hasMedia).map(\.sticker))
-            result.formUnion(page.items.compactMap(\.photoMovie))
-            for item in page.items {if let motion=item.dynamicSticker{result.formUnion(motion.keys)}}
-            result.formUnion(page.items.compactMap(\.sourcePhoto))
-            result.formUnion(page.items.compactMap(\.artOriginal))
-            result.formUnion(page.items.compactMap(\.artColorBase))
-            result.formUnion(page.items.compactMap(\.collectionStickerID))
+            result.formUnion(page.retainedItems.filter(\.hasMedia).map(\.sticker))
+            result.formUnion(page.retainedItems.compactMap(\.photoMovie))
+            for item in page.retainedItems {if let motion=item.dynamicSticker{result.formUnion(motion.keys)}}
+            result.formUnion(page.retainedItems.compactMap(\.sourcePhoto))
+            result.formUnion(page.retainedItems.compactMap(\.artOriginal))
+            result.formUnion(page.retainedItems.compactMap(\.artColorBase))
+            result.formUnion(page.retainedItems.compactMap(\.collectionStickerID))
         }
         return result
     }
@@ -3902,7 +4055,7 @@ final class PersonalStore: ObservableObject {
             guard let data = bytes(key) else { throw PersonalStorageError.invalid }
             return (key, data)
         })
-        let version=MomentsSchema.backupVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,editor:notebook.requiresEditorReader)
+        let version=MomentsSchema.backupVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,editor:notebook.requiresEditorReader,offPaper:notebook.requiresOffPaperReader)
         let backup = try JSONEncoder().encode(PersonalBackup(version:version, notebook:notebook, media:media))
         guard backup.count <= Self.backupLimit else { throw PersonalStorageError.backupTooLarge }
         return backup
@@ -3920,14 +4073,14 @@ final class PersonalStore: ObservableObject {
         let movies=Self.paperMovieKeys(value)
         guard (Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values)).allSatisfy({$0.dynamicSticker?.valid ?? true}) else{throw PersonalStorageError.invalid}
         var imageKeys=Set(backgroundAssets.map(\.still));imageKeys.formUnion(value.stickers.keys)
-        for page in pages {imageKeys.formUnion(page.items.filter(\.hasMedia).map(\.sticker));imageKeys.formUnion(page.items.compactMap(\.sourcePhoto));imageKeys.formUnion(page.items.compactMap(\.artOriginal));imageKeys.formUnion(page.items.compactMap(\.artColorBase))}
+        for page in pages {imageKeys.formUnion(page.retainedItems.filter(\.hasMedia).map(\.sticker));imageKeys.formUnion(page.retainedItems.compactMap(\.sourcePhoto));imageKeys.formUnion(page.retainedItems.compactMap(\.artOriginal));imageKeys.formUnion(page.retainedItems.compactMap(\.artColorBase))}
         imageKeys.formUnion(records.map(\.asset));imageKeys.formUnion(records.map(\.source))
         for sticker in Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values) {
             imageKeys.formUnion([sticker.sourcePhoto,sticker.artOrigin?.original,sticker.artOrigin?.input,sticker.collectionArt?.input,sticker.collectionArt?.asset].compactMap{$0})
         }
         for page in pages {
-            imageKeys.formUnion(page.items.compactMap(\.collectionStickerID))
-            for item in page.items {if let sequence=item.dynamicSticker {imageKeys.formUnion(sequence.frames)}}
+            imageKeys.formUnion(page.retainedItems.compactMap(\.collectionStickerID))
+            for item in page.retainedItems {if let sequence=item.dynamicSticker {imageKeys.formUnion(sequence.frames)}}
         }
         for record in Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values) {if let sequence=record.dynamicSticker {imageKeys.formUnion(sequence.frames)}}
         guard backgroundAssets.allSatisfy(\.valid),Set((value.paperBackgrounds ?? []).map(\.id)).count==(value.paperBackgrounds ?? []).count,movies.isDisjoint(with:imageKeys) else {throw PersonalStorageError.invalid}
@@ -3979,9 +4132,11 @@ final class PersonalStore: ObservableObject {
         for page in pages {
             guard page.fitsPaper,page.paperColor?.valid ?? true,page.compositionPaper?.valid ?? true,
                   page.paperGeometryValid,
-                  Set(page.items.map(\.id)).count == page.items.count,
+                  Set(page.retainedItems.map(\.id)).count == page.retainedItems.count,
+                  page.offPaperMedia.allSatisfy(\.studioMedia),
+                  page.studioMediaOrder.map({Set($0).count == $0.count && Set($0).isSubset(of:Set(page.retainedItems.map(\.id)))}) ?? true,
                   page.items.filter(\.isPrimary).count <= 1 else { throw PersonalStorageError.invalid }
-            for item in page.items {
+            for item in page.retainedItems {
                 guard item.at.x.isFinite, item.at.y.isFinite, item.angle.isFinite,
                       PaperBoardGeometry.limit.contains(item.at.x), PaperBoardGeometry.limit.contains(item.at.y),
                       item.scale.map({ $0.isFinite && (0.25...2.5).contains($0) }) ?? true,
@@ -4061,6 +4216,7 @@ final class PersonalStore: ObservableObject {
         for key in pageKeys {
             guard canOpen(key), hasVisibleContent(key) || PageRef.isCustom(key) else { throw PersonalStorageError.invalid }
             var page=displayPage(key)
+            page.offPaperMedia=[];page.studioMediaOrder=nil
             // Editable exchange is intentionally static and strips movie metadata.
             if var asset=page.paperBackground {asset.movie=nil;page.paperBackground=asset}
             var representative: UUID?
@@ -4116,6 +4272,7 @@ final class PersonalStore: ObservableObject {
         guard openingError == nil, pendingPlacement == nil, !stagingPlacement, !historyActive
         else { throw PersonalStorageError.unavailable }
         let work=staged.manifest
+        guard work.pages.allSatisfy({$0.page.offPaperMedia.isEmpty && $0.page.studioMediaOrder==nil}) else {throw PersonalStorageError.invalid}
         try WorkPackageCodec.validate(work)
         if (notebook.receivedWorkIDs ?? []).contains(work.id) {
             return WorkReceipt(alreadyReceived:true)
@@ -4228,7 +4385,7 @@ final class PersonalStore: ObservableObject {
     func restore(_ data: Data) throws {
         guard data.count <= Self.backupLimit, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
-        guard MomentsSchema.acceptsBackup(backup.version,capture:backup.notebook.requiresCaptureReader,composition:backup.notebook.requiresCompositionReader,art:backup.notebook.requiresArtReader,paperBackground:backup.notebook.requiresPaperBackgroundReader,editor:backup.notebook.requiresEditorReader),
+        guard MomentsSchema.acceptsBackup(backup.version,capture:backup.notebook.requiresCaptureReader,composition:backup.notebook.requiresCompositionReader,art:backup.notebook.requiresArtReader,paperBackground:backup.notebook.requiresPaperBackgroundReader,editor:backup.notebook.requiresEditorReader,offPaper:backup.notebook.requiresOffPaperReader),
               Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
         try Self.validateNotebook(backup.notebook)
         let movies=Self.paperMovieKeys(backup.notebook)
