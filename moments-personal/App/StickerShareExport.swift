@@ -19,6 +19,8 @@ struct StickerShareStyle {
 enum StickerShareExport {
     static let targetWidth: CGFloat = 2160
     static let originalPixelLimit=24_000_000
+    static let pngSignature=Data([137,80,78,71,13,10,26,10])
+    static func isPNG(_ data:Data)->Bool {data.starts(with:pngSignature)}
     static func canDecodeOriginalPixels(width:Int,height:Int)->Bool {
         width>0 && height>0 && width<=originalPixelLimit/height
     }
