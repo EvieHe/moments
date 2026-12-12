@@ -900,6 +900,96 @@
       "height": 116,
       "sha256": "de6b1967dfb41b46e37d1076a8205ce9d47d44fa02426a96f3ec84b6e2c7cb25",
       "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-stripe",
+      "name": "Stripe",
+      "category": "tape",
+      "width": 254,
+      "height": 110,
+      "sha256": "3b0fb4e3db7aae5e545ac864d7a89d327a60f2da5bd0511fe14d76f335212dcc",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-yellow-flower",
+      "name": "Yellow Flower",
+      "category": "tape",
+      "width": 256,
+      "height": 124,
+      "sha256": "f4a8043aaded2d50b95b2681ad00ac2b902832680e2ed50582dfa82e169de106",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-watercolor-anemone",
+      "name": "Anemone",
+      "category": "watercolor",
+      "width": 222,
+      "height": 235,
+      "sha256": "35bab02db692ef9e7274a5b71e3481fe01d42cd69248bdd9f7c32f322fa66e75",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-blossom",
+      "name": "Blossom",
+      "category": "watercolor",
+      "width": 226,
+      "height": 201,
+      "sha256": "8e6c51d7e600109ea06fd135414778fe1c28d2024b1f393adc71111e5cce1200",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-books",
+      "name": "Books",
+      "category": "watercolor",
+      "width": 237,
+      "height": 172,
+      "sha256": "c2996ca4366712c8693d32cfd10cc18a54aacc6e7848a5bf50c4d79b28db7afa",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-bow",
+      "name": "Bow",
+      "category": "watercolor",
+      "width": 218,
+      "height": 204,
+      "sha256": "7d91996676b79c9a248a407f9c757db9e00c47d7694714b6e3341ad46c398393",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-buttons",
+      "name": "Buttons",
+      "category": "watercolor",
+      "width": 173,
+      "height": 215,
+      "sha256": "c230143548dc5ed405deacb39ff8828de56b7726e64c9468e4530909fc21a003",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-candle",
+      "name": "Candle",
+      "category": "watercolor",
+      "width": 217,
+      "height": 208,
+      "sha256": "d96ef692922f6538b300cff844d4e5cb778e670005a935499edcc9954acd7922",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-croissant",
+      "name": "Croissant",
+      "category": "watercolor",
+      "width": 237,
+      "height": 168,
+      "sha256": "bd338485a20bafe66dd7b8ded99a88f315a7584b65d8a7f0284dd71f3d81a5c8",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-envelope",
+      "name": "Envelope",
+      "category": "watercolor",
+      "width": 223,
+      "height": 166,
+      "sha256": "e42a944d62b4534d37c8f66c2f130efc42f9432227b5d6948fe8c8e073258f20",
+      "source": "复古水彩手账贴纸合集.png"
     }
   ]
 }
