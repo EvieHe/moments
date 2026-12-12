@@ -50,9 +50,9 @@ def crash_diagnostic(jwt, submission_id):
         path = "/v1/betaFeedbackCrashSubmissions/" + urllib.parse.quote(submission_id, safe="") + "/crashLog"
         data = get(jwt, path).get("data") or {}
         attrs = data.get("attributes") or {}
-        log = attrs.get("log") or attrs.get("crashLog") or attrs.get("crashLogText")
+        log = attrs.get("logText") or attrs.get("log") or attrs.get("crashLog") or attrs.get("crashLogText")
         if not isinstance(log, str):
-            log = json.dumps(attrs, ensure_ascii=False) if attrs else ""
+            log = ""
         if not log:
             return {"state":"not_yet_available"}
         # Remove device/incident identifiers and filesystem paths where present.
