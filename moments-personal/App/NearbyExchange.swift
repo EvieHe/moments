@@ -28,6 +28,7 @@ final class NearbyExchange:ObservableObject {
     @Published private(set) var error:String?
     @Published private(set) var receipt:WorkReceipt?
     @Published private(set) var receiverSaved=false
+    @Published private(set) var importing=false
     @Published var proximityOptIn=false
     @Published private(set) var phonesClose=false
     private let proximity=NearbyProximity()
@@ -230,8 +231,9 @@ final class NearbyExchange:ObservableObject {
 
     func importWork(store:PersonalStore,destination:WorkDestination) {
         guard stage == .review,let staged,choice != nil,importTask==nil else{return}
+        importing=true
         importTask=Task { @MainActor in
-            defer {importTask=nil}
+            defer {importTask=nil;importing=false}
             do {
                 let value=try await store.receiveWorkAsync(staged,destination:destination)
                 guard !Task.isCancelled else{return}
@@ -259,7 +261,7 @@ final class NearbyExchange:ObservableObject {
         proximity.stop();phonesClose=false
         deadline?.cancel();deadline=nil
         operation?.cancel();operation=nil
-        importTask?.cancel();importTask=nil
+        importTask?.cancel();importTask=nil;importing=false
         browser?.cancel();browser=nil
         listener?.cancel();listener=nil
         pipe?.cancel();pipe=nil;bootstrap?.cancel();bootstrap=nil
