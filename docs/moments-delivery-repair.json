@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T11:48:31.313Z",
+  "updated_at": "2026-12-12T12:36:34.203Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -842,6 +842,30 @@
       "observed": "39.1 Release archive 11m01s (11:18:13 to 11:29:15 UTC), then export/sign and upload 49s. 31.1 matched direct archive path reference 9m12s total. No simulator work on release critical path.",
       "last_action": "Verified build and upload timestamps from archive job; history bundling completed before isolated project, and ASC metadata job is independent.",
       "next": "Measure comparable Release compilation phases and Swift frontend hotspots on next real archive; preserve signing and startup/data safeguards. No diagnostic re-upload solely for timing."
+    },
+    {
+      "id": "ci-48971816409-sticker-rotation-entry",
+      "owner": "agent-3",
+      "status": "open",
+      "failed_run": 48971816409,
+      "failed_source": "caff647f5f29f5e94c021f26d7bcf726caa04344",
+      "job": 150625084382,
+      "test": "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement",
+      "observed": "Rotate sticker is no longer fully reachable after contextual tool consolidation; exact line 673.",
+      "last_action": "Read exact UI-3 logs and handed to Agent 3 before its next scheduled run.",
+      "next": "Fix or disambiguate the actual interaction with targeted evidence; do not just loosen the assertion."
+    },
+    {
+      "id": "ci-48971816409-sticker-drag-undo",
+      "owner": "agent-3",
+      "status": "open",
+      "failed_run": 48971816409,
+      "failed_source": "caff647f5f29f5e94c021f26d7bcf726caa04344",
+      "job": 150625084382,
+      "test": "testSelectedPaperStickerDragUndoRedoAndColdRestart",
+      "observed": "Relative X expected -147.929, actual -167.640 after undo, which remained available; exact line 1182.",
+      "last_action": "Read exact UI-3 logs and handed to Agent 3 before its next scheduled run.",
+      "next": "Fix or disambiguate the actual interaction with targeted evidence; do not just loosen the assertion."
     }
   ],
   "audit": {
