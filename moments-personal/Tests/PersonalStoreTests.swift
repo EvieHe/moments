@@ -72,6 +72,42 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(archiveStore.displayPage(day),expanded,"A stale preview must not change the newer page")
     }
 
+    func testStudioRestoreOffPaperKeepsCurrentArtworkAndOneStepUndo() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        _ = try store.keepPhotos([try png(.red),try png(.blue),try png(.green)],day:day)
+        let large=MomentTemplate(.summer), small=MomentTemplate(.coast)
+        try store.applyStudio(small,day:day)
+        let collapsed=store.displayPage(day)
+        let held=try XCTUnwrap(collapsed.offPaperMedia.first)
+        XCTAssertThrowsError(try store.fillStudioFromOffPaper([held.id],day:day),
+                             "A full one-slot preset cannot overwrite a visible photo")
+        XCTAssertEqual(store.displayPage(day),collapsed)
+        store.beginHistory()
+        let restored=try store.restoreOffPaperMedia(held.id,day:day)
+        XCTAssertEqual(restored,held)
+        let onPaper=store.displayPage(day)
+        for before in collapsed.items {
+            XCTAssertEqual(onPaper.items.first(where:{$0.id==before.id}),before)
+        }
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),collapsed)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),onPaper)
+
+        try store.applyStudio(large,day:day,keeping:Set([restored.id]))
+        let incomplete=store.displayPage(day)
+        let another=try XCTUnwrap(incomplete.offPaperMedia.first)
+        try store.fillStudioFromOffPaper([another.id],day:day)
+        let filled=store.displayPage(day)
+        for before in incomplete.items {
+            XCTAssertEqual(filled.items.first(where:{$0.id==before.id}),before)
+        }
+        XCTAssertTrue(filled.items.contains{$0.id==another.id})
+        XCTAssertFalse(filled.offPaperMedia.contains{$0.id==another.id})
+    }
+
     func testOffPaperMovieAndStickerFramesRemainReferencedInTrash() throws {
         let image=String(repeating:"a",count:64),movie=String(repeating:"b",count:64)
         let sticker=String(repeating:"c",count:64),frame=String(repeating:"d",count:64)
