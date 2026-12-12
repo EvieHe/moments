@@ -126,6 +126,15 @@ struct PersonalRoot: View {
     @State private var studioDraft:StudioDraft?
     @State private var pendingDraftExit:(() -> Void)?
     @State private var confirmingDraftExit=false
+    private enum ArrangementHandle:Hashable {case move,scale,rotation}
+    private struct ArrangementGesture {
+        let day:String
+        let handle:ArrangementHandle
+        let box:CGRect
+        let layout:LayoutDraft?
+        let calendar:CalendarDraft?
+    }
+    @State private var arrangementGesture:ArrangementGesture?
     private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage;let rebuilding:Bool;let draftID:UUID;let assignments:[String:UUID]}
     @State private var calendarDraft:CalendarDraft?
     @State private var calendarLayoutDay:String?
@@ -3967,6 +3976,7 @@ struct PersonalRoot: View {
               if editing && pageStyleDraft?.hasChanges != true && pageStyleSaveTask == nil && editorSession.cropOriginal == nil {
                   detachedSelectionChrome(page:page,day:day,size:size,board:board,mediaOnly:!graded).zIndex(9_993)
               }
+                arrangementCanvasControls(day,board:board).zIndex(10_009)
                 if framingPaper,let asset=page.paperBackground {
                     paperFramingOverlay(day,size:size,asset:asset,base:page.backgroundFraming ?? .initial)
                         .id(asset.id).zIndex(10_010)
@@ -5993,6 +6003,93 @@ struct PersonalRoot: View {
         }
     }
 
+    @ViewBuilder private func arrangementCanvasControls(_ day:String,board:PaperBoardGeometry)->some View {
+        if editing,!paperPinching,let box=arrangementBounds(day),!box.isEmpty {
+            let origin=board.local(LayerPoint(x:Double(box.minX/340),y:Double(box.minY/340)))
+            let width=box.width*board.unit,height=box.height*board.unit
+            RoundedRectangle(cornerRadius:3)
+                .strokeBorder(theme.ink.opacity(0.68),style:StrokeStyle(lineWidth:1,dash:[5,3]))
+                .frame(width:width,height:height).allowsHitTesting(false)
+                .position(x:origin.x+width/2,y:origin.y+height/2).accessibilityHidden(true)
+            arrangementHandle(.move,icon:"arrow.up.and.down.and.arrow.left.and.right",label:"Move layout group",
+                at:origin,day:day,board:board,box:box)
+            arrangementHandle(.rotation,icon:"rotate.right",label:"Rotate layout group",
+                at:CGPoint(x:origin.x+width,y:origin.y),day:day,board:board,box:box)
+            arrangementHandle(.scale,icon:"arrow.up.left.and.arrow.down.right",label:"Scale layout group",
+                at:CGPoint(x:origin.x+width,y:origin.y+height),day:day,board:board,box:box)
+        }
+    }
+
+    private func arrangementBounds(_ day:String)->CGRect? {
+        if let draft=calendarDraft,draft.day==day {
+            let members=draft.proposed.items.filter{$0.calendarSlotDate != nil || $0.calendarLabelDate != nil || $0.calendarHeaderRole != nil}
+            guard !members.isEmpty else{return nil}
+            return PaperBoardGeometry.occupied(members)
+        }
+        if let draft=layoutDraft,draft.day==day {
+            let members=draft.proposed.items.filter {
+                $0.locked != true && $0.hasMedia && (draft.options.selected?.contains($0.id) ?? true)
+            }
+            guard !members.isEmpty else{return nil}
+            return PaperBoardGeometry.occupied(members)
+        }
+        return nil
+    }
+
+    private func arrangementHandle(_ op:ArrangementHandle,icon:String,label:String,at point:CGPoint,
+                                   day:String,board:PaperBoardGeometry,box:CGRect)->some View {
+        Image(systemName:icon).font(.system(size:10,weight:.semibold))
+            .foregroundStyle(theme.ink).frame(width:22,height:22)
+            .background(theme.tint,in:Circle()).frame(width:44,height:44).contentShape(Rectangle())
+            .position(point)
+            .gesture(DragGesture(minimumDistance:3,coordinateSpace:.named("personalCapture"))
+                .onChanged { value in
+                    guard capture.route == .paper(day),!paperPinching,!paperTouches.blocked,board.unit>0 else{return}
+                    if arrangementGesture==nil {
+                        arrangementGesture=ArrangementGesture(day:day,handle:op,box:box,layout:layoutDraft,calendar:calendarDraft)
+                    }
+                    updateArrangementGesture(day,op:op,dx:value.translation.width/board.unit,dy:value.translation.height/board.unit)
+                }
+                .onEnded { _ in arrangementGesture=nil })
+            .accessibilityLabel(MomentL10n.text(label))
+    }
+
+    private func updateArrangementGesture(_ day:String,op:ArrangementHandle,dx:CGFloat,dy:CGFloat) {
+        guard let seed=arrangementGesture,seed.day==day,seed.handle==op else{return}
+        let diagonal=max(1,hypot(seed.box.width,seed.box.height))
+        let delta=Double((dx*seed.box.width+dy*seed.box.height)/(diagonal*diagonal))
+        let factor=min(2.5,max(0.25,1+delta))
+        if let draft=seed.layout {
+            var options=draft.options
+            switch op {
+            case .move: options.translation.width+=dx;options.translation.height+=dy
+            case .rotation:options.groupRotation=min(180,max(-180,options.groupRotation+Double(dx)*0.7))
+            case .scale:
+                options.groupScale=min(2.5,max(0.25,options.groupScale*factor))
+                options.translation.width+=seed.box.width*(CGFloat(factor)-1)/2
+                options.translation.height+=seed.box.height*(CGFloat(factor)-1)/2
+            }
+            guard let page=try? JournalFixedLayout.arrange(draft.source,ratio:draft.source.paperRatio ?? .portrait,options:options) else{return}
+            stageLayout(page,options:options,day:day)
+        } else if let draft=seed.calendar {
+            var recipe=draft.recipe
+            var change=recipe.draftTransform ?? .init()
+            switch op {
+            case .move:change.dx+=Double(dx);change.dy+=Double(dy)
+            case .rotation:change.rotation=min(180,max(-180,change.rotation+Double(dx)*0.7))
+            case .scale:
+                change.scale=min(2.5,max(0.25,(change.scale ?? 1)*factor))
+                change.dx+=Double(seed.box.width)*(factor-1)/2
+                change.dy+=Double(seed.box.height)*(factor-1)/2
+            }
+            recipe.draftTransform=change
+            guard let page=try? store.calendarProposal(recipe,source:draft.source,autoFill:draft.autoFill,rebuilding:draft.rebuilding,
+                                                       draftID:draft.draftID,assignments:draft.assignments) else{return}
+            calendarDraft=CalendarDraft(day:day,source:draft.source,recipe:recipe,autoFill:draft.autoFill,proposed:page,
+                rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments)
+        }
+    }
+
     private func layoutBaseline(_ day:String)->PersonalPage {
         let actual=store.displayPage(day)
         if let staged=stagedLayoutMedia,staged.day==day,staged.baseline==actual {return staged.source}
@@ -6020,6 +6117,7 @@ struct PersonalRoot: View {
     }
 
     private func discardArrangementDraft() {
+        arrangementGesture=nil
         layoutDraft=nil;calendarDraft=nil;studioDraft=nil;stagedLayoutMedia=nil;calendarLayoutDay=nil;layoutFailure=nil
     }
 
