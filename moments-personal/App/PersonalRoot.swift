@@ -513,14 +513,18 @@ struct PersonalRoot: View {
     }
 
     // Bound the runtime generic type after the reported device stack overflow.
-    private var captureSurface: some View { AnyView(captureSurfaceContent) }
+    private var captureSurface: some View {
+        // Do not construct the entire capture/home tree synchronously from
+        // the nested root presentation getters on the iPhone main stack.
+        StartupDeferredView { AnyView(captureSurfaceContent) }
+    }
 
     // 31.1 device frames locate Swift type instantiation in the home column's
     // VStack closure. Keep its two child types concrete at the builder boundary.
     private var startupHomeColumn: AnyView {
         AnyView(VStack(spacing: 0) {
-            home.frame(maxWidth: .infinity, maxHeight: .infinity)
-            navigation
+            StartupDeferredView { home }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            StartupDeferredView { navigation }
         }.frame(maxWidth: .infinity, maxHeight: .infinity))
     }
 
@@ -1173,40 +1177,48 @@ struct PersonalRoot: View {
 
     private var theme: PaperTheme { store.notebook.theme }
 
+    // 32.1 device stack: __swift_instantiateConcreteTypeFromMangledNameV2
+    // -> home.getter -> startupHomeColumn. An outer AnyView alone still
+    // instantiates the entire nested ModifiedContent type before erasure.
+    // Keep builder children and modifier stages independently bounded;
+    // defer expensive child construction until SwiftUI mounts their node.
     private var home: AnyView {
-        AnyView(VStack(spacing: 10) {
-            AnyView(browseHeader)
-                .opacity(enteredHome || reduceMotion ? 1:0.78)
-                .offset(y:enteredHome || reduceMotion ? 0:8)
-            if let error = store.openingError {
-                ContentUnavailableView {
-                    Label(error, systemImage: "book.closed")
-                } actions: {
-                    Button("Retry") { store.reload() }
-                }
-            } else {
-                Group {
-                    switch tab {
-                    case .time: AnyView(time).transition(.opacity)
-                    case .library: AnyView(libraryHome).transition(.opacity)
-                    }
-                }.opacity(enteredHome || reduceMotion ? 1:0.72)
-                    .offset(y:enteredHome || reduceMotion ? 0:12)
-            }
-        }
-        .onAppear {
+        let header = AnyView(StartupDeferredView { AnyView(browseHeader) }
+            .opacity(enteredHome || reduceMotion ? 1:0.78)
+            .offset(y:enteredHome || reduceMotion ? 0:8))
+        let content = AnyView(StartupDeferredView { homeContent })
+        let column = AnyView(VStack(spacing: 10) { header; content })
+        let entering = AnyView(column.onAppear {
             if !enteredHome {
                 withAnimation(reduceMotion ? nil:.easeOut(duration:0.28)) { enteredHome=true }
             }
-        }
-        .accessibilityHidden(tab == .library && libraryMenuOpen)
-        .overlay {
+        }.accessibilityHidden(tab == .library && libraryMenuOpen))
+        let overlay = AnyView(entering.overlay {
             if tab == .library && libraryMenuOpen && detail==nil {
-                AnyView(libraryMenuOverlay)
+                StartupDeferredView { AnyView(libraryMenuOverlay) }
             }
+        })
+        return AnyView(overlay.onDisappear { closeLibraryMenu() })
+    }
+
+    private var homeContent: AnyView {
+        if let error = store.openingError {
+            return AnyView(ContentUnavailableView {
+                Label(error, systemImage: "book.closed")
+            } actions: {
+                Button("Retry") { store.reload() }
+            })
         }
-        .onDisappear { closeLibraryMenu() }
-        )
+        // Preserve tab identity and original transition/entrance animation.
+        let tabContent = AnyView(Group {
+            switch tab {
+            case .time: StartupDeferredView { time }.transition(.opacity)
+            case .library: StartupDeferredView { AnyView(libraryHome) }.transition(.opacity)
+            }
+        })
+        return AnyView(tabContent
+            .opacity(enteredHome || reduceMotion ? 1:0.72)
+            .offset(y:enteredHome || reduceMotion ? 0:12))
     }
 
     private var browseHeader: some View {
@@ -7762,6 +7774,15 @@ private struct StickerStyleEditor: View {
             }
         }
     }
+}
+
+// A non-generic, lazy view node: no destination generic type leaks into
+// its parent, and its builder runs during its own SwiftUI body evaluation.
+// Keep state and route ownership in PersonalRoot; this is not a new store.
+@MainActor
+private struct StartupDeferredView: View {
+    let content: @MainActor () -> AnyView
+    var body: some View { content() }
 }
 
 private extension View {
