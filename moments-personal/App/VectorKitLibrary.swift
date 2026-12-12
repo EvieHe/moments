@@ -94,6 +94,7 @@ struct VectorKitLibrary: View {
             }.padding(.horizontal,10).frame(minHeight:44)
                 .background(ink.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
                 .onChange(of:query) {_,_ in kind="all"}
+            if searchTerm.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing:6) {
                     ForEach(categories.indices,id:\.self) { index in
@@ -110,6 +111,7 @@ struct VectorKitLibrary: View {
                     }
                 }
             }.scrollIndicators(.hidden)
+            }
             if !matchingNative.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing:8) {
@@ -144,7 +146,7 @@ struct VectorKitLibrary: View {
                         .frame(maxWidth:.infinity,minHeight:44)
                 } else {
                     ScrollView(.horizontal) {
-                        LazyHGrid(rows:[GridItem(.fixed(72)),GridItem(.fixed(72))],spacing:10) {
+                        LazyHGrid(rows:searchTerm.isEmpty ? [GridItem(.fixed(72)),GridItem(.fixed(72))] : [GridItem(.fixed(72))],spacing:10) {
                             ForEach(assets,id:\.id) { asset in
                                 VStack(spacing:2) {
                                     Button { addAsset(asset) } label: {
@@ -165,7 +167,7 @@ struct VectorKitLibrary: View {
                                 }
                             }
                         }
-                    }.id(searchTerm).frame(height:154).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
+                    }.id(searchTerm).frame(height:searchTerm.isEmpty ? 154:80).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
                 }
             }
         }
