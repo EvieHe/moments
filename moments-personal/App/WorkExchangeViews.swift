@@ -187,7 +187,7 @@ struct WorkReceiveSheet: View {
                         }.buttonStyle(.borderedProminent).tint(.black)
                             .accessibilityIdentifier("work-receive-confirm")
                             .disabled(busy || (!work.pages.isEmpty && bookID==nil && newBookName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
-                        Button("Choose another file") { picker=true }.disabled(busy)
+                        Button("Choose another file") {picker=true}.accessibilityIdentifier("work-receive-choose-file").disabled(busy)
                     } else {
                         Image(systemName:"gift").font(.system(size:48,weight:.light)).frame(maxWidth:.infinity)
                         Text("Receive a moment").font(.title2.weight(.medium))
