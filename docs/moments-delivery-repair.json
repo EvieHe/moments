@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T06:03:27.074Z",
+  "updated_at": "2026-12-12T06:09:41.603Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -662,22 +662,25 @@
       "id": "testflight-32-1-launch-report",
       "priority": "P0",
       "status": "verification_requested",
-      "owner": "user-designated-system-review",
-      "lease_until": null,
+      "owner": "dot-p0-launch",
+      "lease_until": "2026-12-12T06:29:41.603Z",
       "failed_source": "42f2ffcd45f11f5dc2534ececf2420d6362b48c6",
       "release_run": 48936445833,
       "observed": "Exact 32.1 device crash: thread 0 stack-guard SIGSEGV. First app frame is PersonalRoot.home getter (after type instantiation), then startupHomeColumn. Prior repairs moved the crash down the startup tree, not out of it.",
-      "last_action": "Owner assigned a separate agent to lead system-level startup and runtime review. Dot stops parallel startup edits and test requests; keep exact evidence and CI tracking.",
-      "next": "System reviewer integrates against latest head. Before asking owner to install: review complete startup/dependency paths and storage preservation, validate the exact packaged source with strongest available evidence and independently verify real-device cold start if available. If no device, state that accurately; do not label as fixed or send owner another simulator-only trial. CI/feature work may continue without duplicating this P0.",
-      "repair_source": "f82a5172a2ac321f9e9883582ca740fc41027e63",
-      "verification_run": 48939168984,
+      "last_action": "Owner clarified Dot repairs and ships; reviewer audits only. Built on deferred home construction to isolate sibling routes, startup header and calendar components. Release simulator readiness marker moved from navigation bar to a mounted current calendar cell. No storage changes. Internal archive preflight passed; candidate CI parallel.",
+      "next": "Check exact native build, optimized calendar cold-start and archive; actively fix failures. Check Apple eligibility and report exact version once valid; report real-device status independently. Do not repeat failed source or send to external testers.",
+      "repair_source": "e2259b86ff78b1382cd7298a4dad8a60f98b5a92",
+      "verification_run": 48940000626,
       "evidence": {
         "build": "32.1",
         "physical_iphone": "failed",
         "symbolized_first_product_frame": "PersonalRoot.home.getter",
         "verification_run": 48939168984,
         "verification_status": "pending"
-      }
+      },
+      "release_request": "c2e6ad50a1b29aadb1934879e2598eeb109f330e",
+      "release_run_repair": 48940013407,
+      "archive_job": 150522476793
     }
   ],
   "audit": {
