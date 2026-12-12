@@ -50,3 +50,5 @@ MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"213675676bda8447e0a170
 # Retry trigger only: previous request workflow skipped all jobs because commit marker was missing; same frozen candidate.
 
 MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"f3b2e394931382c1e9b2e6a1736a5b0c645608c6","ci_state":"pending","ci_run":48949073203,"stage":"repair-diagnostic","modules":[{"name":"背景导入","change":"选图后先裁切取景，确认后才存；移除已保存背景工具栏的移动和缩放。","check":"在测试页试选图、拖动和缩放；取消不保存，确认后重进取景保留。"},{"name":"照片排版","change":"批量导入照片保持正向；Grid 行距和列距可分开调。","check":"导入多张照片检查方向；分别调行距和列距。单张照片独立形状不在本包。"},{"name":"启动与验证","change":"包含 35.1 的结构性启动修复；本次冻结候选的 arm64 编译已通过，回归继续跑。","check":"覆盖安装，不卸载、不清数据；先验证启动，再体验编辑。不是全量 CI 绿包。"}]}
+
+MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"219b2e95a41801b7a10e20968ede2cb911bb7678","ci_state":"pending","ci_run":48951851619,"stage":"repair-diagnostic","modules":[{"name":"排版的照片形状","change":"所有预设都能设统一照片形状；单张可单独选形状，重排保留个人选择。","check":"在测试页放两张照片，选 Hero，设统一圆形，再单独设其中一张星形；重排、保存重进，检查两张分别保持形状，可撤销。"},{"name":"验证范围","change":"该源码的定向 289 项通过，含独立形状、保存、重排和撤销回归；非全量 CI 绿包。","check":"覆盖更新不卸载，真机上使用独立测试页验收。"}]}
