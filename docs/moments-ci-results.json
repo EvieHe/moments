@@ -2,6 +2,22 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 48997641099,
+      "attempt": 1,
+      "source": "efc492757d9c96a704d537e39381bd973c750081",
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 150706552409,
+          "name": "Fast feedback (Linux; not iOS acceptance)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-12T16:34:17Z"
+    },
+    {
       "run": 48995218296,
       "attempt": 1,
       "source": "e35f6ca2b7dfb2a40bfb0689ee2aad3c645f977f",
@@ -517,16 +533,6 @@
         }
       ],
       "completed_at": "2026-12-12T07:51:19Z"
-    },
-    {
-      "run": 48946254442,
-      "attempt": 1,
-      "source": "3bdfd3737f7509ca13859cc9429c6a03ba35af0d",
-      "branch": "integration/ios-v1",
-      "conclusion": "success",
-      "full_gate": false,
-      "failed_jobs": [],
-      "completed_at": "2026-12-12T07:39:10Z"
     }
   ]
 }
