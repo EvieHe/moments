@@ -6494,14 +6494,14 @@ struct PersonalRoot: View {
         layoutFailure=nil
     }
 
-    @discardableResult private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String)->Bool {
+    @discardableResult private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil)->Bool {
         guard capture.route == .paper(day),editing,!entries.isEmpty else{return false}
         do {
             if studioFillDay==day {
-                try finishStudioFill(store.stageLayoutPhotos(entries,day:day),day:day)
+                try finishStudioFill(store.stageLayoutPhotos(entries,day:day,cameraAspect:cameraAspect),day:day)
                 return true
             }
-            let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia)
+            let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia,cameraAspect:cameraAspect)
             try updateStagedLayout(staged,day:day)
             selection=nil;editorSession.editorInspector = .pageLayout
             return true
@@ -8262,6 +8262,10 @@ struct PersonalRoot: View {
         guard commitEditorProposal(day), finishInline(day) else { return }
         perform {
             try store.finish(day)
+            // Done can keep the same paper route in reading mode. Cancel imports
+            // before ending history so a late result cannot mutate the saved page.
+            photoReadTask?.cancel();livePhotoImportTask?.cancel()
+            invalidateArrangementImports()
             store.endHistory()
             withAnimation(JournalMotion.local(reduced: reduceMotion)) {
                 editing = false
@@ -8329,7 +8333,7 @@ struct PersonalRoot: View {
                 defer {layoutImportEpoch=nil;layoutExternalImportDay=nil}
                 guard arrangementImportIsCurrent(epoch,day:day) else{return}
                 if let movie=shot.movie {
-                    acceptLayoutPhotos([PickedPaperBackground(still:shot.still,movie:movie)],day:day)
+                    acceptLayoutPhotos([PickedPaperBackground(still:shot.still,movie:movie)],day:day,cameraAspect:shot.aspect)
                 } else {
                     perform {
                         let still=try shot.aspect.staticData(shot.still)
@@ -8465,7 +8469,7 @@ struct PersonalRoot: View {
     }
 
     private func importPhotos(_ items: [PhotosPickerItem], day: String, keepRaw: Bool = false) {
-        guard !loadingPhoto, batchTask == nil, capture.route == .paper(day) else { return }
+        guard editing,!loadingPhoto, batchTask == nil, capture.route == .paper(day) else { return }
         if replacementID == nil && items.count > 1 && !keepRaw {
             batchImportMessage = nil
             batchSelection = JournalPhotoSelection(day: day, items: items)
@@ -8483,14 +8487,14 @@ struct PersonalRoot: View {
                 var failed:[PhotosPickerItem]=[]
                 var remaining=128_000_000
                 for item in items {
-                    guard !Task.isCancelled,capture.route == .paper(day) else{return}
+                    guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
                     defer {importDone+=1}
                     if let data=try? await item.loadTransferable(type:Data.self),data.count<=min(remaining,40_000_000),
                        PersonalStore.previewImage(data) != nil {
                         photos.append(data);remaining-=data.count
                     } else {failed.append(item)}
                 }
-                guard !Task.isCancelled,capture.route == .paper(day),store.displayPage(day)==baseline else{return}
+                guard !Task.isCancelled,editing,capture.route == .paper(day),store.displayPage(day)==baseline else{return}
                 guard let first=photos.first else{throw PersonalStorageError.invalid}
                 if let replacement { try store.replacePhoto(first, objectID: replacement, day: day) }
                 else if items.count == 1 && !keepRaw { openPhoto(first, day: day) }

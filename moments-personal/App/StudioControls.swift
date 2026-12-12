@@ -76,6 +76,7 @@ struct StudioPicker: View {
     @State private var preserveGridOnSelection=false
     @State private var unplacedCount=0
     @State private var reading=false
+    @State private var fileReadTask:Task<Void,Never>?
     private var mediaCandidates:[PersonalLayer] {page.studioMediaCandidates}
     private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil,preserveGrid:Bool=false) {
         drawing=false
@@ -162,7 +163,7 @@ struct StudioPicker: View {
                 }
             }.font(.subheadline).buttonStyle(.plain)
         }
-        .onDisappear {drawing=false}
+        .onDisappear {drawing=false;fileReadTask?.cancel()}
         .sheet(item:$choice){ item in
             StudioMediaChoice(choice:item,store:store){ ids in request(item.recipe,keeping:ids,preserveGrid:preserveGridOnSelection) }
         }
@@ -176,9 +177,10 @@ struct StudioPicker: View {
         }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
             guard case .success(let url)=result else{return}
+            guard fileReadTask==nil else{return}
             reading=true
-            Task { @MainActor in
-                defer {reading=false}
+            fileReadTask=Task { @MainActor in
+                defer {reading=false;fileReadTask=nil}
                 do {
                     let package = try await Task.detached(priority:.userInitiated) {
                         let accessed=url.startAccessingSecurityScopedResource()
@@ -191,9 +193,12 @@ struct StudioPicker: View {
                         let value=try decoder.decode(MomentTemplate.self,from:data)
                         return StudioPackage(template:value)
                     }.value
+                    try Task.checkCancellation()
                     try package.validate()
                     request(package.template,package:package)
-                } catch {self.error(error.localizedDescription)}
+                } catch {
+                    if !Task.isCancelled {self.error(error.localizedDescription)}
+                }
             }
         }
     }

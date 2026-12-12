@@ -2308,7 +2308,7 @@ final class PersonalStore: ObservableObject {
         return try mergeLayoutStage(previous,incoming)
     }
 
-    func stageLayoutPhotos(_ picked:[PickedPaperBackground],day:String,appending previous:StagedLayoutMedia?=nil) throws -> StagedLayoutMedia {
+    func stageLayoutPhotos(_ picked:[PickedPaperBackground],day:String,appending previous:StagedLayoutMedia?=nil,cameraAspect:JournalCameraAspect?=nil) throws -> StagedLayoutMedia {
         guard canOpen(day),(1...30).contains(picked.count) else {throw PersonalStorageError.invalid}
         let baseline=displayPage(day)
         var budget=128_000_000
@@ -2326,6 +2326,9 @@ final class PersonalStore: ObservableObject {
             if let movie=asset.movie {
                 guard PaperBackgroundAsset.validMovie(movie) else {throw PersonalStorageError.invalid}
                 let movieKey=Self.digest(movie)
+                if let cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
+                    layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+                }
                 movies[movieKey]=movie;layer.photoMovie=movieKey
             }
             made.append(layer)
