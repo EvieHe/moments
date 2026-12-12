@@ -13,7 +13,8 @@ final class JournalMotionTests: XCTestCase {
         var sticker=PersonalLayer(sticker:digest("c"),at:.center,kind:.sticker)
         sticker.dynamicSticker=JournalDynamicSticker(frames:[digest("c"),digest("d")],fps:2,sourceMovie:digest("e"))
         media[5]=sticker
-        var page=PersonalPage(items:media)
+        var page=PersonalPage()
+        page.items=media
         let expected=Set([media[0].id,media[1].id,media[2].id,media[3].id,sticker.id])
         XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page),expected)
         XCTAssertEqual(Set(media.filter(JournalPlaybackBudget.playsInReader).map(\.id)),expected)
