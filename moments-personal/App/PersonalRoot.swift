@@ -36,7 +36,6 @@ struct PersonalRoot: View {
     @State private var libraryScopeSettling=false
     @State private var libraryScopeTransitionToken=UUID()
     @GestureState private var librarySwipeOffset:CGFloat=0
-    @State private var reviewedLegacyPages:Set<String>=[]
     @State private var legacyPaperPrompt:String?
     @State private var moveLayoutGroupDay:String?
     @AppStorage("momentsStickerColumns") private var libraryColumns = 4
@@ -3242,10 +3241,6 @@ struct PersonalRoot: View {
             let fillingNewFrame=editorSession.editorInspector == .shape && page.items.contains{$0.id==next && $0.isEmptyPhotoFrame}
             if !fillingNewFrame && (editorSession.editorInspector != .layers || next == nil) {editorSession.editorInspector=nil}
         }
-        .task(id:activePaper && editing && page.paperRatio==nil) {
-            guard activePaper,editing,page.paperRatio==nil,!reviewedLegacyPages.contains(day) else{return}
-            reviewedLegacyPages.insert(day);legacyPaperPrompt=day
-        }
         .alert("Adapt legacy paper?",isPresented:Binding(get:{legacyPaperPrompt==day},set:{if !$0 {legacyPaperPrompt=nil}})) {
             Button("Fit to notebook") {
                 legacyPaperPrompt=nil
@@ -3410,6 +3405,12 @@ struct PersonalRoot: View {
                                 perform { try store.redoEdit(); selection = nil; show(MomentL10n.text("Redone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
                             Menu {
+                                if page.paperRatio == nil {
+                                    Button(studioText("适应手帐纸张","Fit to notebook paper")) {
+                                        guard commitEditorProposal(day),finishInline(day) else{return}
+                                        legacyPaperPrompt=day
+                                    }.accessibilityIdentifier("studio-fit-legacy-paper")
+                                }
                                 Button(studioText("导出为模板","Export as template")) {exportStudio(day)}
                                     .accessibilityIdentifier("studio-export")
                                 if store.hasVisibleContent(day) || PageRef.isCustom(day) {
