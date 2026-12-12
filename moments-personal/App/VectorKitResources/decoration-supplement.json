@@ -450,6 +450,96 @@
       "height": 166,
       "sha256": "662d2329adcf8d42eb4a90bb46d80ba8e74fb6b72fc96f7386c5831152100067",
       "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-hammock",
+      "name": "Hammock",
+      "category": "ink",
+      "width": 188,
+      "height": 147,
+      "sha256": "9b405d3ad08636fe6f84752bdcca52a09544548888b6bd53fb3f1daffca31774",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-lighthouse",
+      "name": "Lighthouse",
+      "category": "ink",
+      "width": 208,
+      "height": 194,
+      "sha256": "1a8c2e73d6afec9dc012093c8055fb37e0c3c5359a21b971320db4a9547e6821",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-mountains",
+      "name": "Mountains",
+      "category": "ink",
+      "width": 199,
+      "height": 134,
+      "sha256": "0dd8a8a4eaefac9c98ffd1a6d7d8ed58672895db94bd71c88767441196411b62",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-planet",
+      "name": "Planet",
+      "category": "ink",
+      "width": 179,
+      "height": 161,
+      "sha256": "cf6d25141d7bc8750071a940d8ea330a8c999d751a5121d775245bc5572cd145",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-sailboat",
+      "name": "Sailboat",
+      "category": "ink",
+      "width": 167,
+      "height": 159,
+      "sha256": "ad4d6d6ed35db559a7fd89d0b941ab59fb0364f9a55b129ca029ee30c1bc1980",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-stairs",
+      "name": "Stairs",
+      "category": "ink",
+      "width": 186,
+      "height": 183,
+      "sha256": "1775d9c0f001a979b8ad29d5b493c7aa3b236b204ec72c6a092e225b252331e3",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-star-garland",
+      "name": "Star Garland",
+      "category": "ink",
+      "width": 205,
+      "height": 131,
+      "sha256": "392da99fd8746e21a9a3b162f4b56f0fa288e2e7f089c2c4a43ab34648a723c0",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-swing",
+      "name": "Swing",
+      "category": "ink",
+      "width": 193,
+      "height": 181,
+      "sha256": "de86c36ea48a45d6b12df8e586ea831546c778177c3091df5320603cf72c4e96",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-umbrella",
+      "name": "Umbrella",
+      "category": "ink",
+      "width": 159,
+      "height": 193,
+      "sha256": "cd7a2f9f08980104df2d0713a5beef2ca028c457e216aa55f0f0a9642f7d413f",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-vase",
+      "name": "Vase",
+      "category": "ink",
+      "width": 149,
+      "height": 196,
+      "sha256": "ab2bc390e0116648fb04073f65b0455f9e22b528bd3b7fedf3fb8bed718b3a60",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
     }
   ]
 }
