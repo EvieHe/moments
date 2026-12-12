@@ -21,6 +21,9 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page,surface:.coverPreview).count,3)
         page.paperBackground=PaperBackgroundAsset(still:digest("f"),movie:digest("1"))
         let visible=Set([media[2].id,media[3].id,media[4].id,sticker.id])
+        XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page,surface:.notebookPager),expected)
+        XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page,surface:.notebookPager,visibleIDs:visible),
+                       Set([media[2].id,media[3].id,sticker.id]))
         XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page),expected)
         XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page,surface:.coverPreview,visibleIDs:visible),
                        Set([media[2].id,media[3].id]))
