@@ -1,6 +1,36 @@
 import SwiftUI
 import UIKit
 
+/// Shared horizontal scope transition policy for Daily and collection paging.
+/// Native scroll remains the gesture owner in Daily; collection tabs use the
+/// same intent thresholds, drag resistance and 240ms settle curve.
+enum JournalContentTransition {
+    static let reservedLeadingEdge:CGFloat=24
+    static let horizontalIntentRatio:CGFloat=1.7
+    static let commitDistance:CGFloat=65
+    static let maxDragOffset:CGFloat=48
+    static let dragDamping:CGFloat=0.20
+    static let settleDuration:Double=0.24
+    static let neighborOpacity:Double=0.88
+    static let neighborScale:CGFloat=0.985
+
+    static func direction(_ translation:CGSize,startX:CGFloat)->Int {
+        guard startX>reservedLeadingEdge,
+              abs(translation.width)>commitDistance,
+              abs(translation.width)>abs(translation.height)*horizontalIntentRatio else{return 0}
+        return translation.width<0 ? 1:-1
+    }
+
+    static func dragOffset(_ translation:CGSize)->CGFloat {
+        guard abs(translation.width)>abs(translation.height)*horizontalIntentRatio else{return 0}
+        return min(maxDragOffset,max(-maxDragOffset,translation.width*dragDamping))
+    }
+
+    static func settleAnimation(reducedMotion:Bool)->Animation? {
+        reducedMotion ? nil:.easeOut(duration:settleDuration)
+    }
+}
+
 enum JournalMotion {
     static func coverFrame(source: CGRect, destination: CGRect, progress: CGFloat) -> CGRect {
         let p = min(1, max(0, progress))
@@ -176,8 +206,8 @@ extension View {
     /// page is real content; the compositor adds a restrained arrival cue.
     func journalPageScrollMotion(enabled:Bool)->some View {
         scrollTransition(.interactive,axis:.horizontal) { content,phase in
-            content.opacity(!enabled || phase.isIdentity ? 1:0.88)
-                .scaleEffect(!enabled || phase.isIdentity ? 1:0.985)
+            content.opacity(!enabled || phase.isIdentity ? 1:JournalContentTransition.neighborOpacity)
+                .scaleEffect(!enabled || phase.isIdentity ? 1:JournalContentTransition.neighborScale)
         }
     }
 
