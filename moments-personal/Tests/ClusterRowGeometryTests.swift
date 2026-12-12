@@ -103,11 +103,14 @@ final class ClusterRowGeometryTests: XCTestCase {
         options.composition = .cluster
         options.recipe=recipe(columns:2)
         options.selected=Set(page.items.prefix(4).map(\.id))
+        options.selectedOrder=Array(page.items.prefix(4).reversed().map(\.id))
         let proposed=try JournalFixedLayout.arrange(page,ratio:.portrait,options:options)
         XCTAssertEqual(page.items.map(\.id),proposed.items.map(\.id))
         XCTAssertEqual(page.items.map(\.angle),proposed.items.map(\.angle))
         XCTAssertEqual(page.items[0].crop,proposed.items[0].crop)
         XCTAssertEqual(page.items.last,proposed.items.last)
+        XCTAssertLessThan(proposed.items[3].at.x,proposed.items[2].at.x)
+        XCTAssertLessThan(proposed.items[3].at.y,proposed.items[1].at.y)
         XCTAssertTrue(proposed.fitsPaper)
     }
 }
