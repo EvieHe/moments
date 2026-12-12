@@ -3304,10 +3304,9 @@ struct PersonalRoot: View {
             let reference = validReference && abs(paperWorkspaceSize.width-workspace.size.width)<1
                 ? paperWorkspaceSize : CGSize(width:max(1,workspace.size.width),
                     height:workspace.size.height>240 ? workspace.size.height:max(360,workspace.size.width*1.45))
-            let baseFit = EditorV3Geometry.workspaceFitViewport(reference)
-            let panelOpen=editing && (editorSession.editorInspector != nil || editorSession.cropOriginal != nil)
-            // Only the panel tier changes the fitted paper, not its selected subtool.
-            let fitViewport = page.paperRatio == nil ? baseFit:CGSize(width:baseFit.width,height:max(100,baseFit.height-(panelOpen ? 208:0)))
+            // Paper scale belongs to the workspace, not the drawer. Opening
+            // a panel only changes the visible scroll viewport.
+            let fitViewport = EditorV3Geometry.workspaceFitViewport(reference)
             VStack(spacing: 0) {
                 paperHeader(day,page:page,activePaper:activePaper)
                 paperViewport(day,page:page,activePaper:activePaper,fitViewport:fitViewport)

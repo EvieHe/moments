@@ -1809,6 +1809,14 @@ final class PersonalNavigationTests: XCTestCase {
             fit.exists && (fit.value as? String) != before
         },object:app)
         XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:7),.completed)
+        let zoomed=try XCTUnwrap(fit.value as? String)
+        // Wait beyond the old 800ms automatic reset and verify the user-owned
+        // viewport stays at the selected magnification.
+        let reset=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            fit.exists && (fit.value as? String) != zoomed
+        },object:app)
+        reset.isInverted=true
+        XCTAssertEqual(XCTWaiter.wait(for:[reset],timeout:1.5),.completed)
         XCTAssertFalse(app.buttons["Undo edit"].isEnabled,"Viewport pinch must not write an object edit")
         XCTAssertFalse(app.buttons["Shape"].exists,"Viewport pinch must not select a photo")
         XCTAssertTrue(app.buttons["editor-content-drawer"].exists)
