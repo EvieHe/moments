@@ -2313,14 +2313,18 @@ final class PersonalStore: ObservableObject {
         guard (source.calendarSheet != nil)==rebuilding,let paper=source.fixedBounds,
               let slots=recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
         let keys=Set(slots.map(\.key))
+        // Calendar dates label the cells; existing media follows its visual slot
+        // position when the period or calendar variant changes.
+        let previousSlots=source.calendarSheet?.slots(in:paper) ?? []
+        let rebuiltSlotKeys=Dictionary(uniqueKeysWithValues:zip(previousSlots.map(\.key),slots.map(\.key)))
         let assignedIDs=Set(assignments.values)
         guard assignedIDs.count==assignments.count,
               assignments.keys.allSatisfy({keys.contains($0)}),
               assignedIDs.allSatisfy({id in
                   guard let item=source.items.first(where:{$0.id==id}) else{return false}
-                  let unassignedDate=item.calendarSlotDate.map{rebuilding && !keys.contains($0)} ?? true
+                  let isAssignable=item.calendarSlotDate == nil || rebuilding
                   return item.hasMedia && !item.isEmptyPhotoFrame && item.locked != true &&
-                      unassignedDate && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
+                      isAssignable && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
               }) else{throw PersonalStorageError.invalid}
         var prior:[String:PersonalLayer]=[:]
         var preserved:[PersonalLayer]=[]
@@ -2332,17 +2336,16 @@ final class PersonalStore: ObservableObject {
                 }
                 if let date=original.calendarSlotDate {
                     guard (original.isPhoto || original.isSticker),original.locked != true else{throw PersonalStorageError.invalid}
-                    if keys.contains(date) {
-                        guard prior[date]==nil else{throw PersonalStorageError.invalid}
-                        prior[date]=original
+                    if assignedIDs.contains(original.id) {continue}
+                    if let key=rebuiltSlotKeys[date] {
+                        guard prior[key]==nil else{throw PersonalStorageError.invalid}
+                        prior[key]=original
                         continue
                     }
-                    // A date outside the rebuilt interval is not a deletion.
-                    // Keep it assignable in this same draft; otherwise detach
-                    // it as ordinary paper media without changing its identity.
+                    // A shorter calendar does not delete media that no longer fits a slot.
                     if original.isEmptyPhotoFrame {continue}
                     var detached=original;detached.calendarSlotDate=nil
-                    if !assignedIDs.contains(original.id) {preserved.append(detached)}
+                    preserved.append(detached)
                     continue
                 }
             }
@@ -2405,7 +2408,7 @@ final class PersonalStore: ObservableObject {
             frame.calendarSlotDate=slot.key
             frame.id=JournalDraftIdentity.id(seed:draftID,key:"calendar-slot-"+slot.key)
             if let assignedID=assignments[slot.key],let assigned=source.items.first(where:{$0.id==assignedID}) {
-                // Replacing an occupied date slot is a swap, not a deletion:
+                // Replacing an occupied visual slot is a swap, not a deletion:
                 // return its previous media to the position vacated by the
                 // explicitly assigned item. Empty placeholders carry no data.
                 if let previous=prior[slot.key],!previous.isEmptyPhotoFrame {
@@ -2430,7 +2433,7 @@ final class PersonalStore: ObservableObject {
         }
         page.items.append(contentsOf:labels)
         // Keep existing artwork, ordering, group membership, and resource IDs.
-        // Explicitly assigned items are now represented by their date slot.
+        // Explicitly assigned items now occupy a visual slot.
         page.items.append(contentsOf:preserved)
         if let representative=page.representative,!page.items.contains(where:{$0.id==representative}) {page.representative=nil}
         guard Set(page.items.map(\.id)).count==page.items.count,page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
