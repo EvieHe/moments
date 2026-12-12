@@ -142,7 +142,6 @@ struct PersonalRoot: View {
     @State private var livePhotoReplacement:PersonalLayer?
     @State private var livePhotoImportTask:Task<Void,Never>?
     @State private var paperBackgroundImportDay:String?
-    @State private var paperBackgroundImportTask:Task<Void,Never>?
     @GestureState private var paperMotionPressed=false
     @GestureState private var motionPreviewLayerID:UUID?
     @State private var pageStyleArtRequest:CanvasStickerArtRequest?
@@ -680,7 +679,7 @@ struct PersonalRoot: View {
             }
             resetTransform()
             resetReaderTurn()
-            paperBackgroundImportTask?.cancel();paperBackgroundImportDay=nil
+            paperBackgroundImportOpen=false;paperBackgroundImportDay=nil
             livePhotoImportTask?.cancel();livePhotoImportDay=nil;livePhotoReplacement=nil
             paperPreview = nil
             paperPinchAnchor = nil
@@ -1054,10 +1053,19 @@ struct PersonalRoot: View {
             }
         }
         .startupBoundSheet(isPresented:$paperBackgroundImportOpen) {
-            PaperBackgroundPicker {provider in
-                let day=paperBackgroundImportDay
-                paperBackgroundImportOpen=false;paperBackgroundImportDay=nil
-                if let provider,let day {loadPaperBackground(provider,day:day)}
+            if let day = paperBackgroundImportDay {
+                let extent = store.displayPage(day).boardExtent()
+                PaperBackgroundImportFlow(aspect: extent.width / max(1, extent.height), save: { picked, framing in
+                    guard editing, capture.route == .paper(day), pageStyleDraft?.selected.isEmpty == true else {
+                        throw PersonalStorageError.invalid
+                    }
+                    _ = try store.importPaperBackground(picked, day: day, framing: framing)
+                    pageStyleDraft = PageStyleDraft(source: store.displayPage(day), selected: [])
+                    show(MomentL10n.text("Background saved."))
+                }, close: {
+                    paperBackgroundImportOpen = false
+                    paperBackgroundImportDay = nil
+                })
             }
         }
         )
@@ -5543,24 +5551,9 @@ struct PersonalRoot: View {
     }
 
     private func beginPaperBackgroundImport(_ day:String) {
-        guard editing,capture.route == .paper(day),paperBackgroundImportTask==nil,
+        guard editing,capture.route == .paper(day),
               pageStyleDraft?.selected.isEmpty==true,!paperBackgroundImportOpen else {return}
         paperBackgroundImportDay=day;paperBackgroundImportOpen=true
-    }
-
-    private func loadPaperBackground(_ provider:NSItemProvider,day:String) {
-        guard paperBackgroundImportTask==nil else {return}
-        paperBackgroundImportTask=Task { @MainActor in
-            defer {paperBackgroundImportTask=nil}
-            do {
-                let picked=try await PaperBackgroundLoader.load(provider)
-                try Task.checkCancellation()
-                guard editing,capture.route == .paper(day),pageStyleDraft?.selected.isEmpty==true else {return}
-                _=try store.importPaperBackground(picked,day:day)
-                pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:[])
-                show(MomentL10n.text("Background saved."))
-            } catch {if !Task.isCancelled {show(MomentL10n.text("Could not import background. Choose a locally available photo or Live Photo."))}}
-        }
     }
 
     private func discardPageStyle(_ day:String) {
