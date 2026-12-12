@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T09:19:24.300Z",
+  "updated_at": "2026-12-12T09:44:04.879Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -880,16 +880,18 @@
       "request": "176d625d93f878b846c18c3eea8ee076cf9377ec",
       "run": 48954303718,
       "archive_job": 150568618064,
-      "status": "blocked_missing_export_compliance",
+      "status": "ready_to_test",
       "ci_run": 48951851619,
       "ci_status": "289 exact checks and arm64 passed (not full)",
-      "next": "Owner notified privately; wait for authentic ready signal; no rebuild. Verify actual encryption uses and authorized legal determination before any permanent declaration.",
+      "next": "Owner notified with exact build and summary. Do not reissue; the new feedback batch is separate.",
       "build": "37.1",
       "uploaded_at": "2026-12-12T09:02:29Z",
       "asc_run": 48956903743,
       "asc_job": 150576918424,
       "apple_processing": "VALID",
-      "internal_beta_state": "MISSING_EXPORT_COMPLIANCE"
+      "internal_beta_state": "MISSING_EXPORT_COMPLIANCE",
+      "apple_ready_at": "2026-12-12T09:36:04Z",
+      "device_validation": "unverified"
     }
   }
 }
