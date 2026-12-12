@@ -2,6 +2,27 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 48943155156,
+      "attempt": 1,
+      "source": "213675676bda8447e0a1700428028f356a1b02e3",
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 150534833303,
+          "name": "Test (ui-3)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 150534833356,
+          "name": "Test (ui-1)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-12T07:23:46Z"
+    },
+    {
       "run": 48943110770,
       "attempt": 1,
       "source": "60f14d487f00b6c4226552bbaccd76d62bed69d8",
