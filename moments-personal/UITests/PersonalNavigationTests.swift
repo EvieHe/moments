@@ -1818,7 +1818,6 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    @MainActor
     func testWorkReceiveFilePreviewDestinationAndDuplicateReceipt() throws {
         let app=app(run:UUID().uuidString)
         openLibrary(app,section:"Stickers")
