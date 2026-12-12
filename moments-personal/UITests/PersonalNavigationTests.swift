@@ -852,8 +852,7 @@ final class PersonalNavigationTests: XCTestCase {
             app.buttons[id].tap()
             let done = app.buttons["journal-done"]
             XCTAssertTrue(done.exists || done.waitForExistence(timeout: 5))
-            let legacy=app.alerts["Adapt legacy paper?"]
-            if index==0 && legacy.waitForExistence(timeout:2) {legacy.buttons["Keep original"].tap()}
+            XCTAssertFalse(app.alerts["Adapt legacy paper?"].exists, "Opening a legacy page must not interrupt editing")
             XCTAssertEqual(app.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A photo memory")
             XCTAssertTrue(app.buttons["journal-back"].isHittable)
             app.buttons["journal-back"].tap()
@@ -1566,8 +1565,11 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["day-\(fixture.day)"].tap()
         openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.alerts["Adapt legacy paper?"].exists)
         app.buttons["journal-done"].tap()
-        app.buttons["journal-share-direct"].tap()
+        let readShare = app.buttons["journal-share-direct"]
+        XCTAssertTrue(readShare.waitForExistence(timeout:5), "Done must return to reading without an adaptation prompt")
+        readShare.tap()
         let share = app.buttons["journal-export-share"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         let format = app.segmentedControls["journal-export-format"]
@@ -2514,8 +2516,16 @@ final class PersonalNavigationTests: XCTestCase {
         openLibrary(app, section:"Journals")
         app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
-        let legacy=app.alerts["Adapt legacy paper?"]
-        if legacy.waitForExistence(timeout:2) {legacy.buttons["Fit to notebook"].tap()}
+        let initialPaper = app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        if !initialPaper.exists {
+            app.buttons["studio-page-menu"].tap()
+            let fit = app.buttons["studio-fit-legacy-paper"]
+            XCTAssertTrue(fit.waitForExistence(timeout:5))
+            fit.tap()
+            let legacy=app.alerts["Adapt legacy paper?"]
+            XCTAssertTrue(legacy.waitForExistence(timeout:5))
+            legacy.buttons["Fit to notebook"].tap()
+        }
         let placed = app.descendants(matching:.any).matching(NSPredicate(format:"label == %@", "Placed photo")).firstMatch
         XCTAssertTrue(placed.waitForExistence(timeout:5))
         if !app.buttons["Shape"].exists { placed.tap() }
