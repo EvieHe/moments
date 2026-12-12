@@ -26,6 +26,7 @@ final class WorkExchangeStoreTests: XCTestCase {
         XCTAssertEqual(decoded.width,128)
         XCTAssertEqual(decoded.height,85,"Downsampling must preserve the original 3:2 aspect ratio")
         XCTAssertEqual(Double(decoded.width)/Double(decoded.height),1.50588,accuracy:0.01)
+        XCTAssertLessThan(preview.count,1_000_000,"A 128px preview must remain a bounded transfer")
     }
 
     func testLibraryOnlyCollectAndAssignPreserveEveryJournalPage() async throws {
