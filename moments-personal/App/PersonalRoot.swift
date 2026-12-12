@@ -6304,7 +6304,7 @@ struct PersonalRoot: View {
     private func switchLibraryScope(_ id:UUID?) {
         guard id != collectionID,!selectingLibrary,!libraryMorphing,!capture.isTracking else{return}
         libraryScopeAnchors[libraryScopeKey(collectionID)]=libraryAnchor
-        withAnimation(reduceMotion ? nil:.easeOut(duration:0.24)) {
+        withAnimation(JournalContentTransition.settleAnimation(reducedMotion:reduceMotion)) {
             collectionID=id
             libraryAnchor=libraryScopeAnchors[libraryScopeKey(id)]
         }
@@ -6353,13 +6353,15 @@ struct PersonalRoot: View {
             .simultaneousGesture(DragGesture(minimumDistance:24)
                 .updating($librarySwipeOffset){value,state,tx in
                     guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking,
-                          value.startLocation.x>24,abs(value.translation.width)>abs(value.translation.height)*1.7 else{return}
-                    tx.animation=nil;state=min(48,max(-48,value.translation.width*0.20))
+                          JournalContentTransition.direction(value.translation,startX:value.startLocation.x) != 0 ||
+                          (value.startLocation.x>JournalContentTransition.reservedLeadingEdge &&
+                           abs(value.translation.width)>abs(value.translation.height)*JournalContentTransition.horizontalIntentRatio) else{return}
+                    tx.animation=nil;state=JournalContentTransition.dragOffset(value.translation)
                 }.onEnded{value in
-                    guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking,
-                          value.startLocation.x>24,abs(value.translation.width)>abs(value.translation.height)*1.7,
-                          abs(value.translation.width)>65 else{return}
-                    shiftLibraryScope(value.translation.width<0 ? 1:-1)
+                    guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking else{return}
+                    let direction=JournalContentTransition.direction(value.translation,startX:value.startLocation.x)
+                    guard direction != 0 else{return}
+                    shiftLibraryScope(direction)
                 })
             .onPreferenceChange(StickerSweepFrames.self){frames in
                 if let changed=librarySweep.updateFrames(frames){librarySelection=changed}
