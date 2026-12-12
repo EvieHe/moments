@@ -14,18 +14,20 @@ enum JournalTextMetrics {
 
     static func font(size: CGFloat, typeface: NoteTypeface, bold: Bool, italic: Bool = false, postScriptName: String? = nil) -> UIFont {
         let weight: UIFont.Weight = bold ? .semibold : .regular
-        let font = UIFont.systemFont(ofSize: size, weight: weight)
+        let system = UIFont.systemFont(ofSize: size, weight: weight)
         let chosen: UIFont
-        if let name = postScriptName, let custom = UIFont(name: name, size: size) {
+        if let name=postScriptName,let custom=JournalFontCatalog.resolve(name,size:size) {
             let traits = bold ? custom.fontDescriptor.symbolicTraits.union(.traitBold) : custom.fontDescriptor.symbolicTraits
-            chosen = custom.fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: size) } ?? custom
-        } else { switch typeface {
-        case .system: chosen = font
-        case .serif:
-            chosen = font.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: size) } ?? font
-        case .mono: chosen = UIFont.monospacedSystemFont(ofSize: size, weight: weight)
-        case .handwritten: chosen = UIFont(name: bold ? "Noteworthy-Bold" : "Noteworthy-Light", size: size) ?? font
-        }
+            chosen = custom.fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor:$0,size:size) } ?? custom
+        } else {
+            let fallback=postScriptName.flatMap(JournalFontCatalog.fallbackTypeface(for:)) ?? typeface
+            switch fallback {
+            case .system: chosen=system
+            case .serif:
+                chosen=system.fontDescriptor.withDesign(.serif).map{UIFont(descriptor:$0,size:size)} ?? system
+            case .mono: chosen=UIFont.monospacedSystemFont(ofSize:size,weight:weight)
+            case .handwritten: chosen=UIFont(name:bold ? "Noteworthy-Bold":"Noteworthy-Light",size:size) ?? system
+            }
         }
         if italic, let descriptor = chosen.fontDescriptor.withSymbolicTraits(chosen.fontDescriptor.symbolicTraits.union(.traitItalic)) {
             return UIFont(descriptor: descriptor, size: size)
@@ -99,7 +101,9 @@ enum JournalDeviceFonts {
         case .handwritten:proposed=["Noteworthy-Light","BradleyHandITCTT-Bold","Chalkduster","SnellRoundhand","KaitiSC-Regular"]
         case .playful:proposed=["MarkerFelt-Wide","ChalkboardSE-Regular","Papyrus"]
         }
-        return proposed.filter{UIFont(name:$0,size:16) != nil}
+        let available=proposed.filter{UIFont(name:$0,size:16) != nil}
+        let requested=JournalFontCatalog.requested.filter{$0.shelf==shelf}.map(\.id)
+        return Array(NSOrderedSet(array:requested+available).array.compactMap{$0 as? String})
     }
     static func covers(_ text:String,font name:String)->Bool {
         let font=CTFontCreateWithName(name as CFString,16,nil)
