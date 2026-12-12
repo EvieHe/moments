@@ -15,6 +15,7 @@ struct CalendarLayoutPanel:View {
     @State private var recipe=JournalCalendarRecipe(kind:.quiet,date:.now)
     @State private var period=Date()
     var selectedIDs:Set<UUID>?=nil
+    var selectedOrder:[UUID]?=nil
     private let autoFill=false
     @State private var manualAssignments=false
     @State private var started=false
@@ -62,11 +63,9 @@ struct CalendarLayoutPanel:View {
         return recipe.slots(in:paper) ?? []
     }
     private var unassignedMedia:[PersonalLayer] {
-        let keys=Set(slots.map(\.key))
-        return source.items.filter { item in
-            let dateIsAvailable=item.calendarSlotDate.map{rebuilding && !keys.contains($0)} ?? true
-            return item.hasMedia && !item.isEmptyPhotoFrame && item.locked != true &&
-                dateIsAvailable && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
+        source.items.filter { item in
+            item.hasMedia && !item.isEmptyPhotoFrame && item.locked != true &&
+                (rebuilding || item.calendarSlotDate==nil) && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
         }
     }
     private func slotLabel(_ key:String)->String {slots.first{$0.key==key}?.label ?? key}
@@ -141,9 +140,12 @@ struct CalendarLayoutPanel:View {
     private func preview() {
         guard started else{return}
         do {
-            if !manualAssignments && !rebuilding {
+            if !manualAssignments && (!rebuilding || selectedIDs != nil) {
                 let media=unassignedMedia.filter{selectedIDs?.contains($0.id) ?? true}
-                assignments=Dictionary(uniqueKeysWithValues:zip(slots.map(\.key),media.map(\.id)))
+                let ids=media.map(\.id)
+                let supplied=(selectedOrder ?? []).filter{ids.contains($0)}
+                let order=supplied+ids.filter{!supplied.contains($0)}
+                assignments=Dictionary(uniqueKeysWithValues:zip(slots.map(\.key),order))
             }
             let validKeys=Set(slots.map(\.key))
             let filtered=assignments.reduce(into:[String:UUID]()) { result,pair in
@@ -159,7 +161,7 @@ struct CalendarLayoutPanel:View {
         VStack(alignment:.leading,spacing:5) {
             templateMenu
             if rebuilding {
-                Text("Matching dates keep their media. Items outside the new period remain on the paper and can be assigned to new slots below.").font(.caption2).foregroundStyle(.secondary)
+                Text("Media keep their visual order. Items that no longer fit stay on the paper and can be reassigned.").font(.caption2).foregroundStyle(.secondary)
             } else if !source.items.isEmpty {
                 Text("Media follows layer order. Extra items stay on the page.").font(.caption2).foregroundStyle(.secondary)
             }
