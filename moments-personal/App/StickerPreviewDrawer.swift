@@ -236,19 +236,19 @@ struct StickerPreviewModal<Options: View>: View {
             Button("Discard changes", role: .destructive) { close() }
             Button("Keep editing", role: .cancel) {}
         } message: { Text("The previously saved framing will be kept.") }
-        .confirmationDialog("This sticker exceeds the safe full-resolution export limit.",
+        .confirmationDialog(MomentL10n.text("This sticker exceeds the safe full-resolution export limit."),
             isPresented:$oversizedExportPrompt,titleVisibility:.visible) {
             if oversizedHasRawPNG {
-                Button("Original PNG · no outline") {
+                Button(MomentL10n.text("Original PNG · no outline")) {
                     if let action=oversizedExportAction {performExport(action,fallback:.original)}
                 }
             }
-            Button("Export smaller · 4096px") {
+            Button(MomentL10n.text("Export smaller · 4096px")) {
                 if let action=oversizedExportAction {performExport(action,fallback:.smaller)}
             }
             Button("Cancel",role:.cancel){oversizedExportAction=nil;oversizedHasRawPNG=false}
         } message: {
-            Text("The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy.")
+            Text(MomentL10n.text("The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy."))
         }
         .sheet(item: $shared) { JournalShareSheet(url: $0.url) }
         .sheet(item:$colorRequest) { request in
