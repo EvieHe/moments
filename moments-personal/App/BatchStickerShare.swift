@@ -158,7 +158,7 @@ struct BatchStickerShareSheet:View {
                         }
                         message=MomentL10n.text("Saved to Photos.")
                     } else { shared=file }
-                } catch StickerShareExportError.requiresDownsample { pendingSave=save;oversizedPrompt=true }
+                } catch StickerShareExportError.requiresDownsample { if !Task.isCancelled {pendingSave=save;oversizedPrompt=true} }
                 catch { if !Task.isCancelled { message=error.localizedDescription } }
             }
         } catch { message=error.localizedDescription }
