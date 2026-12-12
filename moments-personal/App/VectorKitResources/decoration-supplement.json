@@ -270,6 +270,96 @@
       "height": 247,
       "sha256": "44a30dc8c90a0d59f0eab036e0219148b8f91818ee8f9b5c065f6865f57902e9",
       "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-flower-ice",
+      "name": "Flower Ice",
+      "category": "jelly",
+      "width": 217,
+      "height": 222,
+      "sha256": "2ead9fae1c6c86e90bb4a87a0c8f0d7c973c8bb5c2f909a9f37964213de3c75f",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-heart",
+      "name": "Heart",
+      "category": "jelly",
+      "width": 241,
+      "height": 197,
+      "sha256": "b23ad8a221573fd87726b8afa4fc5c759e8ee786eb2042ea3e17e616d900812b",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-lily",
+      "name": "Lily",
+      "category": "jelly",
+      "width": 265,
+      "height": 232,
+      "sha256": "4c6de02ce61ec1cf101d596b943b1e61ac2f475fd0a17161475e41cb021729ca",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-matcha",
+      "name": "Matcha",
+      "category": "jelly",
+      "width": 190,
+      "height": 281,
+      "sha256": "7148232d80e49584cd2d9ff091664404aa6400cd671ee2b7698886106d30fd8b",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-orbit",
+      "name": "Orbit",
+      "category": "jelly",
+      "width": 269,
+      "height": 218,
+      "sha256": "52bbade885d80e68d8504696d2cf699ce6ff02e5a47285cc2eb22ed96e5331a0",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-planet",
+      "name": "Planet",
+      "category": "jelly",
+      "width": 264,
+      "height": 185,
+      "sha256": "c8a86f1976b6a55f020294941e42561ca16a2091b796b7866e03f3665dcec73f",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-ribbon",
+      "name": "Ribbon",
+      "category": "jelly",
+      "width": 236,
+      "height": 206,
+      "sha256": "50e93ee706c968b75237ab9094e0f9328c8d2d2a9de24b8b7fa91decc4c9597a",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-shell",
+      "name": "Shell",
+      "category": "jelly",
+      "width": 272,
+      "height": 203,
+      "sha256": "7659c60bc6666bab363eb048426ea868a513add4e8eeb0dde838e07c20580095",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-silver-bow",
+      "name": "Silver Bow",
+      "category": "jelly",
+      "width": 298,
+      "height": 288,
+      "sha256": "97d3a710a6cd252451b967fc4d1148660a1143f5c4863b0bf65b82d2e5b4bab6",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-sparkle",
+      "name": "Sparkle",
+      "category": "jelly",
+      "width": 220,
+      "height": 229,
+      "sha256": "dcb8a4f138084aeabd29ba04e50028b0be3678853ea648ef6e304e8d1f070fd1",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
     }
   ]
 }
