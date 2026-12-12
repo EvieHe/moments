@@ -538,8 +538,12 @@
       "repair_source": "4bc2f4dd39a2eb7e4adde59802cc88276c85b2a9",
       "verification_source": "72714f001b5f05673fc35a75543695ef3b0fb2fa",
       "verification_run": null,
-      "last_action": "Added a scoped keyboard Done/submit action, reset only the filtered asset scroll position, and updated the UI case to test search, inspector visibility, and tracker toggle.",
-      "next": "Find accepted Push CI for exact candidate 72714f0 and verify named UI result. No duplicate focus dispatch while registration is pending. The Art panel failure remains a separate repair."
+      "last_action": "Exact focused replay failed at PersonalNavigationTests.swift:1463: tracker exists after Done but isHittable false; inspector and grid remained present. Current cumulative CI 48930286986 running.",
+      "next": "Inspect asset grid viewport and keyboard dismissal geometry; preserve tracker hit and toggle assertions. Do not duplicate cumulative run.",
+      "owner": "agent-3",
+      "lease_until": "2026-12-12T05:02:03Z",
+      "latest_failed_run": 48928640736,
+      "latest_failed_job": 150485179366
     },
     {
       "id": "testflight-27-1-launch-report",
@@ -548,12 +552,14 @@
       "failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
       "release_run": 48925274019,
       "observed": "Exact TestFlight 27.1 .ips received for 12:17 iPhone launch. Thread 0, stack guard SIGSEGV, repeated Swift metadata type decoding / resolveOpaqueType. Simulator prior pass was not representative; first application frame unavailable in excerpt.",
-      "last_action": "Patched individual root sheet/cover base and content type erasure; queued exact new personal TestFlight release, full CI triggered independently.",
-      "next": "Confirm actual release/CI Run IDs, Apple exact build eligibility, and owner physical-device cold-start. Do not mark fixed based on build or simulator.",
+      "last_action": "Actual archive job 150490773340 succeeded; upload 04:31:38 UTC; current full CI native/device/fast passed, UI and Release smoke in progress.",
+      "next": "Check exact Apple eligibility and physical cold start; no duplicate upload.",
       "owner": "dot-p0-launch",
       "lease_until": "2026-12-12T04:33:22.202Z",
       "repair_source": "2a523651b4bd492ffd37087add76dc514ba093af",
-      "release_request": "622b5086ff6f2e01101415a872acd64dfeac4f82"
+      "release_request": "622b5086ff6f2e01101415a872acd64dfeac4f82",
+      "verification_run": 48930286986,
+      "release_run_repair": 48930309670
     },
     {
       "id": "testflight-release-latency-27-1",
@@ -562,7 +568,7 @@
       "failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
       "release_run": 48925274019,
       "observed": "27.1 request-to-upload 34m31s; serial simulator preparation/build and three cold starts 25m19s, device archive 7m19s, Apple export/upload 54s. Apple ready email 3m45s after upload. Duplicate simulator compilation removed in d8b40c0; direct archive path retained; complete CI including Release smoke remains independent.",
-      "last_action": "Fast-path candidate request 9105b4d / run 48929352625 intentionally withdrawn after discovering new owner launch-crash report on 27.1. Cancellation confirmed before archive/upload. No new build uploaded. Notification client self-check run 48929392556 passed.",
+      "last_action": "Direct archive repair run 48930309670 uploaded at 04:31:38 UTC; archive script began 04:22:26 UTC (9m12s script-to-upload; request-to-upload not yet measured).",
       "next": "Do not re-upload unchanged startup code; after independently repaired startup candidate is available, use direct archive path and compare actual request-to-upload timing with 5–10m target. Preserve full CI and independently track real launch evidence; no separate optimization batch."
     }
   ],
