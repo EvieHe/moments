@@ -53,6 +53,48 @@ final class JournalSubjectLiftService {
         }
     }
 
+    static func encodePNG(_ image:CGImage)throws->Data {
+        let output=NSMutableData()
+        guard let destination=CGImageDestinationCreateWithData(output,UTType.png.identifier as CFString,1,nil) else {
+            throw JournalLiftError.invalidPhoto
+        }
+        CGImageDestinationAddImage(destination,image,nil)
+        guard CGImageDestinationFinalize(destination) else {throw JournalLiftError.invalidPhoto}
+        return output as Data
+    }
+
+    static func renderAnimationFrames(_ samples:[(bounds:CGRect,cutout:Data)],union:CGRect,size:CGSize)throws->[Data] {
+        guard !samples.isEmpty,!union.isNull,!union.isEmpty,union.width>0,union.height>0 else {
+            throw JournalLiftError.invalidMask
+        }
+        let width=Int(ceil(size.width)),height=Int(ceil(size.height))
+        guard (1...640).contains(width),(1...640).contains(height) else {throw JournalLiftError.invalidMask}
+        var frames:[Data]=[],total=0
+        for sample in samples {
+            try Task.checkCancellation()
+            guard let source=CGImageSourceCreateWithData(sample.cutout as CFData,nil),
+                  CGImageSourceGetCount(source)==1,
+                  let image=CGImageSourceCreateImageAtIndex(source,0,nil),
+                  let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,
+                      space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                throw JournalLiftError.invalidMask
+            }
+            context.clear(CGRect(x:0,y:0,width:width,height:height))
+            context.translateBy(x:0,y:CGFloat(height));context.scaleBy(x:1,y:-1)
+            context.interpolationQuality = .high
+            let box=sample.bounds
+            let target=CGRect(x:(box.minX-union.minX)/union.width*size.width,
+                y:(box.minY-union.minY)/union.height*size.height,
+                width:box.width/union.width*size.width,height:box.height/union.height*size.height)
+            context.draw(image,in:target)
+            guard let rendered=context.makeImage() else {throw JournalLiftError.invalidMask}
+            let data=try encodePNG(rendered)
+            total+=data.count;guard total<=24_000_000 else {throw JournalLiftError.invalidMask}
+            frames.append(data)
+        }
+        return frames
+    }
+
     private static func perform(_ data: Data) throws -> JournalLiftResult {
         let span = JournalTrace.begin("VisionSubjectAnalysis")
         defer { JournalTrace.end(span) }
