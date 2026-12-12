@@ -630,6 +630,96 @@
       "height": 160,
       "sha256": "cfe31f88592048ffa8f7f642b90a5fe0a330d62f31a72d4fb5af71cb57196b15",
       "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-lavender-paper",
+      "name": "Lavender Paper",
+      "category": "paper",
+      "width": 249,
+      "height": 154,
+      "sha256": "828bcce555eb99e9cfaf2408b554a2bfc9c6f2e0f8eb7606df02d257deddb64b",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-layered-paper",
+      "name": "Layered Paper",
+      "category": "paper",
+      "width": 248,
+      "height": 184,
+      "sha256": "c635eaf3334b5734c6cca85940631d3a064b987764d872fa4439fb2c9bc53212",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-leaf-paper",
+      "name": "Leaf Paper",
+      "category": "paper",
+      "width": 234,
+      "height": 216,
+      "sha256": "d7aa3ffaa8670a6a36ce27e59971adb8e11051e9a11ddb213f4c73d693e7eeda",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-lined-paper",
+      "name": "Lined Paper",
+      "category": "paper",
+      "width": 251,
+      "height": 133,
+      "sha256": "23aa2180db8b1f7b788d748f194d876345b806369e91199840c396570edc74e1",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-memo",
+      "name": "Memo",
+      "category": "paper",
+      "width": 176,
+      "height": 223,
+      "sha256": "47a33c8091a82f45f0e5df8b075102d51eb1bb8f95b54a7d945a112f413e5778",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-notebook-paper",
+      "name": "Notebook Paper",
+      "category": "paper",
+      "width": 248,
+      "height": 135,
+      "sha256": "208dbef4db4099640a429f608453f04dbc72e88d64415472d0430ef0a4b6ccd2",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-pink-flower-paper",
+      "name": "Pink Flower Paper",
+      "category": "paper",
+      "width": 190,
+      "height": 216,
+      "sha256": "f5c1fa0f15df122a180a2d7962b4446f3bb57e63907c9b75e168e797a88c71a0",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-pink-paper",
+      "name": "Pink Paper",
+      "category": "paper",
+      "width": 252,
+      "height": 153,
+      "sha256": "54af3ab215d98957c1082402fd57376389beaa302fb24628702fdd675c0ca2e1",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-tag",
+      "name": "Tag",
+      "category": "paper",
+      "width": 200,
+      "height": 234,
+      "sha256": "1379096b7e4738b61c200cdd82426b2267ab5d19a0f853fa1a8c28ab258db88f",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-ticket",
+      "name": "Ticket",
+      "category": "paper",
+      "width": 240,
+      "height": 123,
+      "sha256": "bbcc63d63d7ce865929a25e80f6f5ea1a1d600ed9c917e43226007e0d9992b8a",
+      "source": "中性纸艺素材拼贴贴纸表.png"
     }
   ]
 }
