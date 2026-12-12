@@ -115,21 +115,24 @@ struct VectorKitLibrary: View {
                     Button {query=""} label:{Image(systemName:"xmark.circle.fill")}
                         .buttonStyle(.plain).accessibilityLabel("Clear search")
                 }
+                if !searchFocused {
+                    Button {
+                        keepAdding.toggle()
+                    } label: {
+                        VStack(spacing:2) {
+                            Image(systemName:keepAdding ? "checkmark.circle.fill":"plus.square.on.square").font(.body)
+                            Text(MomentL10n.text("Keep adding")).font(.system(size:10))
+                        }.frame(minWidth:44,minHeight:44)
+                            .foregroundStyle(keepAdding ? ink:ink.opacity(0.65))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(MomentL10n.text("Keep adding"))
+                        .accessibilityIdentifier("decor-keep-adding")
+                        .accessibilityAddTraits(keepAdding ? .isSelected:[])
+                }
             }.padding(.horizontal,10).frame(minHeight:44)
                 .background(ink.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
                 .onChange(of:query) {_,_ in kind="all"}
-            Button {
-                keepAdding.toggle()
-            } label: {
-                HStack(spacing:5) {
-                    Image(systemName:keepAdding ? "checkmark.circle.fill":"plus.square.on.square")
-                    Text(MomentL10n.text("Keep adding"))
-                    Spacer()
-                    if keepAdding { Text(MomentL10n.text("Done to finish")).font(.caption2).foregroundStyle(.secondary) }
-                }.font(.caption).frame(minHeight:44).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityIdentifier("decor-keep-adding")
-                .accessibilityAddTraits(keepAdding ? .isSelected:[])
             if searchTerm.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing:6) {

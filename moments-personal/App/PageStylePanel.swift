@@ -84,16 +84,15 @@ struct PageStyleDraft {
         let supported=decorTargets(capability)
         guard !supported.isEmpty,allowSubset || eligible.count==supported.count else{return}
         let ids=Set(supported.map(\.id))
+        var changes:[Int:JournalDecoration]=[:]
         for i in page.items.indices where ids.contains(page.items[i].id) {
-            guard var value=page.items[i].decoration else{continue}
+            guard var value=page.items[i].decoration else{return}
             change(&value)
             guard VectorKitBundle.valid(value) else {return}
+            changes[i]=value
         }
-        // Validate all candidates first; a rejected value cannot partially mutate the draft.
-        for i in page.items.indices where ids.contains(page.items[i].id) {
-            guard var value=page.items[i].decoration else{continue}
-            change(&value);page.items[i].decoration=value
-        }
+        // Validate every candidate once before changing the draft.
+        for (i,value) in changes {page.items[i].decoration=value}
     }
     func displayedStyle(_ property:PageElementStyleProperty)->PersonalLayer {
         let kind:PaperObjectKind
