@@ -115,6 +115,16 @@ struct PersonalRoot: View {
         let options:JournalFixedLayout.Options
     }
     @State private var layoutDraft:LayoutDraft?
+    private struct StudioDraft {
+        let day:String
+        let source:PersonalPage
+        let proposed:PersonalPage
+        let recipe:MomentTemplate
+        let keeping:Set<UUID>?
+    }
+    @State private var studioDraft:StudioDraft?
+    @State private var pendingDraftExit:(() -> Void)?
+    @State private var confirmingDraftExit=false
     private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage;let rebuilding:Bool;let draftID:UUID;let assignments:[String:UUID]}
     @State private var calendarDraft:CalendarDraft?
     @State private var calendarLayoutDay:String?
@@ -871,6 +881,19 @@ struct PersonalRoot: View {
         captureSurface
         .allowsHitTesting(batchTask == nil && batchSelection == nil && dailyDraft == nil && !loadingPhoto)
         .accessibilityHidden(batchTask != nil || batchSelection != nil || dailyDraft != nil || loadingPhoto)
+        .confirmationDialog(MomentL10n.text("Keep this preview?"),isPresented:$confirmingDraftExit) {
+            Button(MomentL10n.text("Apply and continue")) {
+                let action=pendingDraftExit;pendingDraftExit=nil
+                guard case .paper(let day)=capture.route,commitEditorProposal(day) else{return}
+                action?()
+            }
+            Button(MomentL10n.text("Discard and continue"),role:.destructive) {
+                let action=pendingDraftExit;pendingDraftExit=nil
+                discardArrangementDraft()
+                action?()
+            }
+            Button(MomentL10n.text("Keep editing"),role:.cancel) {pendingDraftExit=nil}
+        }
         .confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
             Button("Photo library") { gallery = true }
             Button("Take photo") { takePhoto() }
@@ -3151,7 +3174,7 @@ struct PersonalRoot: View {
     }
 
     private func paper(_ day: String) -> AnyView {
-        var page=pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? store.displayPage(day)
+        var page=pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? store.displayPage(day)
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
@@ -4168,7 +4191,7 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
-        if calendarDraft?.day==day || layoutDraft?.day==day || pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
+        if calendarDraft?.day==day || layoutDraft?.day==day || studioDraft?.day==day || pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
             let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
             let logical=layer.logicalSize(aspect:aspect)
             PaperObjectArt(layer:layer,image:image,unit:board.unit,showCalendarSlots:editing)
@@ -4901,7 +4924,8 @@ struct PersonalRoot: View {
 
     private func chooseStudioTool(_ tool: StudioTool,day: String) {
         if activeStudioTool == tool {closeEditorInspector(day);return}
-        guard commitEditorProposal(day),finishInline(day) else {return}
+        guard !promptBeforeDraftExit(day,{chooseStudioTool(tool,day:day)}),
+              commitEditorProposal(day),finishInline(day) else {return}
         typing=false
         selection=nil
         editorSession.editorInspector=nil
@@ -4922,6 +4946,7 @@ struct PersonalRoot: View {
     }
 
     private func exportStudio(_ day:String) {
+        guard !promptBeforeDraftExit(day,{exportStudio(day)}) else{return}
         guard commitEditorProposal(day),finishInline(day) else{return}
         do {
             let value=try MomentTemplate.capture(store.displayPage(day))
@@ -4942,6 +4967,12 @@ struct PersonalRoot: View {
                     selection=nil
                     if !metadata {revealReplay=reduceMotion ? nil:UUID()}
                 }
+            },preview:{recipe,keeping in
+                stageStudio(recipe,keeping:keeping,day:day)
+            },commitPreview:{
+                commitEditorProposal(day)
+            },discardPreview:{
+                studioDraft=nil;layoutFailure=nil
             },media:{chooseStudioTool(.media,day:day)},error:{show($0)})
         }
     }
@@ -5907,6 +5938,27 @@ struct PersonalRoot: View {
         layoutFailure=nil
     }
 
+    private func stageStudio(_ recipe:MomentTemplate,keeping:Set<UUID>?,day:String)->Int? {
+        let source=studioDraft?.source ?? store.displayPage(day)
+        guard capture.route == .paper(day),store.displayPage(day)==source else{return nil}
+        do {
+            let proposed=try recipe==source.studio && keeping==nil ? source : store.studioProposal(recipe,source:source,keeping:keeping)
+            studioDraft=StudioDraft(day:day,source:source,proposed:proposed,recipe:recipe,keeping:keeping)
+            layoutFailure=nil
+            return proposed.offPaperMedia.count
+        } catch {show(error.localizedDescription);return nil}
+    }
+
+    private func discardArrangementDraft() {
+        layoutDraft=nil;calendarDraft=nil;studioDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
+    }
+
+    private func promptBeforeDraftExit(_ day:String,_ action:@escaping () -> Void)->Bool {
+        guard layoutDraft?.day==day || calendarDraft?.day==day || studioDraft?.day==day else{return false}
+        pendingDraftExit=action;confirmingDraftExit=true
+        return true
+    }
+
     @ViewBuilder private func layoutDraftActions(_ day:String)->some View {
         if layoutDraft?.day == day || calendarDraft?.day == day {
             HStack {
@@ -5935,6 +5987,11 @@ struct PersonalRoot: View {
     }
 
     private func closeEditorInspector(_ day: String) {
+        if editorSession.editorInspector == .pageLayout || editorSession.editorInspector == .studio {
+            discardArrangementDraft()
+            editorSession.editorInspector=nil
+            return
+        }
         // Closing an unsuccessful edit discards only the uncommitted proposal.
         if editorSession.inspectorFailed {
             editorSession.discardProposal()
@@ -5959,6 +6016,18 @@ struct PersonalRoot: View {
     }
     @discardableResult
     private func commitEditorProposal(_ day: String) -> Bool {
+        if let draft=studioDraft {
+            guard draft.day==day,store.displayPage(day)==draft.source else {
+                show(MomentL10n.text("Page changed. Start a new preview."));return false
+            }
+            do {
+                if draft.proposed != draft.source {
+                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source)
+                    revealReplay=reduceMotion ? nil:UUID()
+                }
+                studioDraft=nil;selection=nil;layoutFailure=nil
+            } catch {show(error.localizedDescription);return false}
+        }
         if let draft=calendarDraft {
             guard draft.day==day,store.displayPage(day)==draft.source else {layoutFailure="Page changed. Discard the calendar preview.";return false}
             do {
@@ -7399,6 +7468,7 @@ struct PersonalRoot: View {
     }
 
     private func leavePaper(_ day: String) {
+        guard !promptBeforeDraftExit(day,{leavePaper(day)}) else{return}
         if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
         guard commitEditorProposal(day), finishInline(day) else { return }
         perform {
@@ -7429,6 +7499,7 @@ struct PersonalRoot: View {
     }
 
     private func finishPaper(_ day: String) {
+        guard !promptBeforeDraftExit(day,{finishPaper(day)}) else{return}
         if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
         // Custom book pages return to their selected cover. Keep the existing
         // daily reading-mode Done behavior and direct library/search routes.
