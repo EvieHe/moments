@@ -30,3 +30,6 @@ CI-Tests: testCompositionCurrentPagePreviewCancelApplyUndo,testAutoLayoutPreview
 MF-20261211-03 r6 follow-up: validate Kit photo-layout rollback after corrupt slot or late storage conflict; all native units and exact photo-template UI. Preserve already-running repair-first run 48920075034 and frozen TestFlight 48920174143.
 
 r6 rapid iteration: verify startup-crash fix and Kit geometry on the exact cumulative candidate, including Release startup and all regressions. Personal diagnostic release proceeds independently after its own Release cold-start smoke.
+
+[ci:focus] Calendar visual-slot rebuild and overflow regression.
+CI-Tests: testAutoLayoutPreviewCancelApplyAndUndo
