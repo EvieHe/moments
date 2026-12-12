@@ -90,10 +90,36 @@ struct PickedPaperBackground {
     let movie:Data?
 }
 
+enum PaperBackgroundImportKind: Equatable {
+    case automatic, photo, live
+
+    var title: String {
+        switch self {
+        case .automatic: return "Import background"
+        case .photo: return "Import photo background"
+        case .live: return "Import Live Photo background"
+        }
+    }
+
+    var pickerFilter: PHPickerFilter {
+        switch self {
+        case .automatic: return .any(of:[.images,.livePhotos])
+        case .photo: return .images
+        case .live: return .livePhotos
+        }
+    }
+}
+
+struct PaperBackgroundImportRequest: Identifiable, Equatable {
+    let id = UUID()
+    let day: String
+    let kind: PaperBackgroundImportKind
+}
+
 @MainActor
 enum PaperBackgroundLoader {
-    static func load(_ provider:NSItemProvider) async throws -> PickedPaperBackground {
-        if provider.canLoadObject(ofClass:PHLivePhoto.self) {
+    static func load(_ provider:NSItemProvider, kind:PaperBackgroundImportKind = .automatic) async throws -> PickedPaperBackground {
+        if kind != .photo, provider.canLoadObject(ofClass:PHLivePhoto.self) {
             let live:PHLivePhoto=try await withCheckedThrowingContinuation { continuation in
                 provider.loadObject(ofClass:PHLivePhoto.self) { item,error in
                     if let live=item as? PHLivePhoto {continuation.resume(returning:live)}
@@ -120,6 +146,7 @@ enum PaperBackgroundLoader {
             guard duration.isFinite,duration>0,duration<=10,!tracks.isEmpty,validStill,validMotion else {throw PersonalStorageError.invalid}
             return PickedPaperBackground(still:still,movie:motion)
         }
+        guard kind != .live else {throw PersonalStorageError.invalid}
         // Ordinary images use the provider's original bytes, with a bounded
         // decode; never silently convert a recognized Live Photo to a still.
         let still:Data=try await withCheckedThrowingContinuation { continuation in
@@ -149,11 +176,11 @@ enum PaperBackgroundLoader {
 }
 
 struct PaperBackgroundPicker:UIViewControllerRepresentable {
-    var liveOnly=false
+    var kind:PaperBackgroundImportKind = .automatic
     let result:(NSItemProvider?)->Void
     func makeUIViewController(context:Context)->PHPickerViewController {
         var config=PHPickerConfiguration(photoLibrary:.shared())
-        config.filter = liveOnly ? .livePhotos : .any(of:[.images,.livePhotos]);config.selectionLimit=1
+        config.filter = kind.pickerFilter;config.selectionLimit=1
         config.preferredAssetRepresentationMode = .current
         let picker=PHPickerViewController(configuration:config);picker.delegate=context.coordinator
         return picker
@@ -173,6 +200,7 @@ struct PaperBackgroundPicker:UIViewControllerRepresentable {
 /// is changed while the picker, loading state, or framing preview is open.
 @MainActor
 struct PaperBackgroundImportFlow: View {
+    let kind: PaperBackgroundImportKind
     let aspect: CGFloat
     let save: (PickedPaperBackground, PaperBackgroundFraming) throws -> Void
     let close: () -> Void
@@ -191,15 +219,22 @@ struct PaperBackgroundImportFlow: View {
     var body: some View {
         switch phase {
         case .picker:
-            PaperBackgroundPicker { provider in
+            PaperBackgroundPicker(kind:kind) { provider in
                 if let provider { phase = .loading(provider) }
                 else { close() }
             }
         case .loading(let provider):
-            ProgressView("Loading background")
+            NavigationStack {
+                ProgressView(MomentL10n.text("Importing background…"))
+                    .navigationTitle(MomentL10n.text(kind.title))
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
+                    }
+                    .accessibilityIdentifier("paper-background-import-loading")
+            }
                 .task {
                     do {
-                        let picked = try await PaperBackgroundLoader.load(provider)
+                        let picked = try await PaperBackgroundLoader.load(provider,kind:kind)
                         try Task.checkCancellation()
                         guard let preview = PersonalStore.previewImage(picked.still) else {
                             phase = .failure
@@ -228,11 +263,6 @@ struct PaperBackgroundImportFlow: View {
                         .aspectRatio(aspect, contentMode: .fit)
                     Text("Drag to move. Pinch to zoom.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Slider(value: Binding(get: { framing.zoom }, set: { zoom in
-                        let next = min(4, max(1, zoom))
-                        framing = next == 1 ? .initial : .init(zoom: next, x: framing.x, y: framing.y)
-                    }), in: 1...4)
-                    .accessibilityLabel("Background zoom")
                     Button("Reset framing") { framing = .initial }
                     if saveFailed {
                         Text("Could not save background").font(.caption).foregroundStyle(.secondary)
