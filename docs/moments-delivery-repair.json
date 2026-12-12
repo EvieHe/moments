@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T06:42:38.051Z",
+  "updated_at": "2026-12-12T06:47:37.094Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -720,6 +720,23 @@
         "new_ci": "pending",
         "new_release": "in_progress"
       }
+    },
+    {
+      "id": "ci-20261212-full-run-self-cancellation",
+      "priority": "P1",
+      "status": "verification_requested",
+      "owner": "dot-ci-supervision",
+      "lease_until": "2026-12-12T07:07:37.094Z",
+      "observed": "33.1 full run 48940000626 plus three following full runs ended cancelled within minutes as additional push commits requested full CI. All pushes shared the same full release concurrency group with cancel-in-progress=true.",
+      "failed_runs": [
+        48940000626,
+        48942989928,
+        48943010312,
+        48943110770
+      ],
+      "repair_source": "186acd3768fa406611d30b7a1f15d1b0ac1b0a80",
+      "last_action": "No-trigger workflow fix protects active full run; current full run 48943155156 is allowed to continue. Fast and focused workflows retain previous cancellation. No duplicate TestFlight or regression triggered.",
+      "next": "Recheck current full Run; at next naturally overlapping full request, verify active full completes instead of being cancelled. Pending full may be superseded; no green claim until exact result."
     }
   ],
   "audit": {
