@@ -200,43 +200,35 @@ struct PageLayoutPanel:View {
         })
     }
 
-    private var recipeControls:some View {
+    private var eligibleCount:Int {
+        source.items.filter { $0.hasMedia && $0.locked != true && (targetIDs?.contains($0.id) ?? true) }.count
+    }
+    private func startCluster(_ saved:JournalRecipeGeometry.Settings? = nil) {
+        guard eligibleCount>0 else{return}
+        var next=saved ?? .init()
+        next.kind = .cluster
+        next.clusterColumns = next.clusterColumns ?? min(6,max(1,Int(ceil(sqrt(Double(eligibleCount))))))
+        next.gapX=max(0,next.gapX);next.gapY=max(0,next.gapY)
+        options.composition = .cluster; options.variant=0
+        recipeEnabled=true;recipe=next
+        commit(0)
+    }
+    private var recipeControls: some View {
         VStack(alignment:.leading,spacing:6) {
-            if options.composition == .grid {
-                HStack {
-                    Picker("Rows",selection:$recipe.rows) {ForEach(1...6,id:\.self){Text(String($0)).tag($0)}}
-                        .accessibilityIdentifier("recipe-rows")
-                    Picker("Columns",selection:$recipe.columns) {ForEach(1...6,id:\.self){Text(String($0)).tag($0)}}
-                        .accessibilityIdentifier("recipe-columns")
-                }.pickerStyle(.menu).onChange(of:recipe.rows){_,_ in commit(0)}
-                    .onChange(of:recipe.columns){_,_ in commit(0)}
-            }
-            if options.composition == .stack {
-                Picker("Direction",selection:$recipe.direction) {
-                    ForEach(JournalRecipeGeometry.Direction.allCases,id:\.self) {Text($0.rawValue.capitalized).tag($0)}
-                }.pickerStyle(.segmented).onChange(of:recipe.direction){_,_ in recipe.stackPath=nil;commit(0)}
-                stackEndpointControl
-                HStack {
-                    Text("Overlap").font(.caption)
-                    Slider(value:$recipe.overlap,in:0...0.8,onEditingChanged:{if !$0 {commit(0)}})
-                }
-            } else {
-                HStack {
-                    Text("Column spacing").font(.caption)
-                    Slider(value:distribution(\.distributionX),in:0...1)
-                        .accessibilityIdentifier("recipe-column-spacing")
-                }
-                HStack {
-                    Text("Row spacing").font(.caption)
-                    Slider(value:distribution(\.distributionY),in:0...1)
-                        .accessibilityIdentifier("recipe-row-spacing")
-                }
+            let count=recipe.clusterColumns ?? 1
+            HStack {
+                Stepper("Per row: \(count)",value:Binding(get:{recipe.clusterColumns ?? 1},set:{recipe.clusterColumns=$0}),in:1...min(6,max(1,eligibleCount)))
+                    .accessibilityIdentifier("recipe-per-row")
+                Text("\((eligibleCount+count-1)/count) rows").font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 Text("Size").font(.caption)
-                Slider(value:$recipe.size,in:0.45...1,onEditingChanged:{if !$0 {commit(0)}})
-                    .accessibilityIdentifier("recipe-size")
-                Text("\(Int(recipe.size*100))%").font(.caption2.monospacedDigit())
+                Slider(value:$recipe.size,in:0.45...1).accessibilityIdentifier("recipe-size")
+            }
+            HStack {
+                Text("Spacing").font(.caption)
+                Slider(value:Binding(get:{(recipe.gapX+recipe.gapY)/2},set:{recipe.gapX=$0;recipe.gapY=$0}),in:-64...100)
+                    .accessibilityIdentifier("recipe-spacing")
             }
             HStack {
                 Text("Margin").font(.caption)
@@ -244,15 +236,14 @@ struct PageLayoutPanel:View {
                     .accessibilityIdentifier("recipe-margin")
                 Button("More"){splitMargins.toggle()}.font(.caption2).frame(minHeight:44)
             }
-            if splitMargins || recipe.margins != nil {
+            if splitMargins {
+                Slider(value:$recipe.gapX,in:-64...100){Text("Column spacing")}.accessibilityIdentifier("recipe-column-spacing")
+                Slider(value:$recipe.gapY,in:-64...100){Text("Row spacing")}.accessibilityIdentifier("recipe-row-spacing")
                 edgeMargin("Top",keyPath:\.top)
                 edgeMargin("Right",keyPath:\.right)
                 edgeMargin("Bottom",keyPath:\.bottom)
                 edgeMargin("Left",keyPath:\.left)
             }
-            Picker("Alignment",selection:$recipe.alignment) {
-                ForEach(JournalRecipeGeometry.Alignment.allCases,id:\.self){Text($0.rawValue.capitalized).tag($0)}
-            }.pickerStyle(.segmented).onChange(of:recipe.alignment){_,_ in commit(0)}
         }
     }
 
@@ -268,10 +259,8 @@ struct PageLayoutPanel:View {
     }
 
     private func loadTemplate(_ saved:JournalSavedLayout) {
-        recipe=saved.settings
-        recipeEnabled=true
-        switch recipe.kind {case .grid:options.composition = .grid;case .cluster:options.composition = .cluster;case .stack:options.composition = .stack}
-        commit(0)
+        rebuilding=true
+        startCluster(saved.settings)
     }
 
     private var templateMenu:some View {
@@ -294,49 +283,21 @@ struct PageLayoutPanel:View {
         VStack(alignment:.leading,spacing:6) {
             if (source.frozenLayout != nil || source.layoutApplied == true) && !rebuilding {
                 Text("Layout saved. Individual media remain editable.").font(.caption).foregroundStyle(.secondary)
-                Button("Rebuild layout"){confirmRebuild=true}.frame(minHeight:44)
-            } else {
-            templateMenu
-            compositionStrip
-            photoShapeControls
-            if hasPreview {
-                HStack {
-                    Button { options.translation.height -= 12; commit(options.variant) } label:{
-                        Label(MomentL10n.text("Move layout up"),systemImage:"arrow.up")
-                    }.accessibilityIdentifier("layout-move-up")
-                    Button { options.translation.height += 12; commit(options.variant) } label:{
-                        Label(MomentL10n.text("Move layout down"),systemImage:"arrow.down")
-                    }.accessibilityIdentifier("layout-move-down")
-                }.font(.caption).frame(minHeight:44)
-            }
-            if recipeEnabled {
+                Button("Rebuild layout"){rebuilding=true;startCluster(source.frozenLayout?.settings)}
+                    .frame(minHeight:44).accessibilityIdentifier("layout-rebuild")
+            } else if eligibleCount>0 {
+                templateMenu
                 recipeControls
-            } else {
-            HStack {
-                Button {
-                    let current=variantIDs.firstIndex(of:options.variant) ?? -1
-                    if !variantIDs.isEmpty {commit(variantIDs[(current+1)%variantIDs.count])}
-                } label:{
-                    Label(MomentL10n.text("Try another layout"),systemImage:"shuffle").font(.caption)
-                }.buttonStyle(.plain).frame(minHeight:44).accessibilityIdentifier("layout-rearrange")
-                Spacer()
-                Toggle(MomentL10n.text("Allow overlap"),isOn:$options.allowsOverlap)
-                    .font(.caption).fixedSize(horizontal:true,vertical:false)
-                    .onChange(of:options.allowsOverlap){_,_ in commit(options.variant)}
-                    .accessibilityIdentifier("fixed-layout-overlap")
-            }
-            variantStrip
-            HStack {
-                Text(MomentL10n.text("Spacing")).font(.caption)
-                Slider(value:$options.spread,in:0...1,onEditingChanged:{if !$0 {commit(options.variant)}})
-                    .accessibilityIdentifier("compose-density")
-            }
-            HStack {
-                Text(MomentL10n.text("Margin")).font(.caption)
-                Slider(value:$options.margin,in:8...48,onEditingChanged:{if !$0 {commit(options.variant)}})
-                    .accessibilityIdentifier("fixed-layout-margin")
-            }
-            }
+                if hasPreview {
+                    HStack {
+                        Button { options.translation.height -= 12; commit(options.variant) } label:{
+                            Label(MomentL10n.text("Move layout up"),systemImage:"arrow.up")
+                        }.accessibilityIdentifier("layout-move-up")
+                        Button { options.translation.height += 12; commit(options.variant) } label:{
+                            Label(MomentL10n.text("Move layout down"),systemImage:"arrow.down")
+                        }.accessibilityIdentifier("layout-move-down")
+                    }.font(.caption).frame(minHeight:44)
+                }
             }
             if let error {
                 Text(error).font(.caption2).foregroundStyle(.secondary)
@@ -350,15 +311,9 @@ struct PageLayoutPanel:View {
             }
         }.foregroundStyle(theme.ink)
             .onChange(of:recipe){_,_ in if recipeEnabled || !variantIDs.isEmpty {commit(options.variant)}}
-            .confirmationDialog("Rebuild this layout?",isPresented:$confirmRebuild,titleVisibility:.visible) {
-                Button("Rebuild") {
-                    rebuilding=true
-                    if let saved=source.frozenLayout {
-                        recipe=saved.settings;recipeEnabled=true
-                        switch recipe.kind {case .grid:options.composition = .grid;case .cluster:options.composition = .cluster;case .stack:options.composition = .stack}
-                    }
-                }
-            } message:{Text("Only this layout's existing media will be rearranged. Other objects stay in place.")}
+            .onAppear {
+                if source.frozenLayout == nil && source.layoutApplied != true {startCluster()}
+            }
             .alert("Template name",isPresented:Binding(get:{templateAction != nil},set:{if !$0 {templateAction=nil}})) {
                 TextField("Name",text:$templateName)
                 Button("Save") {
