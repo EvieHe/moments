@@ -159,6 +159,23 @@ private final class JournalCameraController:ObservableObject {
         }
         session.addInput(input);video=input
     }
+    func adjust(zoom:CGFloat?=nil,bias:Float?=nil) {
+        guard ready,!busy else{return}
+        queue.async {
+            guard self.wantsRunning,self.processor==nil,let device=self.video?.device else{return}
+            do {
+                try device.lockForConfiguration()
+                defer {device.unlockForConfiguration()}
+                if let zoom,zoom.isFinite {
+                    device.videoZoomFactor=max(device.minAvailableVideoZoomFactor,min(device.maxAvailableVideoZoomFactor,zoom))
+                }
+                if let bias,bias.isFinite,device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.setExposureTargetBias(max(device.minExposureTargetBias,min(device.maxExposureTargetBias,bias)),completionHandler:nil)
+                }
+            } catch {DispatchQueue.main.async {self.error=error.localizedDescription}}
+        }
+    }
+
     func flip() {
         guard ready,!busy else{return}
         busy=true
@@ -290,6 +307,8 @@ struct JournalCaptureCamera:View {
     let onCancel:()->Void
     let onPhoto:(JournalCameraResult)->Void
     @StateObject private var controller=JournalCameraController()
+    @State private var zoom:CGFloat=1
+    @State private var exposure:Double=0
     @State private var aspect:JournalCameraAspect = .standard
     @Environment(\.scenePhase) private var phase
     var body:some View {
@@ -312,6 +331,28 @@ struct JournalCaptureCamera:View {
                 let width=min(g.size.width,available*aspect.portraitRatio)
                 JournalCameraPreview(session:controller.session,front:controller.front)
                     .frame(width:width,height:width/aspect.portraitRatio).clipped()
+                    .contentShape(Rectangle())
+                    .gesture(MagnifyGesture().onChanged{value in
+                        controller.adjust(zoom:min(5,max(1,zoom*value.magnification)))
+                    }.onEnded{value in
+                        zoom=min(5,max(1,zoom*value.magnification))
+                        controller.adjust(zoom:zoom)
+                    })
+                    .overlay(alignment:.bottom) {
+                        if controller.ready {
+                            HStack(spacing:10) {
+                                Button {zoom=1;exposure=0;controller.adjust(zoom:1,bias:0)} label:{
+                                    Text(String(format:"%.1f×",Double(zoom))).monospacedDigit().frame(minWidth:44,minHeight:44)
+                                }
+                                Image(systemName:"sun.max")
+                                Slider(value:$exposure,in:-2...2,step:0.1)
+                                    .accessibilityLabel(MomentL10n.text("Exposure"))
+                                    .onChange(of:exposure){_,v in controller.adjust(bias:Float(v))}
+                            }.font(.caption).padding(.horizontal,10).frame(maxWidth:240)
+                                .background(.black.opacity(0.42),in:Capsule()).padding(8).disabled(controller.busy)
+                        }
+                    }
+                    .onChange(of:controller.front){_,_ in zoom=1;exposure=0;controller.adjust(zoom:1,bias:0)}
                     .overlay {if !controller.ready {ProgressView().tint(.white)}}
                     .accessibilityIdentifier("camera-preview")
                 HStack(spacing:24) {

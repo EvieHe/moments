@@ -270,7 +270,7 @@ struct PageStylePanel: View {
                 HStack(spacing:4) {
                     ForEach(categories) {c in
                         Button {category=c} label:{
-                            Text(MomentL10n.text(c.rawValue)).font(.caption.weight(activeCategory==c ? .semibold:.regular))
+                            Text(MomentL10n.text(c == .photos ? "Element style":c.rawValue)).font(.caption.weight(activeCategory==c ? .semibold:.regular))
                                 .padding(.horizontal,8).frame(minWidth:44,minHeight:44)
                                 .background(ink.opacity(activeCategory==c ? 0.14:0.03),in:Capsule()).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("page-style-"+c.rawValue)
@@ -410,8 +410,6 @@ struct PageStylePanel: View {
                 HStack {ForEach(PhotoFrameStyle.selectable,id:\.self){frame in choice(frame.rawValue){edit(.photos){if !frame.requiresRectangle || ($0.displayPhotoShape.isRectangular && ($0.photoContour==nil || $0.photoContour?.kind == .rounded)) {$0.photoFrame=frame}}}}}
             }.scrollIndicators(.hidden)
             knob("Corners",value:layer?.cornerFraction ?? 0,range:0...0.5,mixed:draft.mixed(.photos){$0.cornerFraction ?? 0}){v in edit(.photos){if $0.displayPhotoShape.isRectangular {$0.cornerFraction=v}}}
-            knob("Light",value:layer?.photoBrightness ?? 0,range:-0.25...0.25,mixed:draft.mixed(.photos){$0.photoBrightness ?? 0}){v in edit(.photos){$0.photoBrightness=v}}
-            knob("Color",value:layer?.photoSaturation ?? 1,range:0...2,mixed:draft.mixed(.photos){$0.photoSaturation ?? 1}){v in edit(.photos){$0.photoSaturation=v}}
             ScrollView(.horizontal) {
                 HStack {ForEach(JournalGradeChannel.allCases) {channel in choice(channel.rawValue){photoGradeChannel=channel}}}
             }.scrollIndicators(.hidden)
@@ -586,6 +584,10 @@ struct PageStylePanel: View {
                     }
                 }.scrollIndicators(.hidden)
                 if draft.page.paperBackground?.movie != nil {Text("Hold the paper to preview motion").font(.caption2).foregroundStyle(.secondary)}
+            }
+            if paperOnly && draft.page.paperBackground != nil {
+                Label(MomentL10n.text("Drag to move. Pinch to zoom."),systemImage:"hand.draw")
+                    .font(.caption).foregroundStyle(.secondary).padding(.vertical,6)
             }
             choice("Original") {var next=draft;next.background(nil);publish(next)}
         case .decor:

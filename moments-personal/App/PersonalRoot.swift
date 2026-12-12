@@ -124,6 +124,12 @@ struct PersonalRoot: View {
     @State private var calendarRebuildConfirm=false
     @State private var layoutFailure:String?
     @State private var paperStyleOnly=false
+    @GestureState private var liveBackgroundFrame:PaperBackgroundFraming?
+    private var framingPaper:Bool {
+        editing && paperStyleOnly && editorSession.editorInspector == .pageStyle &&
+            pageStyleDraft?.page.paperBackground != nil && paperBackgroundImport==nil &&
+            pageStyleSaveTask==nil && capture.held==nil
+    }
     @State private var revealReplay:UUID?=nil
     @State private var paperBackgroundImport:PaperBackgroundImportRequest?
     @State private var livePhotoImportOpen=false
@@ -3667,7 +3673,7 @@ struct PersonalRoot: View {
         .scrollBounceBehavior(.always)
         .background {
             InteractionTouchProbe(gate:paperTouches,
-                enabled:capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil,
+                enabled:!framingPaper && capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil,
                 first:{ selectionBeforeTouch=selection },
                 begin:{ point in
                     // Revoke the first finger's tentative object or handle
@@ -3709,7 +3715,7 @@ struct PersonalRoot: View {
         }
         // A body drag has priority on the artwork itself; toggling the native
         // scroll recognizer mid-sequence can cancel its active gesture.
-        .scrollDisabled((transformOwner != nil && objectMoveSession == nil) || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
+        .scrollDisabled(framingPaper || (transformOwner != nil && objectMoveSession == nil) || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
         .scrollDismissesKeyboard(inlineText != nil || typing ? .never : .interactively)
         .task(id: temporaryZoomToken) {
             guard temporaryPaperZoom else{return}
@@ -3731,6 +3737,32 @@ struct PersonalRoot: View {
         }
     }
 
+    private func paperFramingOverlay(_ day:String,size:CGSize,asset:PaperBackgroundAsset,base:PaperBackgroundFraming)->some View {
+        Color.clear.contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance:3).simultaneously(with:MagnifyGesture())
+                .updating($liveBackgroundFrame){value,state,_ in
+                    state=base.adjusted(in:size,delta:value.first?.translation ?? .zero,
+                        magnification:Double(value.second?.magnification ?? 1),anchor:value.second?.startAnchor ?? .center)
+                }.onEnded{value in
+                    guard framingPaper,capture.route == .paper(day),var draft=pageStyleDraft,
+                          draft.page.paperBackground==asset,store.displayPage(day)==draft.source else{return}
+                    let frame=base.adjusted(in:size,delta:value.first?.translation ?? .zero,
+                        magnification:Double(value.second?.magnification ?? 1),anchor:value.second?.startAnchor ?? .center)
+                    guard frame != base else{return}
+                    draft.frameBackground(frame)
+                    do {
+                        try store.applyPageStyle(draft,day:day)
+                        pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:[])
+                        pageStyleFailure=nil
+                    } catch {show(error.localizedDescription)}
+                })
+            .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:10)
+                .sequenced(before:DragGesture(minimumDistance:0)).updating($paperMotionPressed){value,state,_ in
+                    if case .second(true,_) = value {state=true}
+                })
+            .accessibilityIdentifier("paper-background-framing")
+    }
+
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> AnyView {
         AnyView(PaperLiveZoom(feedback:paperFeedback) {
         GeometryReader { geometry in
@@ -3739,7 +3771,7 @@ struct PersonalRoot: View {
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:graded,framing:page.backgroundFraming ?? .initial)
+                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:graded,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
                         .zIndex(-1)
                 } else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
                 Color.clear.contentShape(Rectangle())
@@ -3803,6 +3835,10 @@ struct PersonalRoot: View {
                     detachedSelectionChrome(page:page,day:day,size:size,board:board).zIndex(9_993)
                 }
               }
+                if framingPaper,let asset=page.paperBackground {
+                    paperFramingOverlay(day,size:size,asset:asset,base:page.backgroundFraming ?? .initial)
+                        .id(asset.id).zIndex(10_010)
+                }
                 // Keep both the focused and the initially empty fields in the
                 // unfiltered overlay, with stable identity as grade changes.
                 if editing,let layer=page.items.first(where:{$0.id==inlineText?.id}) {
