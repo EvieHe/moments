@@ -51,6 +51,40 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook,original)
     }
 
+    func testImportedStudioPreviewIsZeroWriteAndApplyIsOneUndo() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let original=store.notebook
+        let baseline=store.displayPage(day)
+        let data=try png(.orange)
+        let asset=PaperBackgroundAsset(still:PersonalStore.digest(data),movie:nil)
+        var recipe=MomentTemplate(.coast)
+        recipe.background=asset;recipe.color=nil
+        let package=StudioPackage(template:recipe,still:data)
+        store.beginHistory()
+        XCTAssertNotNil(try store.previewStudioPackage(package))
+        let proposed=try store.studioProposal(recipe,source:baseline)
+        XCTAssertEqual(proposed.paperBackground,asset)
+        XCTAssertNil(store.bytes(asset.still))
+        XCTAssertEqual(store.notebook,original)
+        XCTAssertFalse(store.canUndoEdit)
+        var invalid=package;invalid.still=try png(.blue)
+        XCTAssertThrowsError(try store.previewStudioPackage(invalid))
+        XCTAssertThrowsError(try store.applyStudio(recipe,day:day,expected:baseline,importedPackage:invalid))
+        XCTAssertEqual(store.notebook,original)
+        XCTAssertNil(store.bytes(asset.still))
+        try store.applyStudio(recipe,day:day,expected:baseline,importedPackage:package)
+        XCTAssertEqual(store.displayPage(day),proposed)
+        XCTAssertEqual(store.bytes(asset.still),data)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),proposed)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),baseline)
+        XCTAssertFalse(store.canUndoEdit)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),proposed)
+    }
+
     func testStudioOverflowKeepsFourItemsAcrossPreviewUndoColdStartAndArchive() throws {
         let root=directory(), backupRoot=directory(), archiveRoot=directory()
         let file=directory().appendingPathExtension("momentsarchive")

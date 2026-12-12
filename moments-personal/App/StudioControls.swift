@@ -58,7 +58,7 @@ struct StudioPicker: View {
     let store:PersonalStore
     @Binding var drawing:Bool
     let apply: (MomentTemplate?,Set<UUID>?,Bool) -> Void
-    let preview: (MomentTemplate,Set<UUID>?) -> Int?
+    let preview: (MomentTemplate,Set<UUID>?,StudioPackage?) -> Int?
     let commitPreview: () -> Bool
     let discardPreview: () -> Void
     @State private var choice:StudioSelection?
@@ -66,9 +66,9 @@ struct StudioPicker: View {
     @State private var unplacedCount=0
     @State private var reading=false
     private var mediaCandidates:[PersonalLayer] {page.studioMediaCandidates}
-    private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil) {
+    private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil) {
         drawing=false
-        guard let count=preview(value,keeping) else{return}
+        guard let count=preview(value,keeping,package) else{return}
         selectedTemplate=value;unplacedCount=count
     }
     private func resetChoice() {selectedTemplate=nil;unplacedCount=0}
@@ -176,9 +176,8 @@ struct StudioPicker: View {
                         let value=try decoder.decode(MomentTemplate.self,from:data)
                         return StudioPackage(template:value)
                     }.value
-                    try store.registerStudio(package)
-                    saved=try JSONEncoder().encode(package.template)
-                    request(package.template)
+                    try package.validate()
+                    request(package.template,package:package)
                 } catch {self.error(error.localizedDescription)}
             }
         }

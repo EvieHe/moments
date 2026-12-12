@@ -2320,6 +2320,10 @@ final class PersonalStore: ObservableObject {
 
     private func withDurableLayoutFiles(_ staged:StagedLayoutMedia?,operation:() throws -> Void) throws {
         guard let staged, !staged.transientStills.isEmpty else {try operation();return}
+        try withDurableMediaFiles(stills:staged.transientStills,movies:staged.transientMovies,operation:operation)
+    }
+
+    private func withDurableMediaFiles(stills:[String:Data],movies:[String:Data],operation:() throws -> Void) throws {
         var created:[URL]=[]
         var committed=false
         defer {
@@ -2328,13 +2332,13 @@ final class PersonalStore: ObservableObject {
                 for path in created where !retained.contains(path.lastPathComponent) {try? FileManager.default.removeItem(at:path)}
             }
         }
-        for (key,data) in staged.transientStills {
+        for (key,data) in stills {
             let path=mediaDirectory.appendingPathComponent(key)
             let isNew = !FileManager.default.fileExists(atPath:path.path)
             _=try stage(data)
             if isNew {created.append(path)}
         }
-        for (key,data) in staged.transientMovies {
+        for (key,data) in movies {
             let path=mediaDirectory.appendingPathComponent(key)
             if !FileManager.default.fileExists(atPath:path.path) {
                 try data.write(to:path,options:.atomic)
@@ -2641,6 +2645,14 @@ final class PersonalStore: ObservableObject {
         return data
     }
 
+    /// Validate and decode an imported background without touching media or the manifest.
+    func previewStudioPackage(_ package:StudioPackage) throws -> UIImage? {
+        try package.validate()
+        guard let still=package.still else{return nil}
+        guard let image=Self.previewImage(still) else {throw PersonalStorageError.invalid}
+        return image
+    }
+
     func registerStudio(_ package:StudioPackage) throws {
         try package.validate()
         guard let asset=package.template.background,let still=package.still else{return}
@@ -2762,7 +2774,18 @@ final class PersonalStore: ObservableObject {
     }
 
     func applyStudio(_ recipe: MomentTemplate?, day: String, keeping:Set<UUID>?=nil, metadata:Bool=false,
-                     expected:PersonalPage?=nil) throws {
+                     expected:PersonalPage?=nil,importedPackage:StudioPackage?=nil) throws {
+        if let expected,expected != displayPage(day) {throw PersonalStorageError.invalid}
+        var stills:[String:Data]=[:],movies:[String:Data]=[:]
+        if let importedPackage {
+            guard !metadata,recipe==importedPackage.template else {throw PersonalStorageError.invalid}
+            try importedPackage.validate()
+            if let asset=importedPackage.template.background,let still=importedPackage.still {
+                stills[asset.still]=still
+                if let key=asset.movie,let movie=importedPackage.movie {movies[key]=movie}
+            }
+        }
+        try withDurableMediaFiles(stills:stills,movies:movies) {
         try write { value in
             var page = Self.openPage(day,in:value)
             if let expected,expected != page {throw PersonalStorageError.invalid}
@@ -2775,7 +2798,11 @@ final class PersonalStore: ObservableObject {
                     }
                 } else {
                     if let asset=recipe.background {
-                        guard (value.paperBackgrounds ?? []).contains(asset) || page.paperBackground==asset else {throw PersonalStorageError.unavailable}
+                        if importedPackage != nil {
+                            if !(value.paperBackgrounds ?? []).contains(asset) {value.paperBackgrounds=(value.paperBackgrounds ?? [])+[asset]}
+                        } else {
+                            guard (value.paperBackgrounds ?? []).contains(asset) || page.paperBackground==asset else {throw PersonalStorageError.unavailable}
+                        }
                     }
                     page = try studioProposal(recipe,source:page,keeping:keeping)
                 }
@@ -2787,6 +2814,7 @@ final class PersonalStore: ObservableObject {
             }
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
+        }
         }
     }
 

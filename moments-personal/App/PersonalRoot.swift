@@ -123,6 +123,8 @@ struct PersonalRoot: View {
         let proposed:PersonalPage
         let recipe:MomentTemplate
         let keeping:Set<UUID>?
+        let package:StudioPackage?
+        let importedBackgroundPreview:UIImage?
     }
     @State private var studioDraft:StudioDraft?
     @State private var pendingDraftExit:(() -> Void)?
@@ -947,7 +949,7 @@ struct PersonalRoot: View {
         .confirmationDialog(MomentL10n.text("Keep this preview?"),isPresented:$confirmingDraftExit) {
             Button(MomentL10n.text("Apply and continue")) {
                 let action=pendingDraftExit;pendingDraftExit=nil
-                guard case .paper(let day)=capture.route,commitEditorProposal(day) else{return}
+                guard case .paper(let day)=capture.route,commitEditorProposal(day,applyArrangement:true) else{return}
                 action?()
             }
             Button(MomentL10n.text("Discard and continue"),role:.destructive) {
@@ -3915,7 +3917,7 @@ struct PersonalRoot: View {
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:true,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
+                    PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:true,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
                         .zIndex(-1)
                 } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).zIndex(-1)}
                 else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
@@ -5046,10 +5048,10 @@ struct PersonalRoot: View {
                     selection=nil
                     if !metadata {revealReplay=reduceMotion ? nil:UUID()}
                 }
-            },preview:{recipe,keeping in
-                stageStudio(recipe,keeping:keeping,day:day)
+            },preview:{recipe,keeping,package in
+                stageStudio(recipe,keeping:keeping,day:day,package:package)
             },commitPreview:{
-                commitEditorProposal(day)
+                commitEditorProposal(day,applyArrangement:true)
             },discardPreview:{
                 studioDraft=nil;layoutFailure=nil
             },media:{chooseStudioTool(.media,day:day)},error:{show($0)})
@@ -6164,14 +6166,20 @@ struct PersonalRoot: View {
         layoutFailure=nil
     }
 
-    private func stageStudio(_ recipe:MomentTemplate,keeping:Set<UUID>?,day:String)->Int? {
+    private func stageStudio(_ recipe:MomentTemplate,keeping:Set<UUID>?,day:String,package:StudioPackage?=nil)->Int? {
         let source=studioDraft?.source ?? store.displayPage(day)
-        guard capture.route == .paper(day),store.displayPage(day)==source else{return nil}
+        guard capture.route == .paper(day),editing,editorSession.editorInspector == .studio,store.displayPage(day)==source else{return nil}
         do {
+            let retainedPackage=package ?? (studioDraft?.recipe==recipe ? studioDraft?.package:nil)
+            let backgroundPreview:UIImage?
+            if let retainedPackage {
+                guard retainedPackage.template==recipe else {throw PersonalStorageError.invalid}
+                backgroundPreview=try store.previewStudioPackage(retainedPackage)
+            } else {backgroundPreview=nil}
             let proposed:PersonalPage
             if recipe==source.studio && keeping==nil {proposed=source}
             else {proposed=try store.studioProposal(recipe,source:source,keeping:keeping)}
-            studioDraft=StudioDraft(day:day,source:source,proposed:proposed,recipe:recipe,keeping:keeping)
+            studioDraft=StudioDraft(day:day,source:source,proposed:proposed,recipe:recipe,keeping:keeping,package:retainedPackage,importedBackgroundPreview:backgroundPreview)
             layoutFailure=nil
             return proposed.offPaperMedia.count
         } catch {show(error.localizedDescription);return nil}
@@ -6184,6 +6192,10 @@ struct PersonalRoot: View {
 
     private func promptBeforeDraftExit(_ day:String,_ action:@escaping () -> Void)->Bool {
         guard layoutDraft?.day==day || calendarDraft?.day==day || studioDraft?.day==day else{return false}
+        let changed=(studioDraft.map{$0.proposed != $0.source || $0.package != nil} ?? false) ||
+            (layoutDraft.map{$0.proposed != $0.source} ?? false) ||
+            (calendarDraft.map{$0.proposed != $0.source} ?? false) || stagedLayoutMedia != nil
+        if !changed {discardArrangementDraft();return false}
         pendingDraftExit=action;confirmingDraftExit=true
         return true
     }
@@ -6197,7 +6209,7 @@ struct PersonalRoot: View {
                 }.accessibilityIdentifier("layout-cancel-preview")
                 Spacer()
                 Button(MomentL10n.text("Apply layout")) {
-                    guard commitEditorProposal(day) else{return}
+                    guard commitEditorProposal(day,applyArrangement:true) else{return}
                     paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil
                     editorSession.editorInspector=nil;calendarLayoutDay=nil
                 }.accessibilityIdentifier("layout-apply")
@@ -6209,8 +6221,8 @@ struct PersonalRoot: View {
         if let failure=layoutFailure {
             Text(failure).font(.caption2).foregroundStyle(.secondary)
             HStack {
-                Button("Retry"){_ = commitEditorProposal(day)}
-                Button("Discard",role:.cancel){layoutDraft=nil;calendarDraft=nil;layoutFailure=nil}
+                Button("Retry"){_ = commitEditorProposal(day,applyArrangement:true)}
+                Button("Discard",role:.cancel){discardArrangementDraft()}
             }.font(.caption).frame(minHeight:44)
         }
     }
@@ -6244,15 +6256,20 @@ struct PersonalRoot: View {
         editorSession.inspectorFailed = false
     }
     @discardableResult
-    private func commitEditorProposal(_ day: String) -> Bool {
+    private func commitEditorProposal(_ day: String,applyArrangement:Bool=false) -> Bool {
+        // Generic selection, gestures and immediate inspectors must never apply a draft.
+        guard applyArrangement || (studioDraft == nil && calendarDraft == nil && layoutDraft == nil) else{return false}
         if let draft=studioDraft {
             guard draft.day==day,store.displayPage(day)==draft.source else {
                 show(MomentL10n.text("Page changed. Start a new preview."));return false
             }
             do {
-                if draft.proposed != draft.source {
-                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source)
-                    revealReplay=reduceMotion ? nil:UUID()
+                if draft.proposed != draft.source || draft.package != nil {
+                    // Encode before committing; update the saved-template preference only on success.
+                    let importedRecipe=try draft.package.map {try JSONEncoder().encode($0.template)}
+                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source,importedPackage:draft.package)
+                    if let importedRecipe {UserDefaults.standard.set(importedRecipe,forKey:MomentTemplate.savedKey)}
+                    if draft.proposed != draft.source {revealReplay=reduceMotion ? nil:UUID()}
                 }
                 studioDraft=nil;selection=nil;layoutFailure=nil
             } catch {show(error.localizedDescription);return false}
