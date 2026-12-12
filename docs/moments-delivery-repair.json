@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T09:52:42.249Z",
+  "updated_at": "2026-12-12T10:03:15.046Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -810,6 +810,17 @@
       "latest_failed_job": 150571355302,
       "repair_source": "8074dc37cac30546447b59093a0d84dc529f010c",
       "verification_run": 48954462239
+    },
+    {
+      "id": "fb-20261212-reading-motion-policy",
+      "status": "verification_requested",
+      "owner": "dot-ci-supervision",
+      "repair_source": "4b808afb6bc76954680f4ca3bd239321766ec8a3",
+      "verification_source": "2e38089ba17d84b40ddebac4a9a6b9d72af4e223",
+      "verification_run": 48960931947,
+      "observed": "A shared foreground playback budget limited the reader to three items, or two with a moving background.",
+      "last_action": "Separate active-page playback eligibility from visible cover-preview resource budget. Add mixed media, background and pause coverage.",
+      "next": "Check exact unit/UI and device SDK results, then actual device behavior/performance; do not interpret this change as import/picker repair."
     }
   ],
   "audit": {
