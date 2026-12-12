@@ -515,6 +515,15 @@ struct PersonalRoot: View {
     // Bound the runtime generic type after the reported device stack overflow.
     private var captureSurface: some View { AnyView(captureSurfaceContent) }
 
+    // 31.1 device frames locate Swift type instantiation in the home column's
+    // VStack closure. Keep its two child types concrete at the builder boundary.
+    private var startupHomeColumn: AnyView {
+        AnyView(VStack(spacing: 0) {
+            home.frame(maxWidth: .infinity, maxHeight: .infinity)
+            navigation
+        }.frame(maxWidth: .infinity, maxHeight: .infinity))
+    }
+
     private var captureSurfaceContent: some View {
         AnyView(ZStack(alignment: .topLeading) {
             if capture.route == .home {
@@ -525,10 +534,7 @@ struct PersonalRoot: View {
                 } else {
                     // The navigation bar owns its own layout space. Inset-based
                     // scroll underlap exposed tappable AX buttons behind the bar.
-                    VStack(spacing:0) {
-                        AnyView(home).frame(maxWidth:.infinity,maxHeight:.infinity)
-                        navigation
-                    }.frame(maxWidth:.infinity,maxHeight:.infinity).transition(.opacity)
+                    startupHomeColumn.transition(.opacity)
                 }
             }
             if let day = mountedPaperDay {
@@ -1167,9 +1173,9 @@ struct PersonalRoot: View {
 
     private var theme: PaperTheme { store.notebook.theme }
 
-    private var home: some View {
-        VStack(spacing: 10) {
-            browseHeader
+    private var home: AnyView {
+        AnyView(VStack(spacing: 10) {
+            AnyView(browseHeader)
                 .opacity(enteredHome || reduceMotion ? 1:0.78)
                 .offset(y:enteredHome || reduceMotion ? 0:8)
             if let error = store.openingError {
@@ -1196,10 +1202,11 @@ struct PersonalRoot: View {
         .accessibilityHidden(tab == .library && libraryMenuOpen)
         .overlay {
             if tab == .library && libraryMenuOpen && detail==nil {
-                libraryMenuOverlay
+                AnyView(libraryMenuOverlay)
             }
         }
         .onDisappear { closeLibraryMenu() }
+        )
     }
 
     private var browseHeader: some View {
@@ -1361,8 +1368,8 @@ struct PersonalRoot: View {
 
     }
 
-    private var navigation: some View {
-        HStack(spacing: 8) {
+    private var navigation: AnyView {
+        let bar = HStack(spacing: 8) {
             navigationItem(.time)
             Button { beginGlobalCapture() } label: {
                 MomentIcon("plus", size: 24)
@@ -1379,7 +1386,7 @@ struct PersonalRoot: View {
         .padding(.vertical, 6)
         .background(ivory.ignoresSafeArea(edges: .bottom))
         #if targetEnvironment(simulator)
-        .onAppear {
+        return AnyView(bar.onAppear {
             // Only the explicit hosted Release smoke test can write this marker.
             // Device builds contain no test hook or persistence changes.
             guard ProcessInfo.processInfo.environment["MOMENTS_RELEASE_SMOKE"] == "1" else { return }
@@ -1389,12 +1396,14 @@ struct PersonalRoot: View {
             } catch {
                 print("Release launch readiness marker failed: \(error)")
             }
-        }
+        })
+        #else
+        return AnyView(bar)
         #endif
     }
 
-    private func navigationItem(_ item: Tab) -> some View {
-        Button {
+    private func navigationItem(_ item: Tab) -> AnyView {
+        AnyView(Button {
             closeLibraryMenu()
             if tab == .time && item != .time { calendarScrollMemory.remember() }
             librarySearchFocused = false
@@ -1409,6 +1418,7 @@ struct PersonalRoot: View {
         .accessibilityLabel(MomentL10n.text(item.rawValue))
         .accessibilityAddTraits(tab == item ? .isSelected : [])
         .accessibilityIdentifier("tab-\(item.rawValue)")
+        )
     }
 
     private func heading<Accessory: View>(_ name: String, @ViewBuilder accessory: () -> Accessory) -> some View {
@@ -1420,7 +1430,7 @@ struct PersonalRoot: View {
         .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 10)
     }
 
-    private var time: some View { calendar(target: false) }
+    private var time: AnyView { calendar(target: false) }
 
     private var orderedDays: [String] { store.visibleDays }
 
@@ -1443,9 +1453,9 @@ struct PersonalRoot: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func calendar(target: Bool) -> some View {
+    private func calendar(target: Bool) -> AnyView {
         let displayedMonth = target ? targetMonth : month
-        return VStack(spacing: 0) {
+        return AnyView(VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing:12) {
                     if target {
@@ -1491,13 +1501,14 @@ struct PersonalRoot: View {
             }
         }
         .background(ivory.ignoresSafeArea())
+        )
     }
 
     /// Keep the native pan attached to the *unmoving* calendar-grid
     /// container, exactly as in the last passing implementation. The
     /// adjacent month is presentation only; it cannot own the recognizer.
-    private var calendarMonthPager:some View {
-        VStack(spacing:12) {
+    private var calendarMonthPager:AnyView {
+        AnyView(VStack(spacing:12) {
             AnyView(browseMonthHeader(month))
                 .contentTransition(.opacity)
             calendarGrid(month,target:false,reveal:monthSettling ? .concealed:.reveal)
@@ -1546,6 +1557,7 @@ struct PersonalRoot: View {
                         })
                 }
         }
+        )
     }
 
     private func settleMonth(_ direction:Int) {
@@ -1627,9 +1639,9 @@ struct PersonalRoot: View {
         .padding(.horizontal, 6)
     }
 
-    private func calendarGrid(_ date: Date, target: Bool,reveal:JournalRevealPhase = .immediate) -> some View {
+    private func calendarGrid(_ date: Date, target: Bool,reveal:JournalRevealPhase = .immediate) -> AnyView {
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 3), count: 7)
-        return VStack(spacing: 5) {
+        return AnyView(VStack(spacing: 5) {
             LazyVGrid(columns: columns, spacing: 0) {
                 ForEach(Array(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].enumerated()), id: \.offset) { _, label in
                     Text(MomentL10n.text(label)).font(.caption2).foregroundStyle(.secondary).frame(height: 22)
@@ -1659,6 +1671,7 @@ struct PersonalRoot: View {
         }
         .padding(8)
         .background(Color.white,in:RoundedRectangle(cornerRadius:22))
+        )
     }
 
     private func dailyRibbonTile(_ key:String, width:CGFloat) -> some View {
