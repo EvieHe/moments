@@ -75,6 +75,18 @@ struct PageLayoutPanel:View {
             }
         }.scrollIndicators(.hidden)
     }
+    private func adjustGroup(_ edit:(inout JournalFixedLayout.Options)->Void) {
+        let previous=options
+        edit(&options)
+        do {
+            let result=try proposal(options.variant)
+            hasPreview=true;error=nil;apply(result,settings(options.variant))
+        } catch {
+            options=previous
+            self.error=MomentL10n.text("This transform does not fit the paper")
+        }
+    }
+
     private func commit(_ variant:Int) {
         options.variant=variant
         do {let result=try proposal(variant);error=nil;hasPreview=true;apply(result,settings(variant))}
@@ -300,26 +312,11 @@ struct PageLayoutPanel:View {
                 templateMenu
                 recipeControls
                 if hasPreview {
-                    HStack {
-                        Button { options.translation.height -= 12; commit(options.variant) } label:{
-                            Label(MomentL10n.text("Move layout up"),systemImage:"arrow.up")
-                        }.accessibilityIdentifier("layout-move-up")
-                        Button { options.translation.height += 12; commit(options.variant) } label:{
-                            Label(MomentL10n.text("Move layout down"),systemImage:"arrow.down")
-                        }.accessibilityIdentifier("layout-move-down")
-                    }.font(.caption).frame(minHeight:44)
-                    Slider(value:Binding(get:{options.groupRotation},set:{value in
-                        let last=options.groupRotation
-                        options.groupRotation=value
-                        do {
-                            let result=try proposal(options.variant)
-                            error=nil
-                            apply(result,settings(options.variant))
-                        } catch {
-                            options.groupRotation=last
-                            self.error=MomentL10n.text("This angle does not fit the paper")
-                        }
-                    }),in:-90...90){Text("Rotate group")}.accessibilityIdentifier("layout-rotate-group")
+                    LayoutGroupAdjustment(
+                        horizontal:Binding(get:{Double(options.translation.width)},set:{value in adjustGroup{$0.translation.width=CGFloat(value)}}),
+                        vertical:Binding(get:{Double(options.translation.height)},set:{value in adjustGroup{$0.translation.height=CGFloat(value)}}),
+                        rotation:Binding(get:{options.groupRotation},set:{value in adjustGroup{$0.groupRotation=value}})
+                    )
                 }
             }
             if let error {
@@ -365,5 +362,28 @@ struct PageLayoutPanel:View {
                 guard !Task.isCancelled else {return}
                 previews=result
             }
+    }
+}
+
+
+/// Identical controls for ordinary and calendar layout drafts; no model writes.
+@MainActor struct LayoutGroupAdjustment:View {
+    @Binding var horizontal:Double
+    @Binding var vertical:Double
+    @Binding var rotation:Double
+    var body:some View {
+        DisclosureGroup(MomentL10n.text("Move or rotate group")) {
+            HStack {
+                Button{vertical=max(-120,vertical-12)} label:{
+                    Label(MomentL10n.text("Move layout up"),systemImage:"arrow.up")
+                }.accessibilityIdentifier("layout-move-up")
+                Button{vertical=min(120,vertical+12)} label:{
+                    Label(MomentL10n.text("Move layout down"),systemImage:"arrow.down")
+                }.accessibilityIdentifier("layout-move-down")
+            }.frame(minHeight:44)
+            Slider(value:$horizontal,in:-120...120){Text("Horizontal position")}.accessibilityIdentifier("layout-offset-x")
+            Slider(value:$vertical,in:-120...120){Text("Vertical position")}.accessibilityIdentifier("layout-offset-y")
+            Slider(value:$rotation,in:-90...90){Text("Rotate group")}.accessibilityIdentifier("layout-rotate-group")
+        }.font(.caption)
     }
 }
