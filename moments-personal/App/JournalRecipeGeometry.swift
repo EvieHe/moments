@@ -24,6 +24,7 @@ enum JournalDraftIdentity {
 enum JournalRecipeGeometry {
     enum Kind: String, Codable, CaseIterable { case cluster, grid, stack }
     enum Alignment: String, Codable, CaseIterable { case center, top, bottom }
+    enum HorizontalAlignment: String, Codable, CaseIterable { case leading, center, trailing }
     enum Direction: String, Codable, CaseIterable { case horizontal, vertical, diagonal }
     enum Shape:String,Codable,CaseIterable {case natural="Natural",rectangle="Rectangle",circle="Circle",square="Square",rounded="Rounded",star="Star"}
     struct Margins:Codable,Equatable {
@@ -75,9 +76,15 @@ enum JournalRecipeGeometry {
         var distributionY:Double?
         var usesDistribution:Bool {distributionX != nil || distributionY != nil}
         var fitInset:Double?
+        // Optional to retain the geometry of all pre-M04 stored recipes.
+        var clusterColumns:Int?
+        var clusterRowAlignment:Alignment?
+        var clusterColumnAlignment:HorizontalAlignment?
 
         var valid:Bool {
-            [distributionX,distributionY].allSatisfy({$0.map{(0...1).contains($0)} ?? true}) && (fitInset.map{(0...48).contains($0)} ?? true) && (1...6).contains(rows) && (1...6).contains(columns) && [margin,gapX,gapY,size,overlap,aspect,corner].allSatisfy(\.isFinite) && (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (0.45...1).contains(size) && (0...0.8).contains(overlap) && (0.25...4).contains(aspect) && (0...0.5).contains(corner) && (margins?.valid ?? true) && (stackPath?.valid ?? true)
+            let gapRange: ClosedRange<Double> = kind == .cluster && clusterColumns != nil ? -340...340 : 0...30
+            return (clusterColumns.map{(1...6).contains($0)} ?? true) &&
+            [distributionX,distributionY].allSatisfy({$0.map{(0...1).contains($0)} ?? true}) && (fitInset.map{(0...48).contains($0)} ?? true) && (1...6).contains(rows) && (1...6).contains(columns) && [margin,gapX,gapY,size,overlap,aspect,corner].allSatisfy(\.isFinite) && (0...48).contains(margin) && gapRange.contains(gapX) && gapRange.contains(gapY) && (0.45...1).contains(size) && (0...0.8).contains(overlap) && (0.25...4).contains(aspect) && (0...0.5).contains(corner) && (margins?.valid ?? true) && (stackPath?.valid ?? true)
         }
         var targetAspect:Double {shape == .circle || shape == .square || shape == .star ? 1:aspect}
     }
@@ -135,7 +142,122 @@ enum JournalRecipeGeometry {
         return result
     }
 
+    // Pick a deterministic default for the actual size mix. The user can
+    // override it without changing item order or the page aspect.
+    static func defaultClusterColumns(sizes:[CGSize],paper:CGRect)->Int {
+        guard !sizes.isEmpty else{return 1}
+        var best=1
+        var largest:CGFloat=0
+        for columns in 1...min(6,sizes.count) {
+            var settings=Settings()
+            settings.kind = .cluster;settings.clusterColumns=columns
+            guard let frames=clusterFrames(sizes:sizes,paper:paper,settings:settings),
+                  let first=frames.first,sizes[0].width>0 else{continue}
+            let scale=first.width/sizes[0].width
+            if scale>largest+0.001 {largest=scale;best=columns}
+        }
+        return best
+    }
+
+    /// Fit only when size or row composition changes. Gaps and margins
+    /// redistribute the same boxes and stop at their feasible boundaries.
+    /// Scale limits are multipliers relative to each source's existing scale.
+    static func clusterFrames(sizes:[CGSize],paper:CGRect,settings s:Settings,
+                              scaleLimits:[ClosedRange<CGFloat>]?=nil)->[CGRect]? {
+        guard s.kind == .cluster,s.valid,let requested=s.clusterColumns,
+              (1...36).contains(sizes.count),paper.width.isFinite,paper.height.isFinite,
+              paper.width>0,paper.height>0,
+              sizes.allSatisfy({$0.width.isFinite && $0.height.isFinite && $0.width>0 && $0.height>0}),
+              scaleLimits.map({$0.count==sizes.count}) ?? true else{return nil}
+        let columns=min(requested,sizes.count)
+        let rows=stride(from:0,to:sizes.count,by:columns).map{$0..<min($0+columns,sizes.count)}
+        let fitInset=CGFloat(s.fitInset ?? 20)
+        func boxes(_ multiplier:CGFloat)->[CGSize] {
+            sizes.indices.map { i in
+                let factor=scaleLimits.map{min($0[i].upperBound,max($0[i].lowerBound,multiplier))} ?? multiplier
+                return CGSize(width:sizes[i].width*factor,height:sizes[i].height*factor)
+            }
+        }
+        func measures(_ boxes:[CGSize])->(widths:[CGFloat],heights:[CGFloat]) {
+            (rows.map{row in row.reduce(CGFloat(0)){$0+boxes[$1].width}},
+             rows.map{row in row.map{boxes[$0].height}.max() ?? 0})
+        }
+        func fits(_ multiplier:CGFloat,in bounds:CGRect)->Bool {
+            let m=measures(boxes(multiplier))
+            return (m.widths.max() ?? 0)<=bounds.width+0.0001 && m.heights.reduce(0,+)<=bounds.height+0.0001
+        }
+        let preferred=paper.insetBy(dx:fitInset,dy:fitInset)
+        let baseline=preferred.width>0 && preferred.height>0 && fits(0,in:preferred) ? preferred:paper
+        guard fits(0,in:baseline) else{return nil}
+        var low:CGFloat=0
+        var high=max(paper.width/sizes[0].width,paper.height/sizes[0].height)
+        if let limits=scaleLimits {high=limits.map(\.upperBound).max() ?? high}
+        for _ in 0..<25 {
+            let mid=(low+high)/2
+            if fits(mid,in:baseline) {low=mid} else {high=mid}
+        }
+        let arranged=boxes(low*CGFloat(s.size))
+        let m=measures(arranged)
+        let width=m.widths.max() ?? 0
+        let height=m.heights.reduce(0,+)
+        guard width<=paper.width+0.001,height<=paper.height+0.001 else{return nil}
+        let margins=s.margins ?? Margins(s.margin)
+        // Reduce only an infeasible inset pair, not the box dimensions.
+        func fittedInsets(_ first:CGFloat,_ second:CGFloat,space:CGFloat)->(CGFloat,CGFloat) {
+            let requested=first+second
+            let factor=requested>0 ? min(1,max(0,space)/requested):0
+            return (first*factor,second*factor)
+        }
+        let horizontal=fittedInsets(margins.left,margins.right,space:paper.width-width)
+        let vertical=fittedInsets(margins.top,margins.bottom,space:paper.height-height)
+        let safe=CGRect(x:paper.minX+horizontal.0,y:paper.minY+vertical.0,
+                        width:paper.width-horizontal.0-horizontal.1,height:paper.height-vertical.0-vertical.1)
+        let minXGap = -(arranged.map(\.width).min() ?? 0)/2
+        let minYGap = -(m.heights.min() ?? 0)/2
+        var maxXGap=CGFloat.greatestFiniteMagnitude
+        for (i,row) in rows.enumerated() where row.count>1 {
+            maxXGap=min(maxXGap,(safe.width-m.widths[i])/CGFloat(row.count-1))
+        }
+        let maxYGap=rows.count>1 ? (safe.height-height)/CGFloat(rows.count-1):0
+        let gapX=min(maxXGap,max(minXGap,CGFloat(s.gapX)))
+        let gapY=min(maxYGap,max(minYGap,CGFloat(s.gapY)))
+        let blockHeight=height+gapY*CGFloat(rows.count-1)
+        let rowWidths=rows.enumerated().map{m.widths[$0.offset]+gapX*CGFloat($0.element.count-1)}
+        let blockWidth=rowWidths.max() ?? 0
+        var y=safe.midY-blockHeight/2
+        if s.alignment == .top {y=safe.minY}
+        if s.alignment == .bottom {y=safe.maxY-blockHeight}
+        let left=safe.midX-blockWidth/2
+        var result:[CGRect]=[]
+        for (r,row) in rows.enumerated() {
+            let remainder=blockWidth-rowWidths[r]
+            var x=left
+            switch s.clusterColumnAlignment ?? .center {
+            case .leading:break
+            case .center:x+=remainder/2
+            case .trailing:x+=remainder
+            }
+            for i in row {
+                let item=arranged[i],free=m.heights[r]-item.height
+                let offset:CGFloat
+                switch s.clusterRowAlignment ?? .center {
+                case .top:offset=0
+                case .center:offset=free/2
+                case .bottom:offset=free
+                }
+                result.append(CGRect(origin:CGPoint(x:x,y:y+offset),size:item))
+                x+=item.width+gapX
+            }
+            y+=m.heights[r]+gapY
+        }
+        guard result.allSatisfy({contains(paper,$0)}) else{return nil}
+        return result
+    }
+
     static func frames(sizes:[CGSize],paper:CGRect,settings:Settings)->[CGRect]? {
+        if settings.kind == .cluster && settings.clusterColumns != nil {
+            return clusterFrames(sizes:sizes,paper:paper,settings:settings)
+        }
         let n=sizes.count
         guard settings.valid,(1...36).contains(n),paper.width>0,paper.height>0,
               [settings.margin,settings.gapX,settings.gapY,settings.size,settings.overlap].allSatisfy(\.isFinite),
