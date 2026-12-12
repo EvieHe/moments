@@ -43,3 +43,5 @@ Verify M04 legacy paper conversion is explicit: Done/read/share and preserving t
 Verify the selected home calendar day renders all five photos below the calendar; independent from editor calendar templates and notebook playback.
 
 Cumulative exact UI verification for editor sources, calendar, actions and text; all native units cover layout, import and motion.
+
+Recheck the last compiler repair on the frozen M04 r3 starting point before integrating the new editor work.
