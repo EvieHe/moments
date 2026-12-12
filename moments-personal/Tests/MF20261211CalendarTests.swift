@@ -295,7 +295,7 @@ final class MF20261211CalendarTests:XCTestCase {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root)
-        let day=try store.createBook(name:"Daily representatives",finish:.fine)
+        let day=PersonalDay.today
         func png(_ color:UIColor)throws->Data {
             let format=UIGraphicsImageRendererFormat();format.scale=1
             return try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:24,height:24),format:format).image {context in
@@ -322,12 +322,13 @@ final class MF20261211CalendarTests:XCTestCase {
         let records=store.dailyRecords(day)
         XCTAssertEqual(records.count,2)
         XCTAssertNil(store.dailyRepresentative(day))
-        try store.setDailyRepresentative(records[1].id,day:day)
-        XCTAssertEqual(store.dailyRepresentative(day)?.id,records[1].id)
+        let second=try XCTUnwrap(records.dropFirst().first)
+        try store.setDailyRepresentative(second.id,day:day)
+        XCTAssertEqual(store.dailyRepresentative(day)?.id,second.id)
         let reopened=PersonalStore(root:root)
         XCTAssertNil(reopened.openingError)
         XCTAssertEqual(reopened.dailyRecords(day).map { $0.id },records.map { $0.id })
-        XCTAssertEqual(reopened.dailyRepresentative(day)?.id,records[1].id)
+        XCTAssertEqual(reopened.dailyRepresentative(day)?.id,second.id)
     }
 
     func testCalendarAssignmentPersistsAndMovesOutOfPeriodMediaWithoutDuplication() throws {
@@ -358,7 +359,7 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertNil(free.calendarSlotDate)
         let freePosition=free.at
         store.beginHistory()
-        try store.applyCalendarRecipe(recipe,source:applied,day:day,autoFill:false,
+        try store.applyCalendarRecipe(recipe,source:applied,day:day,autoFill:false,rebuilding:true,
             assignments:[slots[0].key:media[2].id])
         let swapped=store.displayPage(day)
         let replacement=try XCTUnwrap(swapped.items.first{$0.id==media[2].id})
