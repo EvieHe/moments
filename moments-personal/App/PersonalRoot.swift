@@ -7003,6 +7003,10 @@ struct PersonalRoot: View {
     private var settingsView: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink(MomentsReleaseNotesView.title) { MomentsReleaseNotesView() }
+                        .accessibilityIdentifier("settings-release-notes")
+                }
                 Section("Language") {
                     Picker("Language", selection: $language) {
                         Text("English").tag("en")
