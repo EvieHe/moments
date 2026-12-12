@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T08:05:10.028Z",
+  "updated_at": "2026-12-12T08:22:35.714Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -775,20 +775,24 @@
       "id": "fb-20261212-background-import-crop",
       "status": "verification_requested",
       "observed": "Background import commits immediately rather than presenting framing controls; existing edit panel exposes reposition and zoom.",
-      "last_action": "Single import sheet shows framing before save; gesture and slider preview with no store write; save keeps existing immutable media and page-local framing; toolbar controls removed. Added validation/undo/relaunch regression.",
+      "last_action": "Exact arm64, 286 unit and two checkpoint UI tests passed (job 150551952847). New picker interaction still requires direct verification.",
       "next": "Check targeted unit/Native logs. Confirm cancellation and photo/Live Photo framing on safe build when applicable. Reuse framing across previously imported library entries is not claimed.",
       "owner": "dot-ci-supervision",
       "lease_until": "2026-12-12T08:10:50.627Z",
       "repair_source": "c9ec1f6e579cecd4adc74fb4c5dbe19e8ed9339e",
       "verification_source": "f3b2e394931382c1e9b2e6a1736a5b0c645608c6",
-      "verification_run": 48949073203
+      "verification_run": 48949073203,
+      "verification_job": 150551952847
     },
     {
       "id": "fb-20261212-layout-individual-shape",
-      "status": "open",
+      "status": "verification_requested",
       "observed": "Layout shape option not available consistently across presets; individual photo shape needs independent editing.",
-      "last_action": "Located current shared recipe controls and layout-only shape restrictions. No patch committed yet.",
-      "next": "Check shape support and per-photo inspector across each composition; preserve user-set individual shapes and original image bytes. Collect minimum focused evidence."
+      "last_action": "Published draft code for shared shapes across layouts and per-photo override preserving IDs and original bytes plus a store/rebuild/undo regression.",
+      "next": "Inspect exact native tests and run focused interaction tests after compile; not included in 36.1.",
+      "owner": "dot-ci-supervision",
+      "repair_source": "219b2e95a41801b7a10e20968ede2cb911bb7678",
+      "verification_run": 48951851619
     },
     {
       "id": "ci-489431-objectatlas-alternative",
@@ -854,9 +858,12 @@
       "run": 48950249049,
       "archive_job": 150555586856,
       "ci_run": 48949073203,
-      "status": "archive_in_progress",
-      "ci_status": "unsigned arm64 passed; native checkpoint pending",
-      "next": "Verify upload, exact build number, then Apple eligibility; no duplicate candidate. Single-photo shape not included."
+      "status": "upload_verified_apple_eligibility_pending",
+      "ci_status": "arm64, native checkpoint, 286 units and 2 UI passed; full not run",
+      "next": "Verify exact Apple eligibility, promptly notify once; separate from real-device validation.",
+      "build": "36.1",
+      "uploaded_at": "2026-12-12T08:16:01Z",
+      "eligibility_probe": 48951863728
     }
   }
 }
