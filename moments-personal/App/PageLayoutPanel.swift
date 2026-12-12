@@ -9,6 +9,7 @@ struct PageLayoutPanel:View {
     let theme:PaperTheme
     var selectedIDs:Set<UUID>?=nil
     var selectedOrder:[UUID]?=nil
+    var canvasOptions:JournalFixedLayout.Options?=nil
     let apply:(PersonalPage,JournalFixedLayout.Options)->Void
     @State private var rebuilding=false
     @State private var hasPreview=false
@@ -312,6 +313,12 @@ struct PageLayoutPanel:View {
             }
         }.foregroundStyle(theme.ink)
             .onChange(of:recipe){_,_ in if recipeEnabled || !variantIDs.isEmpty {commit(options.variant)}}
+            .onChange(of:canvasOptions){_,external in
+                guard let external else{return}
+                options.translation=external.translation
+                options.groupScale=external.groupScale
+                options.groupRotation=external.groupRotation
+            }
             .onAppear {
                 if source.frozenLayout == nil && source.layoutApplied != true {startCluster()}
             }
