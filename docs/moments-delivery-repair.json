@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T05:19:37.886Z",
+  "updated_at": "2026-12-12T05:20:00.945Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -606,7 +606,9 @@
       "test": "testR6GlobalGradePersistsAndUndoDoesNotResizePaper",
       "observed": "Paper returned 370.855 vs initial 373 immediately after closing Style; brightness and in-panel width assertions passed. Focused test requires settled width within same 1pt tolerance.",
       "repair_source": "919eee8b6de88c4e758f9f30c906014211a11453",
-      "next": "Reconcile exact focused run; if the paper never settles within existing tolerance, repair workspace geometry rather than changing the threshold."
+      "next": "Reconcile exact focused run; if the paper never settles within existing tolerance, repair workspace geometry rather than changing the threshold.",
+      "verification_source": "919eee8b6de88c4e758f9f30c906014211a11453",
+      "verification_run": 48935570771
     }
   ],
   "audit": {
