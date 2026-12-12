@@ -47,6 +47,25 @@ final class MomentTemplateTests: XCTestCase {
             XCTAssertEqual(a.at.y,b.at.y,accuracy:0.001)
         }
     }
+    func testImportWithoutChoosingTemplateKeepsFreePage() throws {
+        let photo = page(1).items[0]
+        var live = page(2).items[1]
+        live.photoMovie = String(repeating:"a",count:64)
+        let sticker = PersonalLayer(sticker:"sample-sticker",at:.center)
+        for (incoming, stickers) in [([photo],false),([photo,live],false),([sticker,sticker],true)] {
+            var draft = page(0)
+            let imported = try draft.studioBatch(incoming,stickers:stickers,automatic:true)
+            draft.items.append(contentsOf:imported)
+            let reopened = try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(draft))
+            XCTAssertNil(reopened.studio)
+            XCTAssertNil(reopened.paperBackground)
+            XCTAssertNil(reopened.paperColor)
+            XCTAssertNil(reopened.revealRecipe)
+            XCTAssertEqual(reopened.items.map(\.sticker),incoming.map(\.sticker))
+            XCTAssertEqual(reopened.items.map(\.photoMovie),incoming.map(\.photoMovie))
+        }
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items)
