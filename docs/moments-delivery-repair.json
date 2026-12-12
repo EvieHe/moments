@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T14:47:53.982Z",
+  "updated_at": "2026-12-12T14:48:21.225Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -919,25 +919,33 @@
     },
     {
       "id": "ci-48976395061-pinch",
-      "status": "open",
+      "status": "verified_passed",
       "owner": "agent-1",
       "failed_run": 48976395061,
       "job": 150645524925,
       "failed_source": "b81b0a4fde8db5125eb8b8704587a92aee1ce58f",
       "test": "testPhysicalStickerPinchDoesNotOpenOrSelectTile",
       "observed": "Physical sticker-grid pinch regression at line 1658; confirm actual gesture target/state.",
-      "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof."
+      "next": "Do not re-run only to clear this previous failure. Keep unrelated feature acceptance and all other UI failures open. Reopen on recurrence.",
+      "verification_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
+      "verification_run": 48983423088,
+      "verification_job": 150664339383,
+      "last_action": "Exact previously failing case explicitly passed on the 45.1 source, even though shard failed reader Share. No corresponding agent repair commit verified."
     },
     {
       "id": "ci-48976395061-template",
-      "status": "open",
+      "status": "verified_passed",
       "owner": "agent-2",
       "failed_run": 48976395061,
       "job": 150645524925,
       "failed_source": "b81b0a4fde8db5125eb8b8704587a92aee1ce58f",
       "test": "testVectorKitTemplateNormalTrayPreviewAndApply",
       "observed": "Template preview/apply state no longer reaches old asserted control at line 1353; preserve the agreed M04 route and real application, not a weaker test.",
-      "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof."
+      "next": "Do not re-run only to clear this previous failure. Keep unrelated feature acceptance and all other UI failures open. Reopen on recurrence.",
+      "verification_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
+      "verification_run": 48983423088,
+      "verification_job": 150664339383,
+      "last_action": "Exact previously failing case explicitly passed on the 45.1 source, even though shard failed reader Share. No corresponding agent repair commit verified."
     },
     {
       "id": "fb-20261212-home-calendar-preview-three",
