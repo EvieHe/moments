@@ -281,6 +281,27 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(PersonalStore(root:root).dailySticker(first.sticker)?.receivedAppearance?.thickness,5)
     }
 
+    func testBackgroundImportKeepsPickerKindAndRejectsStillInLiveMode() async throws {
+        let still=try png(.red)
+        let provider=NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier:"public.png",visibility:.all) { completion in
+            completion(still,nil)
+            return nil
+        }
+        let request=PaperBackgroundImportRequest(day:"page-a",kind:.photo)
+        XCTAssertEqual(request.kind,.photo)
+        XCTAssertNotEqual(request.id,PaperBackgroundImportRequest(day:"page-a",kind:.live).id)
+        let loaded=try await PaperBackgroundLoader.load(provider,kind:request.kind)
+        XCTAssertEqual(loaded.still,still)
+        XCTAssertNil(loaded.movie)
+        do {
+            _ = try await PaperBackgroundLoader.load(provider,kind:.live)
+            XCTFail("A still image must not silently satisfy the Live picker")
+        } catch PersonalStorageError.invalid {
+            // Correct; the ordinary photo fallback must not run for Live.
+        }
+    }
+
     func testApprovedPaperBackgroundPermanentLibraryAndUndo() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
