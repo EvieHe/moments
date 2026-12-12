@@ -720,6 +720,96 @@
       "height": 123,
       "sha256": "bbcc63d63d7ce865929a25e80f6f5ea1a1d600ed9c917e43226007e0d9992b8a",
       "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-torn-paper",
+      "name": "Torn Paper",
+      "category": "paper",
+      "width": 250,
+      "height": 156,
+      "sha256": "90623ba2b574d574aeae681a9a1890f2a48107b3cc79d624f0ff13ff621b23ea",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-vellum",
+      "name": "Vellum",
+      "category": "paper",
+      "width": 246,
+      "height": 106,
+      "sha256": "ac72a93b03fc51367199bc344c4b2add00b7edc2628e7c6fadd617ddbd3f79f9",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-tape-circle",
+      "name": "Circle",
+      "category": "tape",
+      "width": 204,
+      "height": 197,
+      "sha256": "4d9fd984cfaade59ae50ddcfac4da26659fd103b8e3866c0b3c489471292856d",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-dots",
+      "name": "Dots",
+      "category": "tape",
+      "width": 253,
+      "height": 118,
+      "sha256": "76f5cffb1cd56b4078bd071774957c0aa4f50a9b1ddfc8dd5e17df8bf286b628",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-flower",
+      "name": "Flower",
+      "category": "tape",
+      "width": 257,
+      "height": 125,
+      "sha256": "055f37af3a325fa1b2c15a5dcf8ce44392cda8489c88e77492141c9174735f14",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-gingham",
+      "name": "Gingham",
+      "category": "tape",
+      "width": 251,
+      "height": 119,
+      "sha256": "29732118aa880a2dfc84dc6fe84fd5a2db16faa6d1c0f4f8a548f934654c5979",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-green-gingham",
+      "name": "Green Gingham",
+      "category": "tape",
+      "width": 254,
+      "height": 119,
+      "sha256": "4008e74e51579a80901b5c7bdd07da01cd7ca0f5a1c3821272de4f1e4471aee1",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-grid",
+      "name": "Grid",
+      "category": "tape",
+      "width": 253,
+      "height": 123,
+      "sha256": "57aad5986e67eac5ffd29d17f160dedaeac1bcd4a4283329b0081b163f33a95e",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-hydrangea",
+      "name": "Hydrangea",
+      "category": "tape",
+      "width": 210,
+      "height": 198,
+      "sha256": "201bdea0ab1194ef80142859d49e275c8c8cbea5488f35a44554964a75e38141",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-label",
+      "name": "Label",
+      "category": "tape",
+      "width": 255,
+      "height": 116,
+      "sha256": "d061346833e680b2b550f1a147c29e86780294558ac7cebde4ac85fb683ce551",
+      "source": "日系复古和纸胶带贴纸集.png"
     }
   ]
 }
