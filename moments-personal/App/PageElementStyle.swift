@@ -2,7 +2,7 @@ import Foundation
 
 /// Each key has its own inheritance and override. Values are limited to the
 /// registry's typed Codable fields; an encoded nil is an explicit setting.
-enum PageElementStyleProperty: String, CaseIterable, Codable {
+enum PageElementStyleProperty: String, CaseIterable, Codable, Hashable {
     case photoShape, photoCorners, photoBorderWidth, photoBorderColor, photoShadow, photoOpacity
     case stickerEdge, stickerEdgeWidth, stickerEdgeColor, stickerShadow, stickerOpacity
     case textColor, decorOpacity
@@ -154,7 +154,8 @@ extension PersonalPage {
                 // New ordinary additions inherit defaults, even when their
                 // source-library preview supplied baseline visual values.
                 var applied=false
-                for (property,bytes) in defaults where property.supports(layer) {
+                for property in PageElementStyleProperty.allCases where property.supports(layer) {
+                    guard let bytes=defaults[property] else{continue}
                     let old=layer
                     if property.write(bytes,to:&layer),layer.editorPropertiesValid {applied=true}
                     else {layer=old}
