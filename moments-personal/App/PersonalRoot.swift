@@ -4640,7 +4640,7 @@ struct PersonalRoot: View {
             if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
-                    if source.paperRatio != nil && (calendarLayoutDay==day || (source.items.isEmpty && source.calendarSheet==nil)) {
+                    if source.paperRatio != nil && calendarLayoutDay==day {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments in
                             guard capture.route == .paper(day),store.displayPage(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed,rebuilding:source.calendarSheet != nil,draftID:draftID,assignments:assignments)
@@ -4679,6 +4679,13 @@ struct PersonalRoot: View {
                             }
                         }
                     } else {
+                        if source.items.isEmpty {
+                            Button(MomentL10n.text("Choose media")) {
+                                guard commitEditorProposal(day) else{return}
+                                editorSession.editorInspector=nil
+                                layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+                            }.font(.caption).frame(minHeight:44).accessibilityIdentifier("layout-choose-media")
+                        }
                         if source.paperRatio != nil {
                             Button("Calendar layouts") {
                                 guard commitEditorProposal(day) else{return}
