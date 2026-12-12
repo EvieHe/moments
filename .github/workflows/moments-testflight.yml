@@ -27,6 +27,49 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Require exact full CI before TestFlight
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('node:fs');
+            const prefix = 'MOMENTS_RELEASE_V1 ';
+            const lines = fs.readFileSync('moments-personal/TestFlightRequest.txt', 'utf8')
+              .split(/\r?\n/).filter(line => line.startsWith(prefix));
+            if (!lines.length) throw new Error('Missing internal release request');
+            const request = JSON.parse(lines.at(-1).slice(prefix.length));
+            if (!/^[0-9a-f]{40}$/.test(request.source ?? '') ||
+                request.ci_state !== 'passed' || request.stage !== 'first_green' ||
+                !Number.isSafeInteger(request.ci_run) || request.ci_run <= 0) {
+              throw new Error('Release requires a first_green request and a valid completed full-CI run');
+            }
+            const repo = context.repo;
+            const { data: workflow } = await github.rest.actions.getWorkflow({
+              ...repo, workflow_id: 'moments-personal.yml'
+            });
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              ...repo, run_id: request.ci_run
+            });
+            const sameRepo = `${repo.owner}/${repo.repo}`.toLowerCase();
+            if (run.workflow_id !== workflow.id ||
+                run.head_repository?.full_name?.toLowerCase() !== sameRepo ||
+                !['push', 'workflow_dispatch'].includes(run.event) ||
+                run.head_branch !== context.ref.replace(/^refs\/heads\//, '') ||
+                run.head_sha !== request.source || run.status !== 'completed' ||
+                run.conclusion !== 'success' ||
+                !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
+              throw new Error('CI evidence is not a successful run for the exact approved source, branch and workflow');
+            }
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+              ...repo, run_id: request.ci_run, attempt_number: run.run_attempt, per_page: 100
+            });
+            for (const name of ['Native build (once)', 'Device SDK build (unsigned arm64)',
+                               'Full regression gate and verified simulator app']) {
+              const matches = jobs.filter(job => job.name === name);
+              if (matches.length !== 1 || matches[0].status !== 'completed' || matches[0].conclusion !== 'success') {
+                throw new Error(`Required CI job is not successful: ${name}`);
+              }
+            }
+            core.info(`Verified exact full-CI gate: run ${request.ci_run}, source ${request.source}`);
       - name: Preflight App Store Connect record (before compilation)
         env:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
