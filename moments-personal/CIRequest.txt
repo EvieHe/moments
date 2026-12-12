@@ -9,3 +9,7 @@ Two pre-existing daily UI failures remain explicit regression gates.
 Device SDK job 149595554576, run 48670673666: native compiler line 59 BatchStickerOutlineSheet.swift rejected optional Double for outlineGap. Fix a82fa76 supplies 0 for default gap; check native build and preserve all requested regressions.
 
 2026-12-11 MF r6 intermediate native self-check of d6e5f5d (not final gate, no TestFlight). Verify cumulative camera, layout, calendar, capture and editor compilation; keep all test gates.
+
+MF-20261211-03 r6 — repair-first verification of cumulative source after exact compiler fixes.
+[ci:repair] Native units + priority UI + exact affected regression.
+CI-Tests: testWorkReceiveFilePreviewDestinationAndDuplicateReceipt
