@@ -46,6 +46,11 @@ final class ClusterRowGeometryTests: XCTestCase {
         let horizontal=try XCTUnwrap(JournalRecipeGeometry.frames(sizes:mixed,paper:paper,settings:settings))
         XCTAssertNotEqual(start.map(\.midX),horizontal.map(\.midX))
         XCTAssertEqual(start.map(\.midY),horizontal.map(\.midY))
+        settings.gapX=8
+        settings.gapY=340
+        let vertical=try XCTUnwrap(JournalRecipeGeometry.frames(sizes:mixed,paper:paper,settings:settings))
+        XCTAssertNotEqual(start.map(\.midY),vertical.map(\.midY))
+        XCTAssertEqual(start.map(\.midX),vertical.map(\.midX))
         settings.gapX = -340
         settings.gapY=340
         settings.margins = .init(48)
@@ -55,6 +60,21 @@ final class ClusterRowGeometryTests: XCTestCase {
             XCTAssertEqual(original.height,changed.height,accuracy:0.0001)
             XCTAssertTrue(JournalRecipeGeometry.contains(paper,changed))
         }
+    }
+
+    func testAlignmentDoesNotShiftOtherRowsOrResizeBoxes() throws {
+        var settings=recipe(columns:2)
+        settings.clusterColumnAlignment = .leading
+        settings.clusterRowAlignment = .top
+        let leading=try XCTUnwrap(JournalRecipeGeometry.frames(sizes:mixed,paper:paper,settings:settings))
+        XCTAssertEqual(leading[0].minX,leading[2].minX,accuracy:0.001)
+        XCTAssertEqual(leading[0].minY,leading[1].minY,accuracy:0.001)
+        settings.clusterColumnAlignment = .trailing
+        settings.clusterRowAlignment = .bottom
+        let trailing=try XCTUnwrap(JournalRecipeGeometry.frames(sizes:mixed,paper:paper,settings:settings))
+        XCTAssertEqual(trailing[0].maxX,trailing[2].maxX,accuracy:0.001)
+        XCTAssertEqual(trailing[0].maxY,trailing[1].maxY,accuracy:0.001)
+        XCTAssertEqual(leading.map(\.size),trailing.map(\.size))
     }
 
     func testLegacyClusterRecipeDecodesWithoutRowOptIn() throws {
