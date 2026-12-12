@@ -3,6 +3,19 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    func testNewMotionFollowsLayerOrderButLegacyReadingOrderDecodes() throws {
+        let right = PersonalLayer(sticker:"right",at:LayerPoint(x:0.8,y:0.4),kind:.photo)
+        let left = PersonalLayer(sticker:"left",at:LayerPoint(x:0.2,y:0.4),kind:.photo)
+        var page = PersonalPage()
+        page.items = [right,left]
+        XCTAssertEqual(JournalPageRevealRecipe.initial.rank(right,in:page),0)
+        XCTAssertEqual(JournalPageRevealRecipe.initial.rank(left,in:page),1)
+        var old = JournalPageRevealRecipe.initial
+        old.order = .reading
+        let reopened = try JSONDecoder().decode(JournalPageRevealRecipe.self,from:JSONEncoder().encode(old))
+        XCTAssertEqual(reopened.rank(left,in:page),0)
+    }
+
     func testCascadeDoesNotCollapseAfterTenOfThirtyItems() {
         var recipe = JournalPageRevealRecipe.initial
         for speed in JournalPageRevealRecipe.Speed.allCases {
