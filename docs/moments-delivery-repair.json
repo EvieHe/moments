@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T04:11:31.083Z",
+  "updated_at": "2026-12-12T04:21:22.202Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -547,9 +547,11 @@
       "priority": "P0",
       "failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
       "release_run": 48925274019,
-      "observed": "Owner reports immediate launch crash again after the new personal TestFlight delivery. Exact failing device diagnostic has not yet been matched to this build. Three simulator launches passed, so simulator success is not device proof.",
-      "last_action": "Removed repeated simulator build from the diagnostic upload critical path at d8b40c0. Requested private Apple crash refresh at 41a3a86.; unchanged startup candidate 48929352625 cancelled before upload, confirmed cancelled; no re-upload.",
-      "next": "Check freshly collected private diagnostic for build and first actionable app frame; avoid overwriting a concurrent startup repair. Submit one different fixed candidate directly to personal TestFlight once available; no same-candidate reupload, no data reset."
+      "observed": "Exact TestFlight 27.1 .ips received for 12:17 iPhone launch. Thread 0, stack guard SIGSEGV, repeated Swift metadata type decoding / resolveOpaqueType. Simulator prior pass was not representative; first application frame unavailable in excerpt.",
+      "last_action": "Matched new exact 27.1 device report and claimed root presentation P0. Earlier batching left concrete sheet content types nested in their modifier metadata.",
+      "next": "Type-erase individual presentation base and destination before each attachment, preserve all binding and callbacks; direct diagnostic upload when committed.",
+      "owner": "dot-p0-launch",
+      "lease_until": "2026-12-12T04:33:22.202Z"
     },
     {
       "id": "testflight-release-latency-27-1",
