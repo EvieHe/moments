@@ -179,12 +179,14 @@ enum JournalRecipeGeometry {
             }
         }
         func measures(_ boxes:[CGSize])->(widths:[CGFloat],heights:[CGFloat]) {
-            (rows.map{row in row.reduce(CGFloat(0)){$0+boxes[$1].width}},
-             rows.map{row in row.map{boxes[$0].height}.max() ?? 0})
+            var widths=Array(repeating:CGFloat.zero,count:columns)
+            for (i,box) in boxes.enumerated() {widths[i%columns]=max(widths[i%columns],box.width)}
+            let heights=rows.map{row in row.map{boxes[$0].height}.max() ?? 0}
+            return (widths,heights)
         }
         func fits(_ multiplier:CGFloat,in bounds:CGRect)->Bool {
             let m=measures(boxes(multiplier))
-            return (m.widths.max() ?? 0)<=bounds.width+0.0001 && m.heights.reduce(0,+)<=bounds.height+0.0001
+            return m.widths.reduce(0,+)<=bounds.width+0.0001 && m.heights.reduce(0,+)<=bounds.height+0.0001
         }
         let preferred=paper.insetBy(dx:fitInset,dy:fitInset)
         let baseline=preferred.width>0 && preferred.height>0 && fits(0,in:preferred) ? preferred:paper
@@ -198,7 +200,7 @@ enum JournalRecipeGeometry {
         }
         let arranged=boxes(low*CGFloat(s.size))
         let m=measures(arranged)
-        let width=m.widths.max() ?? 0
+        let width=m.widths.reduce(0,+)
         let height=m.heights.reduce(0,+)
         guard width<=paper.width+0.001,height<=paper.height+0.001 else{return nil}
         let margins=s.margins ?? Margins(s.margin)
@@ -212,17 +214,14 @@ enum JournalRecipeGeometry {
         let vertical=fittedInsets(margins.top,margins.bottom,space:paper.height-height)
         let safe=CGRect(x:paper.minX+horizontal.0,y:paper.minY+vertical.0,
                         width:paper.width-horizontal.0-horizontal.1,height:paper.height-vertical.0-vertical.1)
-        let minXGap = -(arranged.map(\.width).min() ?? 0)/2
+        let minXGap = -(m.widths.min() ?? 0)/2
         let minYGap = -(m.heights.min() ?? 0)/2
-        var maxXGap=CGFloat.greatestFiniteMagnitude
-        for (i,row) in rows.enumerated() where row.count>1 {
-            maxXGap=min(maxXGap,(safe.width-m.widths[i])/CGFloat(row.count-1))
-        }
+        let maxXGap=columns>1 ? (safe.width-width)/CGFloat(columns-1):0
         let maxYGap=rows.count>1 ? (safe.height-height)/CGFloat(rows.count-1):0
         let gapX=min(maxXGap,max(minXGap,CGFloat(s.gapX)))
         let gapY=min(maxYGap,max(minYGap,CGFloat(s.gapY)))
         let blockHeight=height+gapY*CGFloat(rows.count-1)
-        let rowWidths=rows.enumerated().map{m.widths[$0.offset]+gapX*CGFloat($0.element.count-1)}
+        let rowWidths=rows.map{m.widths.prefix($0.count).reduce(0,+)+gapX*CGFloat($0.count-1)}
         let blockWidth=rowWidths.max() ?? 0
         var y=safe.midY-blockHeight/2
         if s.alignment == .top {y=safe.minY}
@@ -230,23 +229,27 @@ enum JournalRecipeGeometry {
         let left=safe.midX-blockWidth/2
         var result:[CGRect]=[]
         for (r,row) in rows.enumerated() {
-            let remainder=blockWidth-rowWidths[r]
-            var x=left
-            switch s.clusterColumnAlignment ?? .center {
-            case .leading:break
-            case .center:x+=remainder/2
-            case .trailing:x+=remainder
-            }
+            let remainingWidth=blockWidth-rowWidths[r]
+            var x=left+remainingWidth/2
             for i in row {
+                let column=i-row.lowerBound
                 let item=arranged[i],free=m.heights[r]-item.height
+                let width=m.widths[column]
+                let freeX=width-item.width
+                let xOffset:CGFloat
+                switch s.clusterColumnAlignment ?? .center {
+                case .leading:xOffset=0
+                case .center:xOffset=freeX/2
+                case .trailing:xOffset=freeX
+                }
                 let offset:CGFloat
                 switch s.clusterRowAlignment ?? .center {
                 case .top:offset=0
                 case .center:offset=free/2
                 case .bottom:offset=free
                 }
-                result.append(CGRect(origin:CGPoint(x:x,y:y+offset),size:item))
-                x+=item.width+gapX
+                result.append(CGRect(origin:CGPoint(x:x+xOffset,y:y+offset),size:item))
+                x+=width+gapX
             }
             y+=m.heights[r]+gapY
         }
