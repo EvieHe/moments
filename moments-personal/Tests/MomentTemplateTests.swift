@@ -109,3 +109,20 @@ extension MomentTemplateTests {
         XCTAssertEqual(recipe.progress(at:0,order:3),1)
     }
 }
+
+extension MomentTemplateTests {
+    func testSlotAppearanceRoundTrip() throws {
+        var original = try MomentTemplate(.summer).apply(to:page(4))
+        original.items[0].objectOpacity = 0.6
+        original.items[0].photoBrightness = 0.12
+        original.items[0].flippedX = true
+        let bytes = try JSONEncoder().encode(MomentTemplate.capture(original))
+        var recipe = try JSONDecoder().decode(MomentTemplate.self,from:bytes)
+        let applied = try recipe.apply(to:page(4))
+        XCTAssertEqual(applied.items[0].objectOpacity,0.6)
+        XCTAssertEqual(applied.items[0].photoBrightness,0.12)
+        XCTAssertEqual(applied.items[0].flippedX,true)
+        recipe.slots[0].opacity = 2
+        XCTAssertFalse(recipe.valid)
+    }
+}

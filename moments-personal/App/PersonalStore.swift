@@ -1575,6 +1575,11 @@ final class PersonalStore: ObservableObject {
     func canRemovePaperBackground(_ asset:PaperBackgroundAsset)->Bool {
         guard openingError==nil,pendingPlacement==nil,!stagingPlacement,
               paperBackgroundAssets.contains(asset) else{return false}
+        for key in [MomentTemplate.defaultKey, MomentTemplate.savedKey] {
+            if let data = UserDefaults.standard.data(forKey:key),
+               let recipe = try? JSONDecoder().decode(MomentTemplate.self,from:data),
+               recipe.background == asset { return false }
+        }
         return !([notebook]+undoHistory+redoHistory).contains { snapshot in
             snapshot.pages.values.contains{$0.paperBackground==asset} ||
             (snapshot.deletedPages ?? [:]).values.contains{$0.paperBackground==asset}

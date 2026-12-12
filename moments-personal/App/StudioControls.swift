@@ -183,7 +183,8 @@ struct StudioPicker: View {
                     else {StudioArtwork(recipe:recipe)}
                     let media=page.items.filter(\.studioMedia)
                     ForEach(0..<min(recipe.capacity,31),id:\.self) { i in
-                        let frame=recipe.slot(i).frame
+                        let slot=recipe.slot(i)
+                        let frame=slot.frame
                         if i<media.count || recipe.kind != .lamp || i%3 == 1 {
                             Group {
                                 if i<media.count {
@@ -194,7 +195,8 @@ struct StudioPicker: View {
                                     Image(i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
                                 }
                             }
-                                .frame(width:frame.width*66,height:frame.height*88).clipped().clipShape(JournalEditorPhotoMask(shape:recipe.slot(i).shape ?? .original,fraction:recipe.slot(i).corner,contour:recipe.slot(i).contour))
+                                .frame(width:frame.width*66,height:frame.height*88).clipped().clipShape(JournalEditorPhotoMask(shape:slot.shape ?? .original,fraction:slot.corner,contour:slot.contour))
+                                .rotationEffect(.degrees(slot.angle))
                                 .position(x:frame.midX*66,y:frame.midY*88)
                         }
                     }

@@ -18,7 +18,8 @@ extension StudioArtwork {
         c.fill(wall,with:.linearGradient(Gradient(colors:[.clear,tone(0x8d7a66)]),startPoint:CGPoint(x:600,y:950),endPoint:CGPoint(x:600,y:1720)))
         c.fill(poly([CGPoint(x:0,y:1695),CGPoint(x:521,y:1572),CGPoint(x:783,y:1565),CGPoint(x:1290,y:1698),CGPoint(x:1290,y:1720),CGPoint(x:0,y:1720)]),with:.color(tone(0x241b17)))
         c.fill(Path(CGRect(x:518,y:1160,width:258,height:404)),with:.linearGradient(Gradient(colors:[.clear,tone(0x625752)]),startPoint:CGPoint(x:600,y:1160),endPoint:CGPoint(x:600,y:1460)))
-        for (x,y,f) in [(635.0,1120.0,0.2),(627,797,0.38),(591,189,1.0)] {
+        let fixtures:[(CGFloat,CGFloat,CGFloat)]=[(635.0,1120.0,0.2),(627,797,0.38),(591,189,1.0)]
+        for (x,y,f) in fixtures {
             var l=c
             l.translateBy(x:x,y:y)
             l.scaleBy(x:f,y:f)

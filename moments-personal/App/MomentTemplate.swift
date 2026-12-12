@@ -21,7 +21,30 @@ struct MomentTemplate: Codable, Equatable {
         var border: Double?
         var borderColor: JournalRGB?
         var style: PhotoFrameStyle?
+        var crop: PhotoCrop?
+        var opacity:Double?
+        var flipX:Bool?
+        var flipY:Bool?
+        var shadow:Bool?
+        var outline:StickerEdge?
+        var outlineWidth:Double?
+        var outlineColor:JournalRGB?
+        var outlinePattern:JournalStrokePattern?
+        var whiteEdge:Bool?
+        var filter:JournalPhotoFilter?
+        var grade:ArtStudioColorGrade?
+        var brightness:Double?
+        var saturation:Double?
+        var appearanceValid:Bool {
+            guard crop?.valid ?? true, outlineColor?.valid ?? true,filter?.valid ?? true,
+                  grade?.journalValid ?? true else{return false}
+            return (opacity.map{(0.15...1).contains($0)} ?? true) &&
+                   (outlineWidth.map{(1...6).contains($0)} ?? true) &&
+                   (brightness.map{(-0.25...0.25).contains($0)} ?? true) &&
+                   (saturation.map{(0...2).contains($0)} ?? true)
+        }
         var valid: Bool {
+            guard appearanceValid else{return false}
             let f = frame
             return [f.origin.x,f.origin.y,f.width,f.height].allSatisfy { $0.isFinite } &&
                 f.width > 0 && f.height > 0 && f.width <= 2 && f.height <= 2 &&
@@ -95,6 +118,18 @@ struct MomentTemplate: Codable, Equatable {
         result.at = LayerPoint(x:f.midX,y:f.midY*bounds.height/340)
         result.angle = spec.angle
         result.scale = 1
+        if slots.indices.contains(index) {
+            result.objectOpacity=spec.opacity
+            result.flippedX=spec.flipX;result.flippedY=spec.flipY;result.shadow=spec.shadow
+            result.outlinePattern=spec.outlinePattern
+            if result.isPhoto {
+                result.photoGrade=spec.grade;result.photoFilter=spec.filter
+                result.photoBrightness=spec.brightness;result.photoSaturation=spec.saturation
+            } else if let white=spec.whiteEdge {
+                result.whiteEdge=white;result.edge=spec.outline
+                result.edgeWidth=spec.outlineWidth;result.customEdge=spec.outlineColor
+            }
+        }
         if result.isPhoto {
             result.photoShape = spec.shape ?? .original
             result.photoContour = spec.contour
@@ -107,7 +142,8 @@ struct MomentTemplate: Codable, Equatable {
             result.photoFrameWidth = width
             result.photoFrameHeight = height
             result.photoRatioLocked = true
-            if let crop = EditorV3Geometry.presetWindow(item.effectivePhotoCrop,sourceAspect:item.photoAspect ?? 1,targetAspect:width/height) {
+            let prior=spec.crop.map {CGRect(x:$0.x,y:$0.y,width:$0.width,height:$0.height)} ?? item.effectivePhotoCrop
+            if let crop = EditorV3Geometry.presetWindow(prior,sourceAspect:item.photoAspect ?? 1,targetAspect:width/height) {
                 result.crop = PhotoCrop(x:crop.minX,y:crop.minY,width:crop.width,height:crop.height)
             }
         } else {
@@ -158,7 +194,11 @@ struct MomentTemplate: Codable, Equatable {
         value.slots = page.items.filter(\.studioMedia).map { item in
             let size = item.logicalSize()
             let rect = CGRect(x:item.at.x-size.width/680,y:(item.at.y*340-size.height/2)/bounds.height,width:size.width/340,height:size.height/bounds.height)
-            return Slot(frame:rect,angle:item.angle,contour:item.photoContour,shape:item.photoShape,corner:item.cornerFraction,border:item.photoBorderWidth,borderColor:item.photoBorderColor,style:item.photoFrame)
+            return Slot(frame:rect,angle:item.angle,contour:item.photoContour,shape:item.photoShape,corner:item.cornerFraction,border:item.photoBorderWidth,borderColor:item.photoBorderColor,style:item.photoFrame,
+                        crop:item.crop,opacity:item.objectOpacity,flipX:item.flippedX,flipY:item.flippedY,
+                        shadow:item.shadow,outline:item.edge,outlineWidth:item.edgeWidth,outlineColor:item.customEdge,
+                        outlinePattern:item.outlinePattern,whiteEdge:item.isSticker ? item.whiteEdge:nil,
+                        filter:item.photoFilter,grade:item.photoGrade,brightness:item.photoBrightness,saturation:item.photoSaturation)
         }
         guard value.valid else {throw PersonalStorageError.invalid}
         return value
