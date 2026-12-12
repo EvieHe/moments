@@ -416,7 +416,10 @@ struct DynamicStickerEditor:View {
                 }.padding()
             }.navigationTitle("Dynamic Sticker").navigationBarTitleDisplayMode(.inline)
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("Cancel"){session.cancel();dismiss()}}}
-        }.sheet(isPresented:$picker){PaperBackgroundPicker(liveOnly:true){provider in picker=false;if let provider{time=0;session.load(provider)}}}
+        }.sheet(isPresented:$picker){PaperBackgroundPicker(kind:.live) { provider in
+             picker=false
+             if let provider {time=0;session.load(provider)}
+         }}
             .onAppear {
                 guard !didLoadInitialSource,let initialSource else{return}
                 didLoadInitialSource=true;session.load(initialSource)
