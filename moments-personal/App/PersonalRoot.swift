@@ -797,7 +797,11 @@ struct PersonalRoot: View {
     private var capturePaletteContent: AnyView {
         return AnyView(GeometryReader { geo in
                     let sourceOnly = showsEditorSources && !showsTrayStickers && templateSelectionID == nil && !layoutAfterPicker
-                    let baseHeight = sourceOnly ? min(235,geo.size.height * 0.58) : geo.size.height * (paletteExpanded ? 0.93 : 0.58)
+                    let hasOffPaper:Bool = {
+                        if case .paper(let day)=capture.route {return !store.displayPage(day).offPaperMedia.isEmpty}
+                        return false
+                    }()
+                    let baseHeight = sourceOnly ? min(hasOffPaper ? 350:235,geo.size.height * 0.66) : geo.size.height * (paletteExpanded ? 0.93 : 0.58)
                     let currentHeight = min(geo.size.height * 0.96, max(110, baseHeight - trayTranslation))
                     ZStack(alignment: .bottom) {
                         Color.black.opacity(0.13 * min(1, currentHeight / max(1, baseHeight))).ignoresSafeArea()
@@ -828,6 +832,9 @@ struct PersonalRoot: View {
                                 .accessibilityAction { withAnimation(panelMotion) { paletteExpanded.toggle() } }
                             if case .paper(let day)=capture.route,templateSelectionID==nil,!layoutAfterPicker {
                                 editorContentSources(day)
+                                if showsEditorSources && !showsTrayStickers {
+                                    editorOffPaperShelf(day)
+                                }
                             }
                             if !showsEditorSources || showsTrayStickers || templateSelectionID != nil || layoutAfterPicker {
                                 stickerPalette
@@ -875,6 +882,41 @@ struct PersonalRoot: View {
                 }
             }.padding(.horizontal,8)
         }.scrollIndicators(.hidden).frame(maxHeight:148).padding(.bottom,4)
+    }
+
+    @ViewBuilder private func editorOffPaperShelf(_ day:String)->some View {
+        let media=store.displayPage(day).offPaperMedia
+        if !media.isEmpty {
+            HStack {
+                Text(MomentL10n.text("Off-paper media")).font(.caption)
+                Text(String(media.count)).font(.caption2.monospacedDigit())
+                Spacer()
+            }.padding(.horizontal,12).accessibilityIdentifier("studio-off-paper-count")
+            ScrollView(.horizontal) {
+                HStack(spacing:8) {
+                    ForEach(media) { item in
+                        Button {
+                            perform {
+                                try store.restoreOffPaperMedia(item.id,day:day)
+                                selection=item.id
+                                closePalette()
+                            }
+                        } label:{
+                            JournalThumbnail(store:store,key:item.sticker,tier:.small,showProgress:false) { image in
+                                Image(uiImage:image).resizable().scaledToFit()
+                            }.frame(width:48,height:48).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Restore to paper"))
+                            .accessibilityIdentifier("studio-restore-"+item.id.uuidString)
+                    }
+                }.padding(.horizontal,12)
+            }.frame(height:52)
+            if store.displayPage(day).studio != nil {
+                Button(MomentL10n.text("Fill template slots")) {
+                    perform {try store.fillStudioFromOffPaper(media.map(\.id),day:day);closePalette()}
+                }.font(.caption).frame(minHeight:44)
+                    .accessibilityIdentifier("studio-fill-off-paper")
+            }
+        }
     }
 
     private var photoPresentation: some View {
@@ -5942,7 +5984,9 @@ struct PersonalRoot: View {
         let source=studioDraft?.source ?? store.displayPage(day)
         guard capture.route == .paper(day),store.displayPage(day)==source else{return nil}
         do {
-            let proposed=try recipe==source.studio && keeping==nil ? source : store.studioProposal(recipe,source:source,keeping:keeping)
+            let proposed:PersonalPage
+            if recipe==source.studio && keeping==nil {proposed=source}
+            else {proposed=try store.studioProposal(recipe,source:source,keeping:keeping)}
             studioDraft=StudioDraft(day:day,source:source,proposed:proposed,recipe:recipe,keeping:keeping)
             layoutFailure=nil
             return proposed.offPaperMedia.count
