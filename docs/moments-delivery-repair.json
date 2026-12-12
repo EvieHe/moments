@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T03:09:10.319Z",
+  "updated_at": "2026-12-12T03:36:47.768Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -312,15 +312,26 @@
     },
     {
       "id": "ci-48907299720-kit-photo-file-removal",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "failed_source": "bf96465315bab45c1ee672292ccd7ac09ff606d6",
       "failed_run": 48907299720,
       "job": 150413428041,
       "test": "testOptionalKitPhotoLayoutsAtomicNativePhotos",
       "observed": "NSCocoaErrorDomain Code=4, tmp UUID path couldn't be removed, POSIX ENOENT, after preceding test process crashed/restarted. Root cause not established. Reviewed prepare/applyKitPhotoLayout, stage, restore and persist; no direct throwing removeItem at that path found.",
-      "verification_source": "0a339274dd126535998e92dfa7237ac8315218f5",
-      "verification_run": 48910926072,
-      "next": "Read full native test result, if repeated identify exact throwing phase and path; do not classify as runner fault or weaken assertions without evidence."
+      "verification_source": "fcacf5f9e135377d61e1e76814ecc8a9d44408a3",
+      "verification_run": 48923359038,
+      "next": "No duplicate Kit replay while cumulative full run #48925249546 is live; reopen only on a new reproducer.",
+      "evidence": {
+        "native_job": 150467710195,
+        "device_job": 150467709899,
+        "scope": "Focused checkpoint: both Kit units and named UI passed; 285/285 selected tests. ENOENT did not recur in the named test; unrelated filesystem paths and full regression are not certified.",
+        "tests": [
+          "testKitPhotoLayoutRejectsCorruptSlotAndRollsBackStagedMedia",
+          "testOptionalKitPhotoLayoutsAtomicNativePhotos",
+          "testKitPhotoLayoutSeparateFromStickerTemplates"
+        ]
+      },
+      "last_action": "Consumed actual job logs for the exact passing checkpoint."
     },
     {
       "id": "ci-489072-calendar-assignment",
@@ -384,7 +395,7 @@
     },
     {
       "id": "ci-489122-kit-photo-cleanup",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "failed_source": "d01c1865d4c2802023dbdb64060b9b183039ecd7",
       "failed_run": 48912231651,
       "job": 150430260697,
@@ -392,11 +403,22 @@
       "observed": "One of 274 native unit tests failed with NSCocoaErrorDomain Code=4: a UUID temporary path could not be removed (POSIX ENOENT). The exact throwing phase is not yet known.",
       "repair_source": "3fcb3d9",
       "repair": "Repair Swift interpolation in phase instrumentation and label both undo phases. No underlying ENOENT fix established; assertions retained.",
-      "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
-      "verification_run": 48920075034,
-      "next": "Read actual phase in failing test log if reproduced; establish root cause and verify without skipping data assertions.",
+      "verification_source": "fcacf5f9e135377d61e1e76814ecc8a9d44408a3",
+      "verification_run": 48923359038,
+      "next": "No duplicate Kit replay while cumulative full run #48925249546 is live; reopen only on a new reproducer.",
       "latest_failed_run": 48915581026,
-      "latest_failed_source": "bbe4d06f54e2d3213dab3721003597741820a711"
+      "latest_failed_source": "bbe4d06f54e2d3213dab3721003597741820a711",
+      "evidence": {
+        "native_job": 150467710195,
+        "device_job": 150467709899,
+        "scope": "Focused checkpoint: both Kit units and named UI passed; 285/285 selected tests. ENOENT did not recur in the named test; unrelated filesystem paths and full regression are not certified.",
+        "tests": [
+          "testKitPhotoLayoutRejectsCorruptSlotAndRollsBackStagedMedia",
+          "testOptionalKitPhotoLayoutsAtomicNativePhotos",
+          "testKitPhotoLayoutSeparateFromStickerTemplates"
+        ]
+      },
+      "last_action": "Consumed actual job logs for the exact passing checkpoint."
     },
     {
       "id": "ci-489149-scroll-transition-visual-effect",
@@ -449,11 +471,18 @@
       "repair": "Expose general blank-page Layout, Choose media and Calendar layouts. Update tests to commit before Undo, use correct media/text routes, retain legacy adaptation, wait for actual hit/readiness and settled geometry (1pt tolerance unchanged); f4e7f898 and 9eb0c153.",
       "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
       "verification_run": 48920075034,
-      "next": "Priority 8 UI + all units; exact remaining UI complement after priority passes. Do not treat submitted changes as passing."
+      "next": "Compare each named UI test result in current exact cumulative full run #48925249546 (70e7b4b); read failure logs and fix independently if still present.",
+      "last_action": "Consumed exact R6 repair-first results from #48920075034: Kit failure plus 4 UI failures. Kit separately verified in #48923359038.",
+      "open_ui_tests": [
+        "testObjectAtlasAlternativePreviewThenApply",
+        "testPaperChoiceCommitsUndoAndRestart",
+        "testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel",
+        "testV3PhotoShapeInspectorAndOnPaperCrop"
+      ]
     },
     {
       "id": "kit-photo-layout-atomic-staging-r6",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "observed": "Source audit found applyKitPhotoLayout staged files before validating the complete proposal and did not roll back newly staged files when a later slot or manifest commit failed. This is an independent data-integrity defect; not a proven cause of the recurring Kit ENOENT.",
       "repair_source": "d767d504e6efd2344629c49c99af160171fdd0c2",
       "test_source": "9c86824b7544bd831a10598508ce0b57004e3f4c",
@@ -461,13 +490,23 @@
       "verification_source": "fcacf5f9e135377d61e1e76814ecc8a9d44408a3",
       "verification_run": 48923359038,
       "repair": "Prevalidate all media digests and candidate manifest; reject conflicts with existing media; roll back only newly created unreferenced files if staging or commit fails. Regression injects bad slot and late destination-directory conflict, then asserts retry, persisted contents and undo.",
-      "next": "Consume CI #48923359038; confirm both Kit unit cases and named UI pass, then check remaining UI failures and full gate. ENOENT remains unproven until rerun. No TestFlight before complete CI.",
+      "next": "No duplicate Kit replay while cumulative full run #48925249546 is live; reopen only on a new reproducer.",
       "owner": "dot-ci-debug",
       "lease_until": "2026-12-12T03:09:10.319Z",
-      "last_action": "Fixed the proven paperOverflow cause: fit preview slot group uniformly below existing objects before apply; regression asserts committable preview and preserved ratios. Started exact candidate CI #48923359038.",
+      "last_action": "Consumed actual job logs for the exact passing checkpoint.",
       "latest_failed_run": 48920720231,
       "latest_failed_job": 150458963241,
-      "geometry_repair_source": "e1d628bc49d0492a5f3aaf698f592549f1141db1"
+      "geometry_repair_source": "e1d628bc49d0492a5f3aaf698f592549f1141db1",
+      "evidence": {
+        "native_job": 150467710195,
+        "device_job": 150467709899,
+        "scope": "Focused checkpoint: both Kit units and named UI passed; 285/285 selected tests. ENOENT did not recur in the named test; unrelated filesystem paths and full regression are not certified.",
+        "tests": [
+          "testKitPhotoLayoutRejectsCorruptSlotAndRollsBackStagedMedia",
+          "testOptionalKitPhotoLayoutsAtomicNativePhotos",
+          "testKitPhotoLayoutSeparateFromStickerTemplates"
+        ]
+      }
     }
   ],
   "audit": {
