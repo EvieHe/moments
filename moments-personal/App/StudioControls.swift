@@ -65,7 +65,7 @@ struct StudioPicker: View {
     @State private var selectedTemplate:MomentTemplate?
     @State private var unplacedCount=0
     @State private var reading=false
-    private var mediaCandidates:[PersonalLayer] {page.items.filter(\.studioMedia) + page.offPaperMedia}
+    private var mediaCandidates:[PersonalLayer] {page.studioMediaCandidates}
     private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil) {
         drawing=false
         guard let count=preview(value,keeping) else{return}
