@@ -10,6 +10,7 @@ struct PageLayoutPanel:View {
     var selectedIDs:Set<UUID>?=nil
     let apply:(PersonalPage,JournalFixedLayout.Options)->Void
     @State private var rebuilding=false
+    @State private var hasPreview=false
     @State private var confirmRebuild=false
     @State private var templateName=""
     @State private var templateAction:TemplateAction?
@@ -27,7 +28,7 @@ struct PageLayoutPanel:View {
         let recipe:JournalRecipeGeometry.Settings?
     }
 
-    private var targetIDs:Set<UUID>? {selectedIDs ?? source.frozenLayout.map{Set($0.members)}}
+    private var targetIDs:Set<UUID>? {selectedIDs}
     private var ratio:JournalPaperRatio {source.paperRatio ?? .portrait}
     private var candidateIDs:[Int] {Array(0..<max(1,min(6,source.items.filter{$0.hasMedia && $0.locked != true && (targetIDs?.contains($0.id) ?? true)}.count)))}
     private var variantIDs:[Int] {previews.isEmpty ? candidateIDs:previews.keys.sorted()}
@@ -55,7 +56,7 @@ struct PageLayoutPanel:View {
                 recipe.rows=min(6,max(1,(count+recipe.columns-1)/recipe.columns))
             }
         }
-        do {let result=try proposal(0);options.variant=0;error=nil;apply(result,settings(0))}
+        do {let result=try proposal(0);options.variant=0;error=nil;hasPreview=true;apply(result,settings(0))}
         catch {options.composition=previous;recipeEnabled=wasRecipe;recipe=previousRecipe;self.error=MomentL10n.text("The stickers need more space")}
     }
     private var compositionStrip:some View {
@@ -75,7 +76,7 @@ struct PageLayoutPanel:View {
     }
     private func commit(_ variant:Int) {
         options.variant=variant
-        do {let result=try proposal(variant);error=nil;apply(result,settings(variant))}
+        do {let result=try proposal(variant);error=nil;hasPreview=true;apply(result,settings(variant))}
         catch {self.error=MomentL10n.text("The stickers need more space")}
     }
 
@@ -291,14 +292,23 @@ struct PageLayoutPanel:View {
 
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
-            if source.frozenLayout != nil && !rebuilding {
+            if (source.frozenLayout != nil || source.layoutApplied == true) && !rebuilding {
                 Text("Layout saved. Individual media remain editable.").font(.caption).foregroundStyle(.secondary)
                 Button("Rebuild layout"){confirmRebuild=true}.frame(minHeight:44)
             } else {
             templateMenu
             compositionStrip
             photoShapeControls
-            if !editablePhotos.isEmpty {individualPhotoShapeMenu}
+            if hasPreview {
+                HStack {
+                    Button { options.translation.height -= 12; commit(options.variant) } label:{
+                        Label(MomentL10n.text("Move layout up"),systemImage:"arrow.up")
+                    }.accessibilityIdentifier("layout-move-up")
+                    Button { options.translation.height += 12; commit(options.variant) } label:{
+                        Label(MomentL10n.text("Move layout down"),systemImage:"arrow.down")
+                    }.accessibilityIdentifier("layout-move-down")
+                }.font(.caption).frame(minHeight:44)
+            }
             if recipeEnabled {
                 recipeControls
             } else {
