@@ -278,6 +278,7 @@ struct PersonalRoot: View {
     @State private var editing = false
     @State private var selection: UUID?
     @State private var paperMultiSelection: Set<UUID>?
+    @State private var paperMultiOrder:[UUID]=[]
     @State private var paperMultiPrevious: UUID?
     @State private var move: CGSize = .zero
     @State private var liveScale: CGFloat = 1
@@ -5609,6 +5610,7 @@ struct PersonalRoot: View {
         guard !eligible.isEmpty else {return}
         paperMultiPrevious=selection
         paperMultiSelection=selection.map{Set([$0]).intersection(eligible)} ?? []
+        paperMultiOrder=selection.map { eligible.contains($0) ? [$0]:[] } ?? []
         resetTransform();typing=false;selection=nil;editorSession.editorInspector=nil
     }
 
@@ -5623,7 +5625,8 @@ struct PersonalRoot: View {
     private func togglePaperMulti(_ id:UUID,day:String) {
         guard var selected=paperMultiSelection,
               commitEditorProposal(day),store.displayPage(day).items.contains(where:{$0.id==id && $0.locked != true}) else {return}
-        if selected.contains(id) {selected.remove(id)} else {selected.insert(id)}
+        if selected.contains(id) {selected.remove(id);paperMultiOrder.removeAll{$0==id}}
+        else {selected.insert(id);paperMultiOrder.append(id)}
         paperMultiSelection=selected
     }
 
@@ -5649,9 +5652,9 @@ struct PersonalRoot: View {
                             guard capture.route == .paper(day),store.displayPage(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments)
                             layoutFailure=nil
-                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current)
+                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder)
                     } else {
-                        PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current) {proposed,options in
+                        PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current,selectedOrder:paperMultiOrder) {proposed,options in
                             stageLayout(proposed,options:options,day:day)
                         }
                     }
@@ -5689,6 +5692,7 @@ struct PersonalRoot: View {
                 Button(MomentL10n.text(current==ids ? "Deselect all":"Select all")) {
                     guard commitEditorProposal(day) else {return}
                     paperMultiSelection=current==ids ? []:ids
+                    paperMultiOrder=current==ids ? []:eligible.map(\.id)
                 }.frame(minHeight:44).accessibilityIdentifier("paper-multi-all").disabled(ids.isEmpty)
                 Spacer()
                 editorDockButton("paintbrush","Style","Style") {
