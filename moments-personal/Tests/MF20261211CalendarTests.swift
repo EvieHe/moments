@@ -358,6 +358,10 @@ final class MF20261211CalendarTests:XCTestCase {
         let free=try XCTUnwrap(applied.items.first{$0.id==media[2].id})
         XCTAssertNil(free.calendarSlotDate)
         let freePosition=free.at
+        // A frozen calendar cannot be implicitly replaced by the initial setup path.
+        XCTAssertThrowsError(try store.applyCalendarRecipe(recipe,source:applied,day:day,autoFill:false,
+            assignments:[slots[0].key:media[2].id]))
+        XCTAssertEqual(store.displayPage(day),applied)
         store.beginHistory()
         try store.applyCalendarRecipe(recipe,source:applied,day:day,autoFill:false,rebuilding:true,
             assignments:[slots[0].key:media[2].id])
