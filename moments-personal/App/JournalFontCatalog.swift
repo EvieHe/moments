@@ -32,7 +32,7 @@ enum JournalFontCatalog {
 
     static func requestedFont(_ name:String)->Requested? {
         requested.first {
-            $0.id==name || $0.displayName.caseInsensitiveCompare(name)==.orderedSame || $0.aliases.contains(name)
+            $0.id==name || $0.displayName.caseInsensitiveCompare(name) == .orderedSame || $0.aliases.contains(name)
         }
     }
 
