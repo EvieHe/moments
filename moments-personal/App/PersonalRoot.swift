@@ -363,6 +363,7 @@ struct PersonalRoot: View {
     }
     @State private var stickerTarget:StickerTarget?
     @State private var emptyTarget:StickerTarget?
+    @State private var placementActions: StickerTarget?
     @State private var batchSelection: JournalPhotoSelection?
     @State private var batchTask: Task<Void, Never>?
     @State private var batchProgress = ""
@@ -3242,6 +3243,7 @@ struct PersonalRoot: View {
             else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
         }
         .onChange(of: selection) { previous, next in
+            if previous != next { placementActions = nil }
             if let proposal = editorSession.inspectorProposal, proposal.id != next {
                 if !commitEditorProposal(day) {
                     selection = previous
@@ -4555,7 +4557,27 @@ struct PersonalRoot: View {
     }
 
     private func placementMenu(_ layer:PersonalLayer,day:String)->some View {
-        Menu {
+        let target = StickerTarget(day:day,item:layer)
+        let label = MomentL10n.text(layer.isPhoto ? "More photo actions":"More sticker actions")
+        // Keep the in-canvas trigger purely SwiftUI. A native Menu at this
+        // position can be drawn as a placeholder by the artwork renderer.
+        return Button {
+            guard capture.route == .paper(day), selection == layer.id, !paperPinching else { return }
+            placementActions = target
+        } label: {
+            HStack(spacing:2) {
+                ForEach(0..<3) { _ in Circle().fill(theme.ink).frame(width:2.5,height:2.5) }
+            }
+            .frame(width:21,height:21).background(theme.tint,in:Circle())
+            .frame(width:44,height:44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("paper-object-more-actions")
+        .confirmationDialog(label,isPresented:Binding(
+            get:{ placementActions?.id == target.id },
+            set:{ if !$0 && placementActions?.id == target.id { placementActions = nil } }
+        ),titleVisibility:.hidden) {
             if layer.isPhoto {
                 Button("Photo"){beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
                 Button("Live Photo"){beginLivePhotoImport(replacing:layer.id)}
@@ -4576,11 +4598,7 @@ struct PersonalRoot: View {
                 guard commitEditorProposal(day),store.displayPage(day).items.contains(layer) else{return}
                 perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
             } label:{Label(MomentL10n.text("Delete"),systemImage:"trash")}
-        } label:{
-            Image(systemName:"ellipsis").font(.system(size:12,weight:.semibold)).foregroundStyle(theme.ink)
-                .frame(width:21,height:21).background(theme.tint,in:Circle())
-                .frame(width:44,height:44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(layer.isPhoto ? "More photo actions":"More sticker actions")
+        }
     }
 
     private func transformHandles(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint, board: PaperBoardGeometry) -> some View {
