@@ -1749,11 +1749,22 @@ struct PersonalRoot: View {
         )
     }
 
+    private let dailyRibbonColumns = 3
+
+    private func dailyRibbonHeight(for count: Int) -> CGFloat {
+        let rows = max(1, (count + dailyRibbonColumns - 1) / dailyRibbonColumns)
+        return 98 + CGFloat(rows - 1) * 66
+    }
+
     private func dailyRibbonTile(_ key:String, width:CGFloat) -> some View {
         let entries=store.dailyRecords(key)
         let selected=key==dailyDay
+        // Neighboring dates remain light previews. The selected day displays every record.
+        let visibleEntries=selected ? entries:Array(entries.prefix(dailyRibbonColumns))
+        let columns=Array(repeating:GridItem(.flexible(minimum:0),spacing:2),count:dailyRibbonColumns)
         let dateLabel=String(key.suffix(5)).replacingOccurrences(of:"-",with:".")
-        let caption=dateLabel+"  ·  "+String(entries.count)
+        let remainder=entries.count-visibleEntries.count
+        let caption=dateLabel+"  ·  "+(remainder > 0 ? "+\(remainder)" : String(entries.count))
         let shouldReduceMotion=reduceMotion
         return Button {
             if !selected {
@@ -1767,19 +1778,20 @@ struct PersonalRoot: View {
                         .foregroundStyle(browseInk.opacity(0.42))
                         .frame(maxWidth:.infinity,minHeight:74)
                 } else {
-                    HStack(spacing:2) {
-                        ForEach(Array(entries.prefix(3))) {record in
+                    LazyVGrid(columns:columns,alignment:.leading,spacing:2) {
+                        ForEach(visibleEntries) {record in
                             DailyStickerTile(store:store,record:record,showTime:dailyBannerTime,showPlace:dailyBannerPlace,height:64)
                                 .frame(maxWidth:.infinity)
                         }
-                    }.frame(height:74)
+                    }.frame(minHeight:74,alignment:.top)
                 }
                 Text(caption)
                     .font(.system(size:11,weight:.medium,design:.monospaced))
                     .foregroundStyle(browseInk.opacity(selected ? 0.88:0.52))
-            }.frame(width:width,height:98).contentShape(Rectangle())
+            }.frame(width:width,height:dailyRibbonHeight(for:visibleEntries.count),alignment:.top).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityIdentifier(selected && entries.isEmpty ? "daily-add-empty":"daily-ribbon-"+key)
+            .accessibilityValue("\(visibleEntries.count)/\(entries.count)")
             .accessibilityAddTraits(selected ? .isSelected:[])
             .scrollTransition(.interactive,axis:.horizontal) {content,phase in
                 let distance=CGFloat(min(1,abs(phase.value)))
@@ -1797,7 +1809,7 @@ struct PersonalRoot: View {
             GeometryReader { geometry in
                 let tileWidth=min(220,max(110,geometry.size.width*0.58))
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing:8) {
+                    LazyHStack(alignment:.top,spacing:8) {
                         ForEach(ribbonDays,id:\.self) { key in
                             StartupDeferredView { AnyView(dailyRibbonTile(key, width:tileWidth)) }
                         }
@@ -1805,7 +1817,7 @@ struct PersonalRoot: View {
                 }.contentMargins(.horizontal,max(0,(geometry.size.width-tileWidth)/2),for:.scrollContent)
                     .scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)
                     .scrollPosition(id:$ribbonPosition,anchor:.center)
-            }.frame(height:106)
+            }.frame(height:dailyRibbonHeight(for:records.count)+8)
                 .onAppear {
                     ribbonDays=DailyPageWindow.keys(around:dailyDay,today:PersonalDay.today)
                     ribbonPosition=dailyDay
