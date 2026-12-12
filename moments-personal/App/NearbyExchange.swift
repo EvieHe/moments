@@ -236,7 +236,6 @@ final class NearbyExchange:ObservableObject {
             defer {importTask=nil;importing=false}
             do {
                 let value=try await store.receiveWorkAsync(staged,destination:destination)
-                guard !Task.isCancelled else{return}
                 receipt=value;receiverSaved=true
                 staged.discard();self.staged=nil
                 decide(true)
