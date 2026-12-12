@@ -5,6 +5,91 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testStudioOverflowKeepsFourItemsAcrossPreviewUndoColdStartAndArchive() throws {
+        let root=directory(), backupRoot=directory(), archiveRoot=directory()
+        let file=directory().appendingPathExtension("momentsarchive")
+        defer {for url in [root,backupRoot,archiveRoot,file] {try? FileManager.default.removeItem(at:url)}}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let colors:[UIColor]=[.red,.blue,.green,.yellow]
+        let photos=try store.keepPhotos(colors.map{try png($0)},day:day)
+        XCTAssertEqual(photos.count,4)
+        let large=MomentTemplate(.summer), small=MomentTemplate(.coast)
+        try store.applyStudio(large,day:day)
+        let note=try store.addText("Handwritten caption is mine",day:day)
+        let base=store.displayPage(day)
+        store.beginHistory()
+        let smallPreview=try store.studioProposal(small,source:base,keeping:Set([photos[2].id]))
+        XCTAssertEqual(smallPreview.items.filter(\.hasMedia).map(\.id),[photos[2].id])
+        let expectedHidden=base.studioMediaCandidates.filter{$0.id != photos[2].id}
+        XCTAssertEqual(smallPreview.offPaperMedia,expectedHidden)
+        XCTAssertEqual(smallPreview.items.first{$0.id==note.id},base.items.first{$0.id==note.id})
+        XCTAssertEqual(try store.studioProposal(large,source:base),base)
+        XCTAssertEqual(store.displayPage(day),base)
+        XCTAssertFalse(store.canUndoEdit)
+        try store.applyStudio(small,day:day,keeping:Set([photos[2].id]),expected:base)
+        let applied=store.displayPage(day)
+        XCTAssertEqual(applied,smallPreview)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),base)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),applied)
+        store.endHistory()
+
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.displayPage(day).offPaperMedia,expectedHidden)
+        _ = try reopened.cleanUnusedMedia()
+        for item in expectedHidden {XCTAssertNotNil(reopened.bytes(item.sticker))}
+        let backup=try reopened.backup()
+        let body=try XCTUnwrap(JSONSerialization.jsonObject(with:backup) as? [String:Any])
+        XCTAssertEqual(body["version"] as? Int,9)
+        let backupStore=PersonalStore(root:backupRoot)
+        try backupStore.restore(backup)
+        XCTAssertEqual(backupStore.displayPage(day),applied)
+
+        let (snapshot,media)=try reopened.archiveSnapshot()
+        try PersonalArchive.export(snapshot,mediaDirectory:media,to:file)
+        XCTAssertTrue(try Data(contentsOf:file).starts(with:PersonalArchive.offPaperMagic))
+        let archiveStore=PersonalStore(root:archiveRoot)
+        guard case .archive(let payload)=try PersonalArchive.read(file,stagingIn:archiveRoot.appendingPathComponent("Media")) else {
+            return XCTFail("Expected framed archive")
+        }
+        try archiveStore.commitArchive(payload)
+        XCTAssertEqual(archiveStore.displayPage(day),applied)
+        let exchange=try archiveStore.workSelection(pageKeys:[day])
+        XCTAssertEqual(exchange.manifest.pages.first?.page.offPaperMedia,[])
+        XCTAssertNil(exchange.manifest.pages.first?.page.studioMediaOrder)
+        let exportedTemplate=try JSONEncoder().encode(MomentTemplate.capture(applied))
+        for photo in photos {
+            XCTAssertFalse(String(decoding:exportedTemplate,as:UTF8.self).contains(photo.sticker))
+        }
+
+        try archiveStore.applyStudio(large,day:day,expected:applied)
+        let expanded=archiveStore.displayPage(day)
+        XCTAssertTrue(expanded.offPaperMedia.isEmpty)
+        XCTAssertEqual(expanded.studioMediaCandidates.map(\.id),photos.map(\.id))
+        XCTAssertEqual(Set(expanded.items.filter(\.hasMedia).map(\.sticker)),Set(photos.map(\.sticker)))
+        XCTAssertThrowsError(try archiveStore.applyStudio(small,day:day,expected:applied))
+        XCTAssertEqual(archiveStore.displayPage(day),expanded,"A stale preview must not change the newer page")
+    }
+
+    func testOffPaperMovieAndStickerFramesRemainReferencedInTrash() throws {
+        let image=String(repeating:"a",count:64),movie=String(repeating:"b",count:64)
+        let sticker=String(repeating:"c",count:64),frame=String(repeating:"d",count:64)
+        var photo=PersonalLayer(sticker:image,at:.center,kind:.photo)
+        photo.photoMovie=movie
+        var dynamic=PersonalLayer(sticker:sticker,at:.center,kind:.sticker)
+        dynamic.dynamicSticker=JournalDynamicSticker(frames:[sticker,frame],fps:2,sourceMovie:movie)
+        var page=PersonalPage()
+        page.offPaperMedia=[photo,dynamic]
+        var notebook=PersonalNotebook()
+        notebook.deletedPages=[PersonalDay.today:page]
+        XCTAssertEqual(PersonalStore.referencedKeys(notebook),Set([image,movie,sticker,frame]))
+        XCTAssertEqual(PersonalStore.paperMovieKeys(notebook),Set([movie]))
+        XCTAssertTrue(notebook.requiresOffPaperReader)
+        try PersonalStore.validateNotebook(notebook)
+    }
+
+
     func testLayoutPreviewMovesAsAGroupButAppliedObjectsEditIndependently() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
