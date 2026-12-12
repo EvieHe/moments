@@ -282,6 +282,30 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectedCalendarDayShowsFivePhotosBelowCalendar() throws {
+        let fixture=try mixedJournalBackup()
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        let pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        let diary=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let items=try XCTUnwrap(diary["items"] as? [[String:Any]])
+        let sticker=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
+        let photo=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="photo"})?["sticker"] as? String)
+        notebook["dailyStickers"]=(0..<5).map { index in
+            ["id":UUID().uuidString,"day":fixture.day,"asset":sticker,"source":photo,
+             "recorded":1000+index,"metadata":[:]] as [String:Any]
+        }
+        root["notebook"]=notebook;root["version"]=4
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
+        app.buttons["day-"+fixture.day].tap()
+        revealDailyAction(app,"daily-open-collection")
+        let strip=app.buttons["daily-ribbon-"+fixture.day]
+        XCTAssertTrue(strip.waitForExistence(timeout:8))
+        XCTAssertEqual(strip.value as? String,"5/5","Selected day must render all five records instead of the first three")
+        XCTAssertGreaterThan(strip.frame.height,98,"A fourth and fifth record need a real second row")
+    }
+
+    @MainActor
     func testDailyOnlyStickerDetailStyleAndExplicitRestore() throws {
         continueAfterFailure=false
         let fixture=try mixedJournalBackup()
