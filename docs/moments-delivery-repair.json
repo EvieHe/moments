@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T06:29:20.821Z",
+  "updated_at": "2026-12-12T06:39:27.995Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -684,6 +684,14 @@
       "release_request": "c2e6ad50a1b29aadb1934879e2598eeb109f330e",
       "release_run_repair": 48940013407,
       "archive_job": 150522476793
+    },
+    {
+      "id": "loop-stale-product-window-20261212",
+      "priority": "P1",
+      "status": "open",
+      "observed": "At 14:38 Beijing, moments-loop-state.json still named 07:00 window in_progress with 09:00 expired lease, even though three recurring schedules are active. This proves the coordination record is stale; it does not prove all product work stopped.",
+      "last_action": "Runbook fbb4901 defines evidence-based recovery/closure, with the existing supervisor to follow actual results.",
+      "next": "Reconcile approved batch, current HEAD, actual product work and in-flight runs. If no current holder, next Agent must claim current product window with blob-SHA compare-and-swap and land a real next action, not merely refresh timestamp. Confirm healthy handoff on next window."
     }
   ],
   "audit": {
