@@ -2543,6 +2543,19 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// Recompute the styled alternative rather than trusting offsets or image
+    /// metadata from a preview. The geometry-only API keeps its old contract.
+    func applyStyledAutoLayout(_ options:JournalFixedLayout.Options,source:PersonalPage,day:String) throws {
+        guard options.recipe==nil,displayPage(day)==source else {throw PersonalStorageError.invalid}
+        let next=try JournalFixedLayout.arrange(source,ratio:source.paperRatio ?? .portrait,options:options)
+        guard next.items.map(\.id)==source.items.map(\.id),next.fitsPaper else {throw PersonalStorageError.invalid}
+        try write { value in
+            guard Self.openPage(day,in:value)==source else {throw PersonalStorageError.invalid}
+            try Self.save(next,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     private static func validateComposition(_ proposed:PersonalPage,source:PersonalPage) throws {
         let retained=Set(source.items.map(\.id))
         let after=Dictionary(grouping:proposed.items,by:\.id)
