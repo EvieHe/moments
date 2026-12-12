@@ -4,6 +4,43 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+
+    func testLayoutPreviewMovesAsAGroupButAppliedObjectsEditIndependently() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        _ = try store.keepPhotos([try png(.red),try png(.blue)],day:day)
+        _ = try store.addText("Unrelated",day:day)
+        let source=store.displayPage(day)
+        let (ratio,paper)=(try XCTUnwrap(source.paperRatio),try XCTUnwrap(source.fixedBounds))
+        var options=JournalFixedLayout.Options()
+        let base=try JournalFixedLayout.arrange(source,ratio:ratio,options:options)
+        let baseMedia=base.items.filter(\.hasMedia)
+        let box=PaperBoardGeometry.occupied(baseMedia)
+        let upward=box.minY-paper.minY,downward=paper.maxY-box.maxY
+        let shift=upward>downward ? -min(12,upward):min(12,downward)
+        XCTAssertGreaterThan(abs(shift),0)
+        options.translation.height=shift
+        let moved=try JournalFixedLayout.arrange(source,ratio:ratio,options:options)
+        for (a,b) in zip(baseMedia,moved.items.filter(\.hasMedia)) {
+            XCTAssertEqual(a.id,b.id)
+            XCTAssertEqual(a.at.y+Double(shift)/340,b.at.y,accuracy:0.001)
+            XCTAssertEqual(a.at.x,b.at.x,accuracy:0.001)
+            XCTAssertEqual(a.scale,b.scale)
+        }
+        XCTAssertEqual(base.items.filter(\.isText),moved.items.filter(\.isText))
+        XCTAssertEqual(store.displayPage(day),source,"Preview must not write")
+        try store.applyAutoLayout(moved,source:source,day:day,markLayout:true)
+        let committed=store.displayPage(day)
+        XCTAssertEqual(committed.layoutApplied,true)
+        let media=committed.items.filter(\.hasMedia)
+        var first=try XCTUnwrap(media.first)
+        first.flippedX = true
+        try store.update(first,day:day)
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==first.id})?.flippedX,true)
+        XCTAssertEqual(store.displayPage(day).items.filter(\.hasMedia).last,media.last)
+    }
+
     func testCalendarPeriodChangePreservesVisualSlotsAndDetachedMedia() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
