@@ -425,7 +425,7 @@ struct PageStylePanel: View {
         case .stickers:
             HStack {
                 choice("Art",action:art).accessibilityIdentifier("page-style-art")
-                ForEach(JournalStrokePattern.allCases,id:\.self) {p in choice(p.rawValue){edit(.stickers){$0.outlinePattern=p}}}
+                ForEach(JournalStrokePattern.allCases,id:\.self) {p in choice(p.rawValue){editProperty(.stickerPattern){$0.outlinePattern=p}}}
             }
             ScrollView(.horizontal) {
                 HStack {
@@ -436,14 +436,15 @@ struct PageStylePanel: View {
             }.scrollIndicators(.hidden)
             HStack {
                 ForEach(Array(["None","Soft","Raised"].enumerated()),id:\.offset) {i,name in
-                    choice(name){edit(.stickers){$0.shadow=i>0;$0.raisedShadow=i==2}}
+                    choice(name){editProperty(.stickerShadow){$0.shadow=i>0;$0.raisedShadow=i==2}}
                 }
             }
+            HStack { propertyMenu(.stickerEdge);propertyMenu(.stickerPattern);propertyMenu(.stickerShadow) }
             propertyColors("Edge color",.stickerEdgeColor,value:{ $0.customEdge }){$0.customEdge=$1}
             propertyKnob("Width",.stickerEdgeWidth,range:1...6,value:{ $0.displayEdgeWidth }){$0.edgeWidth=$1}
-            knob("Gap",value:layer?.outlineGap ?? 0,range:0...12,mixed:draft.mixed(.stickers){$0.outlineGap ?? 0}){v in edit(.stickers){$0.outlineGap=v}}
+            propertyKnob("Gap",.stickerGap,range:0...12,value:{ $0.outlineGap ?? 0 }){$0.outlineGap=$1}
             propertyKnob("Opacity",.stickerOpacity,range:0.15...1,value:{ $0.displayOpacity }){$0.objectOpacity=$1}
-            colors("Paper backing",current:layer?.backing,mixed:draft.mixed(.stickers){$0.backing}){v in edit(.stickers){$0.backing=v}}
+            propertyColors("Paper backing",.stickerBacking,value:{ $0.backing }){$0.backing=$1}
         case .text:
             ScrollView(.horizontal) {
                 HStack(spacing:4) {
