@@ -734,7 +734,7 @@ struct EditorV3Inspector: View {
                 }.pickerStyle(.menu).padding(.horizontal)
                 if fontFilter == "Curated" {
                     Picker("Style",selection:$fontShelf) {ForEach(JournalDeviceFonts.Shelf.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}.pickerStyle(.segmented).padding(.horizontal)
-                    Text("Available device fonts").font(.caption2).foregroundStyle(.secondary)
+                    Text("Device fonts and requested title faces").font(.caption2).foregroundStyle(.secondary)
                 }
                 let names = fontFilter == "Moments" ? JournalFontCatalog.requested.map(\.id) : fontFilter == "Curated" ? JournalDeviceFonts.curated(fontShelf) : fontFilter == "Favorites" ? favoriteFonts : fontFilter == "Recent" ? recentFonts :
                     JournalDeviceFonts.names.filter { fontFilter == "Chinese" ? JournalDeviceFonts.chinese.contains($0) : fontFilter == "English" ? JournalDeviceFonts.covers("Little moments Aa",font:$0):true }
