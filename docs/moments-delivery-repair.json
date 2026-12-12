@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T06:09:41.603Z",
+  "updated_at": "2026-12-12T06:10:12.696Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -644,7 +644,7 @@
     },
     {
       "id": "ci-489364-shape-close-before-crop",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "owner": "dot-ci-debug",
       "lease_until": "2026-12-12T06:11:49.600Z",
       "failed_run": 48936434832,
@@ -655,8 +655,9 @@
       "repair_source": "3158bc771b81a8739519c8b0019cd0833ebba82f",
       "verification_source": "3158bc771b81a8739519c8b0019cd0833ebba82f",
       "verification_run": 48938440470,
-      "last_action": "Use bounded predicate for actual restored width, require nonzero baseline, preserve original one-point tolerance and crop/undo assertions.",
-      "next": "Read the exact native job; if paper does not settle, inspect product geometry, not test tolerance. Do not replay while in flight."
+      "last_action": "Exact targeted native CI log shows 1 test executed, 0 failures. Shape drawer width restored within one point and on-paper crop assertions passed.",
+      "next": "Keep test in complete regression; no duplicate replay.",
+      "verification_job": 150517321568
     },
     {
       "id": "testflight-32-1-launch-report",
