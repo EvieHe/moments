@@ -2991,7 +2991,13 @@ final class PersonalNavigationTests: XCTestCase {
         first.tap(); XCTAssertTrue(first.isSelected)
         XCTAssertTrue(second.waitForExistence(timeout: 5))
         second.tap(); XCTAssertTrue(second.isSelected)
-        XCTAssertEqual(r4MediaIDs(app), ids)
+        // Selecting a variant rebuilds the SwiftUI accessibility tree. Keep
+        // the exact identity assertion, but read it after the canvas settles.
+        let sameObjects = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.r4MediaIDs(app) == ids
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [sameObjects], timeout: 3), .completed,
+                       "Layout must retain exactly the same sticker IDs; observed \(r4MediaIDs(app))")
         XCTAssertTrue(app.buttons["layout-rearrange"].isHittable)
         captureScreenshot(app, name: "Fixed-layout-alternative")
         let close=app.buttons["Close Layout"]
