@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T03:39:34Z",
+  "updated_at": "2026-12-12T04:03:47.932Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -477,13 +477,26 @@
       "repair": "Expose general blank-page Layout, Choose media and Calendar layouts. Update tests to commit before Undo, use correct media/text routes, retain legacy adaptation, wait for actual hit/readiness and settled geometry (1pt tolerance unchanged); f4e7f898 and 9eb0c153.",
       "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
       "verification_run": 48920075034,
-      "next": "Read completed UI jobs for four open methods; repair exact failures; no duplicate run.",
-      "last_action": "Agent 3 checked full run 48925249546: native build, unsigned arm64 and fast passed; UI 0–2 and Release cold-start running, UI 3 queued.",
+      "next": "Agent to read exact failing UI flow/source while remaining shards run; do not relabel as runner flake or weaken tests. Full gate cannot pass on this run.",
+      "last_action": "Read live full CI 48925249546 shard ui-1: captured two new exact failing tests while other jobs and Release smoke reconcile.",
       "open_ui_tests": [
         "testObjectAtlasAlternativePreviewThenApply",
         "testPaperChoiceCommitsUndoAndRestart",
         "testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel",
         "testV3PhotoShapeInspectorAndOnPaperCrop"
+      ],
+      "latest_failed_run": 48925249546,
+      "latest_failed_job": 150477108997,
+      "latest_failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
+      "latest_failures": [
+        {
+          "test": "testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce",
+          "observed": "After previous transition, Page Style accessibility node exists but does not become hittable."
+        },
+        {
+          "test": "testVectorKitTrackerNativeToggle",
+          "observed": "Component b-08 not present after scrolling, search and keyboard-dismiss swipe."
+        }
       ]
     },
     {
