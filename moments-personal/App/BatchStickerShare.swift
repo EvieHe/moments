@@ -123,10 +123,10 @@ struct BatchStickerShareSheet:View {
         .interactiveDismissDisabled(task != nil)
         .confirmationDialog(MomentL10n.text("Some stickers exceed the safe full-resolution export limit."),
             isPresented:$oversizedPrompt,titleVisibility:.visible) {
-            Button(MomentL10n.text("Export all at 4096px")) {prepare(save:pendingSave,downsampleLarge:true)}
+            Button(MomentL10n.text("Export all · max 4096px")) {prepare(save:pendingSave,downsampleLarge:true)}
             Button("Cancel",role:.cancel){}
         } message: {
-            Text(MomentL10n.text("The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker."))
+            Text(MomentL10n.text("The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker with a 4096px maximum edge."))
         }
         .sheet(item:$shared) { file in JournalShareSheet(url:file.url,additionalURLs:file.additionalURLs) }
         .onChange(of:phase) { _,p in if p == .background { task?.cancel() } }
