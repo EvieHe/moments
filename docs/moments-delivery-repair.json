@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T12:56:54.108Z",
+  "updated_at": "2026-12-12T13:16:53.261Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -866,6 +866,24 @@
       "observed": "Relative X expected -147.929, actual -167.640 after undo, which remained available; exact line 1182.",
       "last_action": "Read exact UI-3 logs and handed to Agent 3 before its next scheduled run.",
       "next": "Fix or disambiguate the actual interaction with targeted evidence; do not just loosen the assertion."
+    },
+    {
+      "id": "testflight-export-compliance-repeat",
+      "owner": "dot-ci-supervision",
+      "status": "open",
+      "observed": "36.1, 37.1 and 39.1 prompted for export compliance; 39.1 was VALID but MISSING_EXPORT_COMPLIANCE. The M04 XcodeGen project does not set ITSAppUsesNonExemptEncryption or ITSEncryptionExportComplianceCode; the isolated Archive generation changes the bundle ID only. The signed plist is not retained; current archive validation does not emit or validate either key. NearbyExchange.swift calls a dedicated encrypted Network.framework transport, and app SHA256 uses are not enough to classify the transport. No owner-approved durable classification or Apple document/code is verified.",
+      "last_action": "Read frozen project/workflow and active encrypted share call sites. Verified Apple plist guidance. Do not choose YES/NO from local-first or a prior successful upload.",
+      "next": "After current archive, add allowlisted signed-plist/SDK evidence for next ordinary build without re-upload. Inventory NearbyWorkNetwork and linked dependencies and reuse only a confirmed owner/Apple classification and any required code. If newest exact build blocks, ask once for that build and do not submit a declaration on the owner's behalf.",
+      "reference": "https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption"
+    },
+    {
+      "id": "testflight-ios27-sdk-2027",
+      "owner": "dot-ci-supervision",
+      "status": "open",
+      "observed": "Apple lists April 2027 requirement for iOS SDK 27 or later. Current workflow selects Xcode 26.3 and verifies SDK 26+, compatible for now; iOS 17 deployment target not the same as SDK.",
+      "last_action": "Verified external Apple requirement; kept current beta on its existing toolchain.",
+      "next": "Try a no-upload unsigned CI build on an available Xcode 27 hosted runner; check both native CI and Release Archive toolchain and signed plist SDK on a normal later upload. Preserve minimum supported iOS 17.",
+      "reference": "https://developer.apple.com/app-store/submitting/"
     }
   ],
   "audit": {
