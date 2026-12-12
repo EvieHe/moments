@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T08:32:02.057Z",
+  "updated_at": "2026-12-12T08:51:36.229Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -788,24 +788,28 @@
       "id": "fb-20261212-layout-individual-shape",
       "status": "verification_requested",
       "observed": "Layout shape option not available consistently across presets; individual photo shape needs independent editing.",
-      "last_action": "Published draft code for shared shapes across layouts and per-photo override preserving IDs and original bytes plus a store/rebuild/undo regression.",
-      "next": "Inspect exact native tests and run focused interaction tests after compile; not included in 36.1.",
+      "last_action": "Exact CI verified 289 checks, including independent Hero photo shape save/reopen, rebuild, reverting to shared shape, undo, and Grid control regression. Personal TestFlight started.",
+      "next": "Verify Apple eligibility; physical device interaction still unverified.",
       "owner": "dot-ci-supervision",
       "repair_source": "219b2e95a41801b7a10e20968ede2cb911bb7678",
-      "verification_run": 48951851619
+      "verification_run": 48951851619,
+      "verification_job": 150560705922,
+      "release_run": 48954303718
     },
     {
       "id": "ci-489431-objectatlas-alternative",
-      "status": "open",
+      "status": "verification_requested",
       "failed_run": 48943155156,
       "failed_source": "213675676bda8447e0a1700428028f356a1b02e3",
       "job": 150534833303,
       "test": "testObjectAtlasAlternativePreviewThenApply",
       "observed": "The exact 33.1 recovery CI UI-3 run again observed an empty sticker accessibility set after changing layout variant.",
-      "last_action": "Same sticker identity regression reproduced on e66f3a3; other feedback fixes remain separately verifiable.",
-      "next": "Inspect the mounted layout overlay and variant transition; no blind re-run.",
+      "last_action": "Exact ID assertion now waits up to three seconds for the rendered accessibility canvas after variant selection rather than requiring immediate synchronization. No IDs/assertions removed. Full CI started to test this hypothesis.",
+      "next": "Inspect actual UI-3 logs. If IDs remain empty, investigate real canvas mounting; do not weaken the check.",
       "latest_failed_run": 48946207478,
-      "latest_failed_job": 150544738425
+      "latest_failed_job": 150544738425,
+      "repair_source": "8074dc37cac30546447b59093a0d84dc529f010c",
+      "verification_run": 48954462239
     }
   ],
   "audit": {
@@ -869,6 +873,17 @@
       "internal_beta_state": "MISSING_EXPORT_COMPLIANCE",
       "apple_ready_at": "2026-12-12T08:28:57Z",
       "device_validation": "unverified"
+    },
+    "current_shape": {
+      "batch": "MF-20261211-03-r6",
+      "source": "219b2e95a41801b7a10e20968ede2cb911bb7678",
+      "request": "176d625d93f878b846c18c3eea8ee076cf9377ec",
+      "run": 48954303718,
+      "archive_job": 150568618064,
+      "status": "archive_in_progress",
+      "ci_run": 48951851619,
+      "ci_status": "289 exact checks and arm64 passed (not full)",
+      "next": "Verify archive/build/upload and Apple availability. Notify only after exact eligibility or real blocker."
     }
   }
 }
