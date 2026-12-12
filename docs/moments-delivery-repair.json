@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T14:03:41.146Z",
+  "updated_at": "2026-12-12T14:17:01.906Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -930,6 +930,18 @@
       "test": "testVectorKitTemplateNormalTrayPreviewAndApply",
       "observed": "Template preview/apply state no longer reaches old asserted control at line 1353; preserve the agreed M04 route and real application, not a weaker test.",
       "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof."
+    },
+    {
+      "id": "fb-20261212-home-calendar-preview-three",
+      "owner": "dot-ci-supervision",
+      "status": "verification_requested",
+      "observed": "Home calendar daily ribbon intentionally took entries.prefix(3) even for selected date. Store already returns all daily records; unrelated to active notebook playback and editor calendar templates.",
+      "repair_source": "e82cf3f6c062d6cbd845dd7e7e736b8bd0286bf6",
+      "verification_source": "f27984dc70e592c242144899c5318e375340ac48",
+      "verification_run": 48984431918,
+      "test": "testSelectedCalendarDayShowsFivePhotosBelowCalendar",
+      "last_action": "Selected date displays all entries in a wrapping grid, neighbor summaries show overflow. Added real calendar entry-point test with five daily records and second row.",
+      "next": "Read actual native UI/units and arm64 logs. Preserve left/right date navigation and main vertical scrolling. Existing 45 series candidate predates this repair; carry into next safe candidate."
     }
   ],
   "audit": {
