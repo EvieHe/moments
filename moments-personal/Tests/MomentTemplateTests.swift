@@ -27,10 +27,10 @@ final class MomentTemplateTests: XCTestCase {
     }
     func testCoastMaskAndMovie() throws {
         var p=page(1)
-        p.items[0].photoMovie="private-movie"
+        p.items[0].photoMovie=String(repeating:"a",count:64)
         let placed=try MomentTemplate(.coast).apply(to:p)
         XCTAssertTrue(try XCTUnwrap(placed.items[0].photoContour).valid)
-        XCTAssertEqual(placed.items[0].photoMovie,"private-movie")
+        XCTAssertEqual(placed.items[0].photoMovie,String(repeating:"a",count:64))
         XCTAssertTrue(placed.fitsPaper)
         XCTAssertThrowsError(try MomentTemplate(.coast).apply(to:page(2)))
     }
@@ -46,6 +46,19 @@ final class MomentTemplateTests: XCTestCase {
             XCTAssertEqual(a.at.x,b.at.x,accuracy:0.001)
             XCTAssertEqual(a.at.y,b.at.y,accuracy:0.001)
         }
+    }
+    func testPageRoundTripAndIncrementalImport() throws {
+        var page = try MomentTemplate(.summer).apply(to:page(0))
+        let first = try page.studioBatch(self.page(1).items)
+        page.items += first
+        let second = try page.studioBatch(self.page(1).items)
+        XCTAssertNotEqual(first.first?.at,second.first?.at)
+        page.items += second
+        let data = try JSONEncoder().encode(page)
+        let reopened = try JSONDecoder().decode(PersonalPage.self,from:data)
+        XCTAssertEqual(reopened.studio,page.studio)
+        XCTAssertEqual(reopened.items,page.items)
+        XCTAssertThrowsError(try page.studioBatch(self.page(3).items))
     }
     func testRejectInvalidAndKeepLock() throws {
         var source=page(2)

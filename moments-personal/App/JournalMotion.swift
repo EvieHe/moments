@@ -116,6 +116,8 @@ struct JournalPageRevealRecipe: Codable, Equatable {
     var effect:Effect = .cascade
     var speed:Speed = .normal
     var order:Order = .reading
+    var stagger: Double?
+    var coastalWipe: Bool?
     static let initial=Self()
     func rank(_ item:PersonalLayer,in page:PersonalPage)->Int {
         let ordered=order == .layers ? page.items:page.items.sorted {
@@ -126,10 +128,15 @@ struct JournalPageRevealRecipe: Codable, Equatable {
         }
         return ordered.firstIndex(where:{$0.id==item.id}) ?? 0
     }
-    var duration:Double { (effect == .pop ? 0.32:effect == .drift ? 0.30:0.26)/speed.multiplier }
+    var duration:Double { (coastalWipe == true || stagger != nil ? 0.62 : effect == .pop ? 0.32:effect == .drift ? 0.30:0.26)/speed.multiplier }
     var scale:CGFloat {effect == .pop ? 0.92:1}
     var lift:CGFloat {effect == .drift ? 6:0}
-    func delay(_ order:Int)->Double {effect == .cascade ? min(0.38,Double(max(0,order))*0.038/speed.multiplier):0}
+    func delay(_ order:Int)->Double {
+        if let stagger, (0...0.2).contains(stagger) {
+            return min(1.4,Double(max(0,order))*stagger/speed.multiplier)
+        }
+        return effect == .cascade ? min(0.38,Double(max(0,order))*0.038/speed.multiplier):0
+    }
 }
 
 enum JournalRevealPhase: Equatable { case concealed, reveal, arrival, immediate }
@@ -170,6 +177,7 @@ private struct JournalContentReveal:ViewModifier {
     private var visible:Bool { reduced || recipe?.effect == JournalPageRevealRecipe.Effect.none || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
     func body(content:Content)->some View {
         content
+            .modifier(ShoreReveal(enabled:recipe?.coastalWipe == true,visible:visible))
             .opacity(visible ? 1:0)
             .scaleEffect(visible ? 1:(recipe?.scale ?? style.initialScale))
             .offset(y:visible ? 0:(recipe?.lift ?? style.lift))
@@ -481,4 +489,14 @@ struct CalendarHorizontalPan:UIViewRepresentable {
         context.coordinator.attach(from:view)
     }
     static func dismantleUIView(_ view:Probe,coordinator:Coordinator) { coordinator.detach() }
+}
+
+private struct ShoreReveal: ViewModifier {
+    let enabled: Bool
+    let visible: Bool
+    @ViewBuilder func body(content:Content) -> some View {
+        if enabled {
+            content.mask { Rectangle().scaleEffect(x:1,y:visible ? 1:0,anchor:.top) }
+        } else {content}
+    }
 }

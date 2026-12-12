@@ -143,6 +143,7 @@ struct PageStylePanel: View {
     var failure:String?=nil
     var discard:()->Void={}
     var paperOnly=false
+    var advance: (() -> Void)? = nil
     @GestureState private var comparingGrade=false
     @GestureState private var comparingPhotos=false
     @State private var category:PageStyleCategory = .stickers
@@ -272,7 +273,9 @@ struct PageStylePanel: View {
                         Button {category=c} label:{
                             Text(MomentL10n.text(c == .photos ? "Element style":c.rawValue)).font(.caption.weight(activeCategory==c ? .semibold:.regular))
                                 .padding(.horizontal,8).frame(minWidth:44,minHeight:44)
-                                .background(ink.opacity(activeCategory==c ? 0.14:0.03),in:Capsule()).contentShape(Rectangle())
+                                .overlay(alignment:.bottom) {
+                                    if activeCategory==c {Rectangle().fill(ink).frame(height:2).padding(.horizontal,9)}
+                                }.contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("page-style-"+c.rawValue)
                             .accessibilityAddTraits(activeCategory==c ? .isSelected:[])
                     }
@@ -300,6 +303,11 @@ struct PageStylePanel: View {
                 if failure != nil {
                     Button("Retry",action:apply).font(.caption).frame(minHeight:44)
                     Button("Discard",action:discard).font(.caption).frame(minHeight:44)
+                }
+                if let advance, !saving, failure == nil {
+                    Button((paperOnly ? StudioTool.layout.title : StudioTool.motion.title)+"  ›",action:advance)
+                        .font(.subheadline.weight(.medium)).frame(minHeight:44)
+                        .accessibilityIdentifier("studio-next")
                 }
                 Button(action:cancel){Image(systemName:"xmark").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel(paperOnly ? "Close Paper":"Close Style")
             }.frame(minHeight:44)

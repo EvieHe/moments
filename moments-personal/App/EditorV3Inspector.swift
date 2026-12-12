@@ -114,6 +114,7 @@ struct EditorV3Panel<Content: View>: View {
     let surface: EditorV3Surface
     let close: () -> Void
     var compactContent:Bool=false
+    var advance: (() -> Void)? = nil
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
     private var panelHeight:CGFloat {typeSize.isAccessibilitySize ? 224:192}
@@ -130,6 +131,11 @@ struct EditorV3Panel<Content: View>: View {
                 Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))
                     .accessibilityIdentifier("editor-inspector-" + title)
                 Spacer()
+                if let advance {
+                    Button(StudioTool.style.title+"  ›",action:advance)
+                        .font(.subheadline.weight(.medium)).frame(minHeight:44)
+                        .accessibilityIdentifier("studio-next")
+                }
                 Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
                         .frame(width: 44, height: 44)

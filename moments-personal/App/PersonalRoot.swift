@@ -3077,7 +3077,7 @@ struct PersonalRoot: View {
                             let previous = store.page(day).layers
                             let keys=items.map(\.id).filter { librarySelection.contains($0) }
                             let arrange=layoutAfterPicker
-                            let inserted = try arrange ? store.reuseBatchForFixedLayout(keys,day:day) : store.reuseBatch(keys,day:day)
+                            let inserted = try arrange ? store.reuseBatchForFixedLayout(keys,day:day) : store.reuseBatch(keys,day:day,automatic:true)
                             layoutAfterPicker=false
                             librarySelection.removeAll(); selectingLibrary = false; palette = false
                             selection = arrange ? nil:inserted.last?.id
@@ -4132,7 +4132,11 @@ struct PersonalRoot: View {
             ) { effect in
                 var next = recipe
                 next.effect = effect
-                if next != recipe { perform { try store.setPageReveal(next, day: day) } }
+                if next != recipe {
+                    next.stagger=nil
+                    next.coastalWipe=nil
+                    perform { try store.setPageReveal(next, day: day) }
+                }
                 selection = nil
                 revealReplay = reduceMotion ? nil : UUID()
             }
@@ -4143,6 +4147,9 @@ struct PersonalRoot: View {
             })) {
                 ForEach(JournalPageRevealRecipe.Speed.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}
             }.pickerStyle(.segmented).font(.caption)
+            Button(studioText("重播","Replay")) {revealReplay=UUID()}
+                .disabled(reduceMotion || recipe.effect == .none)
+                .frame(minHeight:44)
         }
     }
 
@@ -4854,7 +4861,7 @@ struct PersonalRoot: View {
                 }
                 .frame(height: 58)
                 .padding(.horizontal, 3)
-                .background { surface.chrome(corner: 24) }
+                .background { if selected != nil {surface.chrome(corner:24)} }
                 .foregroundStyle(theme.ink)
                 .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
                 if selected == nil, let section = editorSession.editorInspector {
@@ -4943,7 +4950,7 @@ struct PersonalRoot: View {
             if section == .studio {
                 studioPanel(day,surface:surface)
             } else if section == .pageLayout {
-                EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
+                EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)},advance:{chooseStudioTool(.style,day:day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
                     if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
                     if source.paperRatio != nil && calendarLayoutDay==day {
@@ -5008,7 +5015,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:paperStyleOnly ? "Paper":"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{kind in beginPaperBackgroundImport(day,kind:kind)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)},paperOnly:paperStyleOnly)
+                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{kind in beginPaperBackgroundImport(day,kind:kind)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)},paperOnly:paperStyleOnly,advance:{chooseStudioTool(paperStyleOnly ? .layout : .motion,day:day)})
                 }
             } else if section == .pageMotion {
                 EditorV3Panel(title:"Motion",surface:surface,close:{revealReplay=nil;closeEditorInspector(day)}) {
@@ -5730,7 +5737,7 @@ struct PersonalRoot: View {
                     show(MomentL10n.text("Live Photo added."))
                     return
                 }
-                let added=try store.keepLivePhotos(loaded,day:day)
+                let added=try store.keepLivePhotos(loaded,day:day,automatic:true)
                 if store.displayPage(day).studio != nil {
                     selection=nil
                     beginPageStyle(day,selected:[],paperOnly:true)
@@ -7488,7 +7495,10 @@ struct PersonalRoot: View {
                             selection=replacement;replacementID=nil
                         } else {
                             let items=try store.keepLivePhotos([picked],day:day,cameraAspect:shot.aspect)
-                            selection=items.first?.id
+                            if store.displayPage(day).studio != nil {
+                                selection=nil
+                                beginPageStyle(day,selected:[],paperOnly:true)
+                            } else {selection=items.first?.id}
                         }
                     }
                 case .daily(let day):
@@ -7626,7 +7636,7 @@ struct PersonalRoot: View {
                 if let replacement { try store.replacePhoto(first, objectID: replacement, day: day) }
                 else if items.count == 1 && !keepRaw { openPhoto(first, day: day) }
                 else {
-                    let added = try store.keepPhotos(photos, day: day)
+                    let added = try store.keepPhotos(photos, day: day, automatic:true)
                     if let item = added.last {
                         if store.displayPage(day).studio != nil {
                             selection=nil

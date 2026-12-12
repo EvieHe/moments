@@ -47,22 +47,22 @@ struct MomentTemplate: Codable, Equatable {
         motion = .initial
         motion.order = .layers
         switch kind {
-        case .lamp: caption = ""; motion.effect = .cascade
-        case .summer: caption = "Stay in summer."; motion.effect = .pop
-        case .coast: caption = "A better\nview, just\none ladder\naway."; motion.effect = .drift
+        case .lamp: caption = ""; motion.effect = .cascade; motion.stagger = 0.043
+        case .summer: caption = "Stay in summer."; motion.effect = .pop; motion.stagger = 0.105
+        case .coast: caption = "A better\nview, just\none ladder\naway."; motion.effect = .drift; motion.coastalWipe = true
         }
     }
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     var valid: Bool {
         (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
-        slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
+        (motion.stagger.map { (0...0.2).contains($0) } ?? true) && slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
     }
     var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
     var offset: Int { Self.calendar.component(.weekday,from:first)-1 }
     var days: Int { Self.calendar.range(of:.day,in:.month,for:first)?.count ?? 28 }
     var rows: Int { (offset + days + 6)/7 }
     var cellHeight: Double { 765 / Double(max(5,rows)) }
-    var capacity: Int { max(slots.count, kind == .lamp ? days : kind == .summer ? 4 : 1) }
+    var capacity: Int { kind == .lamp ? days : slots.isEmpty ? (kind == .summer ? 4 : 1) : slots.count }
     func slot(_ i: Int) -> Slot {
         if slots.indices.contains(i) {return slots[i]}
         let box: CGRect
@@ -108,13 +108,18 @@ struct MomentTemplate: Codable, Equatable {
             }
         } else {
             let size = result.logicalSize()
-            result.scale = min(2.5,max(0.25,min(w/size.width,h/size.height)))
+            let factor = min(w/size.width,h/size.height)
+            result.scale = min(2.5,max(0.25,factor))
+            if factor < 0.25 {
+                result.templateStickerBaseEdge = max(0.5, max(size.width,size.height)*factor/0.25)
+            }
         }
         guard result.editorPropertiesValid else {throw PersonalStorageError.invalid}
         return result
     }
     func apply(to source: PersonalPage) throws -> PersonalPage {
         guard valid, source.calendarSheet == nil, source.compositionPaper == nil else {throw PersonalStorageError.invalid}
+        guard source.items.filter(\.studioMedia).count <= capacity else {throw PersonalStorageError.paperOverflow}
         var next = source
         let ratio = source.paperRatio ?? .portrait
         next.paperRatio = ratio
@@ -155,13 +160,14 @@ func studioText(_ zh:String,_ en:String) -> String {
 }
 
 extension PersonalPage {
-    mutating func studioBatch(_ items: [PersonalLayer], stickers: Bool = false) throws -> [PersonalLayer] {
-        if studio == nil, self.items.isEmpty, paperRatio != nil, calendarSheet == nil,
-           compositionPaper == nil, paperColor == nil, paperBackground == nil,
-           let data = UserDefaults.standard.data(forKey:MomentTemplate.defaultKey),
-           let preset = try? JSONDecoder().decode(MomentTemplate.self,from:data),
-           items.count <= preset.capacity, let proposed = try? preset.apply(to:self) {
-            self = proposed
+    mutating func studioBatch(_ items: [PersonalLayer], stickers: Bool = false, automatic: Bool = false) throws -> [PersonalLayer] {
+        if automatic, studio == nil, self.items.isEmpty, !items.isEmpty, paperRatio != nil,
+           calendarSheet == nil, compositionPaper == nil, paperColor == nil, paperBackground == nil {
+            let preferred = UserDefaults.standard.data(forKey:MomentTemplate.defaultKey)
+                .flatMap {try? JSONDecoder().decode(MomentTemplate.self,from:$0)}
+            let suggested = MomentTemplate(items.count == 1 && items[0].isPhoto ? .coast : items.count <= 4 ? .summer : .lamp)
+            let preset = [preferred,suggested].compactMap { $0 }.first { $0.valid && items.count <= $0.capacity }
+            if let preset, let proposed = try? preset.apply(to:self) {self = proposed}
         }
         guard let studio, let bounds = fixedBounds else {
             return try stickers ? arrangedBatch(items,columns:3) : centeredMediaBatch(items)

@@ -417,7 +417,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, calendarSheet }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, calendarSheet, studio }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -426,6 +426,8 @@ struct PersonalPage: Codable, Equatable {
         paperColor=try c.decodeIfPresent(JournalRGB.self,forKey:.paperColor)
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
+        studio=try c.decodeIfPresent(MomentTemplate.self,forKey:.studio)
+        guard studio?.valid ?? true else {throw PersonalStorageError.invalid}
         calendarSheet=try c.decodeIfPresent(JournalCalendarRecipe.self,forKey:.calendarSheet)
         frozenLayout=try c.decodeIfPresent(JournalFrozenLayout.self,forKey:.frozenLayout)
         revealRecipe=try c.decodeIfPresent(JournalPageRevealRecipe.self,forKey:.revealRecipe)
@@ -469,6 +471,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(paperColor,forKey:.paperColor)
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
+        try c.encodeIfPresent(studio,forKey:.studio)
         try c.encodeIfPresent(calendarSheet,forKey:.calendarSheet)
         try c.encodeIfPresent(frozenLayout,forKey:.frozenLayout)
         try c.encodeIfPresent(revealRecipe,forKey:.revealRecipe)
@@ -1757,7 +1760,7 @@ final class PersonalStore: ObservableObject {
 
     /// Stage all successfully loaded pairs, then insert in one page/undo transaction.
     /// A failure must not leave newly written unreferenced media.
-    func keepLivePhotos(_ picked:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil)throws->[PersonalLayer] {
+    func keepLivePhotos(_ picked:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil,automatic:Bool=false)throws->[PersonalLayer] {
         guard (1...9).contains(picked.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
         var created:[URL]=[]
         var committed=false
@@ -1789,7 +1792,7 @@ final class PersonalStore: ObservableObject {
         var added:[PersonalLayer]=[]
         try write {value in
             var page=Self.openPage(day,in:value)
-            added=try page.studioBatch(incoming)
+            added=try page.studioBatch(incoming,automatic:automatic)
             page.items.append(contentsOf:added)
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
@@ -1898,7 +1901,7 @@ final class PersonalStore: ObservableObject {
         _ = try keepPhotos([data], day: day)
     }
 
-    func keepPhotos(_ data: [Data], day: String) throws -> [PersonalLayer] {
+    func keepPhotos(_ data: [Data], day: String, automatic: Bool = false) throws -> [PersonalLayer] {
         guard !data.isEmpty else {return []}
         guard Self.canEdit(day,in:notebook) else{throw PersonalStorageError.invalid}
         if displayPage(day).fixedBounds != nil && data.count>30 {throw PersonalStorageError.paperOverflow}
@@ -1930,7 +1933,7 @@ final class PersonalStore: ObservableObject {
                 object.photoAspect = aspect
                 incoming.append(object)
             }
-            added = try page.studioBatch(incoming)
+            added = try page.studioBatch(incoming,automatic:automatic)
             page.items.append(contentsOf: added)
             try Self.save(page, day: day, in: &$0)
         }
@@ -2456,7 +2459,13 @@ final class PersonalStore: ObservableObject {
     func applyStudio(_ recipe: MomentTemplate?, day: String) throws {
         try write { value in
             var page = Self.openPage(day,in:value)
-            if let recipe {page = try recipe.apply(to:page)}
+            if let recipe {
+                if let old=page.studio, old.kind==recipe.kind, old.year==recipe.year,
+                   old.month==recipe.month,old.slots==recipe.slots,
+                   old.ornaments != recipe.ornaments || old.caption != recipe.caption {
+                    page.studio=recipe
+                } else {page = try recipe.apply(to:page)}
+            }
             else {page.studio = nil}
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
@@ -2569,7 +2578,7 @@ final class PersonalStore: ObservableObject {
             guard current == source,
                   proposed.items.map(\.id) == source.items.map(\.id),
                   proposed.finish == source.finish, proposed.representative == source.representative,
-                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.calendarSheet==source.calendarSheet,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
+                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.calendarSheet==source.calendarSheet,proposed.studio==source.studio,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
                 throw PersonalStorageError.invalid
             }
             for (before, after) in zip(source.items, proposed.items) {
@@ -3747,7 +3756,7 @@ final class PersonalStore: ObservableObject {
         return inserted
     }
 
-    func reuseBatch(_ keys: [String], day: String) throws -> [PersonalLayer] {
+    func reuseBatch(_ keys: [String], day: String, automatic: Bool = false) throws -> [PersonalLayer] {
         guard !keys.isEmpty else { return [] }
         var inserted: [PersonalLayer] = []
         try write {
@@ -3759,7 +3768,7 @@ final class PersonalStore: ObservableObject {
                 inserted.append(layer)
                 $0.stickers[key]?.lastUsed = .now
             }
-            inserted = try page.studioBatch(inserted, stickers:true)
+            inserted = try page.studioBatch(inserted, stickers:true,automatic:automatic)
             page.items.append(contentsOf: inserted)
             try Self.save(page, day: day, in: &$0)
         }
