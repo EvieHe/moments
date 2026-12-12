@@ -685,7 +685,7 @@ struct DailyCollectionBrowser: View {
                 }
                 Button(MomentL10n.text(selecting ? "Cancel" : "Select")) {sweep.abandon();selecting.toggle();selected.removeAll()}
                 if selecting {
-                    Button(MomentL10n.text("Select all")) {selected=Set(store.dailyRecords(day).map(\\.id))}
+                    Button(MomentL10n.text("Select all")) {selected=Set(store.dailyRecords(day).map(\.id))}
                     if selected.count==1,let id=selected.first {
                         Button(MomentL10n.text("Use in calendar")) {representative(id)}
                         Button(MomentL10n.text("Edit place")) {
@@ -718,7 +718,7 @@ struct DailyCollectionBrowser: View {
         HStack(spacing:0) {
             Button {shift(-7)} label:{Image(systemName:"chevron.left").font(.caption).frame(width:44,height:44)}
                 .accessibilityLabel(MomentL10n.text("Previous week"))
-            ForEach(week,id:\\.self) {key in
+            ForEach(week,id:\.self) {key in
                 Button {change(key)} label:{
                     VStack(spacing:3) {
                         Text((PersonalDay.date(key) ?? .now).formatted(.dateTime.weekday(.narrow).locale(MomentL10n.locale)))
@@ -743,7 +743,7 @@ struct DailyCollectionBrowser: View {
     private var dailyPager:some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing:0) {
-                ForEach(days,id:\\.self) {key in
+                ForEach(days,id:\.self) {key in
                     Group {
                         let records=store.dailyRecords(key)
                         if records.isEmpty {
@@ -807,7 +807,7 @@ struct DailyCollectionBrowser: View {
                     .accessibilityIdentifier("daily-generate")
             }
             Spacer()
-            Text("\\(day.suffix(5).replacingOccurrences(of:"-",with:".")) · \\(store.dailyRecords(day).count)")
+            Text("\(day.suffix(5).replacingOccurrences(of:"-",with:".")) · \(store.dailyRecords(day).count)")
                 .font(.custom("AvenirNext-Regular",size:11)).monospacedDigit()
                 .accessibilityIdentifier("daily-record-count")
         }.buttonStyle(.plain).padding(.horizontal,12)
