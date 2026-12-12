@@ -3440,10 +3440,17 @@ struct PersonalRoot: View {
                                 guard commitEditorProposal(day),finishInline(day) else{return}
                                 exportJournal(day,pdf:false)
                             }.accessibilityIdentifier("journal-share-editing")
-                            Button(MomentL10n.text("Done")) { finishPaper(day) }.font(.callout.weight(.semibold))
-                                .padding(.horizontal,12).frame(minHeight:34)
-                                .foregroundStyle(Color.white).background(theme.ink,in:Capsule())
-                                .frame(minHeight: 44).accessibilityIdentifier("journal-done")
+                            Button {
+                                finishPaper(day)
+                            } label: {
+                                Text(MomentL10n.text("Done")).font(.callout.weight(.semibold))
+                                    .padding(.horizontal,12).frame(minHeight:34)
+                                    .foregroundStyle(Color.white).background(theme.ink,in:Capsule())
+                                    .frame(minWidth:44,minHeight:44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("journal-done")
                         }
                     } else {
                         HStack(spacing: 0) {
