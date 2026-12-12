@@ -154,7 +154,7 @@ struct DynamicStickerResult {
                     }.sorted{$0.1>$1.1}
                     guard let best=ranked.first,best.1>=0.16,
                           ranked.count==1 || best.1-ranked[1].1>=0.08 else{throw JournalLiftError.noSubjects}
-                    let cutout=try Data(contentsOf:batch.cutouts[best.0],options:.mappedIfSafe)
+                    let cutout=try await Task.detached(priority:.userInitiated){try Data(contentsOf:batch.cutouts[best.0],options:.mappedIfSafe)}.value
                     previous=batch.sourceBounds[best.0]
                     samples.append((bounds:previous,cutout:cutout))
                     progress=Double(i)/Double(count)
