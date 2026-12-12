@@ -2,6 +2,16 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 48923602242,
+      "attempt": 1,
+      "source": "20891050f4cf5d3fba15abead69f06b6ed1eda98",
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "full_gate": false,
+      "failed_jobs": [],
+      "completed_at": "2026-12-12T03:29:14Z"
+    },
+    {
       "run": 48920720231,
       "attempt": 1,
       "source": "1866bfe65de3c5156236bbbaaad5a2d668bd5415",
