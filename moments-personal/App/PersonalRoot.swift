@@ -3067,10 +3067,6 @@ struct PersonalRoot: View {
                             librarySelection.removeAll(); selectingLibrary = false; palette = false
                             selection = arrange ? nil:inserted.last?.id
                             if arrange {editorSession.editorInspector = .pageLayout;fitRequest=UUID()}
-                            else if inserted.count>1 && store.displayPage(day).studio != nil {
-                                selection=nil
-                                beginPageStyle(day,selected:[],paperOnly:true)
-                            }
                             show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })
                         }
                     }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty)
@@ -5749,10 +5745,7 @@ struct PersonalRoot: View {
                     return
                 }
                 let added=try store.keepLivePhotos(loaded,day:day,automatic:true)
-                if store.displayPage(day).studio != nil {
-                    selection=nil
-                    beginPageStyle(day,selected:[],paperOnly:true)
-                } else {selection=added.count==1 ? added.first?.id:nil}
+                selection=added.count==1 ? added.first?.id:nil
                 show(failed==0 ? MomentL10n.text("Live Photo added.") : MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(failed)))
             } catch {show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."))}
         }
@@ -7519,10 +7512,7 @@ struct PersonalRoot: View {
                             selection=replacement;replacementID=nil
                         } else {
                             let items=try store.keepLivePhotos([picked],day:day,cameraAspect:shot.aspect)
-                            if store.displayPage(day).studio != nil {
-                                selection=nil
-                                beginPageStyle(day,selected:[],paperOnly:true)
-                            } else {selection=items.first?.id}
+                            selection=items.first?.id
                         }
                     }
                 case .daily(let day):
@@ -7662,13 +7652,8 @@ struct PersonalRoot: View {
                 else {
                     let added = try store.keepPhotos(photos, day: day, automatic:true)
                     if let item = added.last {
-                        if store.displayPage(day).studio != nil {
-                            selection=nil
-                            beginPageStyle(day,selected:[],paperOnly:true)
-                        } else {
-                            selection = item.id
-                            revealPaperEnd = UUID()
-                        }
+                        selection = item.id
+                        revealPaperEnd = UUID()
                         let failed=items.count-photos.count
                         show(failed==0 ? MomentL10n.text("Photos added."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(failed)))
                     } else { show(MomentL10n.text("Photos already in this journal.")) }
