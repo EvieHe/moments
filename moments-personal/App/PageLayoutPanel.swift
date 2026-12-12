@@ -243,6 +243,16 @@ struct PageLayoutPanel:View {
                 edgeMargin("Right",keyPath:\.right)
                 edgeMargin("Bottom",keyPath:\.bottom)
                 edgeMargin("Left",keyPath:\.left)
+                Picker("Within row",selection:Binding(get:{recipe.clusterRowAlignment ?? .center},set:{recipe.clusterRowAlignment=$0})) {
+                    Text("Top").tag(JournalRecipeGeometry.Alignment.top)
+                    Text("Center").tag(JournalRecipeGeometry.Alignment.center)
+                    Text("Bottom").tag(JournalRecipeGeometry.Alignment.bottom)
+                }.pickerStyle(.segmented)
+                Picker("Within column",selection:Binding(get:{recipe.clusterColumnAlignment ?? .center},set:{recipe.clusterColumnAlignment=$0})) {
+                    Text("Left").tag(JournalRecipeGeometry.HorizontalAlignment.leading)
+                    Text("Center").tag(JournalRecipeGeometry.HorizontalAlignment.center)
+                    Text("Right").tag(JournalRecipeGeometry.HorizontalAlignment.trailing)
+                }.pickerStyle(.segmented)
             }
         }
     }
@@ -297,6 +307,18 @@ struct PageLayoutPanel:View {
                             Label(MomentL10n.text("Move layout down"),systemImage:"arrow.down")
                         }.accessibilityIdentifier("layout-move-down")
                     }.font(.caption).frame(minHeight:44)
+                    Slider(value:Binding(get:{options.groupRotation},set:{value in
+                        let last=options.groupRotation
+                        options.groupRotation=value
+                        do {
+                            let result=try proposal(options.variant)
+                            error=nil
+                            apply(result,settings(options.variant))
+                        } catch {
+                            options.groupRotation=last
+                            self.error=MomentL10n.text("This angle does not fit the paper")
+                        }
+                    }),in:-90...90){Text("Rotate group")}.accessibilityIdentifier("layout-rotate-group")
                 }
             }
             if let error {
