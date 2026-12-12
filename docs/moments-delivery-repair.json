@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T07:50:50.627Z",
+  "updated_at": "2026-12-12T08:05:10.028Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -706,7 +706,7 @@
       "release_run": 48940013407,
       "verification_run": 48943155156,
       "observed": "Two exact private 33.1 reports show main-thread stack guard SIGSEGV during Swift generic type instantiation in photoPresentation overlay; previous Release simulator calendar smoke passed. Full synchronous root presentation getter chain remained in both reports.",
-      "last_action": "Structural repair committed; active overlay branches separately erased; latest candidate also includes independently committed dynamic sticker cancellation/frame guard. Internal release requested; no ready or physical claim. First request was skipped due to missing commit marker; trigger corrected with the same frozen source. Agent 1 independently read archive job: Upload succeeded at 06:57:31 UTC; Apple processing, not device verification.",
+      "last_action": "Exact 35.1 archive/upload and Apple availability confirmed; no proof of physical device launch.",
       "next": "Designated startup repair owner and Dot: inspect exact CI and archive jobs; fix real failures; verify Apple eligibility and exact device launch separately. Do not duplicate candidate or invite blind retry. No data deletion.",
       "repair_source": "213675676bda8447e0a1700428028f356a1b02e3",
       "repair_commits": [
@@ -721,9 +721,11 @@
         "prior_release_smoke": "passed",
         "new_device": "pending",
         "new_ci": "pending",
-        "new_release": "upload_verified_apple_eligibility_pending",
+        "new_release": "apple_ready_device_unverified",
         "upload_job": 150533093030,
-        "uploaded_at": "2026-12-12T06:57:31Z"
+        "uploaded_at": "2026-12-12T06:57:31Z",
+        "new_build": "35.1",
+        "apple_ready_at": "2026-12-12T06:59:57Z"
       }
     },
     {
@@ -844,6 +846,17 @@
       "ci_status": "fast passed; native and arm64 compiling",
       "next": "Actual upload succeeded 02:48:09 UTC in job 150457177391; verify Apple eligibility before notifying. Newer diagnostic run 48925274019 already in progress; do not duplicate.",
       "build": "24.1"
+    },
+    "current_feedback": {
+      "batch": "MF-20261211-03-r6",
+      "source": "f3b2e394931382c1e9b2e6a1736a5b0c645608c6",
+      "request": "c0bde50cea2f614567a2f339de3522ae21808b07",
+      "run": 48950249049,
+      "archive_job": 150555586856,
+      "ci_run": 48949073203,
+      "status": "archive_in_progress",
+      "ci_status": "unsigned arm64 passed; native checkpoint pending",
+      "next": "Verify upload, exact build number, then Apple eligibility; no duplicate candidate. Single-photo shape not included."
     }
   }
 }
