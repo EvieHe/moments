@@ -649,3 +649,7 @@
 "Export all · max 4096px" = "Export all · max 4096px";
 "The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker with a 4096px maximum edge." = "The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker with a 4096px maximum edge.";
 "Choose media" = "Choose media";
+"Element style" = "Element style";
+"Page defaults" = "Page defaults";
+"Restore default" = "Restore default";
+"Property options" = "Property options";
