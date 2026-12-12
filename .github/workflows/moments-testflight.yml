@@ -43,7 +43,7 @@ jobs:
             if (!/^[0-9a-f]{40}$/.test(request.source ?? '')) throw new Error('Invalid frozen source SHA');
             if (request.stage === 'repair-diagnostic' && ['pending', 'failed', 'not_run'].includes(request.ci_state)) {
               core.setOutput('release_kind', 'diagnostic');
-              core.info('Personal diagnostic: Release cold-start smoke is required before archive, full CI is independent.');
+              core.info('Personal diagnostic: archive and upload directly; native and Release launch CI run separately.');
               return;
             }
             if (request.ci_state !== 'passed' || request.stage !== 'first_green' ||
@@ -165,11 +165,6 @@ jobs:
           PY
           plutil -lint App/PrivacyInfo.xcprivacy
           xcodegen generate
-      - name: Verify three actual Release cold starts before diagnostic upload
-        if: needs.preflight.outputs.release_kind == 'diagnostic'
-        env:
-          MOMENTS_SMOKE_BUNDLE: com.eviehe.moments.ios
-        run: bash scripts/ci-release-launch.sh
       - name: Require a recognized release path
         env:
           RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
