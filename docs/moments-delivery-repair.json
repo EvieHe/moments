@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T06:39:27.995Z",
+  "updated_at": "2026-12-12T06:42:38.051Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -662,14 +662,14 @@
     {
       "id": "testflight-32-1-launch-report",
       "priority": "P0",
-      "status": "verification_requested",
+      "status": "failed_verification",
       "owner": "dot-p0-launch",
       "lease_until": "2026-12-12T06:29:41.603Z",
       "failed_source": "42f2ffcd45f11f5dc2534ececf2420d6362b48c6",
       "release_run": 48936445833,
       "observed": "Exact 32.1 device crash: thread 0 stack-guard SIGSEGV. First app frame is PersonalRoot.home getter (after type instantiation), then startupHomeColumn. Prior repairs moved the crash down the startup tree, not out of it.",
-      "last_action": "33.1 uploaded at 06:20:33Z; Apple confirmed install eligibility at 06:27:13Z. Owner informed without urging a repeat test. Optimized simulator calendar mount job 150525053429 and physical validation still pending.",
-      "next": "Check exact native build, optimized calendar cold-start and archive; actively fix failures. Check Apple eligibility and report exact version once valid; report real-device status independently. Do not repeat failed source or send to external testers.",
+      "last_action": "Owner reported 33.1 launch crash on physical iPhone at 14:42 CST. Exact strengthened Release simulator smoke still passed; this remains a device/simulator verification gap.",
+      "next": "Do not reissue or recommend 33.1. Startup review moved to separate active P0 testflight-33-1-launch-report.",
       "repair_source": "e2259b86ff78b1382cd7298a4dad8a60f98b5a92",
       "verification_run": 48940000626,
       "evidence": {
@@ -678,8 +678,8 @@
         "uploaded_at": "2026-12-12T06:20:33Z",
         "apple_ready_at": "2026-12-12T06:27:13Z",
         "arm64_compile": "passed",
-        "release_smoke": "running",
-        "physical_iphone": "pending"
+        "release_smoke": "passed",
+        "physical_iphone": "failed"
       },
       "release_request": "c2e6ad50a1b29aadb1934879e2598eeb109f330e",
       "release_run_repair": 48940013407,
@@ -692,6 +692,19 @@
       "observed": "At 14:38 Beijing, moments-loop-state.json still named 07:00 window in_progress with 09:00 expired lease, even though three recurring schedules are active. This proves the coordination record is stale; it does not prove all product work stopped.",
       "last_action": "Runbook fbb4901 defines evidence-based recovery/closure, with the existing supervisor to follow actual results.",
       "next": "Reconcile approved batch, current HEAD, actual product work and in-flight runs. If no current holder, next Agent must claim current product window with blob-SHA compare-and-swap and land a real next action, not merely refresh timestamp. Confirm healthy handoff on next window."
+    },
+    {
+      "id": "testflight-33-1-launch-report",
+      "priority": "P0",
+      "status": "in_progress",
+      "owner": "user-designated-33-1-repair-agent",
+      "lease_until": null,
+      "failed_source": "e2259b86ff78b1382cd7298a4dad8a60f98b5a92",
+      "release_run": 48940013407,
+      "verification_run": 48940000626,
+      "observed": "Owner confirmed boot failed again on physical iPhone at 14:42 for 33.1. Archive, arm64 compile, and exact enhanced simulator smoke 150525053429 succeeded, but device did not open.",
+      "last_action": "Owner gave launch repair to a new Agent. Dot supervises independently and keeps CI work proceeding. Private ASC refresh requested; raw feedback remains private.",
+      "next": "CI agents must not claim this startup incident or publish same known-bad source. Only designated startup owner edits; Dot reviews exact logs/results and pursues independent CI repairs. No uninstall or data reset."
     }
   ],
   "audit": {
