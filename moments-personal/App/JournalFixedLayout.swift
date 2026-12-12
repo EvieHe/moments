@@ -54,6 +54,18 @@ enum JournalFixedLayout {
         var groupScale:Double = 1
     }
 
+    static func swapDraftOrder(_ options:Options,source:PersonalPage,first:UUID,second:UUID)->Options? {
+        guard options.composition == .cluster,options.recipe?.clusterColumns != nil,first != second else{return nil}
+        let available=source.items.filter{$0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true)}.map(\.id)
+        var seen=Set<UUID>()
+        var order=(options.selectedOrder ?? []).filter{available.contains($0) && seen.insert($0).inserted}
+        order.append(contentsOf:available.filter{!seen.contains($0)})
+        guard let a=order.firstIndex(of:first),let b=order.firstIndex(of:second) else{return nil}
+        order.swapAt(a,b)
+        var next=options;next.selectedOrder=order
+        return next
+    }
+
     static func generate(_ page:PersonalPage,ratio:JournalPaperRatio) throws -> PersonalPage {
         try arrange(page,ratio:ratio,options:.init())
     }

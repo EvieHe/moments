@@ -35,7 +35,7 @@ struct PageLayoutPanel:View {
     private var candidateIDs:[Int] {Array(0..<max(1,min(6,source.items.filter{$0.hasMedia && $0.locked != true && (targetIDs?.contains($0.id) ?? true)}.count)))}
     private var variantIDs:[Int] {previews.isEmpty ? candidateIDs:previews.keys.sorted()}
     private func settings(_ variant:Int)->JournalFixedLayout.Options {
-        var settings=options;settings.variant=variant;settings.selected=targetIDs;settings.selectedOrder=selectedOrder
+        var settings=options;settings.variant=variant;settings.selected=targetIDs;settings.selectedOrder=options.selectedOrder ?? selectedOrder
         settings.recipe=recipeEnabled ? recipe:nil
         settings.photoStyle=recipeEnabled ? nil:recipe
         return settings
@@ -323,9 +323,13 @@ struct PageLayoutPanel:View {
                 options.translation=external.translation
                 options.groupScale=external.groupScale
                 options.groupRotation=external.groupRotation
+                options.selectedOrder=external.selectedOrder
             }
             .onAppear {
-                if source.frozenLayout == nil && source.layoutApplied != true {startCluster()}
+                if let external=canvasOptions,let saved=external.recipe {
+                    options=external;recipe=saved;recipeEnabled=true;hasPreview=true
+                    rebuilding=source.frozenLayout != nil || source.layoutApplied == true
+                } else if source.frozenLayout == nil && source.layoutApplied != true {startCluster()}
             }
             .alert("Template name",isPresented:Binding(get:{templateAction != nil},set:{if !$0 {templateAction=nil}})) {
                 TextField("Name",text:$templateName)

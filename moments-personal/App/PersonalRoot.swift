@@ -6060,6 +6060,11 @@ struct PersonalRoot: View {
                 calendarDraftSlotControl(layer,day:day,board:board)
             }
         }
+        if editing,!paperPinching,let draft=layoutDraft,draft.day==day,draft.options.composition == .cluster {
+            ForEach(draft.proposed.items.filter{$0.hasMedia && $0.locked != true && (draft.options.selected?.contains($0.id) ?? true)}) {layer in
+                clusterDraftSlotControl(layer,day:day,board:board)
+            }
+        }
         if editing,!paperPinching,let box=arrangementBounds(day),!box.isEmpty {
             let origin=board.local(LayerPoint(x:Double(box.minX/340),y:Double(box.minY/340)))
             let width=box.width*board.unit,height=box.height*board.unit
@@ -6074,6 +6079,48 @@ struct PersonalRoot: View {
             arrangementHandle(.scale,icon:"arrow.up.left.and.arrow.down.right",label:"Scale layout group",
                 at:CGPoint(x:origin.x+width,y:origin.y+height),day:day,board:board,box:box)
         }
+    }
+
+    private func clusterDraftSlotControl(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
+        let center=board.local(layer.at)
+        let size=layer.rotatedSize(layer.logicalSize())
+        return Rectangle().fill(.clear)
+            .frame(width:max(12,size.width*board.unit),height:max(12,size.height*board.unit))
+            .contentShape(Rectangle())
+            .overlay {
+                if calendarSlotDragID==layer.id {
+                    RoundedRectangle(cornerRadius:4).strokeBorder(theme.ink,lineWidth:1.5)
+                        .offset(calendarSlotDragOffset).allowsHitTesting(false)
+                }
+            }
+            .position(center)
+            .gesture(LongPressGesture(minimumDuration:0.35,maximumDistance:8)
+                .sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.named("personalCapture")))
+                .onChanged {value in
+                    guard !paperTouches.blocked,!paperPinching else{return}
+                    if case .second(true,let drag)=value {
+                        if calendarSlotDragID==nil {UISelectionFeedbackGenerator().selectionChanged()}
+                        calendarSlotDragID=layer.id;calendarSlotDragOffset=drag?.translation ?? .zero
+                    }
+                }.onEnded {value in
+                    defer {calendarSlotDragID=nil;calendarSlotDragOffset = .zero}
+                    guard calendarSlotDragID==layer.id,!paperTouches.blocked,!paperPinching,
+                          case .second(true,let drag?)=value,let draft=layoutDraft,draft.day==day,
+                          layoutBaseline(day)==draft.source else{return}
+                    let point=board.logical(CGPoint(x:center.x+drag.translation.width,y:center.y+drag.translation.height))
+                    let logical=CGPoint(x:point.x*340,y:point.y*340)
+                    let target=draft.proposed.items.reversed().first {
+                        $0.id != layer.id && $0.hasMedia && $0.locked != true &&
+                        (draft.options.selected?.contains($0.id) ?? true) &&
+                        PaperBoardGeometry.occupied([$0]).contains(logical)
+                    }
+                    guard let target,let options=JournalFixedLayout.swapDraftOrder(draft.options,source:draft.source,first:layer.id,second:target.id) else{return}
+                    do {
+                        let page=try JournalFixedLayout.arrange(draft.source,ratio:draft.source.paperRatio ?? .portrait,options:options)
+                        stageLayout(page,options:options,day:day);UISelectionFeedbackGenerator().selectionChanged()
+                    } catch {show(error.localizedDescription)}
+                })
+            .accessibilityIdentifier("cluster-draft-media-"+layer.id.uuidString)
     }
 
     private func calendarAssignments(_ draft:CalendarDraft)->[String:UUID] {

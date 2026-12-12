@@ -80,8 +80,14 @@ final class PersonalStoreTests: XCTestCase {
         var options=JournalFixedLayout.Options()
         options.composition = .cluster
         options.recipe=JournalRecipeGeometry.Settings()
-        try store.applyLayoutRecipe(options,source:fourth.source,day:day,staged:fourth)
+        options.recipe?.clusterColumns=2
+        let swap=try XCTUnwrap(JournalFixedLayout.swapDraftOrder(options,source:fourth.source,first:fourth.source.items[0].id,second:fourth.source.items[3].id))
+        XCTAssertEqual(swap.selectedOrder,[fourth.source.items[3].id,fourth.source.items[1].id,fourth.source.items[2].id,fourth.source.items[0].id])
+        let cluster=try JournalFixedLayout.arrange(fourth.source,ratio:try XCTUnwrap(fourth.source.paperRatio),options:swap)
+        XCTAssertEqual(store.notebook,before)
+        try store.applyLayoutRecipe(swap,source:fourth.source,day:day,staged:fourth)
         XCTAssertEqual(store.displayPage(day).items.map(\.id),fourth.source.items.map(\.id))
+        XCTAssertEqual(store.displayPage(day).items,cluster.items)
         XCTAssertEqual(store.bytes(PersonalStore.digest(movie)),movie)
         try store.undoEdit()
         XCTAssertEqual(store.notebook,before)
@@ -107,6 +113,38 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(PersonalStore(root:root).displayPage(day),preview)
         try store.undoEdit()
         XCTAssertEqual(store.notebook,before)
+        // Apply a fresh ordinary layout, then test all four media through
+        // large → small → cold start and backup → large without losing IDs.
+        try store.applyLayoutRecipe(swap,source:fourth.source,day:day,staged:fourth)
+        let large=MomentTemplate(.summer),small=MomentTemplate(.coast)
+        try store.applyStudio(large,day:day)
+        let all=store.displayPage(day).studioMediaCandidates
+        XCTAssertEqual(all.count,4)
+        try store.applyStudio(small,day:day)
+        let collapsed=store.displayPage(day)
+        XCTAssertEqual(collapsed.offPaperMedia.count,3)
+        let cold=PersonalStore(root:root)
+        XCTAssertEqual(cold.displayPage(day),collapsed)
+        _=try cold.cleanUnusedMedia()
+        let backupRoot=directory()
+        defer {try? FileManager.default.removeItem(at:backupRoot)}
+        let restored=PersonalStore(root:backupRoot)
+        try restored.restore(cold.backup())
+        try restored.applyStudio(large,day:day)
+        let expanded=restored.displayPage(day)
+        XCTAssertTrue(expanded.offPaperMedia.isEmpty)
+        for old in all {
+            let current=try XCTUnwrap(expanded.items.first{$0.id==old.id})
+            XCTAssertEqual(current.sticker,old.sticker)
+            XCTAssertEqual(current.photoMovie,old.photoMovie)
+            XCTAssertEqual(current.dynamicSticker,old.dynamicSticker)
+            XCTAssertEqual(current.resolvedLocalStyle,old.resolvedLocalStyle)
+            XCTAssertNotNil(restored.bytes(current.sticker))
+            if let movie=current.photoMovie {XCTAssertNotNil(restored.bytes(movie))}
+            if let dynamic=current.dynamicSticker {
+                XCTAssertTrue(dynamic.frames.allSatisfy{restored.bytes($0) != nil})
+            }
+        }
     }
 
     func testStagedStaticAndLiveLayoutFilesRollbackAndRetryWithSameIDs() throws {
