@@ -94,7 +94,7 @@ final class WorkExchangeStoreTests: XCTestCase {
         XCTAssertEqual(reused.layer.outlineGap,2)
     }
 
-    func testTamperedStageAndInvalidDestinationNeverChangeExistingNotebook() throws {
+    func testTamperedStageAndInvalidDestinationNeverChangeExistingNotebook() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:root) }
@@ -105,11 +105,17 @@ final class WorkExchangeStoreTests: XCTestCase {
         let staged=try WorkPackageCodec.read(file,stagingRoot:root)
         defer { staged.discard() }
         let before=receiver.notebook
-        XCTAssertThrowsError(try receiver.receiveWork(staged,destination:WorkDestination(collectionID:UUID())))
+        do {
+            _=try await receiver.receiveWorkAsync(staged,destination:WorkDestination(collectionID:UUID()))
+            XCTFail("An unknown destination collection must be rejected")
+        } catch {}
         XCTAssertEqual(receiver.notebook,before)
         let key=try XCTUnwrap(staged.manifest.assets.first?.digest)
         try Data([1,2,3]).write(to:staged.directory.appendingPathComponent(key))
-        XCTAssertThrowsError(try receiver.receiveWork(staged,destination:WorkDestination()))
+        do {
+            _=try await receiver.receiveWorkAsync(staged,destination:WorkDestination())
+            XCTFail("Tampered staged bytes must be rejected before commit")
+        } catch {}
         XCTAssertEqual(receiver.notebook,before)
         XCTAssertNil(receiver.bytes(key))
     }
