@@ -26,7 +26,7 @@ struct JournalPaperHeader: View {
 /// An active page promises motion for each unpaused item. A small cover is
 /// only a preview: bound its decoding work and consider its visible crop first.
 enum JournalPlaybackBudget {
-    enum Surface { case readingPage, coverPreview }
+    enum Surface { case readingPage, notebookPager, coverPreview }
 
     static func playsInReader(_ layer:PersonalLayer)->Bool {
         layer.motionPaused != true && (layer.photoMovie != nil || layer.dynamicSticker != nil)
@@ -38,7 +38,7 @@ enum JournalPlaybackBudget {
             playsInReader(layer) && (visibleIDs?.contains(layer.id) ?? true)
         }
         switch surface {
-        case .readingPage:
+        case .readingPage, .notebookPager:
             return Set(eligible.map(\.id))
         case .coverPreview:
             let remaining=page.paperBackground?.movie == nil ? 3:2
@@ -63,6 +63,7 @@ struct JournalStaticCanvas: View {
     var playBackground=false
     var rasterGrade=false
     var playForeground=false
+    var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -78,7 +79,7 @@ struct JournalStaticCanvas: View {
 
     var body: some View {
         let visible=Self.visibleItems(page.items,board:board,height:visibleHeight)
-        let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:.coverPreview,visibleIDs:Set(visible.map(\.id))) : []
+        let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:playbackSurface,visibleIDs:Set(visible.map(\.id))) : []
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(visible.enumerated()),id:\.element.id) { order,item in
@@ -134,6 +135,7 @@ struct JournalCoverPreview: View {
     var fullPage = false
     var revealPhase:JournalRevealPhase = .immediate
     var playBackground=false
+    var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -142,7 +144,7 @@ struct JournalCoverPreview: View {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
-                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:playBackground,playForeground:playBackground)
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:playBackground,playForeground:playBackground,playbackSurface:playbackSurface)
                     .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
                     .journalGrade(page.pageGrade)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
@@ -153,7 +155,7 @@ struct JournalCoverPreview: View {
             let board = overview || fullPage ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
-                                    store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase,playBackground:playBackground,playForeground:playBackground)
+                                    store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase,playBackground:playBackground,playForeground:playBackground,playbackSurface:playbackSurface)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 8)
                 if !overview {
