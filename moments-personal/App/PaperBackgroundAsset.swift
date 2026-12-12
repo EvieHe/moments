@@ -169,6 +169,117 @@ struct PaperBackgroundPicker:UIViewControllerRepresentable {
     }
 }
 
+/// Selection and framing share the same sheet. Neither the media nor the page
+/// is changed while the picker, loading state, or framing preview is open.
+@MainActor
+struct PaperBackgroundImportFlow: View {
+    let aspect: CGFloat
+    let save: (PickedPaperBackground, PaperBackgroundFraming) throws -> Void
+    let close: () -> Void
+
+    private enum Phase {
+        case picker
+        case loading(NSItemProvider)
+        case preview(PickedPaperBackground, UIImage)
+        case failure
+    }
+    @State private var phase: Phase = .picker
+    @State private var framing = PaperBackgroundFraming.initial
+    @GestureState private var transientFraming: PaperBackgroundFraming?
+    @State private var saveFailed = false
+
+    var body: some View {
+        switch phase {
+        case .picker:
+            PaperBackgroundPicker { provider in
+                if let provider { phase = .loading(provider) }
+                else { close() }
+            }
+        case .loading(let provider):
+            ProgressView("Loading background")
+                .task {
+                    do {
+                        let picked = try await PaperBackgroundLoader.load(provider)
+                        try Task.checkCancellation()
+                        guard let preview = PersonalStore.previewImage(picked.still) else {
+                            phase = .failure
+                            return
+                        }
+                        phase = .preview(picked, preview)
+                    } catch {
+                        if !Task.isCancelled { phase = .failure }
+                    }
+                }
+        case .failure:
+            NavigationStack {
+                ContentUnavailableView {
+                    Label("Could not import background", systemImage: "photo.badge.exclamationmark")
+                } actions: {
+                    Button("Choose another photo") { phase = .picker }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
+                }
+            }
+        case .preview(let picked, let image):
+            NavigationStack {
+                VStack(spacing: 16) {
+                    preview(image)
+                        .aspectRatio(aspect, contentMode: .fit)
+                    Text("Drag to move. Pinch to zoom.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Slider(value: Binding(get: { framing.zoom }, set: { zoom in
+                        let next = min(4, max(1, zoom))
+                        framing = next == 1 ? .initial : .init(zoom: next, x: framing.x, y: framing.y)
+                    }), in: 1...4)
+                    .accessibilityLabel("Background zoom")
+                    Button("Reset framing") { framing = .initial }
+                    if saveFailed {
+                        Text("Could not save background").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(20)
+                .navigationTitle("Frame background")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            do { try save(picked, framing); close() }
+                            catch { saveFailed = true }
+                        }.accessibilityIdentifier("save-imported-background")
+                    }
+                }
+            }
+        }
+    }
+
+    private func preview(_ image: UIImage) -> some View {
+        GeometryReader { geo in
+            let current = transientFraming ?? framing
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: geo.size.width, height: geo.size.height).clipped()
+                .scaleEffect(current.zoom).offset(current.offset(in: geo.size))
+                .frame(width: geo.size.width, height: geo.size.height).clipped()
+                .contentShape(Rectangle())
+                .gesture(DragGesture().simultaneously(with: MagnifyGesture())
+                    .updating($transientFraming) { value, state, _ in
+                        state = framing.adjusted(in: geo.size,
+                            delta: value.first?.translation ?? .zero,
+                            magnification: value.second?.magnification ?? 1,
+                            anchor: value.second?.startAnchor ?? .center)
+                    }
+                    .onEnded { value in
+                        framing = framing.adjusted(in: geo.size,
+                            delta: value.first?.translation ?? .zero,
+                            magnification: value.second?.magnification ?? 1,
+                            anchor: value.second?.startAnchor ?? .center)
+                    })
+                .accessibilityIdentifier("background-framing-preview")
+        }
+    }
+}
+
 /// Foreground imports have their own ordered multi-select contract. Background
 /// selection remains single and uses the same immutable media loader.
 struct LiveForegroundPicker:UIViewControllerRepresentable {
