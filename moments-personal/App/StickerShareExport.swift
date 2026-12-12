@@ -14,7 +14,7 @@ struct StickerShareStyle {
 
 @MainActor
 enum StickerShareExport {
-    static let targetWidth: CGFloat = 2160
+    nonisolated static let targetWidth: CGFloat = 2160
     /// Decode directly from immutable media bytes, not PersonalStore's 1600px cache.
     /// ImageIO applies EXIF orientation and bounds allocation before decoding.
     static func decode(_ data: Data, maximum: Int = 4096) throws -> UIImage {
