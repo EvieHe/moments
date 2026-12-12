@@ -2700,6 +2700,15 @@ final class PersonalStore: ObservableObject {
     }
 
     /// Explicit fill does not reapply a preset or rearrange existing layers.
+    func studioVacantSlots(in page:PersonalPage)->[Int] {
+        guard let recipe=page.studio,let paper=page.fixedBounds else{return []}
+        let current=page.items.filter(\.hasMedia)
+        return studioAvailableSlots(recipe,source:page).filter { index in
+            let frame=recipe.slot(index).frame
+            return !current.contains {frame.contains(CGPoint(x:$0.at.x,y:$0.at.y*340/paper.height))}
+        }
+    }
+
     func fillStudioFromOffPaper(_ ids:[UUID],day:String) throws {
         guard !ids.isEmpty,Set(ids).count==ids.count else {throw PersonalStorageError.invalid}
         try write { value in
@@ -2710,13 +2719,7 @@ final class PersonalStore: ObservableObject {
                 guard let item=byID[id] else {throw PersonalStorageError.invalid}
                 return item
             }
-            let current=page.items.filter(\.hasMedia)
-            let available=studioAvailableSlots(recipe,source:page).filter { index in
-                let frame=recipe.slot(index).frame
-                return !current.contains{
-                    frame.contains(CGPoint(x:$0.at.x,y:$0.at.y*340/paper.height))
-                }
-            }
+            let available=studioVacantSlots(in:page)
             guard selected.count<=available.count else {throw PersonalStorageError.paperOverflow}
             for (index, item) in zip(available,selected) {
                 page.items.append(try studioArranged(recipe,item:item,index:index,bounds:paper))
