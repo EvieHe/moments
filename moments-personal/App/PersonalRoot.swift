@@ -457,10 +457,7 @@ struct PersonalRoot: View {
         .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? max(1,min(30,studioFillRemaining ?? 30)) : 1, selectionBehavior:.ordered, matching: .images)
         .onChange(of: picker) { _, _ in consumePickerSelection() }
         .onChange(of: gallery) { _, shown in
-            if !shown {
-                consumePickerSelection()
-                if !loadingPhoto && picker.isEmpty {clearStudioFill();layoutExternalImportDay=nil;calendarSlotImportTarget=nil}
-            }
+            if !shown {consumePickerSelection()}
         }
         .disabled(archiveBusy)
         .momentsTypeBoundary()
@@ -5876,7 +5873,7 @@ struct PersonalRoot: View {
                 }
             }
             guard !Task.isCancelled,editing,capture.route == .paper(day),store.displayPage(day)==baseline else{return}
-            func reportRetry(_ remaining:[NSItemProvider],count:Int) {
+            @MainActor func reportRetry(_ remaining:[NSItemProvider],count:Int) {
                 guard !remaining.isEmpty else{return}
                 let expected=store.displayPage(day),stagedSource=stagedLayoutMedia?.source
                 let message=count==0 ? MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."):

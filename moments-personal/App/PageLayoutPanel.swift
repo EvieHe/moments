@@ -312,6 +312,11 @@ struct PageLayoutPanel:View {
                 }
             }
         }.foregroundStyle(theme.ink)
+            .onChange(of:source){_,_ in
+                guard eligibleCount>0 else{return}
+                if recipeEnabled {commit(options.variant)}
+                else if source.frozenLayout == nil && source.layoutApplied != true {startCluster()}
+            }
             .onChange(of:recipe){_,_ in if recipeEnabled || !variantIDs.isEmpty {commit(options.variant)}}
             .onChange(of:canvasOptions){_,external in
                 guard let external else{return}
