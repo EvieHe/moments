@@ -1,0 +1,59 @@
+name: Moments CI delivery receipt
+on:
+  workflow_run:
+    workflows: ['Moments Personal iOS']
+    types: [completed]
+    branches: ['integration/ios-v1']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  record:
+    name: Persist exact CI result for the three-agent loop
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const repo = context.repo;
+            if (!run || run.status !== 'completed' ||
+                run.head_repository?.full_name?.toLowerCase() !== `${repo.owner}/${repo.repo}`.toLowerCase() ||
+                run.head_branch !== 'integration/ios-v1' ||
+                !['push', 'workflow_dispatch'].includes(run.event) ||
+                !/^[0-9a-f]{40}$/.test(run.head_sha ?? '') ||
+                !Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt)) return;
+            const {data: workflow} = await github.rest.actions.getWorkflow({...repo, workflow_id:'moments-personal.yml'});
+            if (run.workflow_id !== workflow.id) return;
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+              ...repo, run_id:run.id, attempt_number:run.run_attempt, per_page:100
+            });
+            const full = jobs.some(j => j.name === 'Full regression gate and verified simulator app' &&
+              j.status === 'completed' && j.conclusion === 'success') && run.conclusion === 'success';
+            const failed = jobs.filter(j => ['failure','timed_out','action_required','startup_failure'].includes(j.conclusion))
+              .slice(0,32).map(j=>({id:j.id, name:j.name, conclusion:j.conclusion}));
+            const receipt = {run:run.id, attempt:run.run_attempt, source:run.head_sha,
+              branch:run.head_branch, conclusion:run.conclusion, full_gate:full, failed_jobs:failed,
+              completed_at:run.updated_at};
+            const path = 'docs/moments-ci-results.json';
+            const branch = context.payload.repository.default_branch;
+            for (let attempt=0; attempt<4; attempt++) {
+              let sha, current={schema:1, receipts:[]};
+              try {
+                const {data} = await github.rest.repos.getContent({...repo, path, ref:branch});
+                sha=data.sha;
+                current=JSON.parse(Buffer.from(data.content,'base64').toString('utf8'));
+                if (current.schema!==1 || !Array.isArray(current.receipts)) throw new Error('Invalid CI receipt file');
+              } catch (e) { if (e.status!==404) throw e; }
+              if (current.receipts.some(x=>x.run===receipt.run && x.attempt===receipt.attempt)) return;
+              current.receipts=[receipt,...current.receipts].slice(0,32);
+              try {
+                await github.rest.repos.createOrUpdateFileContents({...repo,path,branch,...(sha ? {sha} : {}),
+                  message:`docs: record Moments CI run ${receipt.run} attempt ${receipt.attempt} [skip ci]`,
+                  content:Buffer.from(JSON.stringify(current,null,2)+'\n').toString('base64')});
+                core.info(`Recorded CI run ${receipt.run} attempt ${receipt.attempt}: ${receipt.conclusion}`);
+                return;
+              } catch (e) { if (e.status!==409 && e.status!==422) throw e; }
+            }
+            throw new Error('Could not persist CI receipt after four conditional writes');
