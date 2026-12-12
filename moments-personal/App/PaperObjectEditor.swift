@@ -53,7 +53,7 @@ struct PaperObjectArt: View {
                 }
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
         case .photo:
-            if layer.isEmptyPhotoFrame && layer.calendarSlotDate != nil && !showCalendarSlots {
+            if layer.isEmptyPhotoFrame && !showCalendarSlots {
                 Color.clear
             } else if layer.isEmptyPhotoFrame {
                 JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour)

@@ -271,12 +271,15 @@ struct PersonalRoot: View {
     @State private var activeAlignment = PaperAlignment.Result()
     @State private var transformOwner: UUID?
     @State private var alignmentPeers: [CGRect] = []
+    @GestureState private var heldForSwap:UUID?
+    @State private var swapTarget:UUID?
     @State private var objectMoveSession: ObjectMoveSession?
 
     // Freeze the starting geometry and instance for the entire physical drag.
     // SwiftUI may rebuild the canvas/selection while the finger is down.
     private struct ObjectMoveSession {
         let token = UUID()
+        let swapping:Bool
         let day: String
         let original: PersonalLayer
         let board: PaperBoardGeometry
@@ -4046,24 +4049,22 @@ struct PersonalRoot: View {
                 HStack(spacing:6) {
                     ForEach(JournalPageRevealRecipe.Effect.allCases,id:\.self) { effect in
                         Button {
-                            var next=recipe;next.effect=effect
-                            perform {try store.setPageReveal(next,day:day)}
+                            var next=recipe;next.effect=effect;next.order = .layers
+                            if next != page.revealRecipe {perform {try store.setPageReveal(next,day:day)}}
+                            selection=nil;revealReplay=reduceMotion ? nil:UUID()
                         } label:{Text(MomentL10n.text(effect.rawValue)).font(.caption).padding(.horizontal,10).frame(minHeight:44)
                             .background(theme.ink.opacity(recipe.effect==effect ? 0.14:0.04),in:Capsule())}
                         .buttonStyle(.plain).accessibilityAddTraits(recipe.effect==effect ? .isSelected:[])
                     }
                 }
             }.scrollIndicators(.hidden)
-            HStack {
-                Picker("Speed",selection:Binding(get:{recipe.speed},set:{speed in
-                    var next=recipe;next.speed=speed;perform {try store.setPageReveal(next,day:day)}
-                })) {ForEach(JournalPageRevealRecipe.Speed.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}
-                Picker("Order",selection:Binding(get:{recipe.order},set:{order in
-                    var next=recipe;next.order=order;perform {try store.setPageReveal(next,day:day)}
-                })) {ForEach(JournalPageRevealRecipe.Order.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}
-            }.pickerStyle(.menu).font(.caption)
-            Button {selection=nil;revealReplay=UUID()} label:{Label("Preview",systemImage:"play.fill").font(.caption).frame(minHeight:44)}
-                .buttonStyle(.plain).accessibilityIdentifier("page-motion-preview")
+            Picker("Speed",selection:Binding(get:{recipe.speed},set:{speed in
+                var next=recipe;next.speed=speed;next.order = .layers
+                if next != page.revealRecipe {perform {try store.setPageReveal(next,day:day)}}
+                selection=nil;revealReplay=reduceMotion ? nil:UUID()
+            })) {
+                ForEach(JournalPageRevealRecipe.Speed.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}
+            }.pickerStyle(.segmented).font(.caption)
         }
     }
 
@@ -4182,7 +4183,7 @@ struct PersonalRoot: View {
                     let bounds=layer.rotatedSize(logical)
                     guard [center.x,center.y,bounds.width,bounds.height,size.width,size.height].allSatisfy(\.isFinite) else { return }
                     resetTransform()
-                    objectMoveSession=ObjectMoveSession(day:day,original:original,board:board,center:center,
+                    objectMoveSession=ObjectMoveSession(swapping:heldForSwap==layer.id,day:day,original:original,board:board,center:center,
                         bounds:bounds,paperSize:size,peers:peers)
                     transformOwner=layer.id;selection=layer.id
                 }
@@ -4205,6 +4206,11 @@ struct PersonalRoot: View {
                 if result.entersGuide(from:activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
                 if activeAlignment != result { activeAlignment=result }
                 let next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
+                if session.swapping {
+                    let point=session.board.logical(CGPoint(x:session.center.x+next.width,y:session.center.y+next.height))
+                    let target=slotTarget(for:layer,at:point,page:store.displayPage(day))
+                    if swapTarget != target {swapTarget=target;if target != nil {UISelectionFeedbackGenerator().selectionChanged()}}
+                }
                 if move != next { move=next }
             }
             .onEnded { value in
@@ -4234,25 +4240,20 @@ struct PersonalRoot: View {
                         return
                     }
                     let page=store.displayPage(day)
-                    let members=Set(page.frozenLayout?.members ?? [])
-                    if current.calendarSlotDate != nil || members.contains(current.id) {
-                        let destination=CGPoint(x:revised.at.x*340,y:revised.at.y*340)
-                        let candidates=page.items.filter{other in
-                            other.id != current.id && other.locked != true &&
-                            (current.calendarSlotDate != nil ? other.calendarSlotDate != nil:members.contains(other.id)) &&
-                            PaperBoardGeometry.occupied([other]).contains(destination)
-                        }
-                        if let other=candidates.min(by:{
-                            hypot($0.at.x-revised.at.x,$0.at.y-revised.at.y)<hypot($1.at.x-revised.at.x,$1.at.y-revised.at.y)
-                        }) {
-                            do {
-                                try store.swapLayoutSlots(current.id,other.id,day:day)
-                                if current.calendarSlotDate != nil {selection=other.id}
-                                UISelectionFeedbackGenerator().selectionChanged()
-                            } catch {show(error.localizedDescription)}
-                        }
-                        // A slot drag is a swap, never a free move that breaks the frozen structure.
+                    if session.swapping,let target=slotTarget(for:current,at:revised.at,page:page) {
+                        do {
+                            var settle=Transaction(animation:reduceMotion ? nil:.easeOut(duration:0.22))
+                            settle.disablesAnimations=false
+                            try withTransaction(settle) {try store.swapLayoutSlots(current.id,target,day:day)}
+                            if current.calendarSlotDate != nil && current.isPhoto && page.items.first(where:{$0.id==target})?.isPhoto==true {selection=target}
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        } catch {show(error.localizedDescription)}
                         return
+                    }
+                    if let paper=page.fixedBounds {
+                        let box=PaperBoardGeometry.occupied([revised])
+                        revised.at.x += Double(max(0,paper.minX-box.minX)+min(0,paper.maxX-box.maxX))/340
+                        revised.at.y += Double(max(0,paper.minY-box.minY)+min(0,paper.maxY-box.maxY))/340
                     }
                     _=changeSticker(revised,previous:current,day:day)
                 }
@@ -4261,10 +4262,20 @@ struct PersonalRoot: View {
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
-        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:true)
+        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
+            .overlay {
+                if swapTarget==layer.id {
+                    RoundedRectangle(cornerRadius:8).strokeBorder(theme.ink.opacity(0.7),lineWidth:2).allowsHitTesting(false)
+                }
+            }
+            .simultaneousGesture(LongPressGesture(minimumDuration:0.38,maximumDistance:8)
+                .sequenced(before:DragGesture(minimumDistance:0))
+                .updating($heldForSwap) { phase,state,_ in
+                    if case .second(true,_) = phase,!paperTouches.blocked,!paperPinching {state=layer.id}
+                },including:editing && layer.hasMedia && layer.locked != true && (layer.calendarSlotDate != nil || !groupMembers.isEmpty || store.displayPage(day).calendarSheet != nil) ? .all:.none)
             // Holding a dynamic object previews its own motion. This is
             // simultaneous with the body drag: a moving finger still edits,
             // while a stationary hold never changes the persisted layer.
@@ -4372,7 +4383,7 @@ struct PersonalRoot: View {
 
     private func resetTransform() {
         move = .zero; liveScale = 1; liveRotation = .zero
-        activeAlignment = .init(); transformOwner = nil; alignmentPeers = []; objectMoveSession = nil
+        swapTarget=nil;activeAlignment = .init(); transformOwner = nil; alignmentPeers = []; objectMoveSession = nil
         widthProposal = nil; widthOriginal = nil
         objectAnchor = nil; objectDrag = .zero
     }
@@ -4611,6 +4622,19 @@ struct PersonalRoot: View {
         return artwork.highPriorityGesture(gesture).accessibilityHidden(true)
     }
 
+    private func slotTarget(for layer:PersonalLayer,at point:LayerPoint,page:PersonalPage)->UUID? {
+        let members=Set(page.frozenLayout?.members ?? [])
+        let destination=CGPoint(x:point.x*340,y:point.y*340)
+        let candidates=page.items.filter{other in
+            other.id != layer.id && other.locked != true &&
+            (other.calendarSlotDate != nil || members.contains(other.id)) &&
+            PaperBoardGeometry.occupied([other]).contains(destination)
+        }
+        return candidates.min {
+            hypot($0.at.x-point.x,$0.at.y-point.y)<hypot($1.at.x-point.x,$1.at.y-point.y)
+        }?.id
+    }
+
     @discardableResult
     private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) -> Bool {
         guard revised != previous else { return true }
@@ -4736,11 +4760,24 @@ struct PersonalRoot: View {
     // Separate the inspector and dock at their construction boundaries, rather
     // than erasing only the already-built outer toolbar. Empty pages never
     // construct an inspector; keep the existing conditional layout and IDs.
+    private func layoutMode(_ day:String)->some View {
+        Picker(MomentL10n.text("Layout"),selection:Binding(get:{calendarLayoutDay==day},set:{calendar in
+            guard (calendarLayoutDay==day) != calendar else{return}
+            layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
+            calendarLayoutDay=calendar ? day:nil
+            UISelectionFeedbackGenerator().selectionChanged()
+        })) {
+            Text(MomentL10n.text("Regular")).tag(false)
+            Text(MomentL10n.text("Calendar")).tag(true)
+        }.pickerStyle(.segmented)
+    }
+
     private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
         AnyView(Group {
             if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
+                    if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
                     if source.paperRatio != nil && calendarLayoutDay==day {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments in
                             guard capture.route == .paper(day),store.displayPage(day)==source else{return}
@@ -4786,12 +4823,6 @@ struct PersonalRoot: View {
                                 editorSession.editorInspector=nil
                                 layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                             }.font(.caption).frame(minHeight:44).accessibilityIdentifier("layout-choose-media")
-                        }
-                        if source.paperRatio != nil {
-                            Button("Calendar layouts") {
-                                guard commitEditorProposal(day) else{return}
-                                calendarLayoutDay=day
-                            }.font(.caption).frame(minHeight:44)
                         }
                         if source.frozenLayout != nil {
                             Button("Move group") {
@@ -5364,9 +5395,19 @@ struct PersonalRoot: View {
                 }
             }
             if editorSession.editorInspector == .pageLayout,pageStyleDraft==nil {
-                EditorV3Panel(title:"Layout",surface:surface,close:{editorSession.editorInspector=nil}) {
-                    PageLayoutPanel(source:layoutDraft?.source ?? store.displayPage(day),store:store,theme:theme,selectedIDs:current) {proposed,options in
-                        stageLayout(proposed,options:options,day:day)
+                EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
+                    let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
+                    if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
+                    if calendarLayoutDay==day && source.calendarSheet==nil {
+                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,stage:{recipe,_,proposed,draftID,assignments in
+                            guard capture.route == .paper(day),store.displayPage(day)==source else{return}
+                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments)
+                            layoutFailure=nil
+                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current)
+                    } else {
+                        PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current) {proposed,options in
+                            stageLayout(proposed,options:options,day:day)
+                        }
                     }
                     layoutRecovery(day)
                 }

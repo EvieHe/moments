@@ -2366,7 +2366,6 @@ final class PersonalStore: ObservableObject {
                 page.items.append(label(labels[i],center:CGPoint(x:x,y:y),width:cw,fontSize:7,opacity:0.85,header:"weekday-\(i)"))
             }
         }
-        let records=notebook.dailyStickers ?? []
         var labels:[PersonalLayer]=[]
         for slot in slots {
             // Keep the true logical size even when a weekly/monthly slot is small.
@@ -2400,15 +2399,6 @@ final class PersonalStore: ObservableObject {
             } else if let previous=prior[slot.key] {
                 frame.id=previous.id
                 frame=try calendarMedia(previous,in:frame)
-            } else if autoFill,recipe.kind != .year {
-                let matches=records.filter{$0.day==slot.key}
-                let chosen=JournalCalendarRecipe.resolveDailyRepresentative(matches,representativeID:notebook.dailyRepresentatives?[slot.key])
-                if let chosen {
-                    let sticker=dailySticker(chosen.asset)
-                    let media=sticker?.snapshotLayer(source:chosen.source,at:.center)
-                        ?? PersonalLayer(sticker:chosen.asset,at:.center,sourcePhoto:chosen.source)
-                    frame=try calendarMedia(media,in:frame)
-                }
             }
             frame.calendarSlotDate=slot.key
             page.items.append(frame)
@@ -2493,7 +2483,9 @@ final class PersonalStore: ObservableObject {
                 page.items[a]=try calendarMedia(rhs,in:lhs)
                 page.items[b]=try calendarMedia(lhs,in:rhs)
             } else {
-                guard let group=page.frozenLayout,group.members.contains(first),group.members.contains(second),
+                let members=Set(page.frozenLayout?.members ?? [])
+                let calendar=rhs.calendarSlotDate != nil
+                guard calendar || members.contains(second),
                       lhs.hasMedia || lhs.isEmptyPhotoFrame,rhs.hasMedia || rhs.isEmptyPhotoFrame else{throw PersonalStorageError.invalid}
                 func fit(_ source:PersonalLayer,into slot:PersonalLayer)throws->PersonalLayer {
                     var next=source
@@ -2504,8 +2496,19 @@ final class PersonalStore: ObservableObject {
                     next.scale=min(2.5,scale);next.at=slot.at
                     return next
                 }
-                page.items[a]=try fit(lhs,into:rhs)
-                page.items[b]=try fit(rhs,into:lhs)
+                var outgoing=try fit(lhs,into:rhs)
+                var incoming=try fit(rhs,into:lhs)
+                outgoing.calendarSlotDate=rhs.calendarSlotDate
+                incoming.calendarSlotDate=lhs.calendarSlotDate
+                page.items[a]=outgoing
+                if rhs.isEmptyPhotoFrame && !members.contains(first) && lhs.calendarSlotDate==nil {
+                    page.items.remove(at:b)
+                } else {
+                    page.items[b]=incoming
+                }
+                if !members.contains(first),members.contains(second),let old=page.frozenLayout {
+                    page.frozenLayout=JournalFrozenLayout(settings:old.settings,members:old.members.map{$0==second ? first:$0})
+                }
             }
             guard page.fitsPaper else{throw PersonalStorageError.paperOverflow}
             try Self.save(page,day:day,in:&value)
