@@ -5,5 +5,13 @@
   "holder": "dot-ci-supervision",
   "lease_until": "2026-12-12T17:00:00+08:00",
   "candidate_sha": "8074dc37cac30546447b59093a0d84dc529f010c",
-  "last_ci_run": 48954462239
+  "last_ci_run": 48954462239,
+  "feedback_dispatch": {
+    "batch": "MF-20261212-01",
+    "owner": "dot-supervision",
+    "status": "claimed",
+    "reason": "threshold",
+    "started_at": "2026-12-12T09:38:30.971Z",
+    "lease_until": "2026-12-12T09:58:30.971Z"
+  }
 }
