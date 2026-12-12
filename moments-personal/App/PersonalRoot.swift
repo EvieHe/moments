@@ -5235,15 +5235,20 @@ struct PersonalRoot: View {
                             else { beginInline(layer, day: day) }
                         }
                     }
+                    editorDockButton("textformat.size", "Fit", "Fit text") {
+                        guard commitEditorProposal(day),finishInline(day) else{return}
+                        perform {
+                            if typing {try store.finish(day);typing=false}
+                            store.closeDraftGroup()
+                            try store.fitTextToContent(layer.id,day:day)
+                            selection=layer.id
+                        }
+                    }.disabled((layer.content ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("editor-fit-text")
                     editorSectionButton(.font, icon: "textformat", label: "Font", day: day)
                     editorSectionButton(.color, icon: "paintpalette", label: "Color", day: day)
                     editorSectionButton(.style, icon: "bold", label: "Style", day: day)
                     editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
-                    if !isTyping {
-                        editorDockButton("textformat.size", "Fit", "Fit text") {
-                            var next = layer; next.autoTextWidth = true; _ = commitEditorStyle(next, day: day)
-                        }
-                    }
                 } else if layer.isDecoration {
                     editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
                     if layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {

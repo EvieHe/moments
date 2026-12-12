@@ -2253,6 +2253,29 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(dest.page(day).layers, [sticker])
     }
 
+    func testFitTextIsIndependentAndKeepsFixedPaperAndUndo() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var text=try store.addText("A short caption",day:day)
+        text.autoTextWidth=false;text.textWidth=280
+        let page=store.displayPage(day)
+        text.at=try XCTUnwrap(page.clampedFixedPosition(for:text,near:.center))
+        try store.update(text,day:day)
+        let baseline=store.displayPage(day)
+        store.beginHistory()
+        try store.fitTextToContent(text.id,day:day)
+        let fitted=try XCTUnwrap(store.displayPage(day).items.first{$0.id==text.id})
+        XCTAssertEqual(fitted.content,text.content)
+        XCTAssertEqual(fitted.autoTextWidth,true)
+        XCTAssertLessThan(fitted.noteWidth,text.noteWidth)
+        XCTAssertTrue(store.displayPage(day).fitsPaper)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),baseline)
+        XCTAssertFalse(store.canUndoEdit)
+    }
+
     func testIndependentInlineTextPersistsEachEditAndGroupsUndo() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

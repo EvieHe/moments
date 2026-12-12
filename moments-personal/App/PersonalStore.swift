@@ -3442,6 +3442,24 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// Fit is an explicit object edit, independent from text-field focus.
+    /// Preserve the authored anchor whenever legal and never clip the paper.
+    func fitTextToContent(_ id:UUID,day:String)throws {
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            guard let index=page.items.firstIndex(where:{$0.id==id && $0.isText && $0.locked != true}),
+                  !(page.items[index].content ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {throw PersonalStorageError.invalid}
+            let original=page.items[index]
+            var next=original
+            next.autoTextWidth=true
+            next=original.anchoredLayout(next)
+            guard let position=page.clampedFixedPosition(for:next,near:next.at) else {throw PersonalStorageError.paperOverflow}
+            next.at=position
+            page.items[index]=next
+            try Self.save(page,day:day,in:&value)
+        }
+    }
+
     func restoreElementStyle(_ property:PageElementStyleProperty,id:UUID,day:String) throws {
         try write {value in
             var page=Self.openPage(day,in:value)
