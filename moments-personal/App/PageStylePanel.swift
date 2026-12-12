@@ -143,7 +143,6 @@ struct PageStylePanel: View {
     var failure:String?=nil
     var discard:()->Void={}
     var paperOnly=false
-    @State private var framingStart:PaperBackgroundFraming?
     @GestureState private var comparingGrade=false
     @GestureState private var comparingPhotos=false
     @State private var category:PageStyleCategory = .stickers
@@ -247,35 +246,6 @@ struct PageStylePanel: View {
                 .accessibilityValue(mixed ? MomentL10n.text("Mixed"):String(format:"%.2f",value))
         }.frame(minHeight:44)
     }
-    private func backgroundFramingControls(_ asset:PaperBackgroundAsset,store:PersonalStore)->some View {
-        let value=draft.page.backgroundFraming ?? .initial
-        let aspect=340/(draft.page.paperRatio?.height ?? 453.333)
-        return HStack(alignment:.center,spacing:12) {
-            GeometryReader {geo in
-                PaperBackgroundSurface(asset:asset,store:store,framing:value)
-                    .overlay {Rectangle().strokeBorder(ink.opacity(0.3),lineWidth:1)}
-                    .contentShape(Rectangle()).allowsHitTesting(true)
-                    .gesture(DragGesture(minimumDistance:2).simultaneously(with:MagnifyGesture())
-                        .onChanged {gesture in
-                            if framingStart==nil {framingStart=value;adjusting=true}
-                            guard let start=framingStart else{return}
-                            let nextValue=start.adjusted(in:geo.size,delta:gesture.first?.translation ?? .zero,
-                                magnification:Double(gesture.second?.magnification ?? 1),anchor:gesture.second?.startAnchor ?? .center)
-                            var next=draft;next.frameBackground(nextValue);publish(next)
-                        }
-                        .onEnded {_ in framingStart=nil;adjusting=false;apply()})
-                    .accessibilityLabel("Background framing preview")
-            }.aspectRatio(aspect,contentMode:.fit).frame(height:92)
-            VStack(alignment:.leading,spacing:3) {
-                knob("Zoom",value:value.zoom,range:1...4){z in
-                    var v=value;v.zoom=z
-                    var next=draft;next.frameBackground(v);publish(next)
-                }
-                choice("Reset framing"){var next=draft;next.frameBackground(.initial);publish(next)}
-            }
-        }
-    }
-
     private func colors(_ title:String,current:JournalRGB?,mixed:Bool=false,apply:@escaping(JournalRGB?)->Void)->some View {
         ScrollView(.horizontal) {
         HStack(spacing:4) {
@@ -612,7 +582,6 @@ struct PageStylePanel: View {
                         }
                     }
                 }.scrollIndicators(.hidden)
-                if let asset=draft.page.paperBackground {backgroundFramingControls(asset,store:store)}
                 if draft.page.paperBackground?.movie != nil {Text("Hold the paper to preview motion").font(.caption2).foregroundStyle(.secondary)}
             }
             choice("Original") {var next=draft;next.background(nil);publish(next)}
