@@ -25,6 +25,7 @@ struct CalendarLayoutPanel:View {
     @State private var draftID=UUID()
     @State private var assignments:[String:UUID]=[:]
     @State private var error:String?
+    @State private var lastValidTransform:JournalCalendarRecipe.DraftTransform?
     private enum TemplateAction {case save,rename(UUID)}
     @State private var templateAction:TemplateAction?
     @State private var templateName=""
@@ -161,8 +162,12 @@ struct CalendarLayoutPanel:View {
             if filtered != assignments {assignments=filtered}
             let page=try store.calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments)
             stage(recipe,autoFill,page,draftID,assignments)
+            lastValidTransform=recipe.draftTransform
             error=nil
-        } catch {self.error=error.localizedDescription}
+        } catch {
+            if recipe.draftTransform != lastValidTransform {recipe.draftTransform=lastValidTransform}
+            self.error=error.localizedDescription
+        }
     }
     var body:some View {
         VStack(alignment:.leading,spacing:5) {
