@@ -63,9 +63,25 @@ final class JournalSubjectLiftService {
         return output as Data
     }
 
-    static func decodeCutouts(_ urls:[URL],maximumPreviewPixelSize:Int=512)throws->[(full:CGImage,preview:CGImage)] {
-        guard urls.count<=36,(128...1024).contains(maximumPreviewPixelSize) else{throw JournalLiftError.invalidMask}
-        var output:[(full:CGImage,preview:CGImage)]=[];output.reserveCapacity(urls.count)
+    static func decodeCutout(_ url:URL)throws->CGImage {
+        let attrs=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+        guard attrs.isRegularFile==true,attrs.isSymbolicLink != true,
+              let size=attrs.fileSize,(1...40_000_000).contains(size) else{throw JournalLiftError.invalidPhoto}
+        let data=try Data(contentsOf:url,options:.mappedIfSafe)
+        guard let source=CGImageSourceCreateWithData(data as CFData,nil),
+              CGImageSourceGetCount(source)==1,CGImageSourceGetStatus(source) == .statusComplete,
+              let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let width=(properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height=(properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              (1...8192).contains(width),(1...8192).contains(height),width<=32_000_000/height,
+              let image=CGImageSourceCreateImageAtIndex(source,0,[kCGImageSourceShouldCacheImmediately:true] as CFDictionary)
+        else{throw JournalLiftError.invalidPhoto}
+        return image
+    }
+
+    static func previewCutouts(_ urls:[URL],maximumPixelSize:Int=512)throws->[CGImage] {
+        guard urls.count<=36,(128...1024).contains(maximumPixelSize) else{throw JournalLiftError.invalidMask}
+        var output:[CGImage]=[];output.reserveCapacity(urls.count)
         for url in urls {
             try Task.checkCancellation()
             let attrs=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
@@ -78,14 +94,13 @@ final class JournalSubjectLiftService {
                   let width=(properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
                   let height=(properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
                   (1...8192).contains(width),(1...8192).contains(height),width<=32_000_000/height,
-                  let full=CGImageSourceCreateImageAtIndex(source,0,[kCGImageSourceShouldCacheImmediately:true] as CFDictionary),
-                  let preview=CGImageSourceCreateThumbnailAtIndex(source,0,[
+                  let image=CGImageSourceCreateThumbnailAtIndex(source,0,[
                     kCGImageSourceCreateThumbnailFromImageAlways:true,
                     kCGImageSourceCreateThumbnailWithTransform:true,
-                    kCGImageSourceThumbnailMaxPixelSize:maximumPreviewPixelSize,
+                    kCGImageSourceThumbnailMaxPixelSize:maximumPixelSize,
                     kCGImageSourceShouldCacheImmediately:true
                   ] as CFDictionary) else{throw JournalLiftError.invalidPhoto}
-            output.append((full:full,preview:preview))
+            output.append(image)
         }
         return output
     }
