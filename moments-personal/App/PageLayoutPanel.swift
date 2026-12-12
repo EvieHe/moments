@@ -235,7 +235,7 @@ struct PageLayoutPanel:View {
                     .accessibilityIdentifier("recipe-per-row")
                 Text("\((eligibleCount+count-1)/count) rows").font(.caption).foregroundStyle(.secondary)
             }
-            LayoutSpacingAdjustment(size:$recipe.size,gapX:$recipe.gapX,gapY:$recipe.gapY,
+            LayoutSpacingAdjustment(size:Binding(get:{options.groupScale},set:{value in adjustGroup{$0.groupScale=value}}),gapX:$recipe.gapX,gapY:$recipe.gapY,
                 margin:$recipe.margin,margins:$recipe.margins,gapRange:-64...100)
             DisclosureGroup(MomentL10n.text("Alignment")) {
                 Picker("Within row",selection:Binding(get:{recipe.clusterRowAlignment ?? .center},set:{recipe.clusterRowAlignment=$0})) {
@@ -305,6 +305,7 @@ struct PageLayoutPanel:View {
                 Text(error).font(.caption2).foregroundStyle(.secondary)
                 if recipeEnabled && options.composition != .stack {
                     Button(MomentL10n.text("Fit to paper")) {
+                        options.groupScale=1
                         recipe.fitInset=48
                         recipe.size=0.75
                         commit(0)
@@ -402,7 +403,7 @@ struct PageLayoutPanel:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
-            Slider(value:$size,in:0.45...1){Text("Size")}.accessibilityIdentifier("recipe-size")
+            Slider(value:$size,in:0.25...2.5){Text("Size")}.accessibilityIdentifier("recipe-size")
             Slider(value:Binding(get:{(gapX+gapY)/2},set:{gapX=$0;gapY=$0}),in:gapRange){Text("Spacing")}
                 .accessibilityIdentifier("recipe-spacing")
             Slider(value:Binding(get:{margin},set:{margin=$0;margins=nil}),in:0...48){Text("Margin")}

@@ -248,7 +248,10 @@ struct CalendarLayoutPanel:View {
                     Slider(value:Binding(get:{recipe.corner ?? 0.15},set:{recipe.corner=$0}),in:0...0.5,onEditingChanged:{active in if !active {preview()}})
                 }
             }
-            LayoutSpacingAdjustment(size:$recipe.size,gapX:$recipe.gapX,gapY:$recipe.gapY,
+            LayoutSpacingAdjustment(size:Binding(get:{recipe.draftTransform?.scale ?? 1},set:{value in
+                var next=recipe.draftTransform ?? .init();next.scale=value
+                recipe.draftTransform=next;preview()
+            }),gapX:$recipe.gapX,gapY:$recipe.gapY,
                 margin:$recipe.margin,margins:$recipe.margins,gapRange:0...30)
             if started {
                 LayoutGroupAdjustment(horizontal:draftTransform(\.dx),vertical:draftTransform(\.dy),rotation:draftTransform(\.rotation))
