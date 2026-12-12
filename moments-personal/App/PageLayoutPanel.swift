@@ -174,11 +174,12 @@ struct PageLayoutPanel:View {
 
     private var individualPhotoShapeMenu:some View {
         Menu {
-            ForEach(Array(editablePhotos.enumerated()),id:\.element.id) { entry in
-                Menu(MomentL10n.text("Photo")+" "+String(entry.offset+1)) {
-                    Button("Use layout shape") {setIndividualShape(nil,for:entry.element.id)}
+            ForEach(editablePhotos) { photo in
+                let position=(editablePhotos.firstIndex(where:{$0.id==photo.id}) ?? 0)+1
+                Menu(MomentL10n.text("Photo")+" "+String(position)) {
+                    Button("Use layout shape") {setIndividualShape(nil,for:photo.id)}
                     ForEach(JournalRecipeGeometry.Shape.allCases,id:\.self) { shape in
-                        Button(MomentL10n.text(shape.rawValue)) {setIndividualShape(shape,for:entry.element.id)}
+                        Button(MomentL10n.text(shape.rawValue)) {setIndividualShape(shape,for:photo.id)}
                     }
                 }
             }
