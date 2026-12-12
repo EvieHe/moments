@@ -477,8 +477,8 @@
       "repair": "Expose general blank-page Layout, Choose media and Calendar layouts. Update tests to commit before Undo, use correct media/text routes, retain legacy adaptation, wait for actual hit/readiness and settled geometry (1pt tolerance unchanged); f4e7f898 and 9eb0c153.",
       "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
       "verification_run": 48920075034,
-      "next": "Run 48936434832 native/arm64/fast passed, UI shards and Release smoke in flight; read exact case logs before closing remaining cases. Grade focused run 48935570771 passed; do not duplicate.",
-      "last_action": "Read live full CI 48925249546 shard ui-1: captured two new exact failing tests while other jobs and Release smoke reconcile.",
+      "next": "Consume exact UI logs from 48943155156 when completed; preserve all four open cases until exact pass, repair failures. Current PR HEAD 186acd3768fa406611d30b7a1f15d1b0ac1b0a80 is workflow-only repair; do not infer full green.",
+      "last_action": "2026-12-12 14:59 CST: live jobs for 48943155156 show native 150532735821, Linux 150532736173, arm64 150532736183 success; UI-0/1/2/3 and Release smoke in progress. Older 48936434832 incomplete/cancelled; no duplicate replay.",
       "open_ui_tests": [
         "testObjectAtlasAlternativePreviewThenApply",
         "testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce",
@@ -514,7 +514,10 @@
           "job": 150493480075,
           "observed": "After search Done, tracker exists but is not hittable; earlier search fix did not address viewport."
         }
-      ]
+      ],
+      "owner": "agent-1",
+      "lease_until": "2026-12-12T07:19:10Z",
+      "active_run": 48943155156
     },
     {
       "id": "kit-photo-layout-atomic-staging-r6",
@@ -703,7 +706,7 @@
       "release_run": 48940013407,
       "verification_run": 48943155156,
       "observed": "Two exact private 33.1 reports show main-thread stack guard SIGSEGV during Swift generic type instantiation in photoPresentation overlay; previous Release simulator calendar smoke passed. Full synchronous root presentation getter chain remained in both reports.",
-      "last_action": "Structural repair committed; active overlay branches separately erased; latest candidate also includes independently committed dynamic sticker cancellation/frame guard. Internal release requested; no ready or physical claim. First request was skipped due to missing commit marker; trigger corrected with the same frozen source.",
+      "last_action": "Structural repair committed; active overlay branches separately erased; latest candidate also includes independently committed dynamic sticker cancellation/frame guard. Internal release requested; no ready or physical claim. First request was skipped due to missing commit marker; trigger corrected with the same frozen source. Agent 1 independently read archive job: Upload succeeded at 06:57:31 UTC; Apple processing, not device verification.",
       "next": "Designated startup repair owner and Dot: inspect exact CI and archive jobs; fix real failures; verify Apple eligibility and exact device launch separately. Do not duplicate candidate or invite blind retry. No data deletion.",
       "repair_source": "213675676bda8447e0a1700428028f356a1b02e3",
       "repair_commits": [
@@ -718,7 +721,9 @@
         "prior_release_smoke": "passed",
         "new_device": "pending",
         "new_ci": "pending",
-        "new_release": "in_progress"
+        "new_release": "upload_verified_apple_eligibility_pending",
+        "upload_job": 150533093030,
+        "uploaded_at": "2026-12-12T06:57:31Z"
       }
     },
     {
