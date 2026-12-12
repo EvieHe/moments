@@ -262,9 +262,9 @@ final class MF20261211CalendarTests:XCTestCase {
             XCTAssertEqual(assigned.calendarSlotDate,slots[index].key)
             let sequence=try XCTUnwrap(assigned.dynamicSticker)
             XCTAssertEqual(sequence.frames.count,2)
-            XCTAssertEqual(try store.bytes(sequence.frames[0]),index==0 ? framesA[0]:framesB[0])
-            XCTAssertEqual(try store.bytes(sequence.frames[1]),index==0 ? framesA[1]:framesB[1])
-            XCTAssertEqual(try store.bytes(try XCTUnwrap(assigned.sourcePhoto)),index==0 ? stillA:stillB)
+            XCTAssertEqual(store.bytes(sequence.frames[0]),index==0 ? framesA[0]:framesB[0])
+            XCTAssertEqual(store.bytes(sequence.frames[1]),index==0 ? framesA[1]:framesB[1])
+            XCTAssertEqual(store.bytes(try XCTUnwrap(assigned.sourcePhoto)),index==0 ? stillA:stillB)
             let movieURL=try XCTUnwrap(store.paperMovieURL(try XCTUnwrap(sequence.sourceMovie)))
             XCTAssertEqual(try Data(contentsOf:movieURL),movie)
         }
@@ -274,7 +274,7 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(reopened.displayPage(day),page)
         for item in added {
             let sequence=try XCTUnwrap(reopened.displayPage(day).items.first{$0.id==item.id}?.dynamicSticker)
-            XCTAssertEqual(try reopened.bytes(sequence.frames[0]),try store.bytes(sequence.frames[0]))
+            XCTAssertEqual(reopened.bytes(sequence.frames[0]),try store.bytes(sequence.frames[0]))
             XCTAssertEqual(try Data(contentsOf:try XCTUnwrap(reopened.paperMovieURL(try XCTUnwrap(sequence.sourceMovie)))),movie)
         }
     }
