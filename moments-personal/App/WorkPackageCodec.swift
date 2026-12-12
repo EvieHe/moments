@@ -225,6 +225,10 @@ enum WorkPackageCodec {
         let data=try Data(contentsOf:url,options:.mappedIfSafe)
         guard let source=CGImageSourceCreateWithData(data as CFData,nil),
               CGImageSourceGetCount(source) == 1,CGImageSourceGetStatus(source) == .statusComplete,
+              let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let width=(properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height=(properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              (1...maxDimension).contains(width),(1...maxDimension).contains(height),width*height<=maxPixels,
               let image=CGImageSourceCreateThumbnailAtIndex(source,0,[
                 kCGImageSourceCreateThumbnailFromImageAlways:true,
                 kCGImageSourceCreateThumbnailWithTransform:true,
