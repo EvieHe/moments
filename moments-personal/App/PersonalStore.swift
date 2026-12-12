@@ -2547,7 +2547,7 @@ final class PersonalStore: ObservableObject {
         page.items.append(contentsOf:labels)
         if let transform=recipe.draftTransform {
             page=try JournalFixedLayout.transformDraft(page,ids:Set(page.items.map(\.id)),
-                translation:CGSize(width:transform.dx,height:transform.dy),rotation:transform.rotation)
+                translation:CGSize(width:transform.dx,height:transform.dy),rotation:transform.rotation,scale:transform.scale ?? 1)
         }
         // Keep existing artwork, ordering, group membership, and resource IDs.
         // Explicitly assigned items now occupy a visual slot.
