@@ -93,3 +93,11 @@ SwiftUI 重点：对复杂根视图及各功能页检查实际类型构建路径
 **下一轮第一实际动作**：读本文与 main Runbook，获取实时 PR/HEAD、实际 PR 文件/近期差异、崩溃构建映射、现有修复和验证 run；随后实际读取启动/首页源码并执行 S1–S3，按模块修复、commit/push、回读、更新本文。不要重复写方案或把阶段 1 查询当成任务完成。
 
 **检查点记录格式**：时间 | 阶段/维度/路径 ID | 实际动作与源码 SHA/链接 | 发现和修复 commit | 真实自测结果 | 余项/依赖 | 下一实际动作。每次答复前更新；不得虚填百分比。若精确新候选已安全上传，记录 build/Run 与真机待验，继续独立 Review。最终报告包含覆盖率、修复率、核心路径自测、产品文档核对、历史回归、精确 commit/CI/TestFlight/真机结果；未知明示。
+
+### 2026-12-12：32.1 再次真机启动失败（P0）
+
+- 用户新反馈与 05:58Z 私有 ASC 快照一致：32.1 ARM64 启动约 0.34 秒后发生主线程 stack-guard SIGSEGV；首个应用元数据帧之后为 PersonalRoot.home.getter → startupHomeColumn → captureSurfaceContent → 根 presentation getter。对应此前 31.1 修复源 42f2ffcd，发布 run 48936445833；真机验证失败，不能继续发相同产品树。
+- 本轮实读 AGENTS.md、App 入口、PersonalRoot.swift（启动、首页、日历、底栏、presentation 部分），PR changed filenames、实际私有崩溃证据及发布请求。S1/R01 部分覆盖；其余模块未完成，不虚报全局 Review。
+- SR-001 追加修复：在 integration/ios-v1 提交 `f82a5172a2ac321f9e9883582ca740fc41027e63`，远端读回；将首页 builder 子节点及 modifier 分段隔离，并以非泛型惰性 View 切断根 presentation→capture→home→tab 的同步构建链。未修改持久化或删除功能。只是针对真实堆栈的修复候选，尚非根因最终证明。
+- 实际 full CI run [48939168984](https://github.com/EvieHe/moments/actions/runs/48939168984) 已出现，pending；尚无原生编译或真机通过结果。未发新的 TestFlight 请求；已有 dot-p0-launch 故障租约，已将新证据和修复 SHA 写入现有故障台账，避免重复包。下一动作：核实该 run 的 Release/启动与编译证据，协调唯一修复候选，继续 S1–S3 未审范围。
+- 进度：S1 部分、S2 部分（本轮 1 个源码修复提交，验证待定）、S3 未完成；已执行真机结果 32.1 失败，最新候选待验证。不要要求用户反复安装未有新增证据的包。
