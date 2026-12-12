@@ -125,7 +125,7 @@ struct PersonalRoot: View {
     @State private var layoutFailure:String?
     @State private var paperStyleOnly=false
     @State private var revealReplay:UUID?=nil
-    @State private var paperBackgroundImportOpen=false
+    @State private var paperBackgroundImport:PaperBackgroundImportRequest?
     @State private var livePhotoImportOpen=false
     @State private var dynamicStickerDay:String?
     private enum DynamicStickerDestination {
@@ -141,7 +141,6 @@ struct PersonalRoot: View {
     @State private var livePhotoImportDay:String?
     @State private var livePhotoReplacement:PersonalLayer?
     @State private var livePhotoImportTask:Task<Void,Never>?
-    @State private var paperBackgroundImportDay:String?
     @GestureState private var paperMotionPressed=false
     @GestureState private var motionPreviewLayerID:UUID?
     @State private var pageStyleArtRequest:CanvasStickerArtRequest?
@@ -679,7 +678,7 @@ struct PersonalRoot: View {
             }
             resetTransform()
             resetReaderTurn()
-            paperBackgroundImportOpen=false;paperBackgroundImportDay=nil
+            paperBackgroundImport=nil
             livePhotoImportTask?.cancel();livePhotoImportDay=nil;livePhotoReplacement=nil
             paperPreview = nil
             paperPinchAnchor = nil
@@ -1052,21 +1051,19 @@ struct PersonalRoot: View {
                 if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement)}
             }
         }
-        .startupBoundSheet(isPresented:$paperBackgroundImportOpen) {
-            if let day = paperBackgroundImportDay {
-                let extent = store.displayPage(day).boardExtent()
-                PaperBackgroundImportFlow(aspect: extent.width / max(1, extent.height), save: { picked, framing in
-                    guard editing, capture.route == .paper(day), pageStyleDraft?.selected.isEmpty == true else {
-                        throw PersonalStorageError.invalid
-                    }
-                    _ = try store.importPaperBackground(picked, day: day, framing: framing)
-                    pageStyleDraft = PageStyleDraft(source: store.displayPage(day), selected: [])
-                    show(MomentL10n.text("Background saved."))
-                }, close: {
-                    paperBackgroundImportOpen = false
-                    paperBackgroundImportDay = nil
-                })
-            }
+        .startupBoundSheet(item:$paperBackgroundImport) { request in
+            let extent = store.displayPage(request.day).boardExtent()
+            PaperBackgroundImportFlow(kind:request.kind, aspect:extent.width / max(1, extent.height), save:{ picked,framing in
+                guard paperBackgroundImport?.id == request.id, editing,
+                      capture.route == .paper(request.day), pageStyleDraft?.selected.isEmpty == true else {
+                    throw PersonalStorageError.invalid
+                }
+                _ = try store.importPaperBackground(picked,day:request.day,framing:framing)
+                pageStyleDraft = PageStyleDraft(source:store.displayPage(request.day),selected:[])
+                show(MomentL10n.text("Background saved."))
+            },close:{
+                if paperBackgroundImport?.id == request.id { paperBackgroundImport=nil }
+            })
         }
         )
     }
@@ -4812,7 +4809,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:paperStyleOnly ? "Paper":"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
                         art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)},paperOnly:paperStyleOnly)
+                        saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{kind in beginPaperBackgroundImport(day,kind:kind)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)},paperOnly:paperStyleOnly)
                 }
             } else if section == .pageMotion {
                 EditorV3Panel(title:"Motion",surface:surface,close:{revealReplay=nil;closeEditorInspector(day)}) {
@@ -5363,7 +5360,7 @@ struct PersonalRoot: View {
             if let draft=pageStyleDraft {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
-                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{beginPaperBackgroundImport(day)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
+                                saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{kind in beginPaperBackgroundImport(day,kind:kind)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
                 }
             }
             if editorSession.editorInspector == .pageLayout,pageStyleDraft==nil {
@@ -5549,10 +5546,10 @@ struct PersonalRoot: View {
         return store.paperMovieURL(key)
     }
 
-    private func beginPaperBackgroundImport(_ day:String) {
+    private func beginPaperBackgroundImport(_ day:String,kind:PaperBackgroundImportKind) {
         guard editing,capture.route == .paper(day),
-              pageStyleDraft?.selected.isEmpty==true,!paperBackgroundImportOpen else {return}
-        paperBackgroundImportDay=day;paperBackgroundImportOpen=true
+              pageStyleDraft?.selected.isEmpty==true,paperBackgroundImport==nil else {return}
+        paperBackgroundImport=PaperBackgroundImportRequest(day:day,kind:kind)
     }
 
     private func discardPageStyle(_ day:String) {
