@@ -11,3 +11,4 @@
 2026-12-12 16:23 CST — verify eligibility of just-uploaded internal build 36.1.
 2026-12-12 17:16 CST — verify Apple availability for uploaded 37.1 and refresh private feedback.
 2026-12-12 17:33 CST — owner reports fresh feedback; collect exact private TestFlight records before requirement review.
+2026-12-12 18:35 CST — confirm Apple status of uploaded 38.1; no duplicate archive.
