@@ -5192,6 +5192,16 @@ struct PersonalRoot: View {
                     editorSectionButton(.decorSize,icon:"arrow.up.left.and.arrow.down.right",label:"Size",day:day)
                 } else if layer.isSticker {
                     editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
+                    // A primary transform belongs next to Outline, not
+                    // behind secondary tools in the horizontal dock.
+                    editorDockButton("rotate.right", "Rotate", "Rotate sticker") {
+                        guard commitEditorProposal(day),
+                              let current = store.displayPage(day).items.first(where: { $0.id == layer.id }),
+                              current.locked != true else { return }
+                        var next = current
+                        next.angle = (next.angle + 15).truncatingRemainder(dividingBy: 360)
+                        _ = commitEditorStyle(next, day: day, expected: current)
+                    }
                     editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
                     editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:layer.id) }
                         .accessibilityIdentifier("editor-sticker-art")
@@ -5920,10 +5930,6 @@ struct PersonalRoot: View {
             }
             }
             if layer.isSticker {
-                editorDockButton("rotate.right", "Rotate", "Rotate sticker") {
-                    var next = layer; next.angle = (next.angle + 15).truncatingRemainder(dividingBy: 360)
-                    _ = commitEditorStyle(next, day: day)
-                }
                 editorDockButton("paintbrush", "Copy style", "Copy style") { copiedStickerStyle = layer }
                 if let style = copiedStickerStyle {
                     editorDockButton("paintbrush.pointed", "Paste style", "Paste style") {
