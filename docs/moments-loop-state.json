@@ -30,7 +30,7 @@
     }
   },
   "ci_dispatch": {
-    "status": "awaiting_evidence",
+    "status": "fallback_code_committed",
     "incident": "ci-48971816409-sticker-rotation-entry",
     "owner": "agent-3",
     "failed_run": 48983423088,
@@ -42,6 +42,11 @@
       "focused_run",
       "exact_original_test_passed"
     ],
-    "handoff": "If the run exits without a commit or a documented block, supervisor takes or reassigns only this incident and preserves the concurrently active product CI."
+    "handoff": "If the run exits without a commit or a documented block, supervisor takes or reassigns only this incident and preserves the concurrently active product CI.",
+    "helper_result": "agent_ended_without_repair",
+    "fallback_owner": "dot-ci-supervision",
+    "fix_commit": "e6b4458180e60840d559056bdd6b35831a6bde25",
+    "protect_active_run": 48986997024,
+    "next": "After the existing product focus completes, request exact sticker rotation CI on the latest source. Check original use case, not schedule completion."
   }
 }
