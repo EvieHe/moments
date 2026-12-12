@@ -6173,7 +6173,7 @@ struct PersonalRoot: View {
             if layer.isEmptyPhotoFrame {
                 Menu {
                     if let draft=calendarDraft {
-                        ForEach(draft.source.items.filter{$0.hasMedia && $0.locked != true && !calendarAssignments(draft).values.contains($0.id)}) {item in
+                        ForEach(draft.source.retainedItems.filter{$0.hasMedia && $0.locked != true && !calendarAssignments(draft).values.contains($0.id)}) {item in
                             Button {moveCalendarDraftMedia(item.id,to:slot,day:day)} label:{
                                 Label(item.isSticker ? "Sticker":"Photo",systemImage:item.isSticker ? "sparkles":"photo")
                             }
@@ -6477,7 +6477,7 @@ struct PersonalRoot: View {
             if let draft=calendarDraft,draft.day==day,source != draft.source {
                 guard let paper=source.fixedBounds,let slots=draft.recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
                 let keys=Set(slots.map(\.key))
-                let ids=Set(source.items.filter{$0.hasMedia && $0.locked != true}.map(\.id))
+                let ids=Set(source.retainedItems.filter{$0.hasMedia && $0.locked != true}.map(\.id))
                 let assignments=draft.assignments.filter{keys.contains($0.key) && ids.contains($0.value)}
                 let rebuilding=source.calendarSheet != nil
                 let proposed=try store.calendarProposal(draft.recipe,source:source,autoFill:draft.autoFill,

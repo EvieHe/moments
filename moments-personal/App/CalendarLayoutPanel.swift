@@ -76,7 +76,7 @@ struct CalendarLayoutPanel:View {
         return recipe.slots(in:paper) ?? []
     }
     private var unassignedMedia:[PersonalLayer] {
-        source.items.filter { item in
+        source.retainedItems.filter { item in
             item.hasMedia && !item.isEmptyPhotoFrame && item.locked != true &&
                 (rebuilding || item.calendarSlotDate==nil) && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
         }
@@ -176,7 +176,7 @@ struct CalendarLayoutPanel:View {
         VStack(alignment:.leading,spacing:5) {
             templateMenu
             if rebuilding {
-                Text("Media keep their visual order. Items that no longer fit stay on the paper and can be reassigned.").font(.caption2).foregroundStyle(.secondary)
+                Text(MomentL10n.text("Off-paper media")+" · "+String(source.offPaperMedia.count)).font(.caption2).foregroundStyle(.secondary)
             } else if !source.items.isEmpty {
                 Text("Media follows layer order. Extra items stay on the page.").font(.caption2).foregroundStyle(.secondary)
             }

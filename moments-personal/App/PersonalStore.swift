@@ -2549,13 +2549,15 @@ final class PersonalStore: ObservableObject {
         guard assignedIDs.count==assignments.count,
               assignments.keys.allSatisfy({keys.contains($0)}),
               assignedIDs.allSatisfy({id in
-                  guard let item=source.items.first(where:{$0.id==id}) else{return false}
+                  guard let item=source.retainedItems.first(where:{$0.id==id}) else{return false}
                   let isAssignable=item.calendarSlotDate == nil || rebuilding
                   return item.hasMedia && !item.isEmptyPhotoFrame && item.locked != true &&
                       isAssignable && item.calendarLabelDate==nil && item.calendarHeaderRole==nil
               }) else{throw PersonalStorageError.invalid}
         var prior:[String:PersonalLayer]=[:]
         var preserved:[PersonalLayer]=[]
+        var overflow=source.offPaperMedia.filter{!assignedIDs.contains($0.id)}
+        let hiddenIDs=Set(source.offPaperMedia.map(\.id))
         for original in source.items {
             if rebuilding {
                 if original.calendarHeaderRole != nil || original.calendarLabelDate != nil {
@@ -2572,14 +2574,26 @@ final class PersonalStore: ObservableObject {
                         prior[key]=original
                         continue
                     }
-                    // A shorter calendar does not delete media that no longer fits a slot.
-                    var detached=original;detached.calendarSlotDate=nil
-                    preserved.append(detached)
+                    // Shorter periods keep the complete instance in the same
+                    // page's non-rendered shelf, including its prior slot.
+                    overflow.append(original)
                     continue
                 }
             }
             if assignedIDs.contains(original.id) {continue}
             preserved.append(original)
+        }
+        if rebuilding {
+            // Returning to a larger period reuses previously hidden calendar
+            // media in visual order, but never consumes unrelated template
+            // overflow or displaces an explicitly chosen/occupied slot.
+            let vacant=slots.map(\.key).filter{assignments[$0]==nil && prior[$0]==nil}
+            let recovering=source.offPaperMedia.filter{$0.calendarSlotDate != nil && !assignedIDs.contains($0.id)}
+            let ordered=recovering.sorted{($0.calendarSlotDate ?? "")<($1.calendarSlotDate ?? "")}
+            for (key,item) in zip(vacant,ordered) {
+                prior[key]=item
+                overflow.removeAll{$0.id==item.id}
+            }
         }
         var page=source
         page.items=[]
@@ -2636,16 +2650,19 @@ final class PersonalStore: ObservableObject {
             }
             frame.calendarSlotDate=slot.key
             frame.id=JournalDraftIdentity.id(seed:draftID,key:"calendar-slot-"+slot.key)
-            if let assignedID=assignments[slot.key],let assigned=source.items.first(where:{$0.id==assignedID}) {
+            if let assignedID=assignments[slot.key],let assigned=source.retainedItems.first(where:{$0.id==assignedID}) {
                 // Replacing an occupied visual slot is a swap, not a deletion:
                 // return its previous media to the position vacated by the
                 // explicitly assigned item. Empty placeholders carry no data.
                 if let previous=prior[slot.key],!previous.isEmptyPhotoFrame {
-                    var returned=previous
-                    returned.calendarSlotDate=nil
-                    returned.at=assigned.at
-                    returned.scale=assigned.scale
-                    preserved.append(returned)
+                    if hiddenIDs.contains(assigned.id) {overflow.append(previous)}
+                    else {
+                        var returned=previous
+                        returned.calendarSlotDate=nil
+                        returned.at=assigned.at
+                        returned.scale=assigned.scale
+                        preserved.append(returned)
+                    }
                 }
                 frame=try calendarMedia(assigned,in:frame)
                 frame.id=assigned.id
@@ -2668,8 +2685,9 @@ final class PersonalStore: ObservableObject {
         // Keep existing artwork, ordering, group membership, and resource IDs.
         // Explicitly assigned items now occupy a visual slot.
         page.items.append(contentsOf:preserved)
+        page.offPaperMedia=overflow
         if let representative=page.representative,!page.items.contains(where:{$0.id==representative}) {page.representative=nil}
-        guard Set(page.items.map(\.id)).count==page.items.count,page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
+        guard Set(page.retainedItems.map(\.id)).count==page.retainedItems.count,page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
         return page
     }
 
@@ -2877,6 +2895,8 @@ final class PersonalStore: ObservableObject {
             var page=Self.openPage(day,in:value)
             guard let index=page.offPaperMedia.firstIndex(where:{$0.id==id}) else {throw PersonalStorageError.invalid}
             var item=page.offPaperMedia.remove(at:index)
+            // Free restore is not an implicit calendar-slot assignment.
+            item.calendarSlotDate=nil
             let requested=at ?? item.at
             guard requested.x.isFinite,requested.y.isFinite,
                   let target=page.clampedFixedPosition(for:item,near:requested) else {throw PersonalStorageError.paperOverflow}
