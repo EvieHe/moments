@@ -565,6 +565,7 @@ struct DailyCollectionBrowser: View {
     @State private var sweep=StickerSweepController()
     @State private var dailyTouches=InteractionTouchGate()
     @State private var densitySettling=false
+    @State private var densityViewport:CGRect = .zero
     @State private var touchDay:String?
     @State private var touchSelectingSnapshot=false
     @State private var touchSelectionSnapshot:Set<UUID>=[]
@@ -574,6 +575,12 @@ struct DailyCollectionBrowser: View {
             let valid=Set(store.dailyRecords(day).map(\.id))
             selected=Set(values.compactMap{UUID(uuidString:$0)}).intersection(valid)
         })
+    }
+
+    private var viewportPreference:some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key:DailyCollectionViewport.self,value:CGRect(origin:.zero,size:proxy.size))
+        }.allowsHitTesting(false)
     }
 
     private var selectedAssets:[String] {
@@ -750,11 +757,7 @@ struct DailyCollectionBrowser: View {
                     }
                 }.scrollTargetLayout().background {DailyPagingLock(locked:selecting || densitySettling,back:close)}
             }.scrollIndicators(.hidden).scrollTargetBehavior(.paging).scrollPosition(id:$position)
-            .background {
-                GeometryReader {g in
-                    Color.clear.preference(key:DailyCollectionViewport.self,value:g.frame(in:.global))
-                }.allowsHitTesting(false)
-            }
+            .background {viewportPreference}
             // Preserve vertical access to long collections during selection.
             // Swiping days commits a new scope; it cannot silently retain
             // IDs selected on the previous day.
@@ -806,6 +809,7 @@ struct DailyCollectionBrowser: View {
                     .accessibilityIdentifier("daily-record-count")
             }.buttonStyle(.plain).padding(.horizontal,12)
         }.foregroundStyle(ink).background(paper)
+        .onPreferenceChange(DailyCollectionViewport.self) {densityViewport=$0}
         .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { value in
             guard value.startLocation.x<=22,value.translation.width>0,
                   value.translation.width>abs(value.translation.height)*1.5 else {return}
