@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T15:14:15.227Z",
+  "updated_at": "2026-12-12T15:18:44.150Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -846,7 +846,7 @@
     {
       "id": "ci-48971816409-sticker-rotation-entry",
       "owner": "dot-ci-supervision",
-      "status": "repair_committed",
+      "status": "verification_requested",
       "failed_run": 48971816409,
       "failed_source": "caff647f5f29f5e94c021f26d7bcf726caa04344",
       "job": 150625084382,
@@ -857,7 +857,9 @@
       "latest_failed_run": 48983423088,
       "latest_failed_job": 150664339387,
       "latest_failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
-      "repair_source": "e6b4458180e60840d559056bdd6b35831a6bde25"
+      "repair_source": "e6b4458180e60840d559056bdd6b35831a6bde25",
+      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
+      "verification_run": 48990487846
     },
     {
       "id": "ci-48971816409-sticker-drag-undo",
@@ -904,19 +906,20 @@
     },
     {
       "id": "ci-48976395061-share",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "owner": "dot-ci-supervision",
       "failed_run": 48976395061,
       "job": 150645524925,
       "failed_source": "b81b0a4fde8db5125eb8b8704587a92aee1ce58f",
       "test": "testJournalSharePreviewCanSwitchFormatAndCancelWithoutEditing",
       "observed": "journal-share-direct missing immediately after Done; diagnose state transition/routing rather than assume removed.",
-      "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof.",
+      "next": "Carry into a safe internal build; this was not full CI or a physical-device test.",
       "repair_source": "61668e97faf74cfbd193586f66aaea85161b6369",
       "verification_run": 48986997024,
-      "last_action": "Previous real focused UI still could not reach reader share after Done. Moved control sizing and explicit rectangular hit area into the native Button label. Verify actual transition and both sharing cases; no pass until exact tests succeed.",
+      "last_action": "Both reader Share UI cases passed in original focused job.",
       "verification_source": "f38c3456be9b0b67aa609122317299911096930a",
-      "prior_verification_run": 48986702260
+      "prior_verification_run": 48986702260,
+      "verification_job": 150672658574
     },
     {
       "id": "ci-48976395061-pinch",
@@ -954,41 +957,42 @@
       "status": "verification_requested",
       "observed": "Home calendar daily ribbon intentionally took entries.prefix(3) even for selected date. Store already returns all daily records; unrelated to active notebook playback and editor calendar templates.",
       "repair_source": "e82cf3f6c062d6cbd845dd7e7e736b8bd0286bf6",
-      "verification_source": "f38c3456be9b0b67aa609122317299911096930a",
-      "verification_run": 48986997024,
+      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
+      "verification_run": 48990487846,
       "test": "testSelectedCalendarDayShowsFivePhotosBelowCalendar",
-      "last_action": "Selected date displays all entries in a wrapping grid, neighbor summaries show overflow. Added real calendar entry-point test with five daily records and second row.",
+      "last_action": "Old test entered the collection and therefore hid the home strip. Corrected regression to scroll the home surface without navigating.",
       "next": "Prior focus cancelled; read exact native UI and arm64 from replacement focus. 45.1 predates this repair.",
       "prior_verification_run": 48986702260
     },
     {
       "id": "fb-20261212-template-implicit-import",
       "owner": "dot-ci-supervision",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "observed": "Implicit studioBatch automatic branch chose suggested or saved default template for the empty editor page on photo, Live Photo or multi-sticker import. Normal media insertion must not select a template.",
       "repair_source": "6b68076127a66f17e28d79ad9032ee8436e18dbd",
       "verification_source": "f38c3456be9b0b67aa609122317299911096930a",
       "verification_run": 48986997024,
       "test": "MomentTemplateTests/testImportWithoutChoosingTemplateKeepsFreePage",
-      "last_action": "Removed automatic template application in the shared media import layer. Explicitly chosen templates still fill their slots. No modification to existing pages. Added regression on free page after photo/Live Photo/sticker import and reopen.",
-      "next": "Read exact native unit and UI results. Include in next safe personal TestFlight; 45.1 predates the fix.",
-      "prior_verification_run": 48986702260
+      "last_action": "Exact free creation test and native units passed.",
+      "next": "Carry into a safe internal build; this was not full CI or a physical-device test.",
+      "prior_verification_run": 48986702260,
+      "verification_job": 150672658574
     },
     {
       "id": "fb-20261212-media-corner-render-placeholder",
       "owner": "dot-ci-supervision",
       "status": "verification_requested",
       "observed": "Editor photo/sticker selection lower-left ellipsis renders a yellow/red placeholder on user's device. This corner used a native Menu nested in paper rendering; consistent with SwiftUI UIKit-backed placeholder, not media corruption. Exact device reproduction still pending.",
-      "repair_source": "bb32c6009aefd6e662300395f12007cc21b145c5",
-      "verification_source": "f38c3456be9b0b67aa609122317299911096930a",
-      "verification_run": 48986997024,
+      "repair_source": "22ae917fa608fa0340d0a0c13a38846b197266bf",
+      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
+      "verification_run": 48990487846,
       "test": "testMediaCornerActionsOpenForPhotoAndSticker",
-      "last_action": "Shared corner renders plain SwiftUI dots and presents actions separately. Photo and Live Photo replacement, sticker replacement, duplicate, lock and delete retained.",
+      "last_action": "Old menu inaccessible after selecting media; lifted actual selection control into separate composited sibling. Original UI test retained.",
       "next": "Verify focused UI opens actions on photo and sticker and check visible glyph on device. Do not conflate with Live background placeholder; verify separately. Include in next safe personal TestFlight."
     },
     {
       "id": "ci-48983423088-secondary-text-create",
-      "status": "repair_committed",
+      "status": "verification_requested",
       "owner": "dot-ci-supervision",
       "failed_run": 48983423088,
       "failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
@@ -997,11 +1001,13 @@
       "observed": "Secondary text creation/undo/restart flow failed at the assertion in the latest UI-2.",
       "next": "Run both original UI cases after existing focus finishes. Do not claim app text data loss from earlier XCUI type mismatch.",
       "repair_source": "b298da9aba3a20a033ae281c62688496243d2caf",
-      "last_action": "Real failure hierarchy contains persisted text as a Button, not StaticText. Tests now match the actual accessible element and still check undo/redo, reading transition, reopen and that empty text creates no object."
+      "last_action": "Real failure hierarchy contains persisted text as a Button, not StaticText. Tests now match the actual accessible element and still check undo/redo, reading transition, reopen and that empty text creates no object.",
+      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
+      "verification_run": 48990487846
     },
     {
       "id": "ci-48983423088-secondary-text-empty",
-      "status": "repair_committed",
+      "status": "verification_requested",
       "owner": "dot-ci-supervision",
       "failed_run": 48983423088,
       "failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
@@ -1010,44 +1016,50 @@
       "observed": "Blank secondary text UI flow fails; paired with the independent text test, check real text entry and save routing.",
       "next": "Run both original UI cases after existing focus finishes. Do not claim app text data loss from earlier XCUI type mismatch.",
       "repair_source": "b298da9aba3a20a033ae281c62688496243d2caf",
-      "last_action": "Real failure hierarchy contains persisted text as a Button, not StaticText. Tests now match the actual accessible element and still check undo/redo, reading transition, reopen and that empty text creates no object."
+      "last_action": "Real failure hierarchy contains persisted text as a Button, not StaticText. Tests now match the actual accessible element and still check undo/redo, reading transition, reopen and that empty text creates no object.",
+      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
+      "verification_run": 48990487846
     },
     {
       "id": "fb-20261212-long-cascade",
       "owner": "dot-ci-supervision",
-      "status": "repair_committed",
+      "status": "verification_requested",
       "repair_source": "4d7ae9a18844aa17c3f4a8a22c00e1c46399d84c",
-      "verification_source": "03d3ab75cc4fc32fcded7ee0cc95f3207a050515",
+      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
       "test": "testCascadeDoesNotCollapseAfterTenOfThirtyItems",
       "observed": "Both default item reveal and custom Cascade used a hard delay cap causing late elements to appear together.",
-      "next": "Focused native test and verify 30 items in real editor/reader. Physical playback frame rate is a separate open issue."
+      "next": "Focused native test and verify 30 items in real editor/reader. Physical playback frame rate is a separate open issue.",
+      "verification_run": 48990487846
     },
     {
       "id": "fb-20261212-layout-exit-individual",
-      "status": "repair_committed",
+      "status": "verification_requested",
       "owner": "dot-ci-supervision",
       "repair_source": "b9c3a9582cdb8407859cd6dcef8ee25afb7a0ad2",
-      "verification_source": "de76fa46407c957bdae7e660b7c740e124f14c3e",
+      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
       "test": "testLayoutPreviewMovesAsAGroupButAppliedObjectsEditIndependently",
-      "next": "Use next exact CI once 48986997024 finishes; exercise ordinary Layout mixed media, preview movement and cancel, later independent edit, explicit rebuild. Calendar slot handling is independent."
+      "next": "Use next exact CI once 48986997024 finishes; exercise ordinary Layout mixed media, preview movement and cancel, later independent edit, explicit rebuild. Calendar slot handling is independent.",
+      "verification_run": 48990487846
     },
     {
       "id": "fb-20261212-live-background-placeholder",
       "test": "Live background long-press and reading on ungraded/graded paper; real device required",
-      "status": "repair_committed",
+      "status": "verification_requested",
       "owner": "dot-ci-supervision",
       "repair_source": "e3e2c1cfd353bc1900ca562b0d2926d4e511892c",
-      "verification_source": "86f77d0c3b09cc3c173408398b03eb20cada6e6d",
-      "next": "After prior distinct focused run ends, run same-source focus and verify actual device background pixels separately."
+      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
+      "next": "After prior distinct focused run ends, run same-source focus and verify actual device background pixels separately.",
+      "verification_run": 48990487846
     },
     {
       "id": "fb-20261212-editor-content-first-level",
       "test": "testContentDrawerShowsImportSourcesBeforeStickerCollection",
-      "status": "repair_committed",
+      "status": "verification_requested",
       "owner": "dot-ci-supervision",
       "repair_source": "e3e2c1cfd353bc1900ca562b0d2926d4e511892c",
-      "verification_source": "86f77d0c3b09cc3c173408398b03eb20cada6e6d",
-      "next": "After prior distinct focused run ends, run same-source focus and verify actual device background pixels separately."
+      "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
+      "next": "After prior distinct focused run ends, run same-source focus and verify actual device background pixels separately.",
+      "verification_run": 48990487846
     }
   ],
   "audit": {
