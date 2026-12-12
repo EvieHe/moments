@@ -276,6 +276,12 @@ struct PageStylePanel: View {
                 .accessibilityIdentifier("element-style-options-"+property.rawValue)
         }
     }
+    @ViewBuilder private func propertyMixed(_ property:PageElementStyleProperty) -> some View {
+        if draft.styleIsMixed(property) {
+            Text(MomentL10n.text("Mixed")).font(.caption2).foregroundStyle(.secondary)
+                .accessibilityIdentifier("element-style-mixed-"+property.rawValue)
+        }
+    }
     private func propertyKnob(_ title:String,_ property:PageElementStyleProperty,range:ClosedRange<Double>,value:(PersonalLayer)->Double,apply:@escaping(inout PersonalLayer,Double)->Void)->some View {
         HStack(spacing:0) {
             knob(title,value:value(draft.displayedStyle(property)),range:range,mixed:draft.styleIsMixed(property)) { v in
@@ -483,6 +489,7 @@ struct PageStylePanel: View {
                     ForEach(JournalPhotoShape.allCases,id:\.self){shape in
                         choice(shape.rawValue){editProperty(.photoShape){$0.photoShape=shape;$0.photoContour=nil}}
                     }
+                    propertyMixed(.photoShape)
                     propertyMenu(.photoShape)
                 }
             }.scrollIndicators(.hidden)
@@ -525,6 +532,7 @@ struct PageStylePanel: View {
                 HStack {
                     choice("Shadow"){editProperty(.photoShadow){$0.shadow=true}}
                     choice("None"){editProperty(.photoShadow){$0.shadow=false}}
+                    propertyMixed(.photoShadow)
                     propertyMenu(.photoShadow)
                     choice("Reset channel"){var next=draft;next.resetPhotoGradeChannel(photoGradeChannel);publish(next)}
                         .accessibilityIdentifier("batch-photo-reset-channel")
