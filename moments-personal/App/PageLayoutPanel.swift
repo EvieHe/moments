@@ -34,6 +34,7 @@ struct PageLayoutPanel:View {
     private func settings(_ variant:Int)->JournalFixedLayout.Options {
         var settings=options;settings.variant=variant;settings.selected=targetIDs
         settings.recipe=recipeEnabled ? recipe:nil
+        settings.photoStyle=recipeEnabled ? nil:recipe
         return settings
     }
     private func proposal(_ variant:Int)throws->PersonalPage {
@@ -141,19 +142,25 @@ struct PageLayoutPanel:View {
         }.frame(height:90)
     }
 
-    private var recipeControls:some View {
+    private var photoShapeControls:some View {
         VStack(alignment:.leading,spacing:6) {
             HStack {
                 Picker("Shape",selection:$recipe.shape) {ForEach(JournalRecipeGeometry.Shape.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}
+                    .accessibilityIdentifier("layout-photo-shape")
                 if recipe.shape == .rectangle || recipe.shape == .rounded {
                     Picker("Ratio",selection:$recipe.aspect) {
                         ForEach([1.0,0.75,4.0/3,9.0/16,16.0/9],id:\.self){v in Text(v==1 ? "1:1":v==0.75 ? "3:4":v==4.0/3 ? "4:3":v==9.0/16 ? "9:16":"16:9").tag(v)}
                     }
                 }
-            }.pickerStyle(.menu).onChange(of:recipe.shape){_,_ in commit(0)}.onChange(of:recipe.aspect){_,_ in commit(0)}
+            }.pickerStyle(.menu)
             if recipe.shape == .rounded {
-                HStack {Text("Corners").font(.caption);Slider(value:$recipe.corner,in:0...0.5,onEditingChanged:{if !$0 {commit(0)}})}
+                HStack {Text("Corners").font(.caption);Slider(value:$recipe.corner,in:0...0.5,onEditingChanged:{if !$0 {commit(options.variant)}})}
             }
+        }
+    }
+
+    private var recipeControls:some View {
+        VStack(alignment:.leading,spacing:6) {
             if options.composition == .grid {
                 HStack {
                     Picker("Rows",selection:$recipe.rows) {ForEach(1...6,id:\.self){Text(String($0)).tag($0)}}
@@ -250,6 +257,7 @@ struct PageLayoutPanel:View {
             } else {
             templateMenu
             compositionStrip
+            photoShapeControls
             if recipeEnabled {
                 recipeControls
             } else {
@@ -281,7 +289,7 @@ struct PageLayoutPanel:View {
             }
             if let error {Text(error).font(.caption2).foregroundStyle(.secondary)}
         }.foregroundStyle(theme.ink)
-            .onChange(of:recipe){_,_ in if recipeEnabled {commit(0)}}
+            .onChange(of:recipe){_,_ in if recipeEnabled || !variantIDs.isEmpty {commit(options.variant)}}
             .confirmationDialog("Rebuild this layout?",isPresented:$confirmRebuild,titleVisibility:.visible) {
                 Button("Rebuild") {
                     rebuilding=true
@@ -304,7 +312,7 @@ struct PageLayoutPanel:View {
                 }
                 Button("Cancel",role:.cancel){templateAction=nil}
             }
-            .task(id:PreviewKey(page:source,options:options,selection:selectedIDs,recipe:recipeEnabled ? recipe:nil)) {
+            .task(id:PreviewKey(page:source,options:options,selection:selectedIDs,recipe:recipe)) {
                 var result:[Int:PersonalPage]=[:]
                 var signatures=Set<String>()
                 for id in candidateIDs {
