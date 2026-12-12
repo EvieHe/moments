@@ -638,7 +638,8 @@ final class PersonalNavigationTests: XCTestCase {
         }
         let style=app.buttons["editor-page-style"]
         if ["Paper finish","Art"].contains(label),style.exists {
-            XCTAssertTrue(style.isHittable)
+            let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == true AND hittable == true"),object:style)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:5),.completed,"Page Style must remain reachable after the previous transition")
             style.tap()
             let category=app.buttons[label=="Paper finish" ? "page-style-Paper":"page-style-Stickers"]
             XCTAssertTrue(category.waitForExistence(timeout:5));category.tap()
@@ -1452,7 +1453,15 @@ final class PersonalNavigationTests: XCTestCase {
         let assetGrid=app.scrollViews["vector-assets-grid"]
         XCTAssertTrue(assetGrid.waitForExistence(timeout:5))
         for _ in 0..<6 where !tracker.exists || !tracker.isHittable { assetGrid.swipeLeft() }
-        XCTAssertTrue(tracker.exists && tracker.isHittable);tracker.tap()
+        if !tracker.exists || !tracker.isHittable {
+            // The bounded inspector also exposes a real catalog search.
+            let search=app.textFields["decor-search"]
+            XCTAssertTrue(search.waitForExistence(timeout:5))
+            search.tap();search.typeText("b-08")
+            if app.keyboards.firstMatch.exists {app.swipeDown()}
+        }
+        XCTAssertTrue(tracker.waitForExistence(timeout:5))
+        XCTAssertTrue(tracker.isHittable);tracker.tap()
         tapEditorTool(app,"Style")
         let monday=app.buttons["kit-day-0"]
         XCTAssertTrue(monday.waitForExistence(timeout:5))
