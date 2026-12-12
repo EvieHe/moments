@@ -2,6 +2,42 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49015748595,
+      "attempt": 1,
+      "source": "647ddb9b692ab652d2ed6c76fd4e7bf5ba40444d",
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 150765438308,
+          "name": "Fast feedback (Linux; not iOS acceptance)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 150769020517,
+          "name": "Test (ui-2)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 150769020533,
+          "name": "Test (ui-3)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 150769020542,
+          "name": "Test (ui-0)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 150769020584,
+          "name": "Test (ui-1)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-12T20:06:10Z"
+    },
+    {
       "run": 49015565144,
       "attempt": 1,
       "source": "e9c073704a78c1491f5c99209784ede73a871524",
@@ -440,22 +476,6 @@
       "full_gate": false,
       "failed_jobs": [],
       "completed_at": "2026-12-12T14:19:20Z"
-    },
-    {
-      "run": 48981820792,
-      "attempt": 1,
-      "source": "1c51124678f10fc21ebe9c8d2435f045611bdbed",
-      "branch": "integration/ios-v1",
-      "conclusion": "failure",
-      "full_gate": false,
-      "failed_jobs": [
-        {
-          "id": 150656228313,
-          "name": "Native build (once)",
-          "conclusion": "failure"
-        }
-      ],
-      "completed_at": "2026-12-12T14:14:24Z"
     }
   ]
 }
