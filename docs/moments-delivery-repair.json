@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T09:44:04.879Z",
+  "updated_at": "2026-12-12T09:52:42.249Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -555,15 +555,15 @@
       "job": 150477108997,
       "test": "testVectorKitTrackerNativeToggle",
       "observed": "Asset b-08 disappeared/not reachable after global swipe used to dismiss search keyboard. Actual test log showed the global swipe immediately before missing tracker.",
-      "repair_source": "4bc2f4dd39a2eb7e4adde59802cc88276c85b2a9",
+      "repair_source": "3b463c75937816010d2c91fa819cd08df0a53eb2",
       "verification_source": "72714f001b5f05673fc35a75543695ef3b0fb2fa",
-      "verification_run": null,
-      "last_action": "After search Done, tracker exists but is not hittable; earlier search fix did not address viewport.",
-      "next": "Inspect actual grid size/content offset after keyboard dismissal. Preserve the visibility, tap and toggle assertions.",
-      "owner": "agent-3",
+      "verification_run": 48959965024,
+      "last_action": "Actual test fails when tracker exists but is not hittable after keyboard Done. Make result strip surface immediately below compact search controls.",
+      "next": "Read exact job result; maintain the real hit target assertion.",
+      "owner": "dot-ci-supervision",
       "lease_until": "2026-12-12T05:02:03Z",
-      "latest_failed_run": 48930286986,
-      "latest_failed_job": 150493480075
+      "latest_failed_run": 48954462239,
+      "latest_failed_job": 150571355276
     },
     {
       "id": "testflight-27-1-launch-report",
@@ -798,16 +798,16 @@
     },
     {
       "id": "ci-489431-objectatlas-alternative",
-      "status": "verification_requested",
+      "status": "open",
       "failed_run": 48943155156,
       "failed_source": "213675676bda8447e0a1700428028f356a1b02e3",
       "job": 150534833303,
       "test": "testObjectAtlasAlternativePreviewThenApply",
       "observed": "The exact 33.1 recovery CI UI-3 run again observed an empty sticker accessibility set after changing layout variant.",
-      "last_action": "Exact ID assertion now waits up to three seconds for the rendered accessibility canvas after variant selection rather than requiring immediate synchronization. No IDs/assertions removed. Full CI started to test this hypothesis.",
-      "next": "Inspect actual UI-3 logs. If IDs remain empty, investigate real canvas mounting; do not weaken the check.",
-      "latest_failed_run": 48946207478,
-      "latest_failed_job": 150544738425,
+      "last_action": "Full rerun still failed the unchanged exact identity assertion after waiting three seconds, not a synchronous snapshot issue alone.",
+      "next": "Inspect real canvas versus template mount after alternative selection; no timeout extension.",
+      "latest_failed_run": 48954462239,
+      "latest_failed_job": 150571355302,
       "repair_source": "8074dc37cac30546447b59093a0d84dc529f010c",
       "verification_run": 48954462239
     }
