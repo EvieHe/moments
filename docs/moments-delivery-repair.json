@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T14:40:05.921Z",
+  "updated_at": "2026-12-12T14:42:56.436Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -906,10 +906,10 @@
       "observed": "journal-share-direct missing immediately after Done; diagnose state transition/routing rather than assume removed.",
       "next": "Read exact failing step and reproduce through the user's entry point. Submit an actual fix and targeted CI proof.",
       "repair_source": "61668e97faf74cfbd193586f66aaea85161b6369",
-      "verification_run": 48986702260,
+      "verification_run": 48986997024,
       "last_action": "Previous real focused UI still could not reach reader share after Done. Moved control sizing and explicit rectangular hit area into the native Button label. Verify actual transition and both sharing cases; no pass until exact tests succeed.",
-      "verification_source": "551976394b0e3e5ab1d661baf63d7f9d1e7e1384",
-      "prior_verification_run": 48985759761
+      "verification_source": "f38c3456be9b0b67aa609122317299911096930a",
+      "prior_verification_run": 48986702260
     },
     {
       "id": "ci-48976395061-pinch",
@@ -939,12 +939,12 @@
       "status": "verification_requested",
       "observed": "Home calendar daily ribbon intentionally took entries.prefix(3) even for selected date. Store already returns all daily records; unrelated to active notebook playback and editor calendar templates.",
       "repair_source": "e82cf3f6c062d6cbd845dd7e7e736b8bd0286bf6",
-      "verification_source": "551976394b0e3e5ab1d661baf63d7f9d1e7e1384",
-      "verification_run": 48986702260,
+      "verification_source": "f38c3456be9b0b67aa609122317299911096930a",
+      "verification_run": 48986997024,
       "test": "testSelectedCalendarDayShowsFivePhotosBelowCalendar",
       "last_action": "Selected date displays all entries in a wrapping grid, neighbor summaries show overflow. Added real calendar entry-point test with five daily records and second row.",
       "next": "Prior focus cancelled; read exact native UI and arm64 from replacement focus. 45.1 predates this repair.",
-      "prior_verification_run": 48985759761
+      "prior_verification_run": 48986702260
     },
     {
       "id": "fb-20261212-template-implicit-import",
@@ -952,11 +952,24 @@
       "status": "verification_requested",
       "observed": "Implicit studioBatch automatic branch chose suggested or saved default template for the empty editor page on photo, Live Photo or multi-sticker import. Normal media insertion must not select a template.",
       "repair_source": "6b68076127a66f17e28d79ad9032ee8436e18dbd",
-      "verification_source": "551976394b0e3e5ab1d661baf63d7f9d1e7e1384",
-      "verification_run": 48986702260,
+      "verification_source": "f38c3456be9b0b67aa609122317299911096930a",
+      "verification_run": 48986997024,
       "test": "MomentTemplateTests/testImportWithoutChoosingTemplateKeepsFreePage",
       "last_action": "Removed automatic template application in the shared media import layer. Explicitly chosen templates still fill their slots. No modification to existing pages. Added regression on free page after photo/Live Photo/sticker import and reopen.",
-      "next": "Read exact native unit and UI results. Include in next safe personal TestFlight; 45.1 predates the fix."
+      "next": "Read exact native unit and UI results. Include in next safe personal TestFlight; 45.1 predates the fix.",
+      "prior_verification_run": 48986702260
+    },
+    {
+      "id": "fb-20261212-media-corner-render-placeholder",
+      "owner": "dot-ci-supervision",
+      "status": "verification_requested",
+      "observed": "Editor photo/sticker selection lower-left ellipsis renders a yellow/red placeholder on user's device. This corner used a native Menu nested in paper rendering; consistent with SwiftUI UIKit-backed placeholder, not media corruption. Exact device reproduction still pending.",
+      "repair_source": "bb32c6009aefd6e662300395f12007cc21b145c5",
+      "verification_source": "f38c3456be9b0b67aa609122317299911096930a",
+      "verification_run": 48986997024,
+      "test": "testMediaCornerActionsOpenForPhotoAndSticker",
+      "last_action": "Shared corner renders plain SwiftUI dots and presents actions separately. Photo and Live Photo replacement, sticker replacement, duplicate, lock and delete retained.",
+      "next": "Verify focused UI opens actions on photo and sticker and check visible glyph on device. Do not conflate with Live background placeholder; verify separately. Include in next safe personal TestFlight."
     }
   ],
   "audit": {
