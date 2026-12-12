@@ -48,6 +48,7 @@ enum JournalFixedLayout {
         var individualPhotoShapes:[UUID:JournalRecipeGeometry.Shape] = [:]
         var releaseIndividualPhotoShapes:Set<UUID> = []
         var draftID=UUID()
+        var translation:CGSize = .zero
     }
 
     static func generate(_ page:PersonalPage,ratio:JournalPaperRatio) throws -> PersonalPage {
@@ -92,6 +93,30 @@ enum JournalFixedLayout {
     }
 
     static func arrange(_ page:PersonalPage,ratio:JournalPaperRatio,options:Options) throws -> PersonalPage {
+        var result = try arrangeUntranslated(page,ratio:ratio,options:options)
+        let shift = options.translation
+        guard shift.width.isFinite, shift.height.isFinite else { throw PersonalStorageError.invalid }
+        guard shift != .zero,let paper=result.fixedBounds else {return result}
+        let old=Set(page.items.map(\.id))
+        let slots=Set(page.frozenLayout?.members ?? [])
+        let moving=Set(result.items.filter { item in
+            item.locked != true && ((item.hasMedia && (options.selected?.contains(item.id) ?? true)) ||
+                (item.isEmptyPhotoFrame && (!old.contains(item.id) ||
+                    (slots.contains(item.id) && (options.selected?.contains(item.id) ?? true)))))
+        }.map(\.id))
+        let box=PaperBoardGeometry.occupied(result.items.filter{moving.contains($0.id)})
+        guard !box.isNull else {return result}
+        let dx=min(paper.maxX-box.maxX,max(paper.minX-box.minX,shift.width))
+        let dy=min(paper.maxY-box.maxY,max(paper.minY-box.minY,shift.height))
+        for i in result.items.indices where moving.contains(result.items[i].id) {
+            result.items[i].at.x += Double(dx/340)
+            result.items[i].at.y += Double(dy/340)
+        }
+        guard result.fitsPaper else {throw PersonalStorageError.paperOverflow}
+        return result
+    }
+
+    private static func arrangeUntranslated(_ page:PersonalPage,ratio:JournalPaperRatio,options:Options) throws -> PersonalPage {
         var base=page
         base.paperRatio=ratio
         let unlocked=page.items.filter { $0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true) }
