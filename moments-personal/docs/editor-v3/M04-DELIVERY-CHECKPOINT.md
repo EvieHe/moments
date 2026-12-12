@@ -30,3 +30,10 @@ M04 verified end-to-end on this exact source: 0/7. MF rows closed on this exact 
 - 2af6926: temporary selected-media group transforms after application, without re-packing or changing template, plus staged-only cancellation and single-undo regression.
 - d0ed611: both layout panels now use the same group scale as paper handles.
 - These are implementation commits, not a claim that all 36 original defects are closed. In particular original UI coordinate undo, re-selection, cancellation, camera and live rendering must still be checked. Latest cumulative source before this checkpoint: d0ed6114c6ffe8f8c8ac0704d5cbcc939d2692d7. Trigger full verification and use raw logs to fix exact source. No release until compile, launch and data-safety gates are verified; personal internal TestFlight only, no merge.
+
+## Cumulative candidate: code consolidation
+
+- f39b36c / acb8a37: independent anchored text Fit, single-media layout entry, explicit multi-selection draft exit and shelf count.
+- fe50464: calendar visual slot remapping and explicit overflow IDs retained throughout draft/apply; this candidate restricts automatic assignment to visible paper media. Shelf media remains available by explicit selection. Earlier shorter-month regression was aligned with the r3 requirement to preserve excess media off paper rather than delete or place it implicitly.
+- 46eaaa9: legacy no-outline preference is treated as explicit local style, effective mixed comparison is corrected, and group rotation/scale use their actual center and bounded ratio.
+- Concurrent review changes through 6d905f47d6f76dccc033d7e651c77e33517b86f0: retained without rewriting their history. Full CI is requested on this cumulative candidate; prior simulator/native results apply only to their own SHA. Arm64 and cold-start/data-safety checks must pass before internal publication. Device camera, iCloud, and multi-Live performance remain physical-device acceptance checks.

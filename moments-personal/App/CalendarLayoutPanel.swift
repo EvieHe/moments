@@ -160,7 +160,9 @@ struct CalendarLayoutPanel:View {
             let ids=Set(unassignedMedia.map(\.id))
             overflowIDs.formIntersection(ids)
             if !manualAssignments && (!rebuilding || selectedIDs != nil) {
-                let media=unassignedMedia.filter{selectedIDs?.contains($0.id) ?? true}
+                let onPaperIDs=Set(source.items.map(\.id))
+                // The shelf is opt-in; a new layout must not silently consume retained private media.
+                let media=unassignedMedia.filter{onPaperIDs.contains($0.id) && (selectedIDs?.contains($0.id) ?? true)}
                 let ids=media.map(\.id)
                 let supplied=(selectedOrder ?? []).filter{ids.contains($0)}
                 let order=supplied+ids.filter{!supplied.contains($0)}
