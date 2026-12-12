@@ -5792,32 +5792,53 @@ struct PersonalRoot: View {
     private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil) {
         guard livePhotoImportTask==nil else{return}
         let forDraft=layoutExternalImportDay==day && replacement==nil
-        importTotal=min(providers.count,replacement == nil ? 9:1);importDone=0
+        let baseline=store.displayPage(day)
+        let target=calendarSlotImportTarget
+        let batch=Array(providers.prefix(replacement == nil ? 9:1))
+        importTotal=batch.count;importDone=0
         livePhotoImportTask=Task { @MainActor in
             defer {livePhotoImportTask=nil;if forDraft && layoutExternalImportDay==day {layoutExternalImportDay=nil}}
             var loaded:[PickedPaperBackground]=[]
-            var failed=0,totalBytes=0
-            for provider in providers.prefix(replacement == nil ? 9:1) {
+            var failed:[NSItemProvider]=[]
+            var totalBytes=0
+            for provider in batch {
                 defer {importDone+=1}
                 guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
                 do {
                     let picked=try await PaperBackgroundLoader.load(provider)
                     try Task.checkCancellation()
                     guard let movie=picked.movie,picked.still.count+movie.count<=128_000_000-totalBytes else {
-                        failed+=1;continue
+                        failed.append(provider);continue
                     }
                     totalBytes+=picked.still.count+movie.count
                     loaded.append(picked)
                 } catch {
                     if Task.isCancelled {return}
-                    failed+=1
+                    failed.append(provider)
                 }
             }
-            guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
-            guard !loaded.isEmpty else{show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."));return}
+            guard !Task.isCancelled,editing,capture.route == .paper(day),store.displayPage(day)==baseline else{return}
+            func reportRetry(_ remaining:[NSItemProvider],count:Int) {
+                guard !remaining.isEmpty else{return}
+                let expected=store.displayPage(day),stagedSource=stagedLayoutMedia?.source
+                let message=count==0 ? MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."):
+                    MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(count),Int64(remaining.count))
+                show(message,retry:{
+                    guard capture.route == .paper(day),editing,livePhotoImportTask==nil,!loadingPhoto,
+                          store.displayPage(day)==expected,stagedLayoutMedia?.source==stagedSource else{return}
+                    if forDraft {
+                        guard editorSession.editorInspector == .pageLayout else{return}
+                        layoutExternalImportDay=day;calendarSlotImportTarget=count==0 ? target:nil
+                    }
+                    loadLivePhotos(remaining,day:day,replacement:replacement)
+                })
+            }
+            guard !loaded.isEmpty else{reportRetry(batch,count:0);return}
             if forDraft {
                 guard layoutExternalImportDay==day else{return}
-                acceptLayoutPhotos(loaded,day:day);return
+                if acceptLayoutPhotos(loaded,day:day) {reportRetry(failed,count:loaded.count)}
+                else {reportRetry(batch,count:0)}
+                return
             }
             do {
                 if let replacement {
@@ -5829,8 +5850,9 @@ struct PersonalRoot: View {
                 }
                 let added=try store.keepLivePhotos(loaded,day:day,automatic:true)
                 selection=added.count==1 ? added.first?.id:nil
-                show(failed==0 ? MomentL10n.text("Live Photo added.") : MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(failed)))
-            } catch {show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."))}
+                if failed.isEmpty {show(MomentL10n.text("Live Photo added."))}
+                else {reportRetry(failed,count:added.count)}
+            } catch {reportRetry(batch,count:0)}
         }
     }
     private func motionURL(_ layer:PersonalLayer,day:String)->URL? {
@@ -6193,13 +6215,14 @@ struct PersonalRoot: View {
         layoutFailure=nil
     }
 
-    private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String) {
-        guard capture.route == .paper(day),editing,!entries.isEmpty else{return}
-        perform {
+    @discardableResult private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String)->Bool {
+        guard capture.route == .paper(day),editing,!entries.isEmpty else{return false}
+        do {
             let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia)
             try updateStagedLayout(staged,day:day)
             selection=nil;editorSession.editorInspector = .pageLayout
-        }
+            return true
+        } catch {show(error.localizedDescription);return false}
     }
 
     private func readLayoutPhotos(_ items:[PhotosPickerItem],day:String) {
@@ -6219,14 +6242,15 @@ struct PersonalRoot: View {
             }
             guard !Task.isCancelled,capture.route == .paper(day),layoutExternalImportDay==day,store.displayPage(day)==baseline else{return}
             let target=calendarSlotImportTarget
-            if !loaded.isEmpty {acceptLayoutPhotos(loaded,day:day)}
+            let accepted = !loaded.isEmpty && acceptLayoutPhotos(loaded,day:day)
+            if !accepted {failed=items}
             if !failed.isEmpty {
                 let missing=failed
                 let expected=stagedLayoutMedia?.source
-                show(loaded.isEmpty ? MomentL10n.text("Could not open these photos."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(loaded.count),Int64(missing.count)),retry:{
+                show(!accepted ? MomentL10n.text("Could not open these photos."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(loaded.count),Int64(missing.count)),retry:{
                     guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==baseline,
                           stagedLayoutMedia?.source==expected,editorSession.editorInspector == .pageLayout else{return}
-                    calendarSlotImportTarget=loaded.isEmpty ? target:nil
+                    calendarSlotImportTarget=accepted ? nil:target
                     layoutExternalImportDay=day
                     readLayoutPhotos(missing,day:day)
                 })
@@ -8068,17 +8092,18 @@ struct PersonalRoot: View {
             defer {loadingPhoto=false;picker=[];replacementID=nil;photoReadTask=nil}
             do {
                 var photos:[Data]=[]
-                var remaining=256_000_000
+                var failed:[PhotosPickerItem]=[]
+                var remaining=128_000_000
                 for item in items {
                     guard !Task.isCancelled,capture.route == .paper(day) else{return}
                     defer {importDone+=1}
-                    if let data=try? await item.loadTransferable(type:Data.self),data.count<=remaining,
-                       UIImage(data:data) != nil {
+                    if let data=try? await item.loadTransferable(type:Data.self),data.count<=min(remaining,40_000_000),
+                       PersonalStore.previewImage(data) != nil {
                         photos.append(data);remaining-=data.count
-                    }
+                    } else {failed.append(item)}
                 }
-                guard !Task.isCancelled,capture.route == .paper(day) else{return}
-                guard store.displayPage(day)==baseline,let first=photos.first else{throw PersonalStorageError.invalid}
+                guard !Task.isCancelled,capture.route == .paper(day),store.displayPage(day)==baseline else{return}
+                guard let first=photos.first else{throw PersonalStorageError.invalid}
                 if let replacement { try store.replacePhoto(first, objectID: replacement, day: day) }
                 else if items.count == 1 && !keepRaw { openPhoto(first, day: day) }
                 else {
@@ -8086,11 +8111,22 @@ struct PersonalRoot: View {
                     if let item = added.last {
                         selection = item.id
                         revealPaperEnd = UUID()
-                        let failed=items.count-photos.count
-                        show(failed==0 ? MomentL10n.text("Photos added."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(failed)))
-                    } else { show(MomentL10n.text("Photos already in this journal.")) }
+                    }
+                    if !failed.isEmpty {
+                        let missing=failed,expected=store.displayPage(day)
+                        show(MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(missing.count)),retry:{
+                            guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==expected else{return}
+                            importPhotos(missing,day:day,keepRaw:true)
+                        })
+                    } else {show(added.isEmpty ? MomentL10n.text("Photos already in this journal."):MomentL10n.text("Photos added."))}
                 }
-            } catch { show(MomentL10n.text("Could not open these photos.")) }
+            } catch {
+                show(MomentL10n.text("Could not open these photos."),retry:{
+                    guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==baseline else{return}
+                    replacementID=replacement
+                    importPhotos(items,day:day,keepRaw:keepRaw)
+                })
+            }
         }
     }
 
