@@ -129,6 +129,14 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    private func r6ChooseLayoutMedia(_ app:XCUIApplication) {
+        let choose=app.buttons["layout-choose-media"]
+        XCTAssertTrue(choose.waitForExistence(timeout:5))
+        choose.tap()
+        XCTAssertTrue(app.buttons["tray-add-selected"].waitForExistence(timeout:8))
+    }
+
+    @MainActor
     private func r4ConfirmStickers(_ app: XCUIApplication, count: Int) {
         let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-"))
         XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 8))
@@ -145,6 +153,8 @@ final class PersonalNavigationTests: XCTestCase {
     private func r4ApplyLayout(_ app: XCUIApplication, variant: Int = 0) {
         let tile = app.buttons["fixed-layout-variant-\(variant)"]
         XCTAssertTrue(tile.waitForExistence(timeout: 8)); tile.tap()
+        let close=app.buttons["Close Layout"]
+        XCTAssertTrue(close.waitForExistence(timeout:5));close.tap()
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         XCTAssertFalse(app.buttons["apply-auto-layout"].exists)
     }
@@ -841,6 +851,8 @@ final class PersonalNavigationTests: XCTestCase {
             app.buttons[id].tap()
             let done = app.buttons["journal-done"]
             XCTAssertTrue(done.exists || done.waitForExistence(timeout: 5))
+            let legacy=app.alerts["Adapt legacy paper?"]
+            if index==0 && legacy.waitForExistence(timeout:2) {legacy.buttons["Keep original"].tap()}
             XCTAssertEqual(app.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A photo memory")
             XCTAssertTrue(app.buttons["journal-back"].isHittable)
             app.buttons["journal-back"].tap()
@@ -1308,8 +1320,10 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["layout-category-Template"].exists)
         XCTAssertFalse(app.buttons["layout-category-Photo"].exists)
         first.tap()
-        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         XCTAssertTrue(app.buttons["layout-rearrange"].exists)
+        let close=app.buttons["Close Layout"]
+        XCTAssertTrue(close.waitForExistence(timeout:5));close.tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
     }
@@ -2351,9 +2365,9 @@ final class PersonalNavigationTests: XCTestCase {
         let run = UUID().uuidString
         let app = app(run: run)
         tapWriteToday(app)
-        let field = app.descendants(matching: .any)["journal-text"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
         tapEditorTool(app, "Write text")
+        let field = app.descendants(matching: .any)["inline-object-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout:5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "Write text must focus the keyboard")
         field.typeText("Paper test")
         let delivered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Paper test"), object: field)
@@ -2465,15 +2479,19 @@ final class PersonalNavigationTests: XCTestCase {
         openLibrary(app, section:"Journals")
         app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        let legacy=app.alerts["Adapt legacy paper?"]
+        if legacy.waitForExistence(timeout:2) {legacy.buttons["Fit to notebook"].tap()}
         let placed = app.descendants(matching:.any).matching(NSPredicate(format:"label == %@", "Placed photo")).firstMatch
         XCTAssertTrue(placed.waitForExistence(timeout:5))
         if !app.buttons["Shape"].exists { placed.tap() }
         let workspacePaper = app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
-        let initialPaperWidth = workspacePaper.exists ? workspacePaper.frame.width : 0
+        XCTAssertTrue(workspacePaper.waitForExistence(timeout:5),"Explicit fixed-paper adaptation must succeed")
+        let initialPaperWidth = workspacePaper.frame.width
         app.buttons["Shape"].tap()
-        let secondaryWidth = workspacePaper.frame.width
         let circle = app.buttons["editor-sample-Circle"]
-        XCTAssertTrue(circle.waitForExistence(timeout:5)); circle.tap()
+        XCTAssertTrue(circle.waitForExistence(timeout:5))
+        let secondaryWidth=workspacePaper.frame.width
+        circle.tap()
         XCTAssertTrue(circle.isSelected)
         if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,secondaryWidth,accuracy:1) }
         let original = app.buttons["editor-sample-Original"]
@@ -2565,6 +2583,10 @@ final class PersonalNavigationTests: XCTestCase {
             else { secondary=paper.frame }
             XCTAssertGreaterThan(paper.frame.width,0)
             close.tap()
+            let settled=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
+                paper.exists && abs(paper.frame.width-initial.width)<=1 && abs(paper.frame.height-initial.height)<=1
+            },object:paper)
+            XCTAssertEqual(XCTWaiter.wait(for:[settled],timeout:3),.completed,"Closed panel must settle at the exact primary fit")
             XCTAssertEqual(paper.frame.width,initial.width,accuracy:1)
             XCTAssertEqual(paper.frame.height,initial.height,accuracy:1)
         }
@@ -2902,13 +2924,13 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: try stickerBackup())
         tapWriteToday(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
-        r4OpenLayout(app)
+        r4OpenLayout(app);r6ChooseLayoutMedia(app)
         XCTAssertTrue(app.buttons["tray-add-selected"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["tray-add-selected"].isEnabled)
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertTrue(r4MediaIDs(app).isEmpty)
-        r4OpenLayout(app); r4ConfirmStickers(app, count: 1)
+        r4OpenLayout(app);r6ChooseLayoutMedia(app);r4ConfirmStickers(app, count: 1)
         XCTAssertTrue(app.buttons["fixed-layout-variant-0"].waitForExistence(timeout: 8))
         XCTAssertEqual(r4MediaIDs(app).count, 1)
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
@@ -2923,7 +2945,7 @@ final class PersonalNavigationTests: XCTestCase {
 
         let app = app(run: UUID().uuidString, backup: try objectAtlasBackup())
         tapWriteToday(app)
-        r4OpenLayout(app); r4ConfirmStickers(app, count: 3)
+        r4OpenLayout(app);r6ChooseLayoutMedia(app);r4ConfirmStickers(app, count: 3)
         let first = app.buttons["fixed-layout-variant-0"], second = app.buttons["fixed-layout-variant-1"]
         XCTAssertTrue(first.waitForExistence(timeout: 8))
         let ids = r4MediaIDs(app); XCTAssertEqual(ids.count, 3)
@@ -2933,6 +2955,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(r4MediaIDs(app), ids)
         XCTAssertTrue(app.buttons["layout-rearrange"].isHittable)
         captureScreenshot(app, name: "Fixed-layout-alternative")
+        let close=app.buttons["Close Layout"]
+        XCTAssertTrue(close.waitForExistence(timeout:5));close.tap()
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
