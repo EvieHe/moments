@@ -2,6 +2,22 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 48981820792,
+      "attempt": 1,
+      "source": "1c51124678f10fc21ebe9c8d2435f045611bdbed",
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 150656228313,
+          "name": "Native build (once)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-12T14:14:24Z"
+    },
+    {
       "run": 48976395061,
       "attempt": 1,
       "source": "b81b0a4fde8db5125eb8b8704587a92aee1ce58f",
@@ -467,22 +483,6 @@
       "full_gate": false,
       "failed_jobs": [],
       "completed_at": "2026-12-12T03:29:14Z"
-    },
-    {
-      "run": 48920720231,
-      "attempt": 1,
-      "source": "1866bfe65de3c5156236bbbaaad5a2d668bd5415",
-      "branch": "integration/ios-v1",
-      "conclusion": "failure",
-      "full_gate": false,
-      "failed_jobs": [
-        {
-          "id": 150458963241,
-          "name": "Native build (once)",
-          "conclusion": "failure"
-        }
-      ],
-      "completed_at": "2026-12-12T03:04:34Z"
     }
   ]
 }
