@@ -26,11 +26,13 @@ final class JournalMediaTests: XCTestCase {
         let url=root.appendingPathComponent("cutout.png")
         try XCTUnwrap(image.pngData()).write(to:url,options:.atomic)
         let decoded=try await Task.detached(priority:.userInitiated) {
-            try JournalSubjectLiftService.previewCutouts([url],maximumPixelSize:128)
+            try JournalSubjectLiftService.decodeCutouts([url],maximumPreviewPixelSize:128)
         }.value
-        let preview=try XCTUnwrap(decoded.first)
-        XCTAssertEqual(preview.width,128)
-        XCTAssertEqual(preview.height,85)
+        let cutout=try XCTUnwrap(decoded.first)
+        XCTAssertEqual(cutout.full.width,1200)
+        XCTAssertEqual(cutout.full.height,800)
+        XCTAssertEqual(cutout.preview.width,128)
+        XCTAssertEqual(cutout.preview.height,85)
         XCTAssertEqual(decoded.count,1)
     }
 
