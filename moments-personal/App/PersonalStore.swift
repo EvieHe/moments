@@ -154,6 +154,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var letterSpacing: Double?
     var lineSpacing: Double?
     var photoShape: JournalPhotoShape?
+    // Individual layout choices take precedence over the preset's shared shape.
+    var layoutPhotoShapePinned: Bool?
     var photoContour:JournalPhotoContour?
     var emptyPhotoFrame:Bool?
     var cornerFraction: Double?
@@ -2269,6 +2271,7 @@ final class PersonalStore: ObservableObject {
         next.photoBorderColor=nil
         next.photoFrame=nil
         next.photoShape=nil
+        next.layoutPhotoShapePinned=nil
         next.cornerFraction=nil
         next.emptyPhotoFrame=nil
         next.crop=nil
