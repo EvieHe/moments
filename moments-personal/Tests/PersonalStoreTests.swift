@@ -208,6 +208,38 @@ final class PersonalStoreTests: XCTestCase {
     }
 
 
+    func testHeroPhotoShapesApplyIndependentlyAndSurviveRebuild() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let originals=[try png(.red),try png(.blue)]
+        let photos=try store.keepPhotos(originals,day:day)
+        let source=store.displayPage(day)
+        var shared=JournalRecipeGeometry.Settings()
+        shared.shape = .circle
+        var options=JournalFixedLayout.Options()
+        options.composition = .hero
+        options.photoStyle=shared
+        options.individualPhotoShapes[photos[0].id] = .star
+        store.beginHistory()
+        try store.applyStyledAutoLayout(options,source:source,day:day)
+        let saved=PersonalStore(root:root).page(day)
+        XCTAssertEqual(saved.items.map(\.id),source.items.map(\.id))
+        XCTAssertEqual(saved.items.map(\.displayPhotoShape),[.star,.circle])
+        XCTAssertEqual(saved.items[0].layoutPhotoShapePinned,true)
+        XCTAssertEqual(saved.items.map {store.bytes($0.sticker)},originals.map {Optional($0)})
+        XCTAssertTrue(saved.fitsPaper)
+        options.individualPhotoShapes=[:]
+        options.photoStyle?.shape = .square
+        let rebuilt=try JournalFixedLayout.arrange(saved,ratio:.portrait,options:options)
+        XCTAssertEqual(rebuilt.items.map(\.displayPhotoShape),[.star,.square])
+        options.releaseIndividualPhotoShapes.insert(photos[0].id)
+        let inherited=try JournalFixedLayout.arrange(saved,ratio:.portrait,options:options)
+        XCTAssertEqual(inherited.items.map(\.displayPhotoShape),[.square,.square])
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+    }
+
     func testApprovedBookRatiosInheritAndPersist() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
