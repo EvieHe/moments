@@ -291,21 +291,45 @@ final class PersonalNavigationTests: XCTestCase {
         let items=try XCTUnwrap(diary["items"] as? [[String:Any]])
         let sticker=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
         let photo=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="photo"})?["sticker"] as? String)
+        let recordIDs=(0..<5).map{_ in UUID().uuidString}
         notebook["dailyStickers"]=(0..<5).map { index in
-            ["id":UUID().uuidString,"day":fixture.day,"asset":sticker,"source":photo,
+            ["id":recordIDs[index],"day":fixture.day,"asset":sticker,"source":photo,
              "recorded":1000+index,"metadata":[:]] as [String:Any]
         }
         root["notebook"]=notebook;root["version"]=4
         let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
         app.buttons["day-"+fixture.day].tap()
-        let strip=app.buttons["daily-ribbon-"+fixture.day]
+        let strip=app.scrollViews["daily-ribbon-"+fixture.day].firstMatch
         let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout:5))
-        // Stay on the home strip: opening the collection replaces this view.
         for _ in 0..<4 where !strip.isHittable { browse.swipeUp() }
         XCTAssertTrue(strip.waitForExistence(timeout:8),app.debugDescription)
-        XCTAssertEqual(strip.value as? String,"5/5","Selected day must render all five records instead of the first three")
-        XCTAssertGreaterThan(strip.frame.height,98,"A fourth and fifth record need a real second row")
+
+        let cards = strip.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
+        // Native virtualization can keep offscreen cards out of the accessibility
+        // tree. Record accessible IDs reached by actual swipes rather than
+        // trusting a counter which could still hide the final two records.
+        var seen = Set<String>()
+        for _ in 0..<6 {
+            for card in cards.allElementsBoundByIndex where card.isHittable { seen.insert(card.identifier) }
+            if seen.count == recordIDs.count { break }
+            strip.swipeLeft()
+        }
+        XCTAssertEqual(seen,Set(recordIDs.map{"daily-ribbon-record-"+$0}))
+        XCTAssertTrue(strip.exists,"Same-day scroll must not leave the selected date")
+        XCTAssertTrue(app.buttons["daily-open-journal"].exists)
+
+        let dayFormatter=DateFormatter()
+        dayFormatter.calendar=Calendar(identifier:.gregorian)
+        dayFormatter.locale=Locale(identifier:"en_US_POSIX")
+        dayFormatter.dateFormat="yyyy-MM-dd"
+        let current=try XCTUnwrap(dayFormatter.date(from:fixture.day))
+        let prior=try XCTUnwrap(dayFormatter.calendar.date(byAdding:.day,value:-1,to:current))
+        let olderRibbon=app.scrollViews["daily-ribbon-"+dayFormatter.string(from:prior)].firstMatch
+        strip.swipeRight()
+        XCTAssertTrue(strip.exists,"Returning toward the first card cannot cross dates in the same gesture")
+        for _ in 0..<8 where strip.exists && !olderRibbon.exists { strip.swipeRight() }
+        XCTAssertTrue(olderRibbon.waitForExistence(timeout:5),"A separate outward swipe at the boundary should reach the previous day")
     }
 
     @MainActor
