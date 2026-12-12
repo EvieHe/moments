@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T14:42:56.436Z",
+  "updated_at": "2026-12-12T14:47:53.982Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -693,8 +693,8 @@
       "priority": "P1",
       "status": "open",
       "observed": "At 14:38 Beijing, moments-loop-state.json still named 07:00 window in_progress with 09:00 expired lease, even though three recurring schedules are active. This proves the coordination record is stale; it does not prove all product work stopped.",
-      "last_action": "Runbook fbb4901 defines evidence-based recovery/closure, with the existing supervisor to follow actual results.",
-      "next": "Reconcile approved batch, current HEAD, actual product work and in-flight runs. If no current holder, next Agent must claim current product window with blob-SHA compare-and-swap and land a real next action, not merely refresh timestamp. Confirm healthy handoff on next window."
+      "last_action": "22:47 CST: 22:29/22:24/22:39 starts confirmed for Agents 1/2/3, but coordination document still says 15:00 holder with 17:00 expiry. Current code f38c3456 and focused job 48986997024 come from direct Dot repairs, not verified scheduled handoff. Agent 3 older exact 1/1 pass confirmed at run 48935570771; no new scheduler-driven resolution accepted for latest three failing shards.",
+      "next": "Verify latest Agent output using concrete commit, run, exact tests on next :16 pass; if current lease still expired, claim one actionable module with current blob and evidence, not the whole stale window. Real product fixes continue directly without waiting."
     },
     {
       "id": "testflight-33-1-launch-report",
@@ -853,7 +853,10 @@
       "test": "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement",
       "observed": "Rotate sticker is no longer fully reachable after contextual tool consolidation; exact line 673.",
       "last_action": "Read exact UI-3 logs and handed to Agent 3 before its next scheduled run.",
-      "next": "Fix or disambiguate the actual interaction with targeted evidence; do not just loosen the assertion."
+      "next": "Fix or disambiguate the actual interaction with targeted evidence; do not just loosen the assertion.",
+      "latest_failed_run": 48983423088,
+      "latest_failed_job": 150664339387,
+      "latest_failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2"
     },
     {
       "id": "ci-48971816409-sticker-drag-undo",
@@ -865,7 +868,10 @@
       "test": "testSelectedPaperStickerDragUndoRedoAndColdRestart",
       "observed": "Relative X expected -147.929, actual -167.640 after undo, which remained available; exact line 1182.",
       "last_action": "Read exact UI-3 logs and handed to Agent 3 before its next scheduled run.",
-      "next": "Fix or disambiguate the actual interaction with targeted evidence; do not just loosen the assertion."
+      "next": "Fix or disambiguate the actual interaction with targeted evidence; do not just loosen the assertion.",
+      "latest_failed_run": 48983423088,
+      "latest_failed_job": 150664339387,
+      "latest_failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2"
     },
     {
       "id": "testflight-export-compliance-repeat",
@@ -970,6 +976,28 @@
       "test": "testMediaCornerActionsOpenForPhotoAndSticker",
       "last_action": "Shared corner renders plain SwiftUI dots and presents actions separately. Photo and Live Photo replacement, sticker replacement, duplicate, lock and delete retained.",
       "next": "Verify focused UI opens actions on photo and sticker and check visible glyph on device. Do not conflate with Live background placeholder; verify separately. Include in next safe personal TestFlight."
+    },
+    {
+      "id": "ci-48983423088-secondary-text-create",
+      "status": "open",
+      "owner": "unclaimed",
+      "failed_run": 48983423088,
+      "failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
+      "job": 150664339358,
+      "test": "testAddIndependentTextUndoRedoAndRestart",
+      "observed": "Secondary text creation/undo/restart flow failed at the assertion in the latest UI-2.",
+      "next": "Read precise tap and accessibility tree near failure; treat both as one secondary text/commit investigation, run both tests after product repair."
+    },
+    {
+      "id": "ci-48983423088-secondary-text-empty",
+      "status": "open",
+      "owner": "unclaimed",
+      "failed_run": 48983423088,
+      "failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
+      "job": 150664339358,
+      "test": "testBlankSecondaryTextDoesNotCreateAStoredObject",
+      "observed": "Blank secondary text UI flow fails; paired with the independent text test, check real text entry and save routing.",
+      "next": "Read precise tap and accessibility tree near failure; treat both as one secondary text/commit investigation, run both tests after product repair."
     }
   ],
   "audit": {
