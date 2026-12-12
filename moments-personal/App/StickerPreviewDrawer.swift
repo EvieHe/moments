@@ -49,6 +49,10 @@ struct StickerPreviewModal<Options: View>: View {
     @State private var framingFailed = false
     @State private var discardPrompt = false
     private enum StudioTool: String { case size = "Size", outline = "Outline", background = "Background" }
+    private enum ExportAction { case save, share }
+    private enum ExportFallback { case normal, original, smaller }
+    @State private var oversizedExportPrompt=false
+    @State private var oversizedExportAction:ExportAction?
     @State private var tool: StudioTool?
     private struct ColorRequest:Identifiable {
         let id=UUID()
@@ -122,6 +126,9 @@ struct StickerPreviewModal<Options: View>: View {
         original == nil ? [.card, .transparent] : [.composite, .transparent, .card]
     }
     private var currentFormat: StickerExportFormat { formats.contains(format) ? format : .card }
+    private var canExportOriginalPNGWithoutOutline:Bool {
+        loadStickerBytes()?.starts(with:[137,80,78,71,13,10,26,10]) ?? false
+    }
     private var caption: String {
         let time = created.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(MomentL10n.locale))
         let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -231,6 +238,20 @@ struct StickerPreviewModal<Options: View>: View {
             Button("Discard changes", role: .destructive) { close() }
             Button("Keep editing", role: .cancel) {}
         } message: { Text("The previously saved framing will be kept.") }
+        .confirmationDialog("This sticker exceeds the safe full-resolution export limit.",
+            isPresented:$oversizedExportPrompt,titleVisibility:.visible) {
+            if canExportOriginalPNGWithoutOutline {
+                Button("Original PNG · no outline") {
+                    if let action=oversizedExportAction {performExport(action,fallback:.original)}
+                }
+            }
+            Button("Export smaller · 4096px") {
+                if let action=oversizedExportAction {performExport(action,fallback:.smaller)}
+            }
+            Button("Cancel",role:.cancel){oversizedExportAction=nil}
+        } message: {
+            Text("The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy.")
+        }
         .sheet(item: $shared) { JournalShareSheet(url: $0.url) }
         .sheet(item:$colorRequest) { request in
             let value=appearance(request.format)
@@ -579,42 +600,61 @@ struct StickerPreviewModal<Options: View>: View {
 
     private func share() {
         commitPreferences()
-        guard !interacting, !framingFailed, !saving, !preferencesFailed, pendingOutline == nil else { return }
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MomentsExport-" + UUID().uuidString, isDirectory: true)
-        do {
-            let choice = currentFormat
-            let data = try renderedPNG(choice)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent(choice.filename)
-            try data.write(to: url, options: .atomic)
-            shared = JournalSharedFile(url: url)
-        } catch {
-            try? FileManager.default.removeItem(at: folder)
-            feedback = MomentL10n.text("Could not prepare the image.")
-        }
+        guard !interacting,!framingFailed,!saving,!preferencesFailed,pendingOutline==nil else{return}
+        performExport(.share)
     }
 
     private func save() {
         commitPreferences()
-        guard !saving, !interacting, !framingFailed, !preferencesFailed, pendingOutline == nil else { return }
-        saving = true
-        feedback = nil
-        let choice = currentFormat
+        guard !interacting,!framingFailed,!saving,!preferencesFailed,pendingOutline==nil else{return}
+        performExport(.save)
+    }
+
+    private func performExport(_ action:ExportAction,fallback:ExportFallback = .normal) {
+        guard !saving else{return}
+        saving=true;feedback=nil
         Task { @MainActor in
-            defer { saving = false }
+            defer {saving=false}
             do {
-                let data = try renderedPNG(choice)
-                let authorization = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-                guard authorization == .authorized || authorization == .limited else {
-                    feedback = MomentL10n.text("Allow photo access in Settings to save.")
-                    return
+                let data:Data
+                switch fallback {
+                case .normal:
+                    data=try renderedPNG(currentFormat)
+                case .original:
+                    guard let bytes=loadStickerBytes() else{throw PersonalStorageError.invalid}
+                    data=try StickerShareExport.rawPNG(bytes)
+                case .smaller:
+                    guard let bytes=loadStickerBytes() else{throw PersonalStorageError.invalid}
+                    data=try StickerShareExport.singleStickerPNGDownsampled(bytes,style:appearance(currentFormat))
                 }
-                try await PHPhotoLibrary.shared().performChanges {
-                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+                switch action {
+                case .share:
+                    let folder=FileManager.default.temporaryDirectory
+                        .appendingPathComponent("MomentsExport-"+UUID().uuidString,isDirectory:true)
+                    do {
+                        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+                        let url=folder.appendingPathComponent(currentFormat.filename)
+                        try data.write(to:url,options:.atomic)
+                        shared=JournalSharedFile(url:url)
+                    } catch {
+                        try? FileManager.default.removeItem(at:folder);throw error
+                    }
+                case .save:
+                    let authorization=await PHPhotoLibrary.requestAuthorization(for:.addOnly)
+                    guard authorization == .authorized || authorization == .limited else {
+                        feedback=MomentL10n.text("Allow photo access in Settings to save.");return
+                    }
+                    try await PHPhotoLibrary.shared().performChanges {
+                        PHAssetCreationRequest.forAsset().addResource(with:.photo,data:data,options:nil)
+                    }
+                    feedback=MomentL10n.text("Saved to Photos.")
                 }
-                feedback = MomentL10n.text("Saved to Photos.")
-            } catch { feedback = MomentL10n.text("Could not save the image.") }
+                oversizedExportAction=nil
+            } catch StickerShareExportError.requiresDownsample {
+                oversizedExportAction=action;oversizedExportPrompt=true
+            } catch {
+                feedback=MomentL10n.text(action == .share ? "Could not prepare the image.":"Could not save the image.")
+            }
         }
     }
 }
