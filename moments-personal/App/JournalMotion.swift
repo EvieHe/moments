@@ -208,6 +208,7 @@ extension View {
         scrollTransition(.interactive,axis:.horizontal) { content,phase in
             content.opacity(!enabled || phase.isIdentity ? 1:JournalContentTransition.neighborOpacity)
                 .scaleEffect(!enabled || phase.isIdentity ? 1:JournalContentTransition.neighborScale)
+                .animation(JournalContentTransition.settleAnimation(reducedMotion:!enabled),value:phase.isIdentity)
         }
     }
 
