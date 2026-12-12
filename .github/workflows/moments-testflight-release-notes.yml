@@ -25,7 +25,9 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            const message = context.payload.head_commit?.message ?? '';
+            const runGit = require('node:child_process').execFileSync;
+            // Read the complete, checked-out trigger message rather than the trimmed event payload.
+            const message = runGit('git', ['show', '-s', '--format=%B', context.sha], {encoding:'utf8'});
             const markers = [...message.matchAll(/^TestFlight-Notes-Run: ([1-9][0-9]+)$/gm)];
             if (markers.length !== 1) throw new Error('Exactly one archived run ID is required');
             const runId = Number(markers[0][1]);
@@ -52,7 +54,6 @@ jobs:
             // Ancillary metadata or notification can fail after a successful upload.
             const uploads = jobs.filter(job => job.name === 'Archive and upload TestFlight beta' && job.conclusion === 'success');
             if (uploads.length !== 1) throw new Error('Archive and upload must have actually succeeded');
-            const runGit = require('node:child_process').execFileSync;
             const commit = runGit('git', ['show', '-s', '--format=%B', run.head_sha], {encoding:'utf8'});
             if (!commit.includes('[testflight:internal-diagnostic]') || commit.includes('[testflight:external]')) {
               throw new Error('Only an internal diagnostic request is eligible');
@@ -62,7 +63,9 @@ jobs:
             const destination = path.join(process.env.RUNNER_TEMP, 'moments-frozen-notes.txt');
             fs.writeFileSync(destination, manifest, {mode:0o600});
             core.setOutput('manifest', destination);
-            core.setOutput('build', String(run.run_number) + '.' + String(attempt));
+            const uploadedBuild = String(run.run_number) + '.' + String(attempt);
+            core.info('Updating verified archive attempt for build ' + uploadedBuild);
+            core.setOutput('build', uploadedBuild);
       - name: Validate notes client and publish exact build metadata
         working-directory: moments-personal
         env:
