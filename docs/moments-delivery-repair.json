@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T04:03:47.932Z",
+  "updated_at": "2026-12-12T04:04:25.893Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -526,6 +526,20 @@
           "testKitPhotoLayoutSeparateFromStickerTemplates"
         ]
       }
+    },
+    {
+      "id": "ci-489252-vector-tracker-search",
+      "status": "verification_requested",
+      "failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
+      "failed_run": 48925249546,
+      "job": 150477108997,
+      "test": "testVectorKitTrackerNativeToggle",
+      "observed": "Asset b-08 disappeared/not reachable after global swipe used to dismiss search keyboard. Actual test log showed the global swipe immediately before missing tracker.",
+      "repair_source": "4bc2f4dd39a2eb7e4adde59802cc88276c85b2a9",
+      "verification_source": "72714f001b5f05673fc35a75543695ef3b0fb2fa",
+      "verification_run": null,
+      "last_action": "Added a scoped keyboard Done/submit action, reset only the filtered asset scroll position, and updated the UI case to test search, inspector visibility, and tracker toggle.",
+      "next": "Find accepted Push CI for exact candidate 72714f0 and verify named UI result. No duplicate focus dispatch while registration is pending. The Art panel failure remains a separate repair."
     }
   ],
   "audit": {
