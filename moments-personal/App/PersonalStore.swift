@@ -392,6 +392,7 @@ struct PersonalPage: Codable, Equatable {
     var backgroundFraming:PaperBackgroundFraming?
     var revealRecipe:JournalPageRevealRecipe?
     var frozenLayout:JournalFrozenLayout?
+    var layoutApplied:Bool?
     var studio: MomentTemplate?
     var calendarSheet:JournalCalendarRecipe?
     var pageGrade:ArtStudioColorGrade?
@@ -418,7 +419,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, calendarSheet, studio }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -431,6 +432,7 @@ struct PersonalPage: Codable, Equatable {
         guard studio?.valid ?? true else {throw PersonalStorageError.invalid}
         calendarSheet=try c.decodeIfPresent(JournalCalendarRecipe.self,forKey:.calendarSheet)
         frozenLayout=try c.decodeIfPresent(JournalFrozenLayout.self,forKey:.frozenLayout)
+        layoutApplied=try c.decodeIfPresent(Bool.self,forKey:.layoutApplied)
         revealRecipe=try c.decodeIfPresent(JournalPageRevealRecipe.self,forKey:.revealRecipe)
         backgroundFraming=try c.decodeIfPresent(PaperBackgroundFraming.self,forKey:.backgroundFraming)
         pageGrade=try c.decodeIfPresent(ArtStudioColorGrade.self,forKey:.pageGrade)?.nonNeutral
@@ -475,6 +477,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(studio,forKey:.studio)
         try c.encodeIfPresent(calendarSheet,forKey:.calendarSheet)
         try c.encodeIfPresent(frozenLayout,forKey:.frozenLayout)
+        try c.encodeIfPresent(layoutApplied,forKey:.layoutApplied)
         try c.encodeIfPresent(revealRecipe,forKey:.revealRecipe)
         try c.encodeIfPresent(backgroundFraming,forKey:.backgroundFraming)
         try c.encodeIfPresent(pageGrade?.nonNeutral,forKey:.pageGrade)
@@ -2622,7 +2625,7 @@ final class PersonalStore: ObservableObject {
         try applyAutoLayout(proposed,source:source,day:day)
     }
 
-    func applyAutoLayout(_ proposed: PersonalPage, source: PersonalPage, day: String) throws {
+    func applyAutoLayout(_ proposed: PersonalPage, source: PersonalPage, day: String, markLayout:Bool=false) throws {
         try write {
             let current = Self.openPage(day, in: $0)
             guard current == source,
@@ -2637,7 +2640,9 @@ final class PersonalStore: ObservableObject {
                 expected.scale = after.scale
                 guard expected == after, before.locked != true || before == after else { throw PersonalStorageError.invalid }
             }
-            try Self.save(proposed, day: day, in: &$0)
+            var saved=proposed
+            if markLayout {saved.layoutApplied=true}
+            try Self.save(saved, day: day, in: &$0)
         }
     }
 
@@ -2645,7 +2650,8 @@ final class PersonalStore: ObservableObject {
     /// metadata from a preview. The geometry-only API keeps its old contract.
     func applyStyledAutoLayout(_ options:JournalFixedLayout.Options,source:PersonalPage,day:String) throws {
         guard options.recipe==nil,displayPage(day)==source else {throw PersonalStorageError.invalid}
-        let next=try JournalFixedLayout.arrange(source,ratio:source.paperRatio ?? .portrait,options:options)
+        var next=try JournalFixedLayout.arrange(source,ratio:source.paperRatio ?? .portrait,options:options)
+        next.layoutApplied=true
         guard next.items.map(\.id)==source.items.map(\.id),next.fitsPaper else {throw PersonalStorageError.invalid}
         try write { value in
             guard Self.openPage(day,in:value)==source else {throw PersonalStorageError.invalid}
