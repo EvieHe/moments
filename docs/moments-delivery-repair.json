@@ -852,14 +852,15 @@
       "job": 150625084382,
       "test": "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement",
       "observed": "Rotate sticker is no longer fully reachable after contextual tool consolidation; exact line 673.",
-      "last_action": "Agent 3 started and finished without repair or logs. Dot moved the existing Rotate action alongside Outline, preserving persisted +15° and undo. Used skip ci to leave 48986997024 running.",
-      "next": "Once the active product focus completes, trigger original rotation test against current source and read real unit/arm64/e2e results.",
+      "last_action": "Agent 3: original job 150664339387 confirms rotation inaccessible. Dot repair e6b4458 exists; verification 48990487846 failed native/arm64 before UI. HEAD e96283460e809a97883800963c546cb447cf7cfc active run 48998860369; preserve it.",
+      "next": "Agent 1: after 48998860369 completes check exact rotation test; if absent trigger moments-personal/CIRequest.txt with [ci:repair-only] and CI-Tests: testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement. Close only on exact pass.",
       "latest_failed_run": 48983423088,
       "latest_failed_job": 150664339387,
       "latest_failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
       "repair_source": "e6b4458180e60840d559056bdd6b35831a6bde25",
       "verification_source": "3f9d51ed785005e8c563e937303314026a12e84a",
-      "verification_run": 48990487846
+      "verification_run": 48990487846,
+      "waiting_run": 48998860369
     },
     {
       "id": "ci-48971816409-sticker-drag-undo",
