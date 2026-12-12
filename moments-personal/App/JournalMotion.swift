@@ -115,7 +115,7 @@ struct JournalPageRevealRecipe: Codable, Equatable {
     enum Order:String,Codable,CaseIterable {case reading="Reading",layers="Layers"}
     var effect:Effect = .cascade
     var speed:Speed = .normal
-    var order:Order = .reading
+    var order:Order = .layers
     var stagger: Double?
     var coastalWipe: Bool?
     static let initial=Self()
