@@ -276,7 +276,7 @@ private struct JournalCameraPreview:UIViewRepresentable {
     }
     func updateUIView(_ view:Surface,context:Context) {
         if let connection=view.preview.connection {
-            if connection.isVideoOrientationSupported {connection.videoOrientation = .portrait}
+            if connection.isVideoRotationAngleSupported(90) {connection.videoRotationAngle = 90}
             if connection.isVideoMirroringSupported {
                 connection.automaticallyAdjustsVideoMirroring=false;connection.isVideoMirrored=front
             }
