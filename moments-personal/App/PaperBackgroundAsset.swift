@@ -500,6 +500,14 @@ private struct PaperVideoBuffer:@unchecked Sendable {
 }
 
 enum PaperRasterMovieGeometry {
+    /// AVFoundation's track matrix is in top-left video coordinates. Core
+    /// Image uses a bottom-left origin: conjugate by the Y reflection.
+    /// The renderer normalizes the resulting extent, including translation.
+    static func coreImageTrackTransform(_ transform:CGAffineTransform)->CGAffineTransform {
+        CGAffineTransform(a:transform.a,b:-transform.b,c:-transform.c,d:transform.d,
+                          tx:transform.tx,ty:-transform.ty)
+    }
+
     static func scale(for extent:CGRect)->CGFloat? {
         let edge=max(extent.width,extent.height)
         guard extent.width>0,extent.height>0,edge.isFinite else{return nil}
@@ -513,7 +521,8 @@ private actor PaperRasterFrameRenderer {
 
     func render(_ pixels:PaperVideoBuffer,transform:CGAffineTransform)->CGImage? {
         guard !Task.isCancelled else{return nil}
-        let oriented=CIImage(cvPixelBuffer:pixels.buffer).transformed(by:transform)
+        let oriented=CIImage(cvPixelBuffer:pixels.buffer)
+            .transformed(by:PaperRasterMovieGeometry.coreImageTrackTransform(transform))
         guard let factor=PaperRasterMovieGeometry.scale(for:oriented.extent) else{return nil}
         let normalized=oriented
             .transformed(by:CGAffineTransform(translationX:-oriented.extent.minX,y:-oriented.extent.minY))

@@ -4,6 +4,29 @@ import UIKit
 
 @MainActor
 final class JournalMediaTests: XCTestCase {
+    func testLiveRasterUsesSameQuarterTurnAndMirrorAsVideoTrack() {
+        let raw = CGRect(x:0,y:0,width:120,height:80)
+        let marker = CGPoint(x:12,y:25)
+        let transforms:[CGAffineTransform] = [
+            .identity,
+            .init(a:0,b:1,c:-1,d:0,tx:80,ty:0),
+            .init(a:0,b:-1,c:1,d:0,tx:0,ty:120),
+            .init(a:0,b:1,c:1,d:0,tx:0,ty:0),
+            .init(a:-1,b:0,c:0,d:-1,tx:120,ty:80)
+        ]
+        for track in transforms {
+            let videoBounds=raw.applying(track)
+            let pointInVideo=CGPoint(x:marker.x,y:raw.height-marker.y).applying(track)
+            let displayed=CGPoint(x:pointInVideo.x-videoBounds.minX,y:videoBounds.maxY-pointInVideo.y)
+            let imageTransform=PaperRasterMovieGeometry.coreImageTrackTransform(track)
+            let imageBounds=raw.applying(imageTransform)
+            let pointInImage=marker.applying(imageTransform)
+            XCTAssertEqual(imageBounds.size,videoBounds.size)
+            XCTAssertEqual(pointInImage.x-imageBounds.minX,displayed.x,accuracy:0.0001)
+            XCTAssertEqual(pointInImage.y-imageBounds.minY,displayed.y,accuracy:0.0001)
+        }
+    }
+
     func testMovieFrameRenderDoesNotUseStaticTrimForMovingSticker() throws {
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
         func frame(_ color:UIColor)->UIImage {
