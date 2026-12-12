@@ -22,7 +22,7 @@ struct DynamicStickerResult {
     struct Candidate:Identifiable {
         let id:Int
         let bounds:CGRect
-        let image:UIImage
+        let url:URL
         let preview:UIImage
     }
     struct Sample {
@@ -119,11 +119,11 @@ struct DynamicStickerResult {
         source=image;selectionSampleTime=time
         let bounds=batch.sourceBounds,urls=batch.cutouts
         let images=try await Task.detached(priority:.userInitiated) {
-            try JournalSubjectLiftService.decodeCutouts(urls)
+            try JournalSubjectLiftService.previewCutouts(urls)
         }.value
         guard bounds.count==images.count else{throw JournalLiftError.noSubjects}
         candidates=zip(bounds,images).enumerated().map {index,pair in
-            Candidate(id:index,bounds:pair.0,image:UIImage(cgImage:pair.1.full),preview:UIImage(cgImage:pair.1.preview))
+            Candidate(id:index,bounds:pair.0,url:pair.1,preview:UIImage(cgImage:images[index]))
         }
         guard !candidates.isEmpty else{throw JournalLiftError.noSubjects}
     }
@@ -137,7 +137,8 @@ struct DynamicStickerResult {
                 let fps=12,count=min(36,Int(floor(span*Double(fps))))
                 guard count>=2,let source else{throw JournalLiftError.invalidPhoto}
                 let generator=try generator();defer{generator.cancelAllCGImageGeneration()}
-                guard let firstCG=first.image.cgImage else{throw JournalLiftError.invalidPhoto}
+                let firstURL=first.url
+                let firstCG=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.decodeCutout(firstURL)}.value
                 let firstData=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(firstCG)}.value
                 var previous=first.bounds,samples:[(bounds:CGRect,cutout:Data)]=[(first.bounds,firstData)]
                 for i in 1..<count {
