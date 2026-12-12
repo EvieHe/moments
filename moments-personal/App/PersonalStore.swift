@@ -352,6 +352,9 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         return next
     }
 
+    // Persisted legacy rotations may be finite but exceed Int's range.
+    // Normalize only the control value; never rewrite an authored transform.
+    var rotationControlAngle: Double { angle.isFinite ? angle.truncatingRemainder(dividingBy: 360) : 0 }
     var displayScale: Double { min(2.5, max(0.25, scale ?? 1)) }
     var displayEdge: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     var displayEdgeWidth: Double { min(6, max(1, edgeWidth ?? 2)) }
@@ -4102,18 +4105,21 @@ final class PersonalStore: ObservableObject {
         guard MomentsSchema.acceptsBackup(backup.version,capture:backup.notebook.requiresCaptureReader,composition:backup.notebook.requiresCompositionReader,art:backup.notebook.requiresArtReader,paperBackground:backup.notebook.requiresPaperBackgroundReader,editor:backup.notebook.requiresEditorReader),
               Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
         try Self.validateNotebook(backup.notebook)
+        let movies=Self.paperMovieKeys(backup.notebook)
         for (key, bytes) in backup.media {
             guard Self.digest(bytes) == key, bytes.count <= 40_000_000,
-                  Self.paperMovieKeys(backup.notebook).contains(key) ? PaperBackgroundAsset.validMovie(bytes) : UIImage(data:bytes) != nil else {
+                  movies.contains(key) ? PaperBackgroundAsset.validMovie(bytes) : UIImage(data:bytes) != nil else {
                 throw PersonalStorageError.invalid
             }
         }
-        let movies=Self.paperMovieKeys(backup.notebook)
+        // A content-addressed name is not proof of the file's contents.
+        // Repair missing/corrupt bytes from the fully validated backup, like
+        // the streaming archive reader. Correct existing media is untouched.
         for (key,bytes) in backup.media {
-            if movies.contains(key) {
-                let url=mediaDirectory.appendingPathComponent(key)
-                if !FileManager.default.fileExists(atPath:url.path){try bytes.write(to:url,options:.atomic)}
-            } else {_ = try stage(bytes)}
+            let url=mediaDirectory.appendingPathComponent(key)
+            if let existing=try? Data(contentsOf:url,options:.mappedIfSafe),
+               Self.digest(existing)==key {continue}
+            try bytes.write(to:url,options:.atomic)
         }
         try commitArchive(backup.notebook)
     }

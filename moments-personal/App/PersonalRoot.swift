@@ -7766,8 +7766,8 @@ private struct StickerStyleEditor: View {
                     Text("Size · \(Int(layer.displayScale * 100))%")
                     Slider(value: Binding(get: { layer.displayScale }, set: { layer.scale = $0 }), in: 0.25...2.5)
                         .accessibilityLabel("Sticker size")
-                    Text("Rotation · \(Int(layer.angle))°")
-                    Slider(value: Binding(get: { layer.angle.truncatingRemainder(dividingBy: 360) }, set: { layer.angle = $0 }), in: -360...360)
+                    Text("Rotation · \(Int(layer.rotationControlAngle))°")
+                    Slider(value: Binding(get: { layer.rotationControlAngle }, set: { layer.angle = $0 }), in: -360...360)
                         .accessibilityLabel("Sticker rotation")
                     Button("Reset style") {
                         layer.edge = .white; layer.whiteEdge = true

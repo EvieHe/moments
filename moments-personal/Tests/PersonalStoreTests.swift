@@ -4,6 +4,40 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testRotationControlBoundsFiniteLegacyValuesWithoutChangingTransform() {
+        var layer=PersonalLayer(sticker:"",at:.center)
+        for value in [0.0,45,-45,721,-721,1e20,-1e20,Double.greatestFiniteMagnitude] {
+            layer.angle=value
+            XCTAssertEqual(layer.rotationControlAngle,value.truncatingRemainder(dividingBy:360))
+            XCTAssertLessThan(abs(layer.rotationControlAngle),360)
+            XCTAssertEqual(layer.angle,value)
+            _ = Int(layer.rotationControlAngle)
+        }
+        layer.angle = .infinity
+        XCTAssertEqual(layer.rotationControlAngle,0)
+    }
+
+    func testLegacyBackupRepairsExistingCorruptContentAddressedMedia() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let original=try png(.red)
+        let layer=try store.place(original,original:nil,day:day,at:.center).layer
+        let expected=store.page(day)
+        let backup=try store.backup()
+        let path=root.appendingPathComponent("Media").appendingPathComponent(layer.sticker)
+        let corrupt=Data([0,1,2,3])
+        try corrupt.write(to:path,options:.atomic)
+        XCTAssertEqual(store.bytes(layer.sticker),corrupt)
+        try store.restore(backup)
+        XCTAssertEqual(store.bytes(layer.sticker),original)
+        XCTAssertEqual(store.page(day),expected)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.bytes(layer.sticker),original)
+        XCTAssertEqual(reopened.page(day),expected)
+    }
+
     func testFixedPaperDenseBatchRetainsAllMediaWithoutMovingAuthoredObjects() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
