@@ -1592,8 +1592,8 @@ final class PersonalStore: ObservableObject {
     }
 
     @discardableResult
-    func importPaperBackground(_ picked:PickedPaperBackground,day:String) throws ->PaperBackgroundAsset {
-        guard Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else {throw PersonalStorageError.invalid}
+    func importPaperBackground(_ picked:PickedPaperBackground,day:String,framing:PaperBackgroundFraming = .initial) throws ->PaperBackgroundAsset {
+        guard framing.valid,Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else {throw PersonalStorageError.invalid}
         if let movie=picked.movie {guard PaperBackgroundAsset.validMovie(movie) else {throw PersonalStorageError.invalid}}
         let still=try stage(picked.still)
         let movie=try picked.movie.map {bytes ->String in
@@ -1611,7 +1611,9 @@ final class PersonalStore: ObservableObject {
         }
         try write {value in
             var page=Self.openPage(day,in:value)
-            page.paperBackground=asset;page.backgroundFraming=nil;page.paperColor=nil;page.compositionPaper=nil
+            page.paperBackground=asset
+            page.backgroundFraming=framing == .initial ? nil : framing
+            page.paperColor=nil;page.compositionPaper=nil
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }
