@@ -4,6 +4,37 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testCalendarPeriodChangePreservesVisualSlotsAndDetachedMedia() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let photos=try store.keepPhotos([try png(.red),try png(.blue)],day:day)
+        XCTAssertEqual(photos.count,2)
+        let first=try XCTUnwrap(photos.first),last=try XCTUnwrap(photos.last)
+        let source=store.displayPage(day)
+        let paper=try XCTUnwrap(source.fixedBounds)
+        let utc=try XCTUnwrap(TimeZone(secondsFromGMT:0))
+        let januaryDate=try XCTUnwrap(ISO8601DateFormatter().date(from:"2026-01-15T12:00:00Z"))
+        let februaryDate=try XCTUnwrap(ISO8601DateFormatter().date(from:"2026-02-15T12:00:00Z"))
+        let january=JournalCalendarRecipe(kind:.blue,date:januaryDate,timeZone:utc)
+        let february=JournalCalendarRecipe(kind:.blue,date:februaryDate,timeZone:utc)
+        let januarySlots=try XCTUnwrap(january.slots(in:paper))
+        let februarySlots=try XCTUnwrap(february.slots(in:paper))
+        XCTAssertEqual(januarySlots.count,31)
+        XCTAssertEqual(februarySlots.count,28)
+        let januaryPage=try store.calendarProposal(january,source:source,autoFill:false,
+            assignments:[januarySlots[0].key:first.id,januarySlots[30].key:last.id])
+        let februaryPage=try store.calendarProposal(february,source:januaryPage,autoFill:false,rebuilding:true)
+        let matched=try XCTUnwrap(februaryPage.items.first{$0.id==first.id})
+        let detached=try XCTUnwrap(februaryPage.items.first{$0.id==last.id})
+        XCTAssertEqual(matched.calendarSlotDate,februarySlots[0].key)
+        XCTAssertEqual(matched.sticker,first.sticker)
+        XCTAssertNil(detached.calendarSlotDate)
+        XCTAssertEqual(detached.sticker,last.sticker)
+        XCTAssertEqual(februaryPage.items.filter{$0.id==last.id}.count,1)
+        XCTAssertEqual(store.displayPage(day),source,"Preview must not mutate the stored page")
+    }
+
     func testRotationControlBoundsFiniteLegacyValuesWithoutChangingTransform() {
         var layer=PersonalLayer(sticker:"",at:.center)
         for value in [0.0,45,-45,721,-721,1e20,-1e20,Double.greatestFiniteMagnitude] {
