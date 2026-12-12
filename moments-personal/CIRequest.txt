@@ -45,3 +45,5 @@ Verify the selected home calendar day renders all five photos below the calendar
 Cumulative exact UI verification for editor sources, calendar, actions and text; all native units cover layout, import and motion.
 
 Recheck the last compiler repair on the frozen M04 r3 starting point before integrating the new editor work.
+
+M04 cumulative checkpoint: media intent, reversible templates, Cluster, homepage scroll and dynamic sticker transform.
