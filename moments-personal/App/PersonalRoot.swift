@@ -33,6 +33,8 @@ struct PersonalRoot: View {
     @StateObject private var calendarScrollMemory = CalendarBrowseScrollMemory()
     @State private var libraryAnchor: String?
     @State private var libraryScopeAnchors:[String:String]=[:]
+    @State private var libraryScopeSettling=false
+    @State private var libraryScopeTransitionToken=UUID()
     @GestureState private var librarySwipeOffset:CGFloat=0
     @State private var reviewedLegacyPages:Set<String>=[]
     @State private var legacyPaperPrompt:String?
@@ -6304,9 +6306,19 @@ struct PersonalRoot: View {
     private func switchLibraryScope(_ id:UUID?) {
         guard id != collectionID,!selectingLibrary,!libraryMorphing,!capture.isTracking else{return}
         libraryScopeAnchors[libraryScopeKey(collectionID)]=libraryAnchor
+        let token=UUID()
+        libraryScopeTransitionToken=token
+        libraryScopeSettling=true
         withAnimation(JournalContentTransition.settleAnimation(reducedMotion:reduceMotion)) {
             collectionID=id
             libraryAnchor=libraryScopeAnchors[libraryScopeKey(id)]
+        }
+        Task { @MainActor in
+            if !reduceMotion {
+                try? await Task.sleep(for:.milliseconds(Int(JournalContentTransition.settleDuration*1000)))
+            }
+            guard token==libraryScopeTransitionToken else{return}
+            libraryScopeSettling=false
         }
     }
 
@@ -6321,7 +6333,7 @@ struct PersonalRoot: View {
         let keys=[StickerLibraryScope.importKey]+items.map(\.id)
         let scope=libraryScopeKey(collectionID)
         return SharedStickerGrid(keys:keys,scope:scope,columns:$libraryColumns,anchor:$libraryAnchor,settling:$libraryMorphing,
-            gate:libraryTouches,enabled:detail==nil && capture.route == .home,
+            gate:libraryTouches,enabled:detail==nil && capture.route == .home && !libraryScopeSettling,
             cancelSweep:{if let restored=librarySweep.cancel(){librarySelection=restored}},
              touchBegan:{libraryTouchScope=scope;libraryTouchSelectingSnapshot=selectingLibrary;libraryTouchSelectionSnapshot=librarySelection},
              pinchBegan:{if libraryTouchScope==libraryScopeKey(collectionID) {selectingLibrary=libraryTouchSelectingSnapshot;librarySelection=libraryTouchSelectionSnapshot}},
@@ -6352,11 +6364,11 @@ struct PersonalRoot: View {
             .offset(x:reduceMotion ? 0:librarySwipeOffset)
             .simultaneousGesture(DragGesture(minimumDistance:24)
                 .updating($librarySwipeOffset){value,state,tx in
-                    guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking,
+                    guard !selectingLibrary,!libraryMorphing,!libraryScopeSettling,!libraryTouches.blocked,!capture.isTracking,
                           JournalContentTransition.isHorizontalIntent(value.translation,startX:value.startLocation.x) else{return}
                     tx.animation=nil;state=JournalContentTransition.dragOffset(value.translation,startX:value.startLocation.x)
                 }.onEnded{value in
-                    guard !selectingLibrary,!libraryMorphing,!libraryTouches.blocked,!capture.isTracking else{return}
+                    guard !selectingLibrary,!libraryMorphing,!libraryScopeSettling,!libraryTouches.blocked,!capture.isTracking else{return}
                     let direction=JournalContentTransition.direction(value.translation,startX:value.startLocation.x)
                     guard direction != 0 else{return}
                     shiftLibraryScope(direction)
