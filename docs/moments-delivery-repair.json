@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T05:38:51Z",
+  "updated_at": "2026-12-12T05:47:26.013Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -605,13 +605,18 @@
       "test": "testR6GlobalGradePersistsAndUndoDoesNotResizePaper",
       "observed": "Paper returned 370.855 vs initial 373 immediately after closing Style; brightness and in-panel width assertions passed. Focused test requires settled width within same 1pt tolerance.",
       "repair_source": "919eee8b6de88c4e758f9f30c906014211a11453",
-      "next": "Exact focused case closed; cumulative run 48936434832 UI and Release smoke still in flight; reopen on regression.",
+      "next": "No duplicate run for this test unless a new failure is observed.",
       "verification_source": "919eee8b6de88c4e758f9f30c906014211a11453",
       "verification_run": 48935570771,
       "owner": "agent-3",
       "lease_until": "2026-12-12T05:58:51Z",
       "verification_job": 150507956544,
-      "last_action": "Actual focused xcodebuild log: testR6GlobalGradePersistsAndUndoDoesNotResizePaper passed at 05:38:10 UTC (98.639s), run 48935570771."
+      "last_action": "Actual focused xcodebuild log: testR6GlobalGradePersistsAndUndoDoesNotResizePaper passed at 05:38:10 UTC (98.639s), run 48935570771.",
+      "evidence": {
+        "focus_run": 48935570771,
+        "focus_job": 150507956544,
+        "result": "Exact test passed 1/1; independently passed on 32.1 source in full CI ui-2. The shard failed a different on-paper crop assertion."
+      }
     },
     {
       "id": "testflight-31-1-launch-report",
@@ -622,13 +627,19 @@
       "failed_source": "2a523651b4bd492ffd37087add76dc514ba093af",
       "release_run": 48930309670,
       "observed": "Private symbolized 31.1 report confirmed thread 0 stack-guard SIGSEGV. The first product frame is captureSurfaceContent's default home VStack closure, PersonalRoot.swift:528. 24.1 had a distinct first product frame in calendar(target:).",
-      "last_action": "Bound the actual startup column, navigation items and previous calendar chain with concrete AnyView return types, no persistence change. Private archive preflight passed; archive is running, parallel CI separate.",
+      "last_action": "Exact build 32.1 upload succeeded 05:38:57Z. Owner informed 05:45Z; Apple's ready-to-test notice not yet observed at 05:46Z. Do not duplicate upload.",
       "next": "Verify actual exact build and Apple ready; notify owner of covering install and request two cold starts. Do not close on simulator evidence; do not duplicate upload.",
       "repair_source": "42f2ffcd45f11f5dc2534ececf2420d6362b48c6",
       "release_request": "201fa0d4f610e2071b73b75914f14e4ca2256ec9",
       "release_run_repair": 48936445833,
       "archive_job": 150510868573,
-      "verification_run": 48936434832
+      "verification_run": 48936434832,
+      "evidence": {
+        "build": "32.1",
+        "uploaded_at": "2026-12-12T05:38:57Z",
+        "apple_ready": "pending",
+        "physical_iphone": "pending"
+      }
     }
   ],
   "audit": {
