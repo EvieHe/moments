@@ -28,5 +28,20 @@
         "verification": "292 native units, 2 focused UI tests, and unsigned arm64 passed. Remaining layout scope stays open."
       }
     }
+  },
+  "ci_dispatch": {
+    "status": "awaiting_evidence",
+    "incident": "ci-48971816409-sticker-rotation-entry",
+    "owner": "agent-3",
+    "failed_run": 48983423088,
+    "failed_job": 150664339387,
+    "test": "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement",
+    "dispatched_at": "2026-12-12T14:53:54.278Z",
+    "evidence_required": [
+      "fix_commit",
+      "focused_run",
+      "exact_original_test_passed"
+    ],
+    "handoff": "If the run exits without a commit or a documented block, supervisor takes or reassigns only this incident and preserves the concurrently active product CI."
   }
 }
