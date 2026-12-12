@@ -51,6 +51,55 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook,original)
     }
 
+    func testStagedStaticAndLiveLayoutFilesRollbackAndRetryWithSameIDs() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let before=store.notebook
+        let still=try png(.red),liveStill=try png(.blue)
+        // Storage fixture: valid ISO atom framing, not a playback/decoder fixture.
+        let movie=Data([0,0,0,8,102,116,121,112,0,0,0,8,109,111,111,118,0,0,0,9,109,100,97,116,1])
+        XCTAssertTrue(PaperBackgroundAsset.validMovie(movie))
+        let staged=try store.stageLayoutPhotos([.init(still:still,movie:nil),.init(still:liveStill,movie:movie)],day:day)
+        let ids=staged.source.items.map(\.id)
+        let keys=[still,liveStill,movie].map{PersonalStore.digest($0)}
+        XCTAssertEqual(staged.source.items.map(\.sticker),Array(keys.prefix(2)))
+        XCTAssertEqual(staged.source.items.last?.photoMovie,keys.last)
+        XCTAssertNotNil(staged.previewImage(keys[0]))
+        XCTAssertNotNil(staged.previewImage(keys[1]))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertTrue(keys.allSatisfy{store.bytes($0)==nil})
+        store.beginHistory()
+        var options=JournalFixedLayout.Options()
+        options.composition = .cluster
+        options.recipe=JournalRecipeGeometry.Settings()
+        let invalidManifest=root.appendingPathComponent("Notebook.json",isDirectory:true)
+        try FileManager.default.createDirectory(at:invalidManifest,withIntermediateDirectories:false)
+        XCTAssertThrowsError(try store.applyLayoutRecipe(options,source:staged.source,day:day,staged:staged))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertFalse(store.canUndoEdit)
+        XCTAssertTrue(keys.allSatisfy{store.bytes($0)==nil},"Failed manifest write must clean every new file")
+        try FileManager.default.removeItem(at:invalidManifest)
+        let occupied=root.appendingPathComponent("Media",isDirectory:true).appendingPathComponent(keys[2],isDirectory:true)
+        try FileManager.default.createDirectory(at:occupied,withIntermediateDirectories:false)
+        XCTAssertThrowsError(try store.applyLayoutRecipe(options,source:staged.source,day:day,staged:staged))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertTrue(FileManager.default.fileExists(atPath:occupied.path))
+        XCTAssertTrue(keys.prefix(2).allSatisfy{store.bytes($0)==nil})
+        try FileManager.default.removeItem(at:occupied)
+        try store.applyLayoutRecipe(options,source:staged.source,day:day,staged:staged)
+        let applied=store.displayPage(day)
+        XCTAssertEqual(applied.items.map(\.id),ids)
+        XCTAssertEqual(applied.items.last?.photoMovie,keys.last)
+        XCTAssertEqual(keys.map{store.bytes($0)},[still,liveStill,movie].map(Optional.some))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),applied)
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertFalse(store.canUndoEdit)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),applied)
+    }
+
     func testImportedStudioPreviewIsZeroWriteAndApplyIsOneUndo() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
@@ -74,6 +123,13 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertThrowsError(try store.applyStudio(recipe,day:day,expected:baseline,importedPackage:invalid))
         XCTAssertEqual(store.notebook,original)
         XCTAssertNil(store.bytes(asset.still))
+        let invalidManifest=root.appendingPathComponent("Notebook.json",isDirectory:true)
+        try FileManager.default.createDirectory(at:invalidManifest,withIntermediateDirectories:false)
+        XCTAssertThrowsError(try store.applyStudio(recipe,day:day,expected:baseline,importedPackage:package))
+        XCTAssertEqual(store.notebook,original)
+        XCTAssertFalse(store.canUndoEdit)
+        XCTAssertNil(store.bytes(asset.still))
+        try FileManager.default.removeItem(at:invalidManifest)
         try store.applyStudio(recipe,day:day,expected:baseline,importedPackage:package)
         XCTAssertEqual(store.displayPage(day),proposed)
         XCTAssertEqual(store.bytes(asset.still),data)

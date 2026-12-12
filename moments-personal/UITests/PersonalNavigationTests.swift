@@ -1400,6 +1400,13 @@ final class PersonalNavigationTests: XCTestCase {
         let perRow=app.descendants(matching:.any)["recipe-per-row"].firstMatch
         XCTAssertTrue(perRow.waitForExistence(timeout:8))
         XCTAssertFalse(app.buttons["fixed-layout-variant-0"].exists,"Ordinary layout must not expose obsolete presets")
+        let previewApply=app.buttons["layout-apply"]
+        XCTAssertTrue(previewApply.waitForExistence(timeout:5))
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(paper.exists)
+        paper.coordinate(withNormalizedOffset:CGVector(dx:0.02,dy:0.02)).tap()
+        XCTAssertTrue(previewApply.exists,"Touching the paper is not an explicit Apply")
+        XCTAssertEqual(undo.isEnabled,hadUndo,"A paper tap must not add an undo event")
         let close=app.buttons["Close Layout"]
         XCTAssertTrue(close.waitForExistence(timeout:5));close.tap()
         XCTAssertEqual(r4MediaIDs(app),ids,"Cancel must preserve all media identities")

@@ -2332,15 +2332,24 @@ final class PersonalStore: ObservableObject {
                 for path in created where !retained.contains(path.lastPathComponent) {try? FileManager.default.removeItem(at:path)}
             }
         }
+        // Existing paths may be directories or corrupt files; content-addressed
+        // deduplication is safe only when the existing bytes are identical.
         for (key,data) in stills {
+            guard Self.digest(data)==key else {throw PersonalStorageError.invalid}
             let path=mediaDirectory.appendingPathComponent(key)
-            let isNew = !FileManager.default.fileExists(atPath:path.path)
-            _=try stage(data)
-            if isNew {created.append(path)}
+            if FileManager.default.fileExists(atPath:path.path) {
+                guard bytes(key)==data else {throw PersonalStorageError.invalid}
+            } else {
+                _=try stage(data)
+                created.append(path)
+            }
         }
         for (key,data) in movies {
+            guard Self.digest(data)==key else {throw PersonalStorageError.invalid}
             let path=mediaDirectory.appendingPathComponent(key)
-            if !FileManager.default.fileExists(atPath:path.path) {
+            if FileManager.default.fileExists(atPath:path.path) {
+                guard bytes(key)==data else {throw PersonalStorageError.invalid}
+            } else {
                 try data.write(to:path,options:.atomic)
                 created.append(path)
             }
