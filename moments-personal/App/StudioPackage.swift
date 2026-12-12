@@ -52,6 +52,8 @@ extension MomentTemplate {
         guard background?.valid ?? true, framing.map({$0.valid && background != nil}) ?? true,
               background == nil || color == nil,(strokes ?? []).count<=128,
               (strokes ?? []).allSatisfy(\.valid),(fixed ?? []).count<=80 else{return false}
+        let gridCount = (fixed ?? []).filter(\.isLamplightGrid).count
+        guard gridCount <= 1, gridCount == 0 || showsLamplightGrid else { return false }
         return (fixed ?? []).allSatisfy { layer in
             guard var clean=layer.studioFixed(at:layer.at) else{return false}
             clean.id=layer.id
