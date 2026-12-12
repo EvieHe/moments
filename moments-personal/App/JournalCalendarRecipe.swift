@@ -31,7 +31,8 @@ struct JournalCalendarRecipe: Codable, Equatable {
         var dx:Double=0
         var dy:Double=0
         var rotation:Double=0
-        var valid:Bool { [dx,dy,rotation].allSatisfy(\.isFinite) && abs(dx)<=680 && abs(dy)<=680 && abs(rotation)<=180 }
+        var scale:Double?
+        var valid:Bool { [dx,dy,rotation].allSatisfy(\.isFinite) && abs(dx)<=680 && abs(dy)<=680 && abs(rotation)<=180 && (scale.map{(0.25...2.5).contains($0)} ?? true) }
     }
     var draftTransform:DraftTransform?
     var valid:Bool {
