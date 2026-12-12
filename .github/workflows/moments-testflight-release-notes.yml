@@ -45,13 +45,13 @@ jobs:
             });
             const uploads = jobs.filter(job => job.name === 'Archive and upload TestFlight beta' && job.conclusion === 'success');
             if (uploads.length !== 1) throw new Error('Archive and upload must have actually succeeded');
-            const exec = require('node:child_process').execFileSync;
-            const commit = exec('git', ['show', '-s', '--format=%B', run.head_sha], {encoding:'utf8'});
+            const runGit = require('node:child_process').execFileSync;
+            const commit = runGit('git', ['show', '-s', '--format=%B', run.head_sha], {encoding:'utf8'});
             if (!commit.includes('[testflight:internal-diagnostic]') || commit.includes('[testflight:external]')) {
               throw new Error('Only an internal diagnostic request is eligible');
             }
             const fs = require('node:fs'), path = require('node:path');
-            const manifest = exec('git', ['show', run.head_sha + ':moments-personal/TestFlightRequest.txt'], {encoding:'utf8'});
+            const manifest = runGit('git', ['show', run.head_sha + ':moments-personal/TestFlightRequest.txt'], {encoding:'utf8'});
             const destination = path.join(process.env.RUNNER_TEMP, 'moments-frozen-notes.txt');
             fs.writeFileSync(destination, manifest, {mode:0o600});
             core.setOutput('manifest', destination);
