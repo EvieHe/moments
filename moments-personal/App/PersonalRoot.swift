@@ -800,6 +800,7 @@ struct PersonalRoot: View {
                 boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
                 if case .paper(let day) = capture.route { _ = finishInline(day) }
+                cancelArrangementGesture()
                 resetTransform()
             }
         }
@@ -3801,6 +3802,7 @@ struct PersonalRoot: View {
                 begin:{ point in
                     // Revoke the first finger's tentative object or handle
                     // transform even if it already began before finger two.
+                    cancelArrangementGesture()
                     resetTransform()
                     selection=selectionBeforeTouch
                     guard !typing,inlineText==nil,editorSession.inspectorProposal==nil,
@@ -6056,6 +6058,15 @@ struct PersonalRoot: View {
                 }
                 .onEnded { _ in arrangementGesture=nil })
             .accessibilityLabel(MomentL10n.text(label))
+            .accessibilityIdentifier("arrangement-handle-"+String(describing:op))
+    }
+
+    private func cancelArrangementGesture() {
+        guard let seed=arrangementGesture else{return}
+        arrangementGesture=nil
+        guard capture.route == .paper(seed.day) else{return}
+        layoutDraft=seed.layout
+        calendarDraft=seed.calendar
     }
 
     private func updateArrangementGesture(_ day:String,op:ArrangementHandle,dx:CGFloat,dy:CGFloat) {
