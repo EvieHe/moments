@@ -1835,7 +1835,7 @@ final class PersonalNavigationTests: XCTestCase {
         let preview=app.staticTexts["work-receive-preview-count"]
         XCTAssertTrue(preview.waitForExistence(timeout:10))
         XCTAssertEqual(preview.label,"1 stickers · 1 pages")
-        let chooseFile=app.buttons["Choose another file"]
+        let chooseFile=app.buttons["work-receive-choose-file"]
         XCTAssertTrue(chooseFile.waitForExistence(timeout:5));chooseFile.tap()
         let pickerCancel=app.buttons.matching(NSPredicate(format:"label == %@ AND identifier != %@", "Cancel","work-receive-cancel")).firstMatch
         XCTAssertTrue(pickerCancel.waitForExistence(timeout:10),"The document picker must be cancellable")
