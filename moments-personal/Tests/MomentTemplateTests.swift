@@ -66,18 +66,28 @@ final class MomentTemplateTests: XCTestCase {
         }
     }
 
+    func testOrdinaryImportOnTemplatedPageDoesNotConsumeSlots() throws {
+        let template = MomentTemplate(.coast)
+        let source = try template.apply(to:page(1))
+        let incoming = page(2).items
+        let free = try source.studioBatch(incoming)
+        XCTAssertEqual(free.map(\.id),incoming.map(\.id))
+        XCTAssertThrowsError(try source.studioBatch(incoming,fillTemplate:true))
+        XCTAssertEqual(source.studio,template)
+        XCTAssertEqual(source.items.filter(\.studioMedia).count,1)
+    }
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
-        let first = try page.studioBatch(self.page(1).items)
+        let first = try page.studioBatch(self.page(1).items,fillTemplate:true)
         page.items += first
-        let second = try page.studioBatch(self.page(1).items)
+        let second = try page.studioBatch(self.page(1).items,fillTemplate:true)
         XCTAssertNotEqual(first.first?.at,second.first?.at)
         page.items += second
         let data = try JSONEncoder().encode(page)
         let reopened = try JSONDecoder().decode(PersonalPage.self,from:data)
         XCTAssertEqual(reopened.studio,page.studio)
         XCTAssertEqual(reopened.items,page.items)
-        XCTAssertThrowsError(try page.studioBatch(self.page(3).items))
+        XCTAssertThrowsError(try page.studioBatch(self.page(3).items,fillTemplate:true))
     }
     func testRejectInvalidAndKeepLock() throws {
         var source=page(2)
