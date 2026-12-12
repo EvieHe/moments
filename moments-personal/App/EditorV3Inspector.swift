@@ -299,8 +299,8 @@ struct EditorV3Inspector: View {
                             ForEach(Array(NSOrderedSet(array:favoriteFonts+recentFonts+JournalDeviceFonts.curated(fontShelf)+JournalDeviceFonts.preferredChinese).array.compactMap{$0 as? String}).prefix(24).map{$0},id:\.self) { name in
                                 Button { chooseDeviceFont(name) } label: {
                                     VStack(spacing:1) {
-                                        Text(fontSample).font(.custom(name,size:22)).lineLimit(1).minimumScaleFactor(0.45)
-                                        Text(name.components(separatedBy:"-").first ?? name).font(.system(size:9)).lineLimit(1)
+                                        Text(fontSample).font(fontPreview(name,size:22)).lineLimit(1).minimumScaleFactor(0.45)
+                                        Text(fontTitle(name).components(separatedBy:"-").first ?? fontTitle(name)).font(.system(size:9)).lineLimit(1)
                                     }.frame(width:64).frame(minHeight:44)
                                         .background(layer.fontPostScriptName == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
                                 }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(layer.fontPostScriptName == name ? .isSelected : [])
@@ -704,6 +704,13 @@ struct EditorV3Inspector: View {
             Button("Cancel",role:.cancel) { pendingShape=nil }
         } message: { Text("This frame needs a rectangular photo.") }
     }
+    private func fontPreview(_ name:String,size:CGFloat)->Font {
+        Font(JournalTextMetrics.font(size:size,typeface:JournalFontCatalog.fallbackTypeface(for:name) ?? .system,
+            bold:false,postScriptName:name))
+    }
+    private func fontTitle(_ name:String)->String {
+        JournalFontCatalog.requestedFont(name)?.displayName ?? name
+    }
     private func chooseDeviceFont(_ name:String) {
         set { $0.fontPostScriptName=name }
         let recent=Array(([name]+recentFonts.filter{$0 != name}).prefix(16))
@@ -723,13 +730,13 @@ struct EditorV3Inspector: View {
         NavigationStack {
             VStack(spacing:8) {
                 Picker("Fonts", selection:$fontFilter) {
-                    ForEach(["Curated","Chinese","English","All","Recent","Favorites"],id:\.self) { Text($0).tag($0) }
+                    ForEach(["Curated","Moments","Chinese","English","All","Recent","Favorites"],id:\.self) { Text($0).tag($0) }
                 }.pickerStyle(.menu).padding(.horizontal)
                 if fontFilter == "Curated" {
                     Picker("Style",selection:$fontShelf) {ForEach(JournalDeviceFonts.Shelf.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}}.pickerStyle(.segmented).padding(.horizontal)
                     Text("Available device fonts").font(.caption2).foregroundStyle(.secondary)
                 }
-                let names = fontFilter == "Curated" ? JournalDeviceFonts.curated(fontShelf) : fontFilter == "Favorites" ? favoriteFonts : fontFilter == "Recent" ? recentFonts :
+                let names = fontFilter == "Moments" ? JournalFontCatalog.requested.map(\.id) : fontFilter == "Curated" ? JournalDeviceFonts.curated(fontShelf) : fontFilter == "Favorites" ? favoriteFonts : fontFilter == "Recent" ? recentFonts :
                     JournalDeviceFonts.names.filter { fontFilter == "Chinese" ? JournalDeviceFonts.chinese.contains($0) : fontFilter == "English" ? JournalDeviceFonts.covers("Little moments Aa",font:$0):true }
                 let filtered = names.filter { fontSearch.isEmpty || $0.localizedCaseInsensitiveContains(fontSearch) }
                 List(filtered,id:\.self) { name in
@@ -739,9 +746,13 @@ struct EditorV3Inspector: View {
                     } label: {
                         HStack {
                             VStack(alignment:.leading,spacing:3) {
-                                Text(fontSample).font(.custom(name,size:23)).lineLimit(2)
-                                if !JournalDeviceFonts.covers(fontSample,font:name) {Text("Some characters use fallback").font(.caption2).foregroundStyle(.secondary)}
-                                Text(name).font(.caption).foregroundStyle(.secondary)
+                                Text(fontSample).font(fontPreview(name,size:23)).lineLimit(2)
+                                if JournalFontCatalog.requestedFont(name) != nil && !JournalFontCatalog.isInstalled(name) {
+                                    Text("Temporary system substitute · exact font not installed").font(.caption2).foregroundStyle(.secondary)
+                                } else if !JournalDeviceFonts.covers(fontSample,font:name) {
+                                    Text("Some characters use fallback").font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Text(fontTitle(name)).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             if name == layer.fontPostScriptName { Image(systemName:"checkmark") }
