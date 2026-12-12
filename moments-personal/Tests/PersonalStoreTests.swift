@@ -266,6 +266,30 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(archiveStore.displayPage(day),expanded,"A stale preview must not change the newer page")
     }
 
+    func testExplicitTemplateFillUsesActualVacanciesAndDoesNotMoveExistingMedia() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        _=try store.keepPhotos([try png(.red)],day:day)
+        try store.applyStudio(MomentTemplate(.summer),day:day)
+        let base=store.displayPage(day),before=store.notebook
+        let vacant=store.studioVacantSlots(in:base).count
+        XCTAssertEqual(vacant,3)
+        let data=try png(.green)
+        let stage=try store.stageLayoutPhotos([.init(still:data,movie:nil)],day:day)
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertNil(store.bytes(PersonalStore.digest(data)))
+        store.beginHistory()
+        let filled=try store.fillStudioFromStage(stage,day:day)
+        XCTAssertEqual(filled.count,1)
+        XCTAssertEqual(store.studioVacantSlots(in:store.displayPage(day)).count,vacant-1)
+        for item in base.items {XCTAssertEqual(store.displayPage(day).items.first{$0.id==item.id},item)}
+        XCTAssertThrowsError(try store.fillStudioFromStage(stage,day:day))
+        try store.undoEdit()
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertFalse(store.canUndoEdit)
+    }
+
     func testStudioRestoreOffPaperKeepsCurrentArtworkAndOneStepUndo() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

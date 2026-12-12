@@ -94,8 +94,12 @@ struct StudioPicker: View {
                             Image(systemName:drawing ? "checkmark":"pencil.tip").frame(width:44,height:44)
                         }.accessibilityLabel(Text(studioText("手绘","Draw")))
                     }
-                    Button(studioText("选择素材  ›","Add media  ›"),action:media)
-                        .accessibilityIdentifier("studio-choose-media")
+                    Button(action:media) {
+                        if page.studio != nil && selectedTemplate == nil {
+                            let count=store.studioVacantSlots(in:page).count
+                            Text(studioText("填充素材 \(count)","Fill media \(count)"))
+                        } else {Text(studioText("选择素材  ›","Add media  ›"))}
+                    }.accessibilityIdentifier("studio-choose-media")
                 }.frame(minHeight:44)
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:12) {

@@ -127,6 +127,13 @@ struct PersonalRoot: View {
         let importedBackgroundPreview:UIImage?
     }
     @State private var studioDraft:StudioDraft?
+    @State private var studioFillDay:String?
+    @State private var studioFillBaseline:PersonalPage?
+    @State private var studioFillChoice=false
+    private var studioFillRemaining:Int? {
+        guard let day=studioFillDay,capture.route == .paper(day),let baseline=studioFillBaseline else{return nil}
+        return store.studioVacantSlots(in:baseline).count
+    }
     @State private var pendingDraftExit:(() -> Void)?
     @State private var confirmingDraftExit=false
     private enum ArrangementHandle:Hashable {case move,scale,rotation}
@@ -447,10 +454,13 @@ struct PersonalRoot: View {
         }
         // One photo picker on the persistent root: route changes and the
         // camera's cover must not replace its presentation coordinator.
-        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 30 : 1, selectionBehavior:.ordered, matching: .images)
+        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? max(1,min(30,studioFillRemaining ?? 30)) : 1, selectionBehavior:.ordered, matching: .images)
         .onChange(of: picker) { _, _ in consumePickerSelection() }
         .onChange(of: gallery) { _, shown in
-            if !shown {consumePickerSelection()}
+            if !shown {
+                consumePickerSelection()
+                if !loadingPhoto && picker.isEmpty {clearStudioFill();layoutExternalImportDay=nil;calendarSlotImportTarget=nil}
+            }
         }
         .disabled(archiveBusy)
         .momentsTypeBoundary()
@@ -962,6 +972,19 @@ struct PersonalRoot: View {
             }
             Button(MomentL10n.text("Keep editing"),role:.cancel) {pendingDraftExit=nil}
         }
+        .confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
+            if let day=studioFillDay {
+                Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
+                Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true)}
+                Button(MomentL10n.text("Take photo")) {beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
+                Button(MomentL10n.text("Choose from stickers")) {
+                    layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+                }
+            }
+            Button(MomentL10n.text("Cancel"),role:.cancel) {clearStudioFill()}
+        } message:{
+            Text(MomentL10n.format("Fill %lld template slots",Int64(studioFillRemaining ?? 0)))
+        }
         .confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
             Button("Photo library") { gallery = true }
             Button("Take photo") { takePhoto() }
@@ -1190,11 +1213,11 @@ struct PersonalRoot: View {
             }
         }
         .startupBoundSheet(isPresented:$livePhotoImportOpen) {
-            LiveForegroundPicker(limit:livePhotoReplacement == nil ? 9:1) {providers in
+            LiveForegroundPicker(limit:livePhotoReplacement == nil ? max(1,min(9,studioFillRemaining ?? 9)):1) {providers in
                 let day=livePhotoImportDay,replacement=livePhotoReplacement
                 livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false
                 if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement)}
-                else {layoutExternalImportDay=nil;calendarSlotImportTarget=nil}
+                else {layoutExternalImportDay=nil;calendarSlotImportTarget=nil;clearStudioFill()}
             }
         }
         .startupBoundSheet(item:$paperBackgroundImport) { request in
@@ -3155,6 +3178,12 @@ struct PersonalRoot: View {
                             let previous = store.page(day).layers
                             let keys=orderedLibraryKeys(items)
                             if layoutAfterPicker {
+                                if studioFillDay==day {
+                                    let staged=try store.stageLayoutMedia(keys,day:day)
+                                    try finishStudioFill(staged,day:day)
+                                    layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=false;palette=false
+                                    return
+                                }
                                 let staged=try store.stageLayoutMedia(keys,day:day,appending:stagedLayoutMedia)
                                 try updateStagedLayout(staged,day:day)
                                 layoutAfterPicker=false
@@ -3167,8 +3196,11 @@ struct PersonalRoot: View {
                             selection=inserted.last?.id
                             show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })
                         }
-                    }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty)
+                    }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty || librarySelection.count > (studioFillRemaining ?? Int.max))
                         .accessibilityIdentifier(templateSelectionID == nil ? "tray-add-selected" : "generate-vector-template")
+                    if let remaining=studioFillRemaining {
+                        Text("\(librarySelection.count) / \(remaining)").font(.caption.monospacedDigit())
+                    }
                 }
             }
         }
@@ -4975,6 +5007,7 @@ struct PersonalRoot: View {
         if activeStudioTool == tool {closeEditorInspector(day);return}
         guard !promptBeforeDraftExit(day,{chooseStudioTool(tool,day:day)}),
               commitEditorProposal(day),finishInline(day) else {return}
+        clearStudioFill()
         typing=false
         selection=nil
         editorSession.editorInspector=nil
@@ -5007,6 +5040,29 @@ struct PersonalRoot: View {
         } catch {show(error.localizedDescription)}
     }
 
+    private func clearStudioFill() {
+        studioFillDay=nil;studioFillBaseline=nil;studioFillChoice=false
+    }
+
+    private func beginStudioFill(_ day:String) {
+        guard !promptBeforeDraftExit(day,{beginStudioFill(day)}),commitEditorProposal(day),finishInline(day) else{return}
+        let source=store.displayPage(day)
+        guard source.studio != nil else{chooseStudioTool(.media,day:day);return}
+        guard !store.studioVacantSlots(in:source).isEmpty else {
+            show(MomentL10n.format("Fill %lld template slots",Int64(0)));return
+        }
+        studioFillDay=day;studioFillBaseline=source;studioFillChoice=true
+    }
+
+    private func finishStudioFill(_ staged:PersonalStore.StagedLayoutMedia,day:String)throws {
+        guard studioFillDay==day,let expected=studioFillBaseline,expected==staged.baseline,
+              store.displayPage(day)==expected else{throw PersonalStorageError.invalid}
+        _=try store.fillStudioFromStage(staged,day:day)
+        clearStudioFill()
+        selection=nil;editorSession.editorInspector = .studio
+        show(MomentL10n.text("Photos added."))
+    }
+
     private func studioPanel(_ day:String,surface:EditorV3Surface)->some View {
         EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
             StudioPicker(page:store.displayPage(day),store:store,drawing:$studioDrawing,apply:{ value,keeping,metadata in
@@ -5022,7 +5078,7 @@ struct PersonalRoot: View {
                 commitEditorProposal(day,applyArrangement:true)
             },discardPreview:{
                 studioDraft=nil;layoutFailure=nil
-            },media:{chooseStudioTool(.media,day:day)},error:{show($0)})
+            },media:{beginStudioFill(day)},error:{show($0)})
         }
     }
 
@@ -5780,6 +5836,7 @@ struct PersonalRoot: View {
             guard let target=store.displayPage(day).items.first(where:{$0.id==replacing && $0.isPhoto && $0.locked != true}) else{return}
             livePhotoReplacement=target
         } else {livePhotoReplacement=nil}
+        if !layoutDraftOnly {clearStudioFill()}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
         livePhotoImportDay=day;palette=false
         // Present only after the Content drawer has relinquished presentation.
@@ -5792,9 +5849,10 @@ struct PersonalRoot: View {
     private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil) {
         guard livePhotoImportTask==nil else{return}
         let forDraft=layoutExternalImportDay==day && replacement==nil
+        let forFill=studioFillDay==day && forDraft
         let baseline=store.displayPage(day)
         let target=calendarSlotImportTarget
-        let batch=Array(providers.prefix(replacement == nil ? 9:1))
+        let batch=Array(providers.prefix(replacement == nil ? min(9,studioFillRemaining ?? 9):1))
         importTotal=batch.count;importDone=0
         livePhotoImportTask=Task { @MainActor in
             defer {livePhotoImportTask=nil;if forDraft && layoutExternalImportDay==day {layoutExternalImportDay=nil}}
@@ -5827,7 +5885,10 @@ struct PersonalRoot: View {
                     guard capture.route == .paper(day),editing,livePhotoImportTask==nil,!loadingPhoto,
                           store.displayPage(day)==expected,stagedLayoutMedia?.source==stagedSource else{return}
                     if forDraft {
-                        guard editorSession.editorInspector == .pageLayout else{return}
+                        if forFill {
+                            guard editorSession.editorInspector == .studio,store.studioVacantSlots(in:expected).count>=remaining.count else{return}
+                            studioFillDay=day;studioFillBaseline=expected
+                        } else {guard editorSession.editorInspector == .pageLayout else{return}}
                         layoutExternalImportDay=day;calendarSlotImportTarget=count==0 ? target:nil
                     }
                     loadLivePhotos(remaining,day:day,replacement:replacement)
@@ -6218,6 +6279,10 @@ struct PersonalRoot: View {
     @discardableResult private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String)->Bool {
         guard capture.route == .paper(day),editing,!entries.isEmpty else{return false}
         do {
+            if studioFillDay==day {
+                try finishStudioFill(store.stageLayoutPhotos(entries,day:day),day:day)
+                return true
+            }
             let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia)
             try updateStagedLayout(staged,day:day)
             selection=nil;editorSession.editorInspector = .pageLayout
@@ -6226,6 +6291,7 @@ struct PersonalRoot: View {
     }
 
     private func readLayoutPhotos(_ items:[PhotosPickerItem],day:String) {
+        let forFill=studioFillDay==day
         let baseline=store.displayPage(day)
         loadingPhoto=true;importTotal=items.count;importDone=0
         photoReadTask=Task { @MainActor in
@@ -6246,10 +6312,14 @@ struct PersonalRoot: View {
             if !accepted {failed=items}
             if !failed.isEmpty {
                 let missing=failed
-                let expected=stagedLayoutMedia?.source
+                let expected=stagedLayoutMedia?.source,pageAfter=store.displayPage(day)
                 show(!accepted ? MomentL10n.text("Could not open these photos."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(loaded.count),Int64(missing.count)),retry:{
-                    guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==baseline,
-                          stagedLayoutMedia?.source==expected,editorSession.editorInspector == .pageLayout else{return}
+                    guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==pageAfter,
+                          stagedLayoutMedia?.source==expected else{return}
+                    if forFill {
+                        guard editorSession.editorInspector == .studio,store.studioVacantSlots(in:pageAfter).count>=missing.count else{return}
+                        studioFillDay=day;studioFillBaseline=pageAfter
+                    } else {guard editorSession.editorInspector == .pageLayout else{return}}
                     calendarSlotImportTarget=accepted ? nil:target
                     layoutExternalImportDay=day
                     readLayoutPhotos(missing,day:day)
@@ -6291,6 +6361,7 @@ struct PersonalRoot: View {
     }
 
     private func discardArrangementDraft() {
+        clearStudioFill()
         arrangementGesture=nil;layoutExternalImportDay=nil;calendarSlotImportTarget=nil
         calendarSlotDragID=nil;calendarSlotDragOffset = .zero
         layoutDraft=nil;calendarDraft=nil;studioDraft=nil;stagedLayoutMedia=nil;calendarLayoutDay=nil;layoutFailure=nil
@@ -7365,6 +7436,7 @@ struct PersonalRoot: View {
     }
 
     private func closePalette() {
+        clearStudioFill()
         layoutAfterPicker=false
         showsEditorSources=false;showsTrayStickers=false
         withAnimation(panelMotion) { palette = false }
@@ -7932,7 +8004,7 @@ struct PersonalRoot: View {
         let choice=cameraChoice,context=cameraContext
         cameraChoice=nil;cameraContext=nil
         guard let context,context==activeCameraContext,let choice else {
-            globalCaptureDay=nil;libraryImportTarget=nil;replacementID=nil;layoutExternalImportDay=nil;return
+            globalCaptureDay=nil;libraryImportTarget=nil;replacementID=nil;layoutExternalImportDay=nil;clearStudioFill();return
         }
         switch choice {
         case .gallery:
@@ -8019,6 +8091,7 @@ struct PersonalRoot: View {
               !loadingPhoto,batchTask==nil,editorSession.cropOriginal==nil,
               (layoutDraftOnly || commitEditorProposal(day)),finishInline(day) else {return}
         if let replacing, !store.displayPage(day).items.contains(where:{$0.id==replacing && $0.isPhoto}) {return}
+        if !layoutDraftOnly {clearStudioFill()}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
         libraryImportTarget=nil;globalCaptureDay=nil;picker=[]
         pickerDay=day;replacementID=replacing;typing=false

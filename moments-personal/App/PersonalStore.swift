@@ -2912,6 +2912,32 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// Explicit template fill never reflows already placed objects, nor changes
+    /// the user's current preset. Import and manifest commit are one transaction.
+    @discardableResult
+    func fillStudioFromStage(_ staged:StagedLayoutMedia,day:String) throws -> [PersonalLayer] {
+        try validateLayoutMedia(staged,source:staged.source,day:day,in:notebook)
+        let page=staged.baseline
+        guard let recipe=page.studio,let paper=page.fixedBounds else{throw PersonalStorageError.invalid}
+        let slots=studioVacantSlots(in:page)
+        guard !staged.layers.isEmpty,staged.layers.count<=slots.count else{throw PersonalStorageError.paperOverflow}
+        let placed=try zip(slots,staged.layers).map {index,item in
+            try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
+        }
+        try withDurableLayoutFiles(staged) {
+            try write {value in
+                try validateLayoutMedia(staged,source:staged.source,day:day,in:value)
+                var next=page
+                next.items.append(contentsOf:placed)
+                if let order=next.studioMediaOrder {next.studioMediaOrder=order+placed.map(\.id)}
+                try Self.save(next,day:day,in:&value)
+                for key in staged.keys {value.stickers[key]?.lastUsed = .now}
+                try Self.validateNotebook(value)
+            }
+        }
+        return placed
+    }
+
     func fillStudioFromOffPaper(_ ids:[UUID],day:String) throws {
         guard !ids.isEmpty,Set(ids).count==ids.count else {throw PersonalStorageError.invalid}
         try write { value in
