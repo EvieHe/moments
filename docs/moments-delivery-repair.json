@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T04:22:25.995Z",
+  "updated_at": "2026-12-12T05:19:37.886Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -477,25 +477,43 @@
       "repair": "Expose general blank-page Layout, Choose media and Calendar layouts. Update tests to commit before Undo, use correct media/text routes, retain legacy adaptation, wait for actual hit/readiness and settled geometry (1pt tolerance unchanged); f4e7f898 and 9eb0c153.",
       "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
       "verification_run": 48920075034,
-      "next": "Agent to read exact failing UI flow/source while remaining shards run; do not relabel as runner flake or weaken tests. Full gate cannot pass on this run.",
+      "next": "Avoid rerunning failed full source. Grade exact focused run triggered separately. Remaining cases open for available agent; respect active leases; get complete same-source delivery after fixes.",
       "last_action": "Read live full CI 48925249546 shard ui-1: captured two new exact failing tests while other jobs and Release smoke reconcile.",
       "open_ui_tests": [
         "testObjectAtlasAlternativePreviewThenApply",
-        "testPaperChoiceCommitsUndoAndRestart",
-        "testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel",
-        "testV3PhotoShapeInspectorAndOnPaperCrop"
+        "testR6GlobalGradePersistsAndUndoDoesNotResizePaper",
+        "testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce",
+        "testJournalShareSocialCardTemplateAndBrandStayInPreview",
+        "testVectorKitTrackerNativeToggle"
       ],
-      "latest_failed_run": 48925249546,
+      "latest_failed_run": 48930286986,
       "latest_failed_job": 150477108997,
-      "latest_failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
+      "latest_failed_source": "2a523651b4bd492ffd37087add76dc514ba093af",
       "latest_failures": [
         {
+          "test": "testObjectAtlasAlternativePreviewThenApply",
+          "job": 150493479988,
+          "observed": "Sticker accessibility IDs become empty during second arrangement; actual sticker deletion is not proven. Inspect the recomposition/preview render and preserve identity assertions."
+        },
+        {
+          "test": "testR6GlobalGradePersistsAndUndoDoesNotResizePaper",
+          "job": 150493480016,
+          "observed": "Paper returned 370.855 vs initial 373 immediately after closing Style; brightness and in-panel width assertions passed. Focused test requires settled width within same 1pt tolerance."
+        },
+        {
           "test": "testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce",
-          "observed": "After previous transition, Page Style accessibility node exists but does not become hittable."
+          "job": 150493480075,
+          "observed": "Page Style remains unhittable after previous transition."
+        },
+        {
+          "test": "testJournalShareSocialCardTemplateAndBrandStayInPreview",
+          "job": 150493480075,
+          "observed": "Preview assertion failed at PersonalNavigationTests.swift:1567; inspect exact provider and accessibility state."
         },
         {
           "test": "testVectorKitTrackerNativeToggle",
-          "observed": "Component b-08 not present after scrolling, search and keyboard-dismiss swipe."
+          "job": 150493480075,
+          "observed": "After search Done, tracker exists but is not hittable; earlier search fix did not address viewport."
         }
       ]
     },
@@ -538,12 +556,12 @@
       "repair_source": "4bc2f4dd39a2eb7e4adde59802cc88276c85b2a9",
       "verification_source": "72714f001b5f05673fc35a75543695ef3b0fb2fa",
       "verification_run": null,
-      "last_action": "Exact focused replay failed at PersonalNavigationTests.swift:1463: tracker exists after Done but isHittable false; inspector and grid remained present. Current cumulative CI 48930286986 running.",
-      "next": "Inspect asset grid viewport and keyboard dismissal geometry; preserve tracker hit and toggle assertions. Do not duplicate cumulative run.",
+      "last_action": "After search Done, tracker exists but is not hittable; earlier search fix did not address viewport.",
+      "next": "Inspect actual grid size/content offset after keyboard dismissal. Preserve the visibility, tap and toggle assertions.",
       "owner": "agent-3",
       "lease_until": "2026-12-12T05:02:03Z",
-      "latest_failed_run": 48928640736,
-      "latest_failed_job": 150485179366
+      "latest_failed_run": 48930286986,
+      "latest_failed_job": 150493480075
     },
     {
       "id": "testflight-27-1-launch-report",
@@ -552,24 +570,43 @@
       "failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
       "release_run": 48925274019,
       "observed": "Exact TestFlight 27.1 .ips received for 12:17 iPhone launch. Thread 0, stack guard SIGSEGV, repeated Swift metadata type decoding / resolveOpaqueType. Simulator prior pass was not representative; first application frame unavailable in excerpt.",
-      "last_action": "Actual archive job 150490773340 succeeded; upload 04:31:38 UTC; current full CI native/device/fast passed, UI and Release smoke in progress.",
-      "next": "Check exact Apple eligibility and physical cold start; no duplicate upload.",
+      "last_action": "31.1 uploaded 04:31:38Z, Apple confirmed ready at 04:42:56Z, owner notified 04:44Z. Release simulator cold-start smoke passed; full CI failed five UI cases. Device verdict not received.",
+      "next": "Keep P0 open until physical cold-start result. Do not re-upload 31.1 or substitute simulator evidence.",
       "owner": "dot-p0-launch",
       "lease_until": "2026-12-12T04:33:22.202Z",
       "repair_source": "2a523651b4bd492ffd37087add76dc514ba093af",
       "release_request": "622b5086ff6f2e01101415a872acd64dfeac4f82",
       "verification_run": 48930286986,
-      "release_run_repair": 48930309670
+      "release_run_repair": 48930309670,
+      "evidence": {
+        "build": "31.1",
+        "archive_job": 150490773340,
+        "release_cold_start_job": 150493479923,
+        "release_cold_start": "passed",
+        "full_ci": "failed",
+        "physical_iphone": "pending"
+      }
     },
     {
       "id": "testflight-release-latency-27-1",
       "priority": "P0",
-      "status": "implementation_complete_measurement_pending",
+      "status": "verified_passed",
       "failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
       "release_run": 48925274019,
       "observed": "27.1 request-to-upload 34m31s; serial simulator preparation/build and three cold starts 25m19s, device archive 7m19s, Apple export/upload 54s. Apple ready email 3m45s after upload. Duplicate simulator compilation removed in d8b40c0; direct archive path retained; complete CI including Release smoke remains independent.",
-      "last_action": "Direct archive repair run 48930309670 uploaded at 04:31:38 UTC; archive script began 04:22:26 UTC (9m12s script-to-upload; request-to-upload not yet measured).",
-      "next": "Do not re-upload unchanged startup code; after independently repaired startup candidate is available, use direct archive path and compare actual request-to-upload timing with 5–10m target. Preserve full CI and independently track real launch evidence; no separate optimization batch."
+      "last_action": "31.1 archive script to successful Apple upload 9m12s; Apple eligibility circa 11m18s later. Full CI remained independent.",
+      "next": "Retain direct personal archive; distinguish archive/upload duration from Apple processing."
+    },
+    {
+      "id": "ci-489302-grade-style-close",
+      "status": "verification_requested",
+      "failed_run": 48930286986,
+      "failed_source": "2a523651b4bd492ffd37087add76dc514ba093af",
+      "job": 150493480016,
+      "test": "testR6GlobalGradePersistsAndUndoDoesNotResizePaper",
+      "observed": "Paper returned 370.855 vs initial 373 immediately after closing Style; brightness and in-panel width assertions passed. Focused test requires settled width within same 1pt tolerance.",
+      "repair_source": "919eee8b6de88c4e758f9f30c906014211a11453",
+      "next": "Reconcile exact focused run; if the paper never settles within existing tolerance, repair workspace geometry rather than changing the threshold."
     }
   ],
   "audit": {
