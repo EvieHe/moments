@@ -15,6 +15,22 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertFalse(PaperBackgroundAsset.validImage(Data()))
     }
 
+    func testDynamicFrameCompositorProducesBoundedPixelOnlyFrames() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:32,height:24),format:format).image {context in
+            UIColor.systemOrange.setFill();context.cgContext.fillEllipse(in:CGRect(x:4,y:2,width:24,height:20))
+        }
+        let source=try XCTUnwrap(image.cgImage)
+        let cutout=try JournalSubjectLiftService.encodePNG(source)
+        let frames=try JournalSubjectLiftService.renderAnimationFrames(
+            [(bounds:CGRect(x:0,y:0,width:1,height:1),cutout:cutout)],
+            union:CGRect(x:0,y:0,width:1,height:1),size:CGSize(width:32,height:24))
+        XCTAssertEqual(frames.count,1)
+        XCTAssertTrue(WorkPackageCodec.pixelOnlyPNG(frames[0]))
+        let output=try XCTUnwrap(UIImage(data:frames[0])?.cgImage)
+        XCTAssertEqual(output.width,32);XCTAssertEqual(output.height,24)
+    }
+
     func testDailyForegroundNoiseFloorUsesMaskPixels() {
         XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:3,totalPixels:10000))
         XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:4,totalPixels:10000))
