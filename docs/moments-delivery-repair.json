@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T06:47:37.094Z",
+  "updated_at": "2026-12-12T07:19:06.551Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -742,6 +742,55 @@
       "repair_source": "186acd3768fa406611d30b7a1f15d1b0ac1b0a80",
       "last_action": "No-trigger workflow fix protects active full run; current full run 48943155156 is allowed to continue. Fast and focused workflows retain previous cancellation. No duplicate TestFlight or regression triggered.",
       "next": "Recheck current full Run; at next naturally overlapping full request, verify active full completes instead of being cancelled. Pending full may be superseded; no green claim until exact result."
+    },
+    {
+      "id": "fb-20261212-import-upright",
+      "status": "verification_requested",
+      "owner": "dot-ci-supervision",
+      "lease_until": "2026-12-12T07:39:06.551Z",
+      "observed": "Direct fixed-page imports applied a fan tilt to photos as well as stickers.",
+      "repair_source": "7871da35e0749d02484dd0dce2ede5a34b45915a",
+      "verification_source": "e66f3a309a2dfbb437ab66dd917fe43f74a30aac",
+      "verification_run": 48946207478,
+      "last_action": "Preserve new photo orientation for original photos and Live Photos; keep sticker fan and previous authored transforms. Regression checks 12 originals and persisted zero rotation.",
+      "next": "Confirm exact unit validation and incorporate in next P0-safe diagnostic without waiting full CI."
+    },
+    {
+      "id": "fb-20261212-layout-axis-spacing",
+      "status": "verification_requested",
+      "owner": "dot-ci-supervision",
+      "lease_until": "2026-12-12T07:39:06.551Z",
+      "observed": "Recipe UI hid independent model spacing axes under a shared control that overwrote both values.",
+      "repair_source": "f96b333b70dcb33155cd1993f8c5ed7e3d573a56",
+      "verification_source": "3bdfd3737f7509ca13859cc9429c6a03ba35af0d",
+      "verification_run": 48946254442,
+      "last_action": "Show row and column spacing separately using existing geometry and exact UI regression.",
+      "next": "Confirm actual UI reachability/selection and ship only from a P0-safe candidate."
+    },
+    {
+      "id": "fb-20261212-background-import-crop",
+      "status": "open",
+      "observed": "Background import commits immediately rather than presenting framing controls; existing edit panel exposes reposition and zoom.",
+      "last_action": "Located root import and background style entry. No patch committed yet.",
+      "next": "Use a pre-save import crop/scale/reposition stage, including photo and Live Photo; cancel leaves existing background intact. Remove post-import pan/zoom from the background toolbar without touching canvas zoom. Coordinate shared PersonalRoot edit with the startup owner."
+    },
+    {
+      "id": "fb-20261212-layout-individual-shape",
+      "status": "open",
+      "observed": "Layout shape option not available consistently across presets; individual photo shape needs independent editing.",
+      "last_action": "Located current shared recipe controls and layout-only shape restrictions. No patch committed yet.",
+      "next": "Check shape support and per-photo inspector across each composition; preserve user-set individual shapes and original image bytes. Collect minimum focused evidence."
+    },
+    {
+      "id": "ci-489431-objectatlas-alternative",
+      "status": "open",
+      "failed_run": 48943155156,
+      "failed_source": "213675676bda8447e0a1700428028f356a1b02e3",
+      "job": 150534833303,
+      "test": "testObjectAtlasAlternativePreviewThenApply",
+      "observed": "The exact 33.1 recovery CI UI-3 run again observed an empty sticker accessibility set after changing layout variant.",
+      "last_action": "Read actual log. Not caused by compilation and not counted as passed.",
+      "next": "Inspect recomposition/presentation identity under variant changes; avoid weakening the identity check. Continue independent CI."
     }
   ],
   "audit": {
