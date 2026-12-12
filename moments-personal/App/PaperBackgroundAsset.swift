@@ -5,6 +5,8 @@ import PhotosUI
 import AVFoundation
 import UniformTypeIdentifiers
 import ImageIO
+import CoreImage
+import CoreVideo
 
 /// Immutable asset identity shared by the permanent local library and page
 /// snapshots. The paired movie is optional; the still is always authoritative
@@ -411,36 +413,111 @@ private struct PaperMovieView:UIViewRepresentable {
 
 
 // SwiftUI-owned pixels allow page grading without filtering a UIKit video layer.
+@MainActor
 struct PaperRasterMovie:View {
     let url:URL
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var frame:UIImage?
+    @State private var session:UUID?
+    private struct Playback:Equatable {
+        let url:URL
+        let active:Bool
+    }
     var body:some View {
+        let playback=Playback(url:url,active:scenePhase == .active && !reduced)
         Group {
-            if let frame {Image(uiImage:frame).resizable().scaledToFill()}
+            if playback.active,let frame {Image(uiImage:frame).resizable().scaledToFill()}
             else {Color.clear}
-        }.task(id:url) {
-            let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
-            defer {try? FileManager.default.removeItem(at:temp)}
-            do {
-                try FileManager.default.linkItem(at:url,to:temp)
-                let asset=AVURLAsset(url:temp)
-                let duration=try await asset.load(.duration).seconds
-                guard duration.isFinite,duration>0 else{return}
-                let generator=AVAssetImageGenerator(asset:asset)
-                generator.appliesPreferredTrackTransform=true
-                generator.maximumSize=CGSize(width:720,height:720)
-                generator.requestedTimeToleranceBefore=CMTime(seconds:0.08,preferredTimescale:600)
-                generator.requestedTimeToleranceAfter=CMTime(seconds:0.08,preferredTimescale:600)
-                defer {generator.cancelAllCGImageGeneration()}
-                let start=Date()
-                while !Task.isCancelled {
-                    let time=Date().timeIntervalSince(start).truncatingRemainder(dividingBy:duration)
-                    let result=try await generator.image(at:CMTime(seconds:time,preferredTimescale:600))
-                    try Task.checkCancellation()
-                    frame=UIImage(cgImage:result.image)
-                    try await Task.sleep(nanoseconds:83_333_333)
+        }
+        .task(id:playback) { await display(playback) }
+        .allowsHitTesting(false)
+    }
+
+    private func display(_ playback:Playback) async {
+        let token=UUID()
+        session=token;frame=nil
+        defer {
+            if session==token {session=nil;frame=nil}
+        }
+        guard playback.active else{return}
+        let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
+        defer {try? FileManager.default.removeItem(at:temp)}
+        do {
+            try FileManager.default.linkItem(at:playback.url,to:temp)
+            let asset=AVURLAsset(url:temp)
+            let duration=try await asset.load(.duration).seconds
+            guard duration.isFinite,duration>0,
+                  let track=try await asset.loadTracks(withMediaType:.video).first else{return}
+            let transform=try await track.load(.preferredTransform)
+            try Task.checkCancellation()
+            let output=AVPlayerItemVideoOutput(pixelBufferAttributes:[
+                kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA
+            ])
+            let item=AVPlayerItem(asset:asset)
+            item.add(output)
+            let player=AVPlayer(playerItem:item)
+            player.isMuted=true
+            player.actionAtItemEnd = .pause
+            let loop=Task { @MainActor in
+                for await _ in NotificationCenter.default.notifications(named:.AVPlayerItemDidPlayToEndTime,object:item) {
+                    guard !Task.isCancelled else{return}
+                    let reachedStart=await player.seek(to:.zero)
+                    guard reachedStart,!Task.isCancelled else{return}
+                    player.play()
                 }
-            } catch {if !Task.isCancelled {frame=nil}}
-        }.onDisappear{frame=nil}.allowsHitTesting(false)
+            }
+            defer {loop.cancel();player.pause();item.remove(output);player.replaceCurrentItem(with:nil)}
+            player.play()
+            let clock=ContinuousClock()
+            let tick=Duration.nanoseconds(41_666_667)
+            while !Task.isCancelled,session==token,item.status != .failed {
+                let deadline=clock.now+tick
+                // Pull only newly available frames from the sequential decoder,
+                // instead of seeking and decoding independently at each tick.
+                let time=output.itemTime(forHostTime:ProcessInfo.processInfo.systemUptime)
+                if time.isValid, output.hasNewPixelBuffer(forItemTime:time),
+                   let pixels=output.copyPixelBuffer(forItemTime:time,itemTimeForDisplay:nil),
+                   let image=await PaperRasterFrameRenderer.shared.render(.init(buffer:pixels),transform:transform) {
+                    try Task.checkCancellation()
+                    if session==token {frame=UIImage(cgImage:image)}
+                }
+                // Conversion time is part of the frame interval; don't add a
+                // second full sleep after rendering, or queue missed frames.
+                let next=max(deadline,clock.now + .milliseconds(2))
+                try await clock.sleep(until:next)
+            }
+        } catch {
+            // The still beneath the movie remains in place if decoding fails.
+        }
+    }
+}
+
+// The output owns freshly decoded buffers. Retain each read-only buffer until
+// one off-main Core Image conversion completes; never mutate or queue frames.
+private struct PaperVideoBuffer:@unchecked Sendable {
+    let buffer:CVPixelBuffer
+}
+
+enum PaperRasterMovieGeometry {
+    static func scale(for extent:CGRect)->CGFloat? {
+        let edge=max(extent.width,extent.height)
+        guard extent.width>0,extent.height>0,edge.isFinite else{return nil}
+        return min(1,720/edge)
+    }
+}
+
+private actor PaperRasterFrameRenderer {
+    static let shared=PaperRasterFrameRenderer()
+    private let context=CIContext(options:[.cacheIntermediates:false])
+
+    func render(_ pixels:PaperVideoBuffer,transform:CGAffineTransform)->CGImage? {
+        guard !Task.isCancelled else{return nil}
+        let oriented=CIImage(cvPixelBuffer:pixels.buffer).transformed(by:transform)
+        guard let factor=PaperRasterMovieGeometry.scale(for:oriented.extent) else{return nil}
+        let normalized=oriented
+            .transformed(by:CGAffineTransform(translationX:-oriented.extent.minX,y:-oriented.extent.minY))
+            .transformed(by:CGAffineTransform(scaleX:factor,y:factor))
+        return context.createCGImage(normalized,from:normalized.extent.integral)
     }
 }
