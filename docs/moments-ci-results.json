@@ -1,4 +1,21 @@
 {
   "schema": 1,
-  "receipts": []
+  "receipts": [
+    {
+      "run": 48920075034,
+      "attempt": 1,
+      "source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 150456791905,
+          "name": "Native build (once)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-12T03:02:51Z"
+    }
+  ]
 }
