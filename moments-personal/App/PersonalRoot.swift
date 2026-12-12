@@ -912,9 +912,13 @@ struct PersonalRoot: View {
                     }
                 }.padding(.horizontal,12)
             }.frame(height:52)
-            if store.displayPage(day).studio != nil {
-                Button(MomentL10n.text("Fill template slots")) {
-                    perform {try store.fillStudioFromOffPaper(media.map(\.id),day:day);closePalette()}
+            let fillCount=min(media.count,store.studioVacantSlots(in:store.displayPage(day)).count)
+            if fillCount>0 {
+                Button(MomentL10n.format("Fill %lld template slots",Int64(fillCount))) {
+                    perform {
+                        try store.fillStudioFromOffPaper(media.prefix(fillCount).map(\.id),day:day)
+                        closePalette()
+                    }
                 }.font(.caption).frame(minHeight:44)
                     .accessibilityIdentifier("studio-fill-off-paper")
             }
