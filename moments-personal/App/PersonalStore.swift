@@ -2519,6 +2519,12 @@ final class PersonalStore: ObservableObject {
     /// identity is persisted independently of photo identity and slot fill.
     /// Edit slot assignments in the preview only. When a placed item moves to
     /// another occupied slot, its occupant takes the former slot. No IDs vanish.
+    static func calendarDraftSlot(at point:LayerPoint,in page:PersonalPage,excluding id:UUID)->String? {
+        let p=CGPoint(x:point.x*340,y:point.y*340)
+        let targets=page.items.filter{$0.id != id && $0.calendarSlotDate != nil && $0.locked != true}
+        return targets.reversed().first{PaperBoardGeometry.occupied([$0]).contains(p)}?.calendarSlotDate
+    }
+
     static func calendarDraftAssignments(_ current:[String:UUID],moving id:UUID,to target:String)->[String:UUID] {
         var next=current
         let former=current.first(where:{$0.value==id})?.key

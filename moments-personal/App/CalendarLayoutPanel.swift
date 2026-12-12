@@ -17,6 +17,9 @@ struct CalendarLayoutPanel:View {
     var selectedIDs:Set<UUID>?=nil
     var selectedOrder:[UUID]?=nil
     var canvasTransform:JournalCalendarRecipe.DraftTransform?=nil
+    var canvasRecipe:JournalCalendarRecipe?=nil
+    var canvasAssignments:[String:UUID]?=nil
+    var canvasDraftID:UUID?=nil
     private let autoFill=false
     @State private var manualAssignments=false
     @State private var started=false
@@ -233,6 +236,10 @@ struct CalendarLayoutPanel:View {
             }.font(.caption)
         }.foregroundStyle(ink)
             .onChange(of:recipe){_,_ in if started {preview()}}
+            .onChange(of:canvasAssignments){_,value in
+                guard let value,value != assignments else{return}
+                assignments=value;manualAssignments=true
+            }
             .onChange(of:canvasTransform){_,value in
                 guard let value,recipe.draftTransform != value else{return}
                 recipe.draftTransform=value
@@ -240,7 +247,10 @@ struct CalendarLayoutPanel:View {
             .onAppear {
                 guard !initialized else{return}
                 initialized=true
-                if rebuilding,let previous=source.calendarSheet {
+                if let external=canvasRecipe,let id=canvasDraftID {
+                    recipe=external;period=external.date ?? .now;draftID=id
+                    assignments=canvasAssignments ?? [:];manualAssignments=true;started=true
+                } else if rebuilding,let previous=source.calendarSheet {
                     recipe=previous;period=previous.date ?? .now
                 } else if !unassignedMedia.isEmpty {started=true;preview()}
             }

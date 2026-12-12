@@ -141,6 +141,9 @@ struct PersonalRoot: View {
     private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage;let rebuilding:Bool;let draftID:UUID;let assignments:[String:UUID]}
     @State private var calendarDraft:CalendarDraft?
     @State private var calendarLayoutDay:String?
+    @State private var calendarSlotImportTarget:String?
+    @State private var calendarSlotDragID:UUID?
+    @State private var calendarSlotDragOffset:CGSize = .zero
     @State private var calendarRebuildConfirm=false
     @State private var layoutFailure:String?
     @State private var paperStyleOnly=false
@@ -3151,8 +3154,8 @@ struct PersonalRoot: View {
                             let previous = store.page(day).layers
                             let keys=orderedLibraryKeys(items)
                             if layoutAfterPicker {
-                                stagedLayoutMedia=try store.stageLayoutMedia(keys,day:day,appending:stagedLayoutMedia)
-                                layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
+                                let staged=try store.stageLayoutMedia(keys,day:day,appending:stagedLayoutMedia)
+                                try updateStagedLayout(staged,day:day)
                                 layoutAfterPicker=false
                                 librarySelection.removeAll();selectingLibrary=false;palette=false
                                 selection=nil;editorSession.editorInspector = .pageLayout
@@ -5042,7 +5045,7 @@ struct PersonalRoot: View {
                                 editorSession.editorInspector=nil
                                 layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                             }
-                        },canvasTransform:calendarDraft?.recipe.draftTransform)
+                        },canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasDraftID:calendarDraft?.draftID)
                     } else if source.calendarSheet != nil {
                         VStack(alignment:.leading,spacing:8) {
                             Text("Calendar structure is saved. Select a date to edit its photo.").font(.caption)
@@ -5642,7 +5645,7 @@ struct PersonalRoot: View {
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
                             calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments)
                             layoutFailure=nil
-                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform)
+                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasDraftID:calendarDraft?.draftID)
                     } else {
                         PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current,selectedOrder:paperMultiOrder,canvasOptions:layoutDraft?.options) {proposed,options in
                             stageLayout(proposed,options:options,day:day)
@@ -5980,6 +5983,11 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func arrangementCanvasControls(_ day:String,board:PaperBoardGeometry)->some View {
+        if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
+            ForEach(draft.proposed.items.filter{$0.calendarSlotDate != nil && $0.locked != true}) {layer in
+                calendarDraftSlotControl(layer,day:day,board:board)
+            }
+        }
         if editing,!paperPinching,let box=arrangementBounds(day),!box.isEmpty {
             let origin=board.local(LayerPoint(x:Double(box.minX/340),y:Double(box.minY/340)))
             let width=box.width*board.unit,height=box.height*board.unit
@@ -5993,6 +6001,83 @@ struct PersonalRoot: View {
                 at:CGPoint(x:origin.x+width,y:origin.y),day:day,board:board,box:box)
             arrangementHandle(.scale,icon:"arrow.up.left.and.arrow.down.right",label:"Scale layout group",
                 at:CGPoint(x:origin.x+width,y:origin.y+height),day:day,board:board,box:box)
+        }
+    }
+
+    private func calendarAssignments(_ draft:CalendarDraft)->[String:UUID] {
+        Dictionary(uniqueKeysWithValues:draft.proposed.items.compactMap {item -> (String,UUID)? in
+            guard let slot=item.calendarSlotDate,item.hasMedia,item.locked != true else{return nil}
+            return (slot,item.id)
+        })
+    }
+
+    private func moveCalendarDraftMedia(_ id:UUID,to slot:String,day:String) {
+        guard let draft=calendarDraft,draft.day==day,layoutBaseline(day)==draft.source,
+              !paperTouches.blocked,!paperPinching else{return}
+        let assignments=PersonalStore.calendarDraftAssignments(calendarAssignments(draft),moving:id,to:slot)
+        do {
+            let proposed=try store.calendarProposal(draft.recipe,source:draft.source,autoFill:draft.autoFill,
+                rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments)
+            calendarDraft=CalendarDraft(day:day,source:draft.source,recipe:draft.recipe,autoFill:draft.autoFill,
+                proposed:proposed,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments)
+            layoutFailure=nil;UISelectionFeedbackGenerator().selectionChanged()
+        } catch {show(error.localizedDescription)}
+    }
+
+    @ViewBuilder private func calendarDraftSlotControl(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
+        let center=board.local(layer.at)
+        let size=layer.rotatedSize(layer.logicalSize())
+        let width=max(12,size.width*board.unit),height=max(12,size.height*board.unit)
+        if let slot=layer.calendarSlotDate {
+            if layer.isEmptyPhotoFrame {
+                Menu {
+                    if let draft=calendarDraft {
+                        ForEach(draft.source.items.filter{$0.hasMedia && $0.locked != true && !calendarAssignments(draft).values.contains($0.id)}) {item in
+                            Button {moveCalendarDraftMedia(item.id,to:slot,day:day)} label:{
+                                Label(item.isSticker ? "Sticker":"Photo",systemImage:item.isSticker ? "sparkles":"photo")
+                            }
+                        }
+                    }
+                    Button(MomentL10n.text("Photo library")) {calendarSlotImportTarget=slot;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
+                    Button(MomentL10n.text("Live Photos")) {calendarSlotImportTarget=slot;beginLivePhotoImport(layoutDraftOnly:true)}
+                    Button(MomentL10n.text("Take photo")) {calendarSlotImportTarget=slot;beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
+                    Button(MomentL10n.text("Choose from stickers")) {
+                        calendarSlotImportTarget=slot;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+                    }
+                } label:{
+                    Image(systemName:"plus").font(.system(size:min(15,max(8,width/3)),weight:.medium))
+                        .foregroundStyle(theme.ink).frame(width:width,height:height).contentShape(Rectangle())
+                }.buttonStyle(.plain).position(center)
+                    .accessibilityIdentifier("calendar-draft-fill-"+slot)
+            } else {
+                Rectangle().fill(.clear).frame(width:width,height:height).contentShape(Rectangle())
+                    .overlay {
+                        if calendarSlotDragID==layer.id {
+                            RoundedRectangle(cornerRadius:4).strokeBorder(theme.ink,lineWidth:1.5)
+                                .offset(calendarSlotDragOffset).allowsHitTesting(false)
+                        }
+                    }
+                    .position(center)
+                    .gesture(LongPressGesture(minimumDuration:0.35,maximumDistance:8)
+                        .sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.named("personalCapture")))
+                        .onChanged {value in
+                            guard !paperTouches.blocked,!paperPinching else{return}
+                            if case .second(true,let drag)=value {
+                                if calendarSlotDragID==nil {UISelectionFeedbackGenerator().selectionChanged()}
+                                calendarSlotDragID=layer.id
+                                calendarSlotDragOffset=drag?.translation ?? .zero
+                            }
+                        }.onEnded {value in
+                            defer {calendarSlotDragID=nil;calendarSlotDragOffset = .zero}
+                            guard calendarSlotDragID==layer.id,!paperTouches.blocked,!paperPinching,
+                                  case .second(true,let drag?)=value,let draft=calendarDraft,draft.day==day else{return}
+                            let point=board.logical(CGPoint(x:center.x+drag.translation.width,y:center.y+drag.translation.height))
+                            if let target=PersonalStore.calendarDraftSlot(at:point,in:draft.proposed,excluding:layer.id) {
+                                moveCalendarDraftMedia(layer.id,to:target,day:day)
+                            }
+                        })
+                    .accessibilityIdentifier("calendar-draft-media-"+slot)
+            }
         }
     }
 
@@ -6032,6 +6117,7 @@ struct PersonalRoot: View {
     }
 
     private func cancelArrangementGesture() {
+        calendarSlotDragID=nil;calendarSlotDragOffset = .zero
         guard let seed=arrangementGesture else{return}
         arrangementGesture=nil
         guard capture.route == .paper(seed.day) else{return}
@@ -6077,22 +6163,40 @@ struct PersonalRoot: View {
 
     private func layoutSourceMenu(_ day:String)->some View {
         Menu {
-            Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
-            Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true)}
-            Button(MomentL10n.text("Take photo")) {beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
+            Button(MomentL10n.text("Photo library")) {calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
+            Button(MomentL10n.text("Live Photos")) {calendarSlotImportTarget=nil;beginLivePhotoImport(layoutDraftOnly:true)}
+            Button(MomentL10n.text("Take photo")) {calendarSlotImportTarget=nil;beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
             Button(MomentL10n.text("Choose from stickers")) {
-                layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+                calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
             }
         } label:{
             Label(MomentL10n.text("Choose media"),systemImage:"photo.on.rectangle").font(.caption).frame(minHeight:44)
         }.accessibilityIdentifier("layout-choose-media")
     }
 
+    private func updateStagedLayout(_ staged:PersonalStore.StagedLayoutMedia,day:String) throws {
+        defer {calendarSlotImportTarget=nil}
+        if let draft=calendarDraft,draft.day==day {
+            let oldIDs=Set(draft.source.items.map(\.id))
+            let added=staged.source.items.filter{$0.hasMedia && !oldIDs.contains($0.id)}
+            var assignments=calendarAssignments(draft)
+            var vacant=draft.proposed.items.filter{$0.isEmptyPhotoFrame && $0.locked != true}.compactMap(\.calendarSlotDate)
+            if let target=calendarSlotImportTarget,vacant.contains(target) {vacant.removeAll{$0==target};vacant.insert(target,at:0)}
+            for (slot,item) in zip(vacant,added) {assignments[slot]=item.id}
+            let proposed=try store.calendarProposal(draft.recipe,source:staged.source,autoFill:draft.autoFill,
+                rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments)
+            calendarDraft=CalendarDraft(day:day,source:staged.source,recipe:draft.recipe,autoFill:draft.autoFill,
+                proposed:proposed,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments)
+        } else {layoutDraft=nil}
+        stagedLayoutMedia=staged
+        layoutFailure=nil
+    }
+
     private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String) {
         guard capture.route == .paper(day),editing,!entries.isEmpty else{return}
         perform {
-            stagedLayoutMedia=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia)
-            layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
+            let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia)
+            try updateStagedLayout(staged,day:day)
             selection=nil;editorSession.editorInspector = .pageLayout
         }
     }
@@ -6150,12 +6254,13 @@ struct PersonalRoot: View {
     }
 
     private func discardArrangementDraft() {
-        arrangementGesture=nil;layoutExternalImportDay=nil
+        arrangementGesture=nil;layoutExternalImportDay=nil;calendarSlotImportTarget=nil
+        calendarSlotDragID=nil;calendarSlotDragOffset = .zero
         layoutDraft=nil;calendarDraft=nil;studioDraft=nil;stagedLayoutMedia=nil;calendarLayoutDay=nil;layoutFailure=nil
     }
 
     private func promptBeforeDraftExit(_ day:String,_ action:@escaping () -> Void)->Bool {
-        guard layoutDraft?.day==day || calendarDraft?.day==day || studioDraft?.day==day else{return false}
+        guard layoutDraft?.day==day || calendarDraft?.day==day || studioDraft?.day==day || stagedLayoutMedia?.day==day else{return false}
         let changed=(studioDraft.map{$0.proposed != $0.source || $0.package != nil} ?? false) ||
             (layoutDraft.map{$0.proposed != $0.source} ?? false) ||
             (calendarDraft.map{$0.proposed != $0.source} ?? false) || stagedLayoutMedia != nil
@@ -6222,7 +6327,8 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitEditorProposal(_ day: String,applyArrangement:Bool=false) -> Bool {
         // Generic selection, gestures and immediate inspectors must never apply a draft.
-        guard applyArrangement || (studioDraft == nil && calendarDraft == nil && layoutDraft == nil) else{return false}
+        guard applyArrangement || (studioDraft == nil && calendarDraft == nil && layoutDraft == nil && stagedLayoutMedia == nil) else{return false}
+        if stagedLayoutMedia != nil && calendarDraft == nil && layoutDraft == nil {return false}
         if let draft=studioDraft {
             guard draft.day==day,store.displayPage(day)==draft.source else {
                 show(MomentL10n.text("Page changed. Start a new preview."));return false
