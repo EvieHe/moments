@@ -63,6 +63,41 @@ struct PageStyleDraft {
             if before.isText,let baseline=source.items.first(where:{$0.id==before.id}) {page.items[i]=baseline.anchoredLayout(page.items[i])}
         }
     }
+    func displayedStyle(_ property:PageElementStyleProperty)->PersonalLayer {
+        let kind:PaperObjectKind
+        switch property.category {
+        case .photos:kind = .photo
+        case .text:kind = .text
+        case .decor:kind = .decoration
+        default:kind = .sticker
+        }
+        if !selected.isEmpty,let target=targets(property.category).first(where:{property.supports($0)}) {return target}
+        var sample=PersonalLayer(sticker:"",at:.center,kind:kind)
+        property.write(page.elementStyleDefaults?[property],to:&sample)
+        return sample
+    }
+    func styleIsMixed(_ property:PageElementStyleProperty)->Bool {
+        guard !selected.isEmpty else{return false}
+        let layers=targets(property.category).filter{property.supports($0)}
+        guard let first=layers.first else{return false}
+        return layers.dropFirst().contains{property.value($0) != property.value(first)}
+    }
+    func canRestore(_ property:PageElementStyleProperty)->Bool {
+        !selected.isEmpty && targets(property.category).contains{property.supports($0) && $0.resolvedLocalStyle.contains(property)}
+    }
+    mutating func editProperty(_ property:PageElementStyleProperty,_ change:(inout PersonalLayer)->Void) {
+        guard selected.isEmpty || targets(property.category).contains(where:{property.supports($0)}) else{return}
+        var sample=displayedStyle(property)
+        change(&sample)
+        guard let value=property.value(sample) else{return}
+        page.setElementStyle(property,value:value,selected:selected)
+    }
+    mutating func restoreProperty(_ property:PageElementStyleProperty) {
+        guard !selected.isEmpty else{return}
+        for index in page.items.indices where selected.contains(page.items[index].id) {
+            page.restoreStyle(property,at:index)
+        }
+    }
     mutating func textPreset(_ preset:PageTextPreset) {
         let text=targets(.text)
         guard let minimum=text.map(\.noteSize).min(),let maximum=text.map(\.noteSize).max() else {return}
@@ -215,7 +250,7 @@ struct PageStylePanel: View {
     private var categories:[PageStyleCategory] {
         if paperOnly {return [.paper]}
         return PageStyleCategory.allCases.filter { c in
-            c != .look && c != .paper && ((c == .adjust && draft.selected.isEmpty) || !draft.targets(c).isEmpty)
+            c != .look && c != .paper && (draft.selected.isEmpty || !draft.targets(c).isEmpty)
         }
     }
     private var activeCategory:PageStyleCategory {categories.contains(category) ? category : (categories.first ?? .stickers)}
@@ -225,6 +260,37 @@ struct PageStylePanel: View {
     }
     private func edit(_ c:PageStyleCategory,_ action:(inout PersonalLayer)->Void) {
         var next=draft;next.edit(c,action);publish(next)
+    }
+    private func editProperty(_ property:PageElementStyleProperty,_ action:(inout PersonalLayer)->Void) {
+        var next=draft;next.editProperty(property,action);publish(next)
+    }
+    @ViewBuilder private func propertyMenu(_ property:PageElementStyleProperty) -> some View {
+        if draft.canRestore(property) {
+            Menu {
+                Button(MomentL10n.text("Restore default")) {
+                    var next=draft;next.restoreProperty(property);publish(next)
+                }
+            } label:{
+                Image(systemName:"ellipsis.circle").frame(width:44,height:44).contentShape(Rectangle())
+            }.accessibilityLabel(MomentL10n.text("Property options"))
+                .accessibilityIdentifier("element-style-options-"+property.rawValue)
+        }
+    }
+    private func propertyKnob(_ title:String,_ property:PageElementStyleProperty,range:ClosedRange<Double>,value:(PersonalLayer)->Double,apply:@escaping(inout PersonalLayer,Double)->Void)->some View {
+        HStack(spacing:0) {
+            knob(title,value:value(draft.displayedStyle(property)),range:range,mixed:draft.styleIsMixed(property)) { v in
+                editProperty(property){apply(&$0,v)}
+            }
+            propertyMenu(property)
+        }
+    }
+    private func propertyColors(_ title:String,_ property:PageElementStyleProperty,value:(PersonalLayer)->JournalRGB?,apply:@escaping(inout PersonalLayer,JournalRGB?)->Void)->some View {
+        HStack(spacing:0) {
+            colors(title,current:value(draft.displayedStyle(property)),mixed:draft.styleIsMixed(property)) { v in
+                editProperty(property){apply(&$0,v)}
+            }
+            propertyMenu(property)
+        }
     }
     private func choice(_ title:String,action:@escaping()->Void)->some View {
         Button(action:action) {
@@ -296,7 +362,7 @@ struct PageStylePanel: View {
                     .onChange(of:category) {_,_ in proxy.scrollTo("style-controls-start",anchor:.top)}
             }.frame(maxHeight:.infinity)
             HStack {
-                Text(paperOnly ? MomentL10n.text("Paper") : draft.selected.isEmpty ? MomentL10n.text("All") : MomentL10n.format("%lld selected",Int64(draft.selected.count)))
+                Text(paperOnly ? MomentL10n.text("Paper") : draft.selected.isEmpty ? MomentL10n.text("Page defaults") : MomentL10n.format("%lld selected",Int64(draft.selected.count)))
                     .font(.caption2).accessibilityIdentifier("editor-inspector-Style")
                 Spacer()
                 if saving {ProgressView().controlSize(.small);Text(progress ?? "…").monospacedDigit().font(.caption2)}
@@ -364,7 +430,7 @@ struct PageStylePanel: View {
             ScrollView(.horizontal) {
                 HStack {
                     ForEach(StickerEdge.allCases,id:\.self) {edge in
-                        choice(edge.rawValue){edit(.stickers){$0.edge=edge;$0.outlinePattern=nil;$0.customEdge=nil}}
+                        choice(edge.rawValue){editProperty(.stickerEdge){$0.edge=edge}}
                     }
                 }
             }.scrollIndicators(.hidden)
@@ -373,10 +439,10 @@ struct PageStylePanel: View {
                     choice(name){edit(.stickers){$0.shadow=i>0;$0.raisedShadow=i==2}}
                 }
             }
-            colors("Edge color",current:layer?.customEdge,mixed:draft.mixed(.stickers){$0.customEdge}){v in edit(.stickers){$0.customEdge=v}}
-            knob("Width",value:layer?.displayEdgeWidth ?? 3,range:1...6,mixed:draft.mixed(.stickers){$0.displayEdgeWidth}){v in edit(.stickers){$0.edgeWidth=v}}
+            propertyColors("Edge color",.stickerEdgeColor,value:{ $0.customEdge }){$0.customEdge=$1}
+            propertyKnob("Width",.stickerEdgeWidth,range:1...6,value:{ $0.displayEdgeWidth }){$0.edgeWidth=$1}
             knob("Gap",value:layer?.outlineGap ?? 0,range:0...12,mixed:draft.mixed(.stickers){$0.outlineGap ?? 0}){v in edit(.stickers){$0.outlineGap=v}}
-            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(activeCategory){$0.displayOpacity}){v in edit(.stickers){$0.objectOpacity=v}}
+            propertyKnob("Opacity",.stickerOpacity,range:0.15...1,value:{ $0.displayOpacity }){$0.objectOpacity=$1}
             colors("Paper backing",current:layer?.backing,mixed:draft.mixed(.stickers){$0.backing}){v in edit(.stickers){$0.backing=v}}
         case .text:
             ScrollView(.horizontal) {
@@ -397,7 +463,7 @@ struct PageStylePanel: View {
                 choice("+"){edit(.text){$0.fontSize=min(36,$0.noteSize+1)}}
                 choice("−"){edit(.text){$0.fontSize=max(11,$0.noteSize-1)}}
             }
-            colors("Color",current:layer?.customInk,mixed:draft.mixed(.text){$0.customInk}){v in edit(.text){$0.customInk=v}}
+            propertyColors("Color",.textColor,value:{ $0.customInk }){$0.customInk=$1}
             colors("Background",current:layer?.textBackground,mixed:draft.mixed(.text){$0.textBackground}){v in edit(.text){$0.textBackground=v}}
             colors("Highlight",current:layer?.highlight,mixed:draft.mixed(.text){$0.highlight}){v in edit(.text){$0.highlight=v}}
             colors("Outline",current:layer?.textEffects.strokeColor,mixed:draft.mixed(.text){$0.textEffects.strokeColor}){v in edit(.text){$0.changeTextEffects{$0.strokeColor=v}}}
@@ -412,19 +478,26 @@ struct PageStylePanel: View {
             knob("Lines",value:layer?.lineSpacing ?? 0,range:0...12,mixed:draft.mixed(.text){$0.lineSpacing ?? 0}){v in edit(.text){$0.lineSpacing=v}}
         case .photos:
             ScrollView(.horizontal) {
-                HStack {ForEach(JournalPhotoShape.allCases,id:\.self){shape in choice(shape.rawValue){edit(.photos){$0.photoShape=shape;$0.photoContour=nil;if !shape.isRectangular && $0.photoFrame?.requiresRectangle==true {$0.photoFrame = .white}}}}}
+                HStack {
+                    ForEach(JournalPhotoShape.allCases,id:\.self){shape in
+                        choice(shape.rawValue){editProperty(.photoShape){$0.photoShape=shape;$0.photoContour=nil}}
+                    }
+                    propertyMenu(.photoShape)
+                }
             }.scrollIndicators(.hidden)
             ScrollView(.horizontal) {
                 HStack {ForEach(PhotoFrameStyle.selectable,id:\.self){frame in choice(frame.rawValue){edit(.photos){if !frame.requiresRectangle || ($0.displayPhotoShape.isRectangular && ($0.photoContour==nil || $0.photoContour?.kind == .rounded)) {$0.photoFrame=frame}}}}}
             }.scrollIndicators(.hidden)
-            knob("Corners",value:layer?.cornerFraction ?? 0,range:0...0.5,mixed:draft.mixed(.photos){$0.cornerFraction ?? 0}){v in edit(.photos){if $0.displayPhotoShape.isRectangular {$0.cornerFraction=v}}}
+            if draft.selected.isEmpty || draft.targets(.photos).contains(where:{PageElementStyleProperty.photoCorners.supports($0)}) {
+                propertyKnob("Corners",.photoCorners,range:0...0.5,value:{ $0.cornerFraction ?? 0 }){$0.cornerFraction=$1}
+            }
             ScrollView(.horizontal) {
                 HStack {ForEach(JournalGradeChannel.allCases) {channel in choice(channel.rawValue){photoGradeChannel=channel}}}
             }.scrollIndicators(.hidden)
             knob(photoGradeChannel.rawValue,value:Double((layer?.photoGrade ?? .init())[keyPath:photoGradeChannel.key]),range:photoGradeChannel.range,mixed:draft.mixed(.photos){($0.photoGrade ?? .init())[keyPath:photoGradeChannel.key]}){v in edit(.photos){$0.photoGrade=($0.photoGrade ?? .init()).adjusting(photoGradeChannel,v).nonNeutral}}
-            knob("Border",value:layer?.photoBorderWidth ?? 0,range:0...12,mixed:draft.mixed(.photos){$0.photoBorderWidth ?? 0}){v in edit(.photos){$0.photoBorderWidth=v}}
-            colors("Border color",current:layer?.photoBorderColor,mixed:draft.mixed(.photos){$0.photoBorderColor}){v in edit(.photos){$0.photoBorderColor=v}}
-            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(activeCategory){$0.displayOpacity}){v in edit(.photos){$0.objectOpacity=v}}
+            propertyKnob("Border",.photoBorderWidth,range:0...12,value:{ $0.photoBorderWidth ?? 0 }){$0.photoBorderWidth=$1}
+            propertyColors("Border color",.photoBorderColor,value:{ $0.photoBorderColor }){$0.photoBorderColor=$1}
+            propertyKnob("Opacity",.photoOpacity,range:0.15...1,value:{ $0.displayOpacity }){$0.objectOpacity=$1}
             ScrollView(.horizontal) {
                 HStack {
                     ForEach(FilterShelf.allCases,id:\.self){shelf in
@@ -449,8 +522,9 @@ struct PageStylePanel: View {
             knob("Intensity",value:Double(layer?.photoFilter?.intensity ?? 100),range:0...100,mixed:draft.mixed(.photos){$0.photoFilter?.intensity ?? 100}){v in edit(.photos){var filter=$0.photoFilter ?? .init();filter.intensity=Int(v.rounded());$0.photoFilter=filter}}
             ScrollView(.horizontal) {
                 HStack {
-                    choice("Shadow"){edit(.photos){$0.shadow=true}}
-                    choice("None"){edit(.photos){$0.shadow=false}}
+                    choice("Shadow"){editProperty(.photoShadow){$0.shadow=true}}
+                    choice("None"){editProperty(.photoShadow){$0.shadow=false}}
+                    propertyMenu(.photoShadow)
                     choice("Reset channel"){var next=draft;next.resetPhotoGradeChannel(photoGradeChannel);publish(next)}
                         .accessibilityIdentifier("batch-photo-reset-channel")
                     choice("Reset"){edit(.photos){$0.photoGrade=nil;$0.photoFilter=nil;$0.photoBrightness=nil;$0.photoSaturation=nil}}
@@ -603,7 +677,7 @@ struct PageStylePanel: View {
                 if $0.decoration?.canTintKit==true {$0.decoration?.kitTint=v}
                 else if $0.decoration?.isKitVector != true && $0.decoration?.isKitComponentFixedColor != true,let v {$0.decoration?.color=v}
             }}
-            knob("Opacity",value:layer?.displayOpacity ?? 1,range:0.15...1,mixed:draft.mixed(activeCategory){$0.displayOpacity}){v in edit(.decor){$0.objectOpacity=v}}
+            propertyKnob("Opacity",.decorOpacity,range:0.15...1,value:{ $0.displayOpacity }){$0.objectOpacity=$1}
             HStack {ForEach(JournalStrokePattern.allCases.filter{$0 != .none},id:\.self){p in choice(p.rawValue){edit(.decor){if $0.decoration?.isKitArtwork != true {$0.decoration?.pattern=p}}}}}
         }
     }
