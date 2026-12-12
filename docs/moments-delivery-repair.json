@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T06:01:19.957Z",
+  "updated_at": "2026-12-12T06:03:27.074Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -662,13 +662,13 @@
       "id": "testflight-32-1-launch-report",
       "priority": "P0",
       "status": "verification_requested",
-      "owner": "dot-p0-launch",
-      "lease_until": "2026-12-12T06:18:52.086Z",
+      "owner": "user-designated-system-review",
+      "lease_until": null,
       "failed_source": "42f2ffcd45f11f5dc2534ececf2420d6362b48c6",
       "release_run": 48936445833,
       "observed": "Exact 32.1 device crash: thread 0 stack-guard SIGSEGV. First app frame is PersonalRoot.home getter (after type instantiation), then startupHomeColumn. Prior repairs moved the crash down the startup tree, not out of it.",
-      "last_action": "Current integration contains a separate startup view / deferred construction with non-generic boundaries, CI triggered. Avoided duplicate concurrent edit after file-CAS conflict. History confirms an older branch could reach the editor before crashing, but no exact safe rollback build or tested backward-compatible store identified.",
-      "next": "Watch exact CI/ARM64 and establish release evidence beyond simulator before asking owner to reinstall or verify. No data rollback or deletion, no repeated speculative test request. If change fails compile, repair and rerun; if independent device is unavailable, surface that limitation rather than declaring success.",
+      "last_action": "Owner assigned a separate agent to lead system-level startup and runtime review. Dot stops parallel startup edits and test requests; keep exact evidence and CI tracking.",
+      "next": "System reviewer integrates against latest head. Before asking owner to install: review complete startup/dependency paths and storage preservation, validate the exact packaged source with strongest available evidence and independently verify real-device cold start if available. If no device, state that accurately; do not label as fixed or send owner another simulator-only trial. CI/feature work may continue without duplicating this P0.",
       "repair_source": "f82a5172a2ac321f9e9883582ca740fc41027e63",
       "verification_run": 48939168984,
       "evidence": {
