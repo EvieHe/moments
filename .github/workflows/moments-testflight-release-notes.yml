@@ -29,6 +29,8 @@ jobs:
             const markers = [...message.matchAll(/^TestFlight-Notes-Run: ([1-9][0-9]+)$/gm)];
             if (markers.length !== 1) throw new Error('Exactly one archived run ID is required');
             const runId = Number(markers[0][1]);
+            const attemptMarkers = [...message.matchAll(/^TestFlight-Notes-Attempt: ([1-9][0-9]+)$/gm)];
+            if (attemptMarkers.length > 1) throw new Error('Only one original archive attempt is allowed');
             if (!Number.isSafeInteger(runId)) throw new Error('Invalid archived run ID');
             const repo = context.repo;
             const { data: workflow } = await github.rest.actions.getWorkflow({ ...repo, workflow_id: 'moments-testflight.yml' });
@@ -40,8 +42,12 @@ jobs:
                 !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
               throw new Error('Run does not identify a successful Moments TestFlight release');
             }
+            const attempt = attemptMarkers.length ? Number(attemptMarkers[0][1]) : run.run_attempt;
+            if (!Number.isSafeInteger(attempt) || attempt < 1 || attempt > run.run_attempt) {
+              throw new Error('Invalid archive attempt');
+            }
             const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
-              ...repo, run_id: runId, attempt_number: run.run_attempt, per_page: 100
+              ...repo, run_id: runId, attempt_number: attempt, per_page: 100
             });
             // Ancillary metadata or notification can fail after a successful upload.
             const uploads = jobs.filter(job => job.name === 'Archive and upload TestFlight beta' && job.conclusion === 'success');
@@ -56,7 +62,7 @@ jobs:
             const destination = path.join(process.env.RUNNER_TEMP, 'moments-frozen-notes.txt');
             fs.writeFileSync(destination, manifest, {mode:0o600});
             core.setOutput('manifest', destination);
-            core.setOutput('build', String(run.run_number) + '.' + String(run.run_attempt));
+            core.setOutput('build', String(run.run_number) + '.' + String(attempt));
       - name: Validate notes client and publish exact build metadata
         working-directory: moments-personal
         env:
