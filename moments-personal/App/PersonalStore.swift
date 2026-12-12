@@ -2738,14 +2738,30 @@ final class PersonalStore: ObservableObject {
             images[key]=image
         }
         let occupied=PaperBoardGeometry.occupied(request.source.items)
-        let top=occupied.isNull ? 18 : max(18,occupied.maxY+24)
-        let frames=layout.frames(width:280)
+        let preferredTop:CGFloat=occupied.isNull ? 18 : max(18,occupied.maxY+24)
+        let nominalFrames=layout.frames(width:280)
+        let nominalBottom=nominalFrames.map(\.maxY).max() ?? 0
+        guard nominalBottom.isFinite,nominalBottom>0 else { throw PersonalStorageError.invalid }
+        var top=preferredTop
+        var left:CGFloat=30
+        var frames=nominalFrames
+        if let board=request.source.fixedBounds {
+            // Fit the composition as a unit below existing content so preview
+            // and commit agree on the exact paper and the original art is untouched.
+            top=max(preferredTop,board.minY+18)
+            let availableHeight=board.maxY-top-30
+            guard board.width>60,availableHeight>0 else { throw PersonalStorageError.paperOverflow }
+            let factor=min(1,(board.width-60)/280,availableHeight/nominalBottom)
+            let width=280*factor
+            left=board.midX-width/2
+            frames=layout.frames(width:width)
+        }
         var page=request.source
         for (record,frame) in zip(records,frames) {
             let target=Double(frame.width/frame.height)
             guard let crop=EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),
                   sourceAspect:record.aspect,targetAspect:target) else { throw PersonalStorageError.invalid }
-            var layer=PersonalLayer(sticker:record.key,at:LayerPoint(x:(30+frame.midX)/340,y:(top+frame.midY)/340),kind:.photo)
+            var layer=PersonalLayer(sticker:record.key,at:LayerPoint(x:(left+frame.midX)/340,y:(top+frame.midY)/340),kind:.photo)
             layer.photoAspect=record.aspect
             layer.crop=PhotoCrop(x:crop.minX,y:crop.minY,width:crop.width,height:crop.height)
             layer.photoFrame = .original
@@ -2755,6 +2771,7 @@ final class PersonalStore: ObservableObject {
                   abs(size.width-frame.width)<0.00001,abs(size.height-frame.height)<0.00001 else { throw PersonalStorageError.invalid }
             page.items.append(layer)
         }
+        guard page.fitsPaper else { throw PersonalStorageError.paperOverflow }
         return KitPhotoLayoutProposal(request:request,layoutID:layoutID,records:records,page:page,images:images)
     }
 
