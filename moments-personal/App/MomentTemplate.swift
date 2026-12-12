@@ -159,7 +159,7 @@ struct MomentTemplate: Codable, Equatable {
         guard result.editorPropertiesValid else {throw PersonalStorageError.invalid}
         return result
     }
-    func apply(to source: PersonalPage) throws -> PersonalPage {
+    func apply(to source: PersonalPage, preserveLamplightGrid: Bool = false) throws -> PersonalPage {
         guard valid, source.calendarSheet == nil, source.compositionPaper == nil else {throw PersonalStorageError.invalid}
         guard source.items.filter(\.studioMedia).count <= capacity else {throw PersonalStorageError.paperOverflow}
         var next = source
@@ -176,15 +176,16 @@ struct MomentTemplate: Codable, Equatable {
             next.items[i] = try arranged(source.items[i], index:index, in:ratio.extent)
             index += 1
         }
-        let isLamplightPeriodChange = kind == .lamp && source.studio?.kind == .lamp &&
-            (source.studio?.year != year || source.studio?.month != month)
+        // Month navigation preserves the grid edit or its tombstone. Selecting a
+        // preset is a separate action even when it happens to change the month.
+        let keepsCurrentGrid = preserveLamplightGrid && kind == .lamp && source.studio?.kind == .lamp
         next.items.removeAll { $0.isLamplightGrid || ($0.studioOrnament == true && ($0.isDecoration || $0.isText)) }
         try placeFixed(in:&next,bounds:ratio.extent)
         next.lamplightGridManaged = kind == .lamp ? true : nil
         if kind == .lamp {
             var authoredGrid = next.items.first(where: \.isLamplightGrid)
             next.items.removeAll(where: \.isLamplightGrid)
-            if isLamplightPeriodChange {
+            if keepsCurrentGrid {
                 // Changing the period never resets a user's moved or deleted grid.
                 var prior = source.items.first(where: \.isLamplightGrid)
                 prior?.decoration?.lamplightGridRows = rows
