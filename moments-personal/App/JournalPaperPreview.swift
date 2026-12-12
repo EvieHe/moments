@@ -23,14 +23,27 @@ struct JournalPaperHeader: View {
     }
 }
 
-/// A shared foreground budget for the active page and settled cover.
-/// Static thumbnails and export never request these players.
+/// An active page promises motion for each unpaused item. A small cover is
+/// only a preview: bound its decoding work and consider its visible crop first.
 enum JournalPlaybackBudget {
-    static func foregroundIDs(_ page:PersonalPage)->Set<UUID> {
-        let remaining=page.paperBackground?.movie == nil ? 3:2
-        return Set(page.items.filter {
-            $0.motionPaused != true && ($0.photoMovie != nil || $0.dynamicSticker != nil)
-        }.prefix(remaining).map(\.id))
+    enum Surface { case readingPage, coverPreview }
+
+    static func playsInReader(_ layer:PersonalLayer)->Bool {
+        layer.motionPaused != true && (layer.photoMovie != nil || layer.dynamicSticker != nil)
+    }
+
+    static func foregroundIDs(_ page:PersonalPage,surface:Surface = .readingPage,
+                              visibleIDs:Set<UUID>?=nil)->Set<UUID> {
+        let eligible=page.items.filter { layer in
+            playsInReader(layer) && (visibleIDs?.contains(layer.id) ?? true)
+        }
+        switch surface {
+        case .readingPage:
+            return Set(eligible.map(\.id))
+        case .coverPreview:
+            let remaining=page.paperBackground?.movie == nil ? 3:2
+            return Set(eligible.prefix(remaining).map(\.id))
+        }
     }
 }
 
@@ -64,19 +77,21 @@ struct JournalStaticCanvas: View {
     }
 
     var body: some View {
+        let visible=Self.visibleItems(page.items,board:board,height:visibleHeight)
+        let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:.coverPreview,visibleIDs:Set(visible.map(\.id))) : []
         ZStack(alignment: .topLeading) {
             Color.clear
-            ForEach(Array(Self.visibleItems(page.items,board:board,height:visibleHeight).enumerated()),id:\.element.id) { order,item in
+            ForEach(Array(visible.enumerated()),id:\.element.id) { order,item in
                 if let cropped=trimmedImages[item.id] {
-                    positioned(item,image:cropped,alreadyTrimmed:true,order:order)
+                    positioned(item,image:cropped,alreadyTrimmed:true,order:order,active:activeIDs.contains(item.id))
                 } else if let original=images[item.sticker],item.hasMedia {
-                    positioned(item,image:original,order:order)
+                    positioned(item,image:original,order:order,active:activeIDs.contains(item.id))
                 } else if let store,item.hasMedia {
                     JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false) { image in
-                        positioned(item,image:image,order:order)
+                        positioned(item,image:image,order:order,active:activeIDs.contains(item.id))
                     }
                 } else {
-                    positioned(item,image:nil,order:order)
+                    positioned(item,image:nil,order:order,active:activeIDs.contains(item.id))
                 }
             }
         }
@@ -94,12 +109,11 @@ struct JournalStaticCanvas: View {
                                                displayScale: previewPixelScale) ? .small : .medium
     }
 
-    private func positioned(_ item:PersonalLayer,image:UIImage?,alreadyTrimmed:Bool=false,order:Int=0) -> some View {
+    private func positioned(_ item:PersonalLayer,image:UIImage?,alreadyTrimmed:Bool=false,order:Int=0,active:Bool=false) -> some View {
         let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
         let size = item.logicalSize(aspect: aspect)
         var rendered=item
         if alreadyTrimmed { rendered.templateStickerTrim=nil }
-        let active=playForeground && JournalPlaybackBudget.foregroundIDs(page).contains(item.id) && !rasterGrade
         let movie=active ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
         return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
                               dynamicStore:active ? store:nil,playDecoration:playForeground)
