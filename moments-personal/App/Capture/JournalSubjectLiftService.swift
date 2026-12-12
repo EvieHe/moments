@@ -122,11 +122,12 @@ final class JournalSubjectLiftService {
                 throw JournalLiftError.invalidMask
             }
             context.clear(CGRect(x:0,y:0,width:width,height:height))
-            context.translateBy(x:0,y:CGFloat(height));context.scaleBy(x:1,y:-1)
             context.interpolationQuality = .high
             let box=sample.bounds
+            // Vision measures bounds from the top; the bitmap context draws
+            // from the bottom. Convert the rectangle, not the image's pixels.
             let target=CGRect(x:(box.minX-union.minX)/union.width*size.width,
-                y:(box.minY-union.minY)/union.height*size.height,
+                y:CGFloat(height)-(box.maxY-union.minY)/union.height*size.height,
                 width:box.width/union.width*size.width,height:box.height/union.height*size.height)
             context.draw(image,in:target)
             guard let rendered=context.makeImage() else {throw JournalLiftError.invalidMask}
