@@ -23,7 +23,7 @@ struct NearbyExchangeSheet:View {
         NavigationStack {
             ScrollView {
                 VStack(spacing:18) {
-                    Text("DEVICE-TO-DEVICE PREVIEW").font(.caption2.weight(.medium)).tracking(2).foregroundStyle(.secondary)
+                    Text("PRIVATE DEVICE-TO-DEVICE").font(.caption2.weight(.medium)).tracking(2).foregroundStyle(.secondary)
                     ZStack {
                         ForEach(0..<3) { index in
                             Circle().stroke(tint.opacity(0.24+Double(index)*0.12),lineWidth:1)
@@ -97,6 +97,8 @@ struct NearbyExchangeSheet:View {
             Text("Keep Moments open on both phones.").font(.subheadline).foregroundStyle(.secondary)
         case .compare:
             Text("Compare this code on both phones").font(.headline)
+            Text("Only continue when both phones show the same code. The transfer is encrypted.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Text(exchange.code ?? "").font(.system(size:42,weight:.medium,design:.monospaced))
                 .accessibilityIdentifier("nearby-comparison-code")
             Button("Codes match") { exchange.decide(true) }.buttonStyle(.borderedProminent).tint(ink)
