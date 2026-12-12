@@ -88,7 +88,8 @@ def rows(payload):
 
 
 def read_exact_build(request, app_id, build_number):
-    for attempt in range(15):
+    attempts = 21
+    for attempt in range(attempts):
         status, data = request("GET", "/v1/builds", {
             "filter[app]": app_id, "filter[version]": build_number,
             "include": "preReleaseVersion", "limit": 20,
@@ -113,8 +114,8 @@ def read_exact_build(request, app_id, build_number):
                     return ident(candidates[0]["id"])
         elif status not in {429, 500, 502, 503, 504}:
             raise RuntimeError(f"Apple build lookup failed (HTTP {status})")
-        if attempt < 14:
-            time.sleep(8)
+        if attempt + 1 < attempts:
+            time.sleep(15)
     raise RuntimeError("Exact Apple iOS build is not visible and valid yet; retry metadata only")
 
 
