@@ -126,6 +126,7 @@ struct DynamicStickerResult {
         let images=try await Task.detached(priority:.userInitiated) {
             try JournalSubjectLiftService.previewCutouts(urls)
         }.value
+        try Task.checkCancellation()
         guard bounds.count==images.count,!images.isEmpty else{throw JournalLiftError.noSubjects}
         candidates=zip(bounds,images).enumerated().map {index,pair in
             Candidate(id:index,bounds:pair.0,url:pair.1,preview:UIImage(cgImage:images[index]))
@@ -145,17 +146,21 @@ struct DynamicStickerResult {
                 let generator=try generator();defer{generator.cancelAllCGImageGeneration()}
                 let firstURL=first.url
                 let firstCG=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.decodeCutout(firstURL)}.value
+                try Task.checkCancellation()
                 let firstData=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(firstCG)}.value
+                try Task.checkCancellation()
                 var previous=first.bounds,samples:[(bounds:CGRect,cutout:Data)]=[(first.bounds,firstData)]
                 for i in 1..<count {
                     try Task.checkCancellation()
                     let image=try await frame(generator,time:selectionSampleTime+Double(i)/Double(fps))
                     guard let cg=image.cgImage else{throw JournalLiftError.invalidPhoto}
                     let png=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(cg)}.value
+                    try Task.checkCancellation()
                     let output=directory.appendingPathComponent(UUID().uuidString,isDirectory:true)
                     defer{try? FileManager.default.removeItem(at:output)}
                     guard let batch=try await JournalSubjectLiftService.extractAll(png,into:output,filterFragments:true),
                           batch.sourceBounds.count==batch.cutouts.count else{throw JournalLiftError.noSubjects}
+                    try Task.checkCancellation()
                     // Reject weak or ambiguous tracks rather than substitute a different subject.
                     let ranked=batch.sourceBounds.indices.map { index -> (Int,CGFloat) in
                         let box=batch.sourceBounds[index],iou=DynamicStickerFeasibility.overlap(box,previous)
@@ -167,6 +172,7 @@ struct DynamicStickerResult {
                     guard let best=ranked.first,best.1>=0.16,
                           ranked.count==1 || best.1-ranked[1].1>=0.08 else{throw JournalLiftError.noSubjects}
                     let cutout=try await Task.detached(priority:.userInitiated){try Data(contentsOf:batch.cutouts[best.0],options:.mappedIfSafe)}.value
+                    try Task.checkCancellation()
                     previous=batch.sourceBounds[best.0]
                     samples.append((bounds:previous,cutout:cutout))
                     progress=Double(i)/Double(count)
@@ -180,6 +186,7 @@ struct DynamicStickerResult {
                     try JournalSubjectLiftService.renderAnimationFrames(samples,union:union,size:size)
                 }
                 let frames=try await withTaskCancellationHandler(operation:{try await renderer.value},onCancel:{renderer.cancel()})
+                try Task.checkCancellation()
                 result=DynamicStickerResult(frames:frames,still:picked.still,movie:movie,fps:fps)
                 progress=1
             } catch {if !Task.isCancelled {self.error="Tracking failed. Choose the subject again or a shorter clip. "+error.localizedDescription}}
