@@ -43,6 +43,29 @@ def get(jwt, url, params=None):
         import time
         time.sleep(2 ** attempt)
 
+def crash_diagnostic(jwt, submission_id):
+    # Fetch only the exact recent submitted crash. Keep the bounded technical
+    # excerpt in the owner-only mailbox; never write it to CI logs or cache.
+    try:
+        path = "/v1/betaFeedbackCrashSubmissions/" + urllib.parse.quote(submission_id, safe="") + "/crashLog"
+        data = get(jwt, path).get("data") or {}
+        attrs = data.get("attributes") or {}
+        log = attrs.get("log") or attrs.get("crashLog") or attrs.get("crashLogText")
+        if not isinstance(log, str):
+            log = json.dumps(attrs, ensure_ascii=False) if attrs else ""
+        if not log:
+            return {"state":"not_yet_available"}
+        # Remove device/incident identifiers and filesystem paths where present.
+        import re
+        log = re.sub(r"(?im)^(Incident Identifier|CrashReporter Key|Beta Identifier|Hardware Model|Path|Identifier|Parent Process|Coalition):.*$", "", log)
+        log = re.sub(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "[uuid]", log)
+        log = re.sub(r"https?://[^\s\"]+", "[url]", log)
+        return {"state":"available", "excerpt":log[:18000]}
+    except urllib.error.HTTPError as e:
+        return {"state":"http_"+str(e.code)}
+    except (TimeoutError, urllib.error.URLError, ValueError, TypeError):
+        return {"state":"temporarily_unavailable"}
+
 def collect(jwt, app_id, kind):
     resource = "betaFeedback" + kind + "Submissions"
     url = "/v1/apps/" + app_id + "/" + resource
@@ -52,17 +75,20 @@ def collect(jwt, app_id, kind):
         result = get(jwt, url, params)
         for item in result.get("data", []):
             a = item.get("attributes", {})
-            # No screenshots, attachment URLs, tester identity or crash file.
+            # No screenshots, attachment URLs or tester identity.
             date = a.get("createdDate", "")
             created = datetime.fromisoformat(date.replace("Z","+00:00"))
             if created < datetime.now(timezone.utc)-timedelta(days=30):
                 continue
             build = (item.get("relationships",{}).get("build",{}).get("data") or {}).get("id","")
-            rows.append({"ref":hashlib.sha256((resource+":"+item["id"]).encode()).hexdigest()[:24],
+            row = {"ref":hashlib.sha256((resource+":"+item["id"]).encode()).hexdigest()[:24],
                          "kind":kind,"created":date,"build_ref":build,
                          "device":str(a.get("deviceModel") or "")[:80],
                          "os":str(a.get("osVersion") or "")[:40],
-                         "comment":str(a.get("comment") or "")[:4000]})
+                         "comment":str(a.get("comment") or "")[:4000]}
+            if kind == "Crash" and created >= datetime.now(timezone.utc)-timedelta(days=2):
+                row["diagnostic"] = crash_diagnostic(jwt, item["id"])
+            rows.append(row)
         url = (result.get("links") or {}).get("next")
         if not url:
             return rows
