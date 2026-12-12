@@ -497,6 +497,11 @@ struct JournalObjectHitShape: Shape {
     let layer: PersonalLayer
     let chosen: Bool
     func path(in rect:CGRect) -> Path {
+        if layer.isLamplightGrid, let value=layer.decoration {
+            guard value.pattern != .none else { return Path() }
+            let lines=JournalDecorationShape(value:value).path(in:rect)
+            return Path(lines.cgPath.copy(strokingWithWidth:12,lineCap:.round,lineJoin:.round,miterLimit:2))
+        }
         guard !chosen, let value=layer.decoration, layer.isDecoration,
               !value.filled, value.kind != .stamp, !value.isKitArtwork else { return Path(rect) }
         let outline=JournalDecorationShape(value:value).path(in:rect)
