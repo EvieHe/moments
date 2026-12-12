@@ -299,15 +299,12 @@ struct PersonalRoot: View {
     @State private var activeAlignment = PaperAlignment.Result()
     @State private var transformOwner: UUID?
     @State private var alignmentPeers: [CGRect] = []
-    @GestureState private var heldForSwap:UUID?
-    @State private var swapTarget:UUID?
     @State private var objectMoveSession: ObjectMoveSession?
 
     // Freeze the starting geometry and instance for the entire physical drag.
     // SwiftUI may rebuild the canvas/selection while the finger is down.
     private struct ObjectMoveSession {
         let token = UUID()
-        let swapping:Bool
         let day: String
         let original: PersonalLayer
         let board: PaperBoardGeometry
@@ -4376,7 +4373,7 @@ struct PersonalRoot: View {
                     let bounds=layer.rotatedSize(logical)
                     guard [center.x,center.y,bounds.width,bounds.height,size.width,size.height].allSatisfy(\.isFinite) else { return }
                     resetTransform()
-                    objectMoveSession=ObjectMoveSession(swapping:heldForSwap==layer.id,day:day,original:original,board:board,center:center,
+                    objectMoveSession=ObjectMoveSession(day:day,original:original,board:board,center:center,
                         bounds:bounds,paperSize:size,peers:peers)
                     transformOwner=layer.id;selection=layer.id
                 }
@@ -4389,11 +4386,6 @@ struct PersonalRoot: View {
                 if result.entersGuide(from:activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
                 if activeAlignment != result { activeAlignment=result }
                 let next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
-                if session.swapping {
-                    let point=session.board.logical(CGPoint(x:session.center.x+next.width,y:session.center.y+next.height))
-                    let target=slotTarget(for:layer,at:point,page:store.displayPage(day))
-                    if swapTarget != target {swapTarget=target;if target != nil {UISelectionFeedbackGenerator().selectionChanged()}}
-                }
                 if move != next { move=next }
             }
             .onEnded { value in
@@ -4418,16 +4410,6 @@ struct PersonalRoot: View {
                     revised.at=session.board.logical(CGPoint(x:session.center.x+translation.width,y:session.center.y+translation.height))
                     guard revised.at.x.isFinite,revised.at.y.isFinite else { return }
                     let page=store.displayPage(day)
-                    if session.swapping,let target=slotTarget(for:current,at:revised.at,page:page) {
-                        do {
-                            var settle=Transaction(animation:reduceMotion ? nil:.easeOut(duration:0.22))
-                            settle.disablesAnimations=false
-                            try withTransaction(settle) {try store.swapLayoutSlots(current.id,target,day:day)}
-                            if current.calendarSlotDate != nil && current.isPhoto && page.items.first(where:{$0.id==target})?.isPhoto==true {selection=target}
-                            UISelectionFeedbackGenerator().selectionChanged()
-                        } catch {show(error.localizedDescription)}
-                        return
-                    }
                     if let paper=page.fixedBounds {
                         let box=PaperBoardGeometry.occupied([revised])
                         revised.at.x += Double(max(0,paper.minX-box.minX)+min(0,paper.maxX-box.maxX))/340
@@ -4444,16 +4426,6 @@ struct PersonalRoot: View {
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
-            .overlay {
-                if swapTarget==layer.id {
-                    RoundedRectangle(cornerRadius:8).strokeBorder(theme.ink.opacity(0.7),lineWidth:2).allowsHitTesting(false)
-                }
-            }
-            .simultaneousGesture(LongPressGesture(minimumDuration:0.38,maximumDistance:8)
-                .sequenced(before:DragGesture(minimumDistance:0))
-                .updating($heldForSwap) { phase,state,_ in
-                    if case .second(true,_) = phase,!paperTouches.blocked,!paperPinching {state=layer.id}
-                },including:editing && layer.hasMedia && layer.locked != true && (layer.calendarSlotDate != nil || store.displayPage(day).calendarSheet != nil) ? .all:.none)
             // Holding a dynamic object previews its own motion. This is
             // simultaneous with the body drag: a moving finger still edits,
             // while a stationary hold never changes the persisted layer.
@@ -4564,7 +4536,7 @@ struct PersonalRoot: View {
 
     private func resetTransform() {
         move = .zero; liveScale = 1; liveRotation = .zero
-        swapTarget=nil;activeAlignment = .init(); transformOwner = nil; alignmentPeers = []; objectMoveSession = nil
+        activeAlignment = .init(); transformOwner = nil; alignmentPeers = []; objectMoveSession = nil
         widthProposal = nil; widthOriginal = nil
         objectAnchor = nil; objectDrag = .zero
     }
@@ -4844,19 +4816,6 @@ struct PersonalRoot: View {
             .frame(width: 5, height: 15).frame(width: 32, height: 30)
             .contentShape(Rectangle()).position(x: handleSize.width, y: handleSize.height / 2))
         return artwork.highPriorityGesture(gesture).accessibilityHidden(true)
-    }
-
-    private func slotTarget(for layer:PersonalLayer,at point:LayerPoint,page:PersonalPage)->UUID? {
-        let members=Set(page.frozenLayout?.members ?? [])
-        let destination=CGPoint(x:point.x*340,y:point.y*340)
-        let candidates=page.items.filter{other in
-            other.id != layer.id && other.locked != true &&
-            (other.calendarSlotDate != nil || members.contains(other.id)) &&
-            PaperBoardGeometry.occupied([other]).contains(destination)
-        }
-        return candidates.min {
-            hypot($0.at.x-point.x,$0.at.y-point.y)<hypot($1.at.x-point.x,$1.at.y-point.y)
-        }?.id
     }
 
     @discardableResult

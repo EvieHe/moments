@@ -298,6 +298,18 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day).items.filter(\.hasMedia).last,media.last)
     }
 
+    func testCalendarDraftAssignmentSwapsAndMovesWithoutMutatingBaseline() throws {
+        let first=UUID(),second=UUID(),third=UUID()
+        let original=["a":first,"b":second,"c":third]
+        let swapped=PersonalStore.calendarDraftAssignments(original,moving:first,to:"b")
+        XCTAssertEqual(swapped,["a":second,"b":first,"c":third])
+        let moved=PersonalStore.calendarDraftAssignments(swapped,moving:first,to:"d")
+        XCTAssertEqual(moved,["a":second,"c":third,"d":first])
+        XCTAssertEqual(Set(moved.values),Set(original.values))
+        XCTAssertEqual(PersonalStore.calendarDraftAssignments(moved,moving:first,to:"d"),moved)
+        XCTAssertEqual(original,["a":first,"b":second,"c":third])
+    }
+
     func testCalendarPeriodChangePreservesVisualSlotsAndDetachedMedia() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}

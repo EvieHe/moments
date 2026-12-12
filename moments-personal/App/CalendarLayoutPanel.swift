@@ -104,10 +104,8 @@ struct CalendarLayoutPanel:View {
                                 Menu {
                                     ForEach(slots,id:\.key) { slot in
                                         Button("Assign to \(slot.label)") {
-                                            var next=assignments.filter { $0.value != item.id }.reduce(into:[String:UUID]()) { result,pair in result[pair.key]=pair.value }
-                                            next[slot.key]=item.id
                                             manualAssignments=true
-                                            assignments=next
+                                            assignments=PersonalStore.calendarDraftAssignments(assignments,moving:item.id,to:slot.key)
                                             preview()
                                         }
                                     }

@@ -2493,6 +2493,21 @@ final class PersonalStore: ObservableObject {
 
     /// Calendar creation uses ordinary editable media and text layers. Date
     /// identity is persisted independently of photo identity and slot fill.
+    /// Edit slot assignments in the preview only. When a placed item moves to
+    /// another occupied slot, its occupant takes the former slot. No IDs vanish.
+    static func calendarDraftAssignments(_ current:[String:UUID],moving id:UUID,to target:String)->[String:UUID] {
+        var next=current
+        let former=current.first(where:{$0.value==id})?.key
+        if former==target {return current}
+        let occupant=current[target]
+        if let former {
+            next.removeValue(forKey:former)
+            if let occupant {next[former]=occupant}
+        }
+        next[target]=id
+        return next
+    }
+
     func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool,
                           rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:])throws->PersonalPage {
         guard (source.calendarSheet != nil)==rebuilding,let paper=source.fixedBounds,
