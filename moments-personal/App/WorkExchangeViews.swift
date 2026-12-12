@@ -22,8 +22,7 @@ struct WorkSendRequest: Identifiable {
     var appearances:[String:WorkStickerAppearance]=[:]
 }
 
-/// This is the file-transport implementation of the common exchange workflow.
-/// No nearby transport is claimed by this view.
+/// File and nearby transports share the same selective, editable work package.
 @MainActor
 struct WorkSendSheet: View {
     @ObservedObject var store:PersonalStore
@@ -60,13 +59,11 @@ struct WorkSendSheet: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     if let error { Text(error).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("work-send-error") }
                     if busy { ProgressView("Preparing work…").frame(maxWidth:.infinity) }
-                    #if DEBUG
                     Button { prepare(nearby:true) } label: {
                         Label("Send nearby",systemImage:"iphone.radiowaves.left.and.right")
                             .frame(maxWidth:.infinity,minHeight:50)
                     }.buttonStyle(.borderedProminent).tint(.black)
                         .disabled(busy).accessibilityIdentifier("work-send-nearby")
-                    #endif
                     Button { prepare() } label: {
                         Label("Send as file",systemImage:"square.and.arrow.up")
                             .frame(maxWidth:.infinity,minHeight:50)
@@ -195,9 +192,9 @@ struct WorkReceiveSheet: View {
                         Image(systemName:"gift").font(.system(size:48,weight:.light)).frame(maxWidth:.infinity)
                         Text("Receive a moment").font(.title2.weight(.medium))
                         Text("Open a Moments work file to preview and choose where to keep it.").font(.subheadline).foregroundStyle(.secondary)
-                        #if DEBUG
-                        Button("Receive nearby") { nearbyOpen=true }.buttonStyle(.borderedProminent).tint(.black)
+                        Button("Receive nearby") {nearbyOpen=true}.buttonStyle(.borderedProminent).tint(.black)
                             .accessibilityIdentifier("work-receive-nearby").disabled(busy)
+                        #if DEBUG
                         Button("Load invalid file") {loadInvalidFixture()}
                             .accessibilityIdentifier("work-receive-invalid-fixture").disabled(busy)
                         Button("Load sample file") {loadFixture()}
