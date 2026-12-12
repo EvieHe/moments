@@ -2376,12 +2376,16 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook,source)
     }
     func testOptionalKitPhotoLayoutsAtomicNativePhotos() throws {
+        func checked<T>(_ phase:String,_ operation:() throws ->T)throws->T {
+            do {return try operation()}
+            catch {XCTFail("Kit photo layout phase [\\(phase)] failed: \\(error)");throw error}
+        }
         let root=directory(),destination=directory()
         defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination) }
         let store=PersonalStore(root:root),day=PersonalDay.today
-        let existing=try store.addText("Keep me",day:day)
+        let existing=try checked("addText"){try store.addText("Keep me",day:day)}
         let source=store.displayPage(day),before=store.notebook
-        let assets=try VectorKitBundle.catalog().assets.filter { $0.kind=="layout" }
+        let assets=try checked("catalog"){try VectorKitBundle.catalog()}.assets.filter { $0.kind=="layout" }
         XCTAssertEqual(assets.count,10)
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
         let sizes=[CGSize(width:160,height:100),CGSize(width:90,height:190),CGSize(width:110,height:110)]
@@ -2394,7 +2398,7 @@ final class PersonalStoreTests: XCTestCase {
         for asset in assets {
             let layout=try XCTUnwrap(asset.layout)
             let request=KitPhotoLayoutRequest(day:day,source:source)
-            let proposal=try store.prepareKitPhotoLayout(request,layoutID:asset.id,data:Array(data.prefix(layout.slots.count)))
+            let proposal=try checked("preview-\\(asset.id)"){try store.prepareKitPhotoLayout(request,layoutID:asset.id,data:Array(data.prefix(layout.slots.count)))}
             XCTAssertEqual(store.notebook,before)
             XCTAssertEqual(proposal.page.items.first,existing)
             let photos=Array(proposal.page.items.dropFirst(source.items.count))
@@ -2410,20 +2414,21 @@ final class PersonalStoreTests: XCTestCase {
             }
         }
         let request=KitPhotoLayoutRequest(day:day,source:source)
-        let proposal=try store.prepareKitPhotoLayout(request,layoutID:"d-10",data:data)
+        let proposal=try checked("final-preview"){try store.prepareKitPhotoLayout(request,layoutID:"d-10",data:data)}
         store.beginHistory()
-        try store.applyKitPhotoLayout(proposal)
+        try checked("apply"){try store.applyKitPhotoLayout(proposal)}
         XCTAssertEqual(store.page(day),proposal.page)
         XCTAssertThrowsError(try store.applyKitPhotoLayout(proposal))
         for media in proposal.records { XCTAssertEqual(store.bytes(media.key),media.bytes) }
         let restored=PersonalStore(root:destination)
-        try restored.restore(store.backup())
+        let backup=try checked("backup"){try store.backup()}
+        try checked("restore"){try restored.restore(backup)}
         XCTAssertEqual(restored.page(day),proposal.page)
         let original=try XCTUnwrap(store.page(day).items.last)
         var changed=original;changed.angle=15
-        try store.update(changed,day:day)
+        try checked("update"){try store.update(changed,day:day)}
         XCTAssertEqual(store.page(day).items.last,changed)
-        try store.undoEdit()
+        try checked("undo"){try store.undoEdit()}
         XCTAssertEqual(store.page(day),proposal.page)
         try store.undoEdit()
         XCTAssertEqual(store.notebook,before)
