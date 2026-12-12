@@ -14,7 +14,7 @@ jobs:
   notes:
     if: github.ref == 'refs/heads/integration/ios-v1' && contains(github.event.head_commit.message, '[testflight:notes-only]')
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +35,7 @@ jobs:
             const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: runId });
             if (run.workflow_id !== workflow.id || run.head_repository?.full_name?.toLowerCase() !== context.payload.repository.full_name.toLowerCase() ||
                 run.head_branch !== 'integration/ios-v1' || run.event !== 'push' ||
-                run.conclusion !== 'success' || !/^[a-f0-9]{40}$/.test(run.head_sha) ||
+                run.status !== 'completed' || !/^[a-f0-9]{40}$/.test(run.head_sha) ||
                 !Number.isSafeInteger(run.run_number) || run.run_number <= 0 ||
                 !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
               throw new Error('Run does not identify a successful Moments TestFlight release');
@@ -43,6 +43,7 @@ jobs:
             const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
               ...repo, run_id: runId, attempt_number: run.run_attempt, per_page: 100
             });
+            // Ancillary metadata or notification can fail after a successful upload.
             const uploads = jobs.filter(job => job.name === 'Archive and upload TestFlight beta' && job.conclusion === 'success');
             if (uploads.length !== 1) throw new Error('Archive and upload must have actually succeeded');
             const runGit = require('node:child_process').execFileSync;
