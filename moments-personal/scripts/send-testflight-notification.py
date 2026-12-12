@@ -53,7 +53,7 @@ def release_evidence():
     rows = [line[len(prefix):] for line in Path("TestFlightRequest.txt").read_text().splitlines()
             if line.startswith(prefix)]
     if not rows:
-        return "未通过 CI 测试", "CI 状态未记录", source_sha, "未记录", "未记录"
+        return "CI 状态未记录", "无对应结果", source_sha, "未记录", "未记录"
     try:
         item = json.loads(rows[-1])
         source = item["source"]
@@ -75,7 +75,7 @@ def release_evidence():
             # success or a skipped gate never qualifies as a passed test run.
             token = os.environ.get("CI_API_TOKEN","")
             if not token or not run:
-                return "未通过 CI 测试", "缺少可核实的通过证据", source, batch, link
+                return "CI 结果待核实", "缺少可核实的通过证据", source, batch, link
             root = f"https://api.github.com/repos/EvieHe/moments/actions/runs/{run}"
             def get(url):
                 request = Request(url, headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json"})
@@ -88,13 +88,17 @@ def release_evidence():
             if info.get("head_sha")==source and info.get("head_branch")==source_branch and info.get("conclusion")=="success" and gate:
                 scope = "全量" if any(j["name"].startswith("Full regression") for j in gate) else "定向"
                 return "已通过 CI 测试（"+scope+"）", "对应源代码测试门禁已验证", source, batch, link
-            return "未通过 CI 测试", "未核实对应 SHA 的成功测试门禁", source, batch, link
-        detail = {"failed":"有失败用例，继续修复", "pending":"测试尚未完成", "not_run":"尚未执行测试"}[state]
-        return "未通过 CI 测试", detail, source, batch, link
+            return "CI 结果待核实", "未核实对应 SHA 的成功测试门禁", source, batch, link
+        label, detail = {
+            "failed": ("CI 有失败项", "继续修复并复验"),
+            "pending": ("CI 未确认全量通过", "定向验证范围见下方模块说明"),
+            "not_run": ("CI 尚未运行", "这是个人诊断包，不代表测试通过"),
+        }[state]
+        return label, detail, source, batch, link
     except Exception as exc:
         # Do not expose secrets, response bodies, or abort a completed upload.
         print("::warning::CI evidence unavailable: "+type(exc).__name__)
-        return "未通过 CI 测试", "无法核实 CI 证据", source_sha, "未核实", "未核实"
+        return "CI 结果待核实", "无法核实 CI 证据", source_sha, "未核实", "未核实"
 
 def module_notes(request_text, expected_source):
     """Read the frozen, source-bound owner acceptance notes; never invent changes."""
