@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T13:54:12.947Z",
+  "updated_at": "2026-12-12T14:03:41.146Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1069,17 +1069,19 @@
       "archive_job": 150640006148,
       "ci_run": 48976395061,
       "status": "ready_to_test",
-      "next": "No repeat ready notices. Monitor iPhone feedback and M04 UI regressions. Notes retry must use verified original archive build, not 43.2.",
+      "next": "43.1 installability notified in both channels; exact zh-Hans What's New read back, no re-upload. Monitor real-device feedback and independent CI.",
       "build": "43.1",
       "uploaded_at": "2026-12-12T13:18:27Z",
       "archive_sdk": "26.2",
       "asc_probe_run": 48980180456,
       "asc_probe_job": 150650945702,
       "notes_job": 150646825347,
-      "notes_recovery_run": 48981676409,
+      "notes_recovery_run": 48983104175,
       "notes_pipeline_fix": "c795c89eaaeb96a99a0b96dc9d96379297ac7af4",
       "apple_ready_at": "2026-12-12T13:52:42Z",
-      "notification": "Private ChatGPT and owner Gmail both sent"
+      "notification": "Private ChatGPT and owner Gmail both sent",
+      "notes_verified_job": 150660302911,
+      "notes_verified_at": "2026-12-12T14:03:04Z"
     }
   }
 }
