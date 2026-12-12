@@ -3180,6 +3180,7 @@ final class PersonalStore: ObservableObject {
             if before.isPhoto && before.photoAspect==nil {expected.photoAspect=next.photoAspect}
             if before.isSticker && JournalCompositionV3.usesDefaultStickerAppearance(before) {
                 expected.edge=next.edge;expected.whiteEdge=next.whiteEdge;expected.edgeWidth=next.edgeWidth;expected.customEdge=next.customEdge;expected.outlinePattern=next.outlinePattern;expected.outlineGap=next.outlineGap
+                expected.localStyleProperties=JournalCompositionV3.recipeStyleOwnership(from:before,to:expected)
             }
             guard expected==next else{throw PersonalStorageError.invalid}
         }

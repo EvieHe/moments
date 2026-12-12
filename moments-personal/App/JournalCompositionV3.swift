@@ -184,9 +184,12 @@ enum JournalCompositionV3 {
             if preset != nil && media[i].isSticker && media[i].stickerAspect==nil {media[i].stickerAspect=metrics[media[i].id]?.aspect}
             if preset != nil && media[i].isPhoto && media[i].photoAspect==nil {media[i].photoAspect=metrics[media[i].id]?.aspect}
             if preset == .foodDiary && media[i].isSticker && usesDefaultStickerAppearance(media[i]) {
+                let before=media[i]
                 media[i].edge = .white;media[i].whiteEdge=true;media[i].edgeWidth=2.5
                 if i%5==1 || i%5==3 {media[i].customEdge=CompositionPaperStyle.rgb(0xDEA841);media[i].outlinePattern = .solid}
                 else if i%5==2 {media[i].customEdge=CompositionPaperStyle.rgb(0xFFFFFF);media[i].outlinePattern = .dash;media[i].outlineGap=2}
+                let ownership=recipeStyleOwnership(from:before,to:media[i])
+                media[i].localStyleProperties=ownership
             }
         }
         let inputs=media.map{item -> CompositionV3Packing.Input in
@@ -224,8 +227,17 @@ enum JournalCompositionV3 {
         guard result.fitsPaper,Set(result.items.map(\.id)).count==result.items.count else{throw PersonalStorageError.invalid}
         return result
     }
+    private static let recipeStickerStyle:Set<PageElementStyleProperty> = [.stickerEdge,.stickerEdgeWidth,.stickerEdgeColor,.stickerPattern,.stickerGap]
+
     static func usesDefaultStickerAppearance(_ item:PersonalLayer)->Bool {
-        item.edge==nil && item.edgeWidth==nil && item.customEdge==nil && item.outlinePattern==nil && item.outlineGap==nil && item.backing==nil
+        item.edge==nil && item.edgeWidth==nil && item.customEdge==nil && item.outlinePattern==nil && item.outlineGap==nil && item.backing==nil && item.resolvedLocalStyle.isDisjoint(with:recipeStickerStyle)
+    }
+
+    /// Recipe appearance is a baseline, not a single-element edit. Capture
+    /// legacy ownership before applying it so a later page default still works.
+    static func recipeStyleOwnership(from before:PersonalLayer,to after:PersonalLayer)->Set<PageElementStyleProperty>? {
+        let changed=recipeStickerStyle.contains { $0.value(before) != $0.value(after) }
+        return changed ? before.resolvedLocalStyle : before.localStyleProperties
     }
     private static func makeDecorations(preset:Preset,day:String,plan:CompositionV3Packing.Plan,media:[PersonalLayer],moved:[UUID:PersonalLayer],metrics:[UUID:Metrics],fixed:[PersonalLayer])->(behind:[PersonalLayer],front:[PersonalLayer]) {
         var behind:[PersonalLayer]=[],front:[PersonalLayer]=[]

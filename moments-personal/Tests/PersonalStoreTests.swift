@@ -1114,6 +1114,9 @@ final class PersonalStoreTests: XCTestCase {
         let next=try JournalCompositionV3.proposal(source:edited,day:day,metrics:metrics,style:nil,
             preset:.foodDiary,paper:CompositionPaperStyle.preset(.foodDiary))
         XCTAssertEqual(next.items.first(where:{$0.id==generated.id})?.content,"My title")
+        let beforeRecipe=try XCTUnwrap(edited.items.first(where:{$0.id==red.id}))
+        let afterRecipe=try XCTUnwrap(next.items.first(where:{$0.id==red.id}))
+        XCTAssertEqual(afterRecipe.resolvedLocalStyle,beforeRecipe.resolvedLocalStyle)
         try store.applyComposition(next,source:edited,day:day)
         XCTAssertEqual(store.displayPage(day),next)
     }
