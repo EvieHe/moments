@@ -406,6 +406,7 @@ struct PersonalPage: Codable, Equatable {
     var frozenLayout:JournalFrozenLayout?
     var layoutApplied:Bool?
     var studio: MomentTemplate?
+    var lamplightGridManaged: Bool?
     var calendarSheet:JournalCalendarRecipe?
     var pageGrade:ArtStudioColorGrade?
     var elementStyleDefaults:[PageElementStyleProperty:Data]?
@@ -432,7 +433,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, offPaperMedia, studioMediaOrder, elementStyleDefaults }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -442,6 +443,7 @@ struct PersonalPage: Codable, Equatable {
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
         studio=try c.decodeIfPresent(MomentTemplate.self,forKey:.studio)
+        lamplightGridManaged=try c.decodeIfPresent(Bool.self,forKey:.lamplightGridManaged)
         guard studio?.valid ?? true else {throw PersonalStorageError.invalid}
         calendarSheet=try c.decodeIfPresent(JournalCalendarRecipe.self,forKey:.calendarSheet)
         frozenLayout=try c.decodeIfPresent(JournalFrozenLayout.self,forKey:.frozenLayout)
@@ -481,6 +483,7 @@ struct PersonalPage: Codable, Equatable {
             })
             photos = oldPhotos
         }
+        migrateLamplightGridIfNeeded()
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -495,6 +498,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
         try c.encodeIfPresent(studio,forKey:.studio)
+        try c.encodeIfPresent(lamplightGridManaged,forKey:.lamplightGridManaged)
         try c.encodeIfPresent(calendarSheet,forKey:.calendarSheet)
         try c.encodeIfPresent(frozenLayout,forKey:.frozenLayout)
         try c.encodeIfPresent(layoutApplied,forKey:.layoutApplied)
@@ -2665,7 +2669,7 @@ final class PersonalStore: ObservableObject {
         let paperItems=source.items.compactMap{byID[$0.id] ?? unchanged[$0.id]}
         let restored=selected.filter{!originalIDs.contains($0.id)}.compactMap{byID[$0.id]}
         let ornaments=next.items.filter{!originalIDs.contains($0.id)}
-        next.items=paperItems+restored+ornaments
+        next.items=next.items.filter(\.isLamplightGrid) + (paperItems+restored+ornaments).filter { !$0.isLamplightGrid }
         next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)}
         next.studioMediaOrder=candidates.isEmpty ? nil:candidates.map(\.id)
         if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
@@ -2682,6 +2686,9 @@ final class PersonalStore: ObservableObject {
                 guard recipe.valid else {throw PersonalStorageError.invalid}
                 if metadata, page.studio?.kind==recipe.kind {
                     page.studio=recipe
+                    if recipe.kind == .lamp, let index=page.items.firstIndex(where: \.isLamplightGrid) {
+                        page.items[index].decoration?.lamplightGridRows=recipe.rows
+                    }
                 } else {
                     if let asset=recipe.background {
                         guard (value.paperBackgrounds ?? []).contains(asset) || page.paperBackground==asset else {throw PersonalStorageError.unavailable}
