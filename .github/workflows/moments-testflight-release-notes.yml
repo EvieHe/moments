@@ -69,3 +69,4 @@ jobs:
           set -euo pipefail
           python3 scripts/asc-testflight-release-notes.py --self-check
           python3 scripts/asc-testflight-release-notes.py --manifest "$RELEASE_MANIFEST"
+# Notes-only recovery: verified upload remains independent of metadata availability.
