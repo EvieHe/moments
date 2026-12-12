@@ -2336,14 +2336,15 @@ final class PersonalStore: ObservableObject {
                 }
                 if let date=original.calendarSlotDate {
                     guard (original.isPhoto || original.isSticker),original.locked != true else{throw PersonalStorageError.invalid}
-                    if assignedIDs.contains(original.id) {continue}
+                    // Empty frames are regenerated from the recipe and must not
+                    // compete with actual media occupying the same visual slot.
+                    if original.isEmptyPhotoFrame || assignedIDs.contains(original.id) {continue}
                     if let key=rebuiltSlotKeys[date] {
                         guard prior[key]==nil else{throw PersonalStorageError.invalid}
                         prior[key]=original
                         continue
                     }
                     // A shorter calendar does not delete media that no longer fits a slot.
-                    if original.isEmptyPhotoFrame {continue}
                     var detached=original;detached.calendarSlotDate=nil
                     preserved.append(detached)
                     continue
