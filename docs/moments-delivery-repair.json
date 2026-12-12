@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T06:10:12.696Z",
+  "updated_at": "2026-12-12T06:29:20.821Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -668,16 +668,18 @@
       "failed_source": "42f2ffcd45f11f5dc2534ececf2420d6362b48c6",
       "release_run": 48936445833,
       "observed": "Exact 32.1 device crash: thread 0 stack-guard SIGSEGV. First app frame is PersonalRoot.home getter (after type instantiation), then startupHomeColumn. Prior repairs moved the crash down the startup tree, not out of it.",
-      "last_action": "Owner clarified Dot repairs and ships; reviewer audits only. Built on deferred home construction to isolate sibling routes, startup header and calendar components. Release simulator readiness marker moved from navigation bar to a mounted current calendar cell. No storage changes. Internal archive preflight passed; candidate CI parallel.",
+      "last_action": "33.1 uploaded at 06:20:33Z; Apple confirmed install eligibility at 06:27:13Z. Owner informed without urging a repeat test. Optimized simulator calendar mount job 150525053429 and physical validation still pending.",
       "next": "Check exact native build, optimized calendar cold-start and archive; actively fix failures. Check Apple eligibility and report exact version once valid; report real-device status independently. Do not repeat failed source or send to external testers.",
       "repair_source": "e2259b86ff78b1382cd7298a4dad8a60f98b5a92",
       "verification_run": 48940000626,
       "evidence": {
-        "build": "32.1",
-        "physical_iphone": "failed",
-        "symbolized_first_product_frame": "PersonalRoot.home.getter",
-        "verification_run": 48939168984,
-        "verification_status": "pending"
+        "failed_build": "32.1",
+        "build": "33.1",
+        "uploaded_at": "2026-12-12T06:20:33Z",
+        "apple_ready_at": "2026-12-12T06:27:13Z",
+        "arm64_compile": "passed",
+        "release_smoke": "running",
+        "physical_iphone": "pending"
       },
       "release_request": "c2e6ad50a1b29aadb1934879e2598eeb109f330e",
       "release_run_repair": 48940013407,
