@@ -286,7 +286,8 @@ final class MF20261211CalendarTests:XCTestCase {
                 color.setFill();context.cgContext.fill(CGRect(x:0,y:0,width:90,height:120))
             }.pngData())
         }
-        let media=try store.keepPhotos([png(.red),png(.blue),png(.green)],day:day)
+        let images=[try png(.red),try png(.blue),try png(.green)]
+        let media=try store.keepPhotos(images,day:day)
         let recipe=JournalCalendarRecipe(kind:.quiet,date:Date())
         let slots=try XCTUnwrap(recipe.slots(in:try XCTUnwrap(store.displayPage(day).fixedBounds)))
         let original=store.displayPage(day)
@@ -301,8 +302,10 @@ final class MF20261211CalendarTests:XCTestCase {
         let free=try XCTUnwrap(applied.items.first{$0.id==media[2].id})
         XCTAssertNil(free.calendarSlotDate)
         let freePosition=free.at
+        store.beginHistory()
         try store.applyCalendarRecipe(recipe,source:applied,day:day,autoFill:false,
             assignments:[slots[0].key:media[2].id])
+        store.endHistory()
         let swapped=store.displayPage(day)
         let replacement=try XCTUnwrap(swapped.items.first{$0.id==media[2].id})
         let returned=try XCTUnwrap(swapped.items.first{$0.id==media[0].id})
@@ -312,6 +315,13 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(returned.at,freePosition)
         XCTAssertEqual(returned.sticker,media[0].sticker)
         XCTAssertEqual(swapped.items.first{$0.id==media[1].id}?.calendarSlotDate,slots[1].key)
+        for index in media.indices {XCTAssertEqual(store.bytes(media[index].sticker),images[index])}
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),applied)
+        for index in media.indices {XCTAssertEqual(store.bytes(media[index].sticker),images[index])}
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),swapped)
+        for index in media.indices {XCTAssertEqual(store.bytes(media[index].sticker),images[index])}
         let nextDate=try XCTUnwrap(recipe.calendar.date(byAdding:.month,value:1,to:try XCTUnwrap(recipe.date)))
         let next=JournalCalendarRecipe(kind:.quiet,date:nextDate,timeZone:recipe.calendar.timeZone)
         let nextSlot=try XCTUnwrap(next.slots(in:try XCTUnwrap(swapped.fixedBounds))?.first)
@@ -327,7 +337,10 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(unassignedA.sticker,media[0].sticker)
         XCTAssertEqual(unassignedB.sticker,media[1].sticker)
         for item in media {XCTAssertEqual(rebuilt.items.filter{$0.id==item.id}.count,1)}
-        XCTAssertEqual(PersonalStore(root:root).displayPage(day),rebuilt)
+        XCTAssertEqual(try store.cleanUnusedMedia(),0)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.displayPage(day),rebuilt)
+        for index in media.indices {XCTAssertEqual(reopened.bytes(media[index].sticker),images[index])}
     }
 
     func testCalendarRebuildCanReassignOutOfPeriodMediaWithoutLosingIdentity() throws {
