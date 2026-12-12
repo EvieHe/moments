@@ -352,6 +352,30 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(store.canUndoEdit)
     }
 
+    func testOffPaperDropKeepsIdentityAndRejectsStalePage() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        _=try store.keepPhotos([try png(.red),try png(.blue)],day:day)
+        try store.applyStudio(MomentTemplate(.coast),day:day)
+        let baseline=store.displayPage(day)
+        let item=try XCTUnwrap(baseline.offPaperMedia.first)
+        _=try store.addText("A later edit",day:day)
+        let current=store.displayPage(day)
+        XCTAssertThrowsError(try store.restoreOffPaperMedia(item.id,day:day,at:.center,expected:baseline))
+        XCTAssertEqual(store.displayPage(day),current)
+        store.beginHistory()
+        let restored=try store.restoreOffPaperMedia(item.id,day:day,at:LayerPoint(x:0.5,y:0.6),expected:current)
+        XCTAssertEqual(restored.id,item.id)
+        XCTAssertEqual(restored.sticker,item.sticker)
+        XCTAssertEqual(restored.crop,item.crop)
+        XCTAssertEqual(restored.resolvedLocalStyle,item.resolvedLocalStyle)
+        XCTAssertFalse(store.displayPage(day).offPaperMedia.contains{$0.id==item.id})
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),current)
+        XCTAssertFalse(store.canUndoEdit)
+    }
+
     func testStudioRestoreOffPaperKeepsCurrentArtworkAndOneStepUndo() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

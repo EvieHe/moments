@@ -2895,11 +2895,12 @@ final class PersonalStore: ObservableObject {
     }
 
     @discardableResult
-    func restoreOffPaperMedia(_ id:UUID, day:String, at:LayerPoint?=nil) throws -> PersonalLayer {
+    func restoreOffPaperMedia(_ id:UUID, day:String, at:LayerPoint?=nil,expected:PersonalPage?=nil) throws -> PersonalLayer {
         var restored:PersonalLayer?
         try write { value in
             var page=Self.openPage(day,in:value)
-            guard let index=page.offPaperMedia.firstIndex(where:{$0.id==id}) else {throw PersonalStorageError.invalid}
+            guard expected.map({$0==page}) ?? true,
+                  let index=page.offPaperMedia.firstIndex(where:{$0.id==id}),page.offPaperMedia[index].locked != true else {throw PersonalStorageError.invalid}
             var item=page.offPaperMedia.remove(at:index)
             // Free restore is not an implicit calendar-slot assignment.
             item.calendarSlotDate=nil

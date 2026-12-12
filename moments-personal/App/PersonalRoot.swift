@@ -128,6 +128,15 @@ struct PersonalRoot: View {
     }
     @State private var studioDraft:StudioDraft?
     @State private var studioFillDay:String?
+    private struct OffPaperDrag {
+        let day:String
+        let layer:PersonalLayer
+        let baseline:PersonalPage
+        var point:CGPoint
+    }
+    @State private var offPaperDrag:OffPaperDrag?
+    @State private var offPaperTrayBounds:CGRect = .null
+    @GestureState private var offPaperGestureActive=false
     @State private var studioFillBaseline:PersonalPage?
     @State private var studioFillChoice=false
     private var studioFillRemaining:Int? {
@@ -611,6 +620,12 @@ struct PersonalRoot: View {
             if palette {
                 StartupDeferredView { capturePaletteContent }.transition(.move(edge: .bottom)).zIndex(5)
             }
+            if let drag=offPaperDrag {
+                JournalThumbnail(store:store,key:drag.layer.sticker,tier:.small,showProgress:false) {image in
+                    Image(uiImage:image).resizable().scaledToFit()
+                }.frame(width:76,height:76).position(drag.point)
+                    .allowsHitTesting(false).accessibilityHidden(true).zIndex(11)
+            }
             if let flight = coverFlight, !reduceMotion, capture.held == nil {
                 GeometryReader { geometry in
                     JournalCoverFlight(day: flight.origin.day, page: flight.page, theme: flight.theme, store: store,
@@ -879,7 +894,8 @@ struct PersonalRoot: View {
                         .frame(height: currentHeight)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21))
                         .clipShape(RoundedRectangle(cornerRadius: 21))
-                    }
+                        .overlay {GeometryReader {g in Color.clear.preference(key:OffPaperTrayBounds.self,value:g.frame(in:.named("personalCapture")))}.allowsHitTesting(false)}
+                    }.onPreferenceChange(OffPaperTrayBounds.self){offPaperTrayBounds=$0}
         })
     }
 
@@ -917,6 +933,44 @@ struct PersonalRoot: View {
         }.scrollIndicators(.hidden).frame(maxHeight:148).padding(.bottom,4)
     }
 
+    private struct OffPaperTrayBounds:PreferenceKey {
+        static let defaultValue:CGRect = .null
+        static func reduce(value:inout CGRect,nextValue:()->CGRect){value=nextValue()}
+    }
+
+    private func offPaperDragGesture(_ item:PersonalLayer,day:String)->some Gesture {
+        LongPressGesture(minimumDuration:0.35,maximumDistance:8)
+            .sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.named("personalCapture")))
+            .updating($offPaperGestureActive){value,state,_ in
+                if case .second(true,_) = value {state=true}
+            }
+            .onChanged{value in
+                guard case .second(true,let drag?)=value,capture.route == .paper(day),editing,
+                      !paperPinching,!paperTouches.blocked,capture.held==nil,
+                      layoutDraft==nil,calendarDraft==nil,studioDraft==nil,stagedLayoutMedia==nil else{return}
+                if offPaperDrag==nil {
+                    let baseline=store.displayPage(day)
+                    guard baseline.offPaperMedia.contains(item) else{return}
+                    offPaperDrag=OffPaperDrag(day:day,layer:item,baseline:baseline,point:drag.location)
+                    UISelectionFeedbackGenerator().selectionChanged()
+                } else if offPaperDrag?.layer.id==item.id {offPaperDrag?.point=drag.location}
+            }.onEnded{value in
+                defer {offPaperDrag=nil}
+                guard case .second(true,let drag?)=value,let session=offPaperDrag,session.layer.id==item.id,
+                      capture.route == .paper(day),!paperTouches.blocked,!paperPinching,
+                      let paper=capture.frames[.paper(day)],let viewport=capture.frames[.viewport],
+                      paper.width>0,paper.height>0,paper.intersection(viewport).contains(drag.location),
+                      !offPaperTrayBounds.contains(drag.location),commitEditorProposal(day),finishInline(day) else{return}
+                let point=PaperBoardGeometry.logicalDrop(LayerPoint(x:(drag.location.x-paper.minX)/paper.width,
+                    y:(drag.location.y-paper.minY)/paper.height),canvas:paper,basisFrame:capture.frames[.paperBasis(day)])
+                perform {
+                    _=try store.restoreOffPaperMedia(item.id,day:day,at:point,expected:session.baseline)
+                    selection=item.id;closePalette()
+                    editorSession.inspectorReveal=UUID()
+                }
+            }
+    }
+
     @ViewBuilder private func editorOffPaperShelf(_ day:String)->some View {
         let media=store.displayPage(day).offPaperMedia
         if !media.isEmpty {
@@ -940,6 +994,16 @@ struct PersonalRoot: View {
                             }.frame(width:48,height:48).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Restore to paper"))
                             .accessibilityIdentifier("studio-restore-"+item.id.uuidString)
+                            .opacity(offPaperDrag?.layer.id==item.id ? 0.35:1)
+                            .highPriorityGesture(offPaperDragGesture(item,day:day))
+                            .onChange(of:offPaperGestureActive){was,active in
+                                if was && !active,offPaperDrag?.layer.id==item.id {
+                                    Task { @MainActor in
+                                        await Task.yield()
+                                        if !offPaperGestureActive,offPaperDrag?.layer.id==item.id {offPaperDrag=nil}
+                                    }
+                                }
+                            }
                     }
                 }.padding(.horizontal,12)
             }.frame(height:52)
@@ -6425,6 +6489,7 @@ struct PersonalRoot: View {
     }
 
     private func discardArrangementDraft() {
+        offPaperDrag=nil
         clearStudioFill()
         arrangementGesture=nil;layoutExternalImportDay=nil;calendarSlotImportTarget=nil
         calendarSlotDragID=nil;calendarSlotDragOffset = .zero
@@ -7559,6 +7624,7 @@ struct PersonalRoot: View {
     }
 
     private func closePalette() {
+        offPaperDrag=nil;offPaperTrayBounds = .null
         clearStudioFill()
         layoutAfterPicker=false
         showsEditorSources=false;showsTrayStickers=false
