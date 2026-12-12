@@ -127,6 +127,7 @@ extension PersonalPage {
                   layer.studioOrnament != true,layer.compositionGenerated != true, !layer.isEmptyPhotoFrame else{continue}
             if let old=previousItems[layer.id]?.first {
                 if previous?.elementStyleDefaults == elementStyleDefaults,
+                   previous?.studio == studio,
                    old.localStyleProperties == layer.localStyleProperties {
                     var local=old.resolvedLocalStyle
                     let changed=PageElementStyleProperty.allCases.filter {
