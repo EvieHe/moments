@@ -21,3 +21,8 @@ CI-Tests: testOptionalKitPhotoLayoutsAtomicNativePhotos
 MF-20261211-03 r6 — re-run the instrumented Kit Photo Layout test after VisualEffect and strict localization fixes.
 [ci:focus] Exact native regression.
 CI-Tests: testOptionalKitPhotoLayoutsAtomicNativePhotos
+
+MF-20261211-03 r6 cumulative repair: all units (including Kit layout phase evidence), priority regression and exact complement.
+Repair-first native regression for current r6 layout freeze, media path and fixed workspace [ci:repair]
+
+CI-Tests: testCompositionCurrentPagePreviewCancelApplyUndo,testAutoLayoutPreviewCancelApplyAndUndo,testKitPhotoLayoutSeparateFromStickerTemplates,testObjectAtlasNormalTrayPreviewApplyUndo,testObjectAtlasAlternativePreviewThenApply,testPaperChoiceCommitsUndoAndRestart,testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel,testV3PhotoShapeInspectorAndOnPaperCrop
