@@ -21,7 +21,7 @@ enum BatchStickerImageExport {
 
     /// Only selected sticker bytes, never source photos or page manifests.
     static func make(_ selection:WorkSelection,format:BatchStickerImageFormat,
-                     root:URL,progress:(Double)->Void = {_ in}) async throws ->JournalSharedFile {
+                     root:URL,downsampleLarge:Bool=false,progress:(Double)->Void = {_ in}) async throws ->JournalSharedFile {
         let records=selection.manifest.stickers
         guard selection.manifest.pages.isEmpty,(1...maxItems).contains(records.count),
               Set(records.map(\.id)).count==records.count else { throw PersonalStorageError.invalid }
@@ -40,12 +40,15 @@ enum BatchStickerImageExport {
                 let bytes=try Data(contentsOf:path,options:.mappedIfSafe)
                 guard PersonalStore.digest(bytes)==record.asset else { throw PersonalStorageError.invalid }
                 let data:Data
-                if format == .original || (format == .current && record.appearance.pattern == .none) {
+                let a=record.appearance
+                let noOutline=format == .original || (format == .current && a.pattern == .none)
+                let style=StickerShareStyle(pattern:noOutline ? .none:(format == .outline && a.pattern == .none ? .solid:a.pattern),
+                    color:a.color.color,thickness:a.thickness,gap:a.gap)
+                if downsampleLarge {
+                    data=try StickerShareExport.singleStickerPNGDownsampled(bytes,style:style)
+                } else if noOutline {
                     data=try StickerShareExport.rawPNG(bytes)
                 } else {
-                    let a=record.appearance
-                    let style=StickerShareStyle(pattern:format == .outline && a.pattern == .none ? .solid : a.pattern,
-                        color:a.color.color,thickness:a.thickness,gap:a.gap)
                     data=try StickerShareExport.singleStickerPNG(bytes,style:style)
                 }
                 guard data.count<=maxBytes-total else { throw PersonalStorageError.invalid }
@@ -74,6 +77,8 @@ struct BatchStickerShareSheet:View {
     @State private var progress=0.0
     @State private var message:String?
     @State private var shared:JournalSharedFile?
+    @State private var oversizedPrompt=false
+    @State private var pendingSave=false
     private let ink=Color(red:0.22,green:0.21,blue:0.19)
 
     var body:some View {
@@ -116,12 +121,19 @@ struct BatchStickerShareSheet:View {
                 }}
         }
         .interactiveDismissDisabled(task != nil)
+        .confirmationDialog("Some stickers exceed the safe full-resolution export limit.",
+            isPresented:$oversizedPrompt,titleVisibility:.visible) {
+            Button("Export all at 4096px") {prepare(save:pendingSave,downsampleLarge:true)}
+            Button("Cancel",role:.cancel){}
+        } message: {
+            Text("The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker.")
+        }
         .sheet(item:$shared) { file in JournalShareSheet(url:file.url,additionalURLs:file.additionalURLs) }
         .onChange(of:phase) { _,p in if p == .background { task?.cancel() } }
         .onDisappear { task?.cancel() }
     }
 
-    private func prepare(save:Bool) {
+    private func prepare(save:Bool,downsampleLarge:Bool=false) {
         guard task==nil else { return }
         do {
             let selection=try store.workSelection(stickerIDs:request.keys)
@@ -131,7 +143,7 @@ struct BatchStickerShareSheet:View {
                 defer { task=nil }
                 do {
                     let file=try await BatchStickerImageExport.make(selection,format:choice,
-                        root:FileManager.default.temporaryDirectory,progress:{progress=$0})
+                        root:FileManager.default.temporaryDirectory,downsampleLarge:downsampleLarge,progress:{progress=$0})
                     if Task.isCancelled { try? FileManager.default.removeItem(at:file.url.deletingLastPathComponent());return }
                     if save {
                         defer { try? FileManager.default.removeItem(at:file.url.deletingLastPathComponent()) }
@@ -146,7 +158,8 @@ struct BatchStickerShareSheet:View {
                         }
                         message=MomentL10n.text("Saved to Photos.")
                     } else { shared=file }
-                } catch { if !Task.isCancelled { message=error.localizedDescription } }
+                } catch StickerShareExportError.requiresDownsample { pendingSave=save;oversizedPrompt=true }
+                catch { if !Task.isCancelled { message=error.localizedDescription } }
             }
         } catch { message=error.localizedDescription }
     }
