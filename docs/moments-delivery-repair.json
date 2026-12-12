@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T09:07:00+08:00",
+  "updated_at": "2026-12-12T01:45:16.426Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -262,16 +262,25 @@
     },
     {
       "id": "ci-48807062707-scroll-transition",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "failed_source": "c125d86ebdae91c66c55c7ed2bff6993e880aa74",
       "failed_run": 48807062707,
       "job": 150060189398,
       "observed": "PersonalRoot.swift:1623:14: type '()' cannot conform to 'VisualEffect'",
       "repair_source": "2f729e36fd73e8934e10a29b7c61347d130daeeb",
       "repair": "Existing concurrent explicit return in multi-statement scrollTransition closure confirmed by comparing failed and current source.",
-      "verification_source": "5110c178df84544fc02b71bdcaaed0f6241cfe4a",
-      "verification_run": null,
-      "next": "Read push workflow runs for verification_source; request committed with [ci:focus], no run visible on initial read. Do not duplicate while awaiting registration; full gate remains required."
+      "verification_source": "d01c1865d4c2802023dbdb64060b9b183039ecd7",
+      "verification_run": 48912231651,
+      "next": "No duplicate compile run for this incident. Full regression and separate unit failures remain open.",
+      "evidence": {
+        "source": "d01c1865d4c2802023dbdb64060b9b183039ecd7",
+        "run": 48912231651,
+        "native_job": 150430260697,
+        "arm64_job": 150430261022,
+        "native_compile": "Build app and both test bundles: success; raw log reports TEST BUILD SUCCEEDED.",
+        "arm64_compile": "Compile iPhoneOS Release for arm64 without signing: success.",
+        "scope": "Closes this VisualEffect compiler incident only. Repair-first unit step failed separately on testOptionalKitPhotoLayoutsAtomicNativePhotos; full regression gate not passed."
+      }
     },
     {
       "id": "ci-48907299720-calendar-assignment",
