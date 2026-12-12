@@ -137,7 +137,7 @@ struct PageStylePanel: View {
     var saving:Bool=false
     var progress:String?=nil
     var backgroundStore:PersonalStore?=nil
-    var importBackground:()->Void={}
+    var importBackground:(PaperBackgroundImportKind)->Void={_ in}
     var compareGrade:(Bool)->Void={_ in}
     var comparePhotos:(Bool)->Void={_ in}
     var failure:String?=nil
@@ -560,7 +560,10 @@ struct PageStylePanel: View {
             if let store=backgroundStore,includesPaper(.photos) || includesPaper(.live) {
                 ScrollView(.horizontal) {
                     HStack(spacing:8) {
-                        Button(action:importBackground) {
+                        Button {
+                            let kind:PaperBackgroundImportKind = paperSection == .live ? .live : paperSection == .photos ? .photo : .automatic
+                            importBackground(kind)
+                        } label:{
                             VStack(spacing:4) {Image(systemName:"plus").frame(width:58,height:54).background(ink.opacity(0.08),in:RoundedRectangle(cornerRadius:5));Text("Import").font(.caption2)}
                         }.buttonStyle(.plain).accessibilityIdentifier("paper-import-background")
                         ForEach(store.paperBackgroundAssets.filter {asset in
