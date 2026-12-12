@@ -64,6 +64,25 @@ final class PageElementStyleTests: XCTestCase {
         XCTAssertTrue(after.items[1].resolvedLocalStyle.isEmpty)
     }
 
+    func testAllSelectedUnifiesMixedBordersWithoutChangingDefaults() throws {
+        var page=PersonalPage()
+        page.items=[photo(),photo(),photo(),photo()]
+        let defaultBorder=try value(.photoBorderWidth){$0.photoBorderWidth=3}
+        page.setElementStyle(.photoBorderWidth,value:defaultBorder,selected:[])
+        for index in page.items.indices {
+            let selected:Set<UUID>=[page.items[index].id]
+            page.setElementStyle(.photoBorderWidth,value:try value(.photoBorderWidth){$0.photoBorderWidth=Double(index)},selected:selected)
+        }
+        var draft=PageStyleDraft(source:page,selected:Set(page.items.map(\.id)))
+        XCTAssertTrue(draft.styleIsMixed(.photoBorderWidth))
+        draft.editProperty(.photoBorderWidth){$0.photoBorderWidth=5}
+        XCTAssertFalse(draft.styleIsMixed(.photoBorderWidth))
+        XCTAssertTrue(draft.page.items.allSatisfy{$0.photoBorderWidth == 5})
+        XCTAssertEqual(draft.page.elementStyleDefaults?[.photoBorderWidth],defaultBorder)
+        draft.restoreProperty(.photoBorderWidth)
+        XCTAssertTrue(draft.page.items.allSatisfy{$0.photoBorderWidth == 3})
+    }
+
     func testPageRoundTripKeepsExplicitNoneDistinctFromDefault() throws {
         var page=PersonalPage()
         let a=photo()
