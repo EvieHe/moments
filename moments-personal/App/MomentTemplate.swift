@@ -64,6 +64,8 @@ struct MomentTemplate: Codable, Equatable {
     var slots: [Slot] = []
     var color: JournalRGB?
     var ornaments = true
+    // Portable override: nil follows historical ornaments behavior.
+    var lamplightGridIncluded: Bool?
     var caption: String
     var motion: JournalPageRevealRecipe
     init(_ kind: Kind, date: Date = Date()) {
@@ -174,8 +176,24 @@ struct MomentTemplate: Codable, Equatable {
             next.items[i] = try arranged(source.items[i], index:index, in:ratio.extent)
             index += 1
         }
-        next.items.removeAll{$0.studioOrnament==true && ($0.isDecoration || $0.isText)}
+        let isLamplightPeriodChange = kind == .lamp && source.studio?.kind == .lamp &&
+            (source.studio?.year != year || source.studio?.month != month)
+        next.items.removeAll { $0.isLamplightGrid || ($0.studioOrnament == true && ($0.isDecoration || $0.isText)) }
         try placeFixed(in:&next,bounds:ratio.extent)
+        next.lamplightGridManaged = kind == .lamp ? true : nil
+        if kind == .lamp {
+            var authoredGrid = next.items.first(where: \.isLamplightGrid)
+            next.items.removeAll(where: \.isLamplightGrid)
+            if isLamplightPeriodChange {
+                // Changing the period never resets a user's moved or deleted grid.
+                var prior = source.items.first(where: \.isLamplightGrid)
+                prior?.decoration?.lamplightGridRows = rows
+                if let prior { next.items.insert(prior, at: 0) }
+            } else if showsLamplightGrid {
+                if authoredGrid == nil { authoredGrid = lamplightGrid(in: ratio.extent) }
+                if let authoredGrid { next.items.insert(authoredGrid, at: 0) }
+            }
+        }
         guard next.fitsPaper else {throw PersonalStorageError.paperOverflow}
         return next
     }
@@ -187,6 +205,7 @@ struct MomentTemplate: Codable, Equatable {
         value.background=page.paperBackground
         value.framing=page.backgroundFraming
         if value.background != nil {value.color=nil}
+        if value.kind == .lamp { value.lamplightGridIncluded = page.items.contains(where: \.isLamplightGrid) }
         value.fixed=page.items.compactMap { item in
             item.studioFixed(at:LayerPoint(x:item.at.x,y:item.at.y*340/bounds.height))
         }
@@ -204,7 +223,40 @@ struct MomentTemplate: Codable, Equatable {
         return value
     }
 }
+extension MomentTemplate {
+    var showsLamplightGrid: Bool { kind == .lamp && (lamplightGridIncluded ?? ornaments) }
+    var lamplightGridDesignFrame: CGRect {
+        CGRect(x:85,y:762,width:1067.5,height:Double(rows)*cellHeight)
+    }
+
+    func lamplightGrid(in paper: CGRect) -> PersonalLayer {
+        let design = lamplightGridDesignFrame
+        let unit = paper.width / 1290
+        let objectHeight = design.height * paper.height / 1720
+        var value = JournalDecoration(kind: .rectangle, width:design.width*unit,
+             height:objectHeight, stroke:2*unit, color:JournalRGB(r:1,g:1,b:1))
+        value.lamplightGridRows = rows
+        var layer = PersonalLayer(sticker:"", at:LayerPoint(x:design.midX/1290,
+            y:design.midY/1720*paper.height/340), kind:.decoration)
+        layer.id = PersonalPage.stableID("studio-lamplight-grid")
+        layer.decoration = value
+        layer.objectOpacity = 0.48
+        layer.studioOrnament = true
+        return layer
+    }
+}
+
+extension PersonalPage {
+    mutating func migrateLamplightGridIfNeeded() {
+        guard let studio, studio.kind == .lamp, lamplightGridManaged != true else { return }
+        lamplightGridManaged = true
+        guard studio.showsLamplightGrid, !items.contains(where: \.isLamplightGrid) else { return }
+        items.insert(studio.lamplightGrid(in: fixedBounds ?? JournalPaperRatio.portrait.extent), at: 0)
+    }
+}
+
 extension PersonalLayer {
+    var isLamplightGrid: Bool { isDecoration && decoration?.lamplightGridRows != nil }
     var studioMedia: Bool { (isPhoto || isSticker) && locked != true && !isEmptyPhotoFrame }
 }
 func studioText(_ zh:String,_ en:String) -> String {
@@ -233,6 +285,7 @@ struct StudioArtwork: View, Animatable {
     let recipe: MomentTemplate
     var foreground = false
     var progress: CGFloat = 1
+    var drawLamplightGrid = true
     var animatableData:CGFloat {
         get {progress}
         set {progress=newValue}
@@ -242,6 +295,7 @@ struct StudioArtwork: View, Animatable {
             context.scaleBy(x:size.width/1290,y:size.height/1720)
             let paper = CGRect(x:0,y:0,width:1290,height:1720)
             if foreground {
+                if drawLamplightGrid && recipe.showsLamplightGrid { drawGrid(&context) }
                 if recipe.ornaments { drawMarks(&context) }
                 for stroke in recipe.strokes ?? [] {
                     var line=Path()
@@ -267,6 +321,26 @@ struct StudioArtwork: View, Animatable {
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 
+    private func drawGrid(_ c: inout GraphicsContext) {
+        if let layer = recipe.fixed?.first(where: \.isLamplightGrid), let value = layer.decoration {
+            guard value.pattern != .none else { return }
+            let ratio: CGFloat = 1290/340
+            let size = layer.logicalSize()
+            var grid = c
+            grid.translateBy(x:layer.at.x*1290,y:layer.at.y*1720)
+            grid.rotate(by:.degrees(layer.angle))
+            let rect = CGRect(x:-size.width*ratio/2,y:-size.height*ratio/2,
+                              width:size.width*ratio,height:size.height*ratio)
+            let stroke = value.stroke*ratio*layer.displayScale
+            let path = LamplightGridShape(rows:value.lamplightGridRows ?? recipe.rows).path(in:rect)
+            grid.stroke(path,with:.color(value.color.color.opacity(layer.displayOpacity)),
+                style:StrokeStyle(lineWidth:stroke,dash:value.pattern.dashArray(width:stroke,spacing:value.spacing)))
+        } else {
+            let path = LamplightGridShape(rows:recipe.rows).path(in:recipe.lamplightGridDesignFrame)
+            c.stroke(path,with:.color(.white.opacity(0.48)),lineWidth:2)
+        }
+    }
+
     private func drawMarks(_ c: inout GraphicsContext) {
         let ink = Color(red:0.24,green:0.21,blue:0.18)
         func label(_ s:String,_ size:CGFloat,_ color:Color = .white) -> Text {
@@ -276,20 +350,11 @@ struct StudioArtwork: View, Animatable {
         case .lamp:
             let name = recipe.caption.isEmpty ? Calendar(identifier:.gregorian).monthSymbols[min(11,max(0,recipe.month-1))] : recipe.caption
             c.draw(label(name,56),at:CGPoint(x:619,y:650))
-            var lines = Path()
             let h = recipe.cellHeight
-            for i in 0...7 {
+            for i in 0..<7 {
                 let x = 85+Double(i)*152.5
-                lines.move(to:CGPoint(x:x,y:762))
-                lines.addLine(to:CGPoint(x:x,y:762+Double(recipe.rows)*h))
-                if i<7 { c.draw(label(["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][i],26),at:CGPoint(x:x+9,y:728),anchor:.leading) }
+                c.draw(label(["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][i],26),at:CGPoint(x:x+9,y:728),anchor:.leading)
             }
-            for i in 0...recipe.rows {
-                let y = 762+Double(i)*h
-                lines.move(to:CGPoint(x:85,y:y))
-                lines.addLine(to:CGPoint(x:1152.5,y:y))
-            }
-            c.stroke(lines,with:.color(.white.opacity(0.48)),lineWidth:2)
             let offset = recipe.offset
             for i in 0..<recipe.days {
                 let j = offset+i
