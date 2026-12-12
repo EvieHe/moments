@@ -185,7 +185,7 @@ struct PaperBackgroundImportFlow: View {
     }
     @State private var phase: Phase = .picker
     @State private var framing = PaperBackgroundFraming.initial
-    @GestureState private var transientFraming: PaperBackgroundFraming?
+    @GestureState private var transientFraming: PaperBackgroundFraming? = nil
     @State private var saveFailed = false
 
     var body: some View {
@@ -266,13 +266,13 @@ struct PaperBackgroundImportFlow: View {
                     .updating($transientFraming) { value, state, _ in
                         state = framing.adjusted(in: geo.size,
                             delta: value.first?.translation ?? .zero,
-                            magnification: value.second?.magnification ?? 1,
+                            magnification: Double(value.second?.magnification ?? 1),
                             anchor: value.second?.startAnchor ?? .center)
                     }
                     .onEnded { value in
                         framing = framing.adjusted(in: geo.size,
                             delta: value.first?.translation ?? .zero,
-                            magnification: value.second?.magnification ?? 1,
+                            magnification: Double(value.second?.magnification ?? 1),
                             anchor: value.second?.startAnchor ?? .center)
                     })
                 .accessibilityIdentifier("background-framing-preview")
