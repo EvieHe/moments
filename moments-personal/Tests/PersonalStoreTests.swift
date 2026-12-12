@@ -49,6 +49,9 @@ final class PersonalStoreTests: XCTestCase {
         let added = try store.keepPhotos(images, day: day)
         let page = store.page(day)
         XCTAssertEqual(added.count, 12)
+        XCTAssertTrue(added.allSatisfy { $0.isPhoto && $0.angle == 0 },
+                      "New photo imports must be upright while preserving positions and original bytes")
+        XCTAssertTrue(page.items.filter(\.isPhoto).allSatisfy { $0.angle == 0 })
         XCTAssertEqual(Set(added.map(\.id)).count, 12)
         XCTAssertEqual(page.items.first, note)
         XCTAssertTrue(page.fitsPaper)
