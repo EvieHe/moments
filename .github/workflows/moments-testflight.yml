@@ -120,6 +120,8 @@ jobs:
     if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:internal-diagnostic]') && !contains(github.event.head_commit.message, '[testflight:external]')
     needs: preflight
     name: Archive and upload TestFlight beta
+    outputs:
+      build_number: ${{ steps.delivery.outputs.build_number }}
     # Alternate official hosted image; macos-15 includes Xcode 26.3.
     # This is not a higher account concurrency quota.
     runs-on: macos-15
@@ -328,6 +330,11 @@ jobs:
           assert info["CFBundleVersion"] == sys.argv[2]
           assert info["CFBundleShortVersionString"] == "1.0.0"
           assert info["MinimumOSVersion"] == "17.0"
+          flag = info.get("ITSAppUsesNonExemptEncryption")
+          encryption_value = str(flag).lower() if isinstance(flag, bool) else "not a boolean" if flag is not None else "absent"
+          print("Archived Apple SDK:", info.get("DTSDKName", "unknown"))
+          print("Archived encryption declaration:", encryption_value)
+          print("Archived Apple compliance code configured:", bool(info.get("ITSEncryptionExportComplianceCode")))
           for k in ("NSCameraUsageDescription", "NSPhotoLibraryAddUsageDescription", "NSFaceIDUsageDescription"):
               assert info.get(k), k
           assert plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes()) == plistlib.loads(Path("App/PrivacyInfo.xcprivacy").read_bytes())
@@ -376,6 +383,7 @@ jobs:
           grep -Fq "** EXPORT SUCCEEDED **" "$work/export.log"
           grep -Eiq "Upload succeeded|Successfully uploaded|upload was successful" "$work/export.log"
           echo "uploaded=true" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build" >> "$GITHUB_OUTPUT"
           {
             echo "### TestFlight upload completed ($TESTFLIGHT_DISTRIBUTION)"
             echo "Source: $GITHUB_SHA"
@@ -450,8 +458,10 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+          BUILD_NUMBER: ${{ needs.beta.outputs.build_number }}
         run: |
+          set -euo pipefail
+          [[ "$BUILD_NUMBER" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "No verified uploaded build number; use the notes-only recovery workflow."; exit 1; }
           python3 scripts/asc-testflight-release-notes.py --self-check
           python3 scripts/asc-testflight-release-notes.py
 
