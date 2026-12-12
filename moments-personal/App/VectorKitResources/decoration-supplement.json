@@ -810,6 +810,96 @@
       "height": 116,
       "sha256": "d061346833e680b2b550f1a147c29e86780294558ac7cebde4ac85fb683ce551",
       "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-lace",
+      "name": "Lace",
+      "category": "tape",
+      "width": 257,
+      "height": 115,
+      "sha256": "d3efd1164ea04721b03109084cee43aa830c4547c8abd29d59f636b5ee379af5",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-lavender",
+      "name": "Lavender",
+      "category": "tape",
+      "width": 254,
+      "height": 116,
+      "sha256": "8131664feb017c9e671ce343d61fe95e5f1c089ca14577114dfc724fd4c3ac08",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-leaf",
+      "name": "Leaf",
+      "category": "tape",
+      "width": 254,
+      "height": 113,
+      "sha256": "bba7910eccb4f2d0f1ce1270cce85ed2a98b96c442b53c04c11eb8d1abda2bd9",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-leaf-cutout",
+      "name": "Leaf Cutout",
+      "category": "tape",
+      "width": 235,
+      "height": 182,
+      "sha256": "898c9e0b9d4afde1575793a32d9c484b43ebf28d942c165c7c5de76f7dcfe0cb",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-linen",
+      "name": "Linen",
+      "category": "tape",
+      "width": 251,
+      "height": 137,
+      "sha256": "df40287d3e92aeea050617399ef4aec3fbb06a5f939128133ed199662ee2d0e6",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-pink",
+      "name": "Pink",
+      "category": "tape",
+      "width": 251,
+      "height": 119,
+      "sha256": "d51b1b99e47cb65abbc43899a7988a13e231a72c0e560c57d19401fc2da91a99",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-pink-cloud",
+      "name": "Pink Cloud",
+      "category": "tape",
+      "width": 257,
+      "height": 155,
+      "sha256": "9e00bd9ba40ada7d777bbe7299df6e7f0c55d13ee84a905d5be9502dc64e3a07",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-plain",
+      "name": "Plain",
+      "category": "tape",
+      "width": 258,
+      "height": 143,
+      "sha256": "ca2939d6e3f7fbe0d120af3bb71c9038e91f6777fe3fb885393758ee7cfc5658",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-postage",
+      "name": "Postage",
+      "category": "tape",
+      "width": 241,
+      "height": 144,
+      "sha256": "6c0e57e2a354d9b4586326522bbaeeaa7518d6b59509440a46834ee3ed2e102c",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-purple-flower",
+      "name": "Purple Flower",
+      "category": "tape",
+      "width": 253,
+      "height": 116,
+      "sha256": "de6b1967dfb41b46e37d1076a8205ce9d47d44fa02426a96f3ec84b6e2c7cb25",
+      "source": "日系复古和纸胶带贴纸集.png"
     }
   ]
 }
