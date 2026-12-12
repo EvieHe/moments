@@ -13,6 +13,16 @@
     "reason": "threshold",
     "started_at": "2026-12-12T09:38:30.971Z",
     "lease_until": "2026-12-12T09:58:30.971Z",
-    "dispatched_at": "2026-12-12T09:44:04.766Z"
+    "dispatched_at": "2026-12-12T09:44:04.766Z",
+    "progress": {
+      "calendar_period_ordinal": {
+        "owner": "dot-ci-supervision",
+        "status": "verification_requested",
+        "lease_until": "2026-12-12T12:22:00Z",
+        "source": "caff647f5f29f5e94c021f26d7bcf726caa04344",
+        "run": 48971816409,
+        "scope": "Store visual-slot remapping across periods; preserve overflow media identity; focused regression. Agent 2 keeps layout geometry and panel/selection."
+      }
+    }
   }
 }
