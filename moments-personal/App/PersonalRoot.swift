@@ -3477,7 +3477,6 @@ struct PersonalRoot: View {
                             }.accessibilityLabel(Text(studioText("模板与页面","Template and page")))
                             .accessibilityIdentifier("studio-page-menu")
                             tool("square.and.arrow.up", "Share journal") {
-                                guard commitEditorProposal(day),finishInline(day) else{return}
                                 exportJournal(day,pdf:false)
                             }.accessibilityIdentifier("journal-share-editing")
                             Button {
@@ -3665,6 +3664,8 @@ struct PersonalRoot: View {
     }
 
     private func exportJournal(_ day: String, pdf: Bool) {
+        guard !promptBeforeDraftExit(day,{exportJournal(day,pdf:pdf)}) else{return}
+        guard !editing || (commitEditorProposal(day) && finishInline(day)) else{return}
         perform {
             let page = store.displayPage(day)
             var keys=Set(page.items.filter { $0.hasMedia && $0.templateStickerTrim==nil }.map(\.sticker))
