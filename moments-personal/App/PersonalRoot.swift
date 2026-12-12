@@ -4408,13 +4408,20 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
-        if calendarDraft?.day==day || layoutDraft?.day==day || studioDraft?.day==day || pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
+        let arrangementPreview = calendarDraft?.day == day || layoutDraft?.day == day || studioDraft?.day == day || stagedLayoutMedia?.day == day
+        if arrangementPreview || pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
             let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
             let logical=layer.logicalSize(aspect:aspect)
             PaperObjectArt(layer:layer,image:image,unit:board.unit,showCalendarSlots:editing)
                 .frame(width:logical.width*board.unit,height:logical.height*board.unit,alignment:.top)
                 .rotationEffect(.degrees(layer.angle)).position(board.local(layer.at))
                 .allowsHitTesting(false)
+                // Draft media is visible but not independently editable. Give
+                // VoiceOver the real preview items without adding a tap action.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(layer.isSticker ? "Placed sticker" : "Placed photo")
+                .accessibilityIdentifier("paper-object-\(layer.id.uuidString)")
+                .accessibilityHidden(!arrangementPreview || (!layer.isPhoto && !layer.isSticker))
         } else if !editing {
             let unit = board.unit
             let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
