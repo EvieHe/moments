@@ -4,6 +4,7 @@ on:
     branches: [integration/ios-v1]
     paths:
       - '.github/workflows/moments-testflight-release-notes.yml'
+      - '.github/moments-testflight-notes-request.json'
 permissions:
   contents: read
   actions: read
@@ -26,13 +27,12 @@ jobs:
         with:
           script: |
             const runGit = require('node:child_process').execFileSync;
-            // Read the complete, checked-out trigger message rather than the trimmed event payload.
-            const message = runGit('git', ['show', '-s', '--format=%B', context.sha], {encoding:'utf8'});
-            const markers = [...message.matchAll(/^TestFlight-Notes-Run: ([1-9][0-9]+)(?:\/([1-9][0-9]+))?[ \t]*\r?$/gm)];
-            if (markers.length !== 1) throw new Error('Exactly one archived run ID is required');
-            const runId = Number(markers[0][1]);
-            const explicitAttempt = markers[0][2];
-            if (!Number.isSafeInteger(runId)) throw new Error('Invalid archived run ID');
+            const request = JSON.parse(require('node:fs').readFileSync('.github/moments-testflight-notes-request.json', 'utf8'));
+            const runId = request.run_id;
+            const attempt = request.archive_attempt;
+            if (!Number.isSafeInteger(runId) || runId < 1 || !Number.isSafeInteger(attempt) || attempt < 1) {
+              throw new Error('An exact run and original archive attempt are required');
+            }
             const repo = context.repo;
             const { data: workflow } = await github.rest.actions.getWorkflow({ ...repo, workflow_id: 'moments-testflight.yml' });
             const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: runId });
@@ -43,9 +43,7 @@ jobs:
                 !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
               throw new Error('Run does not identify a successful Moments TestFlight release');
             }
-            if (!explicitAttempt && run.run_attempt !== 1) throw new Error('For a rerun, use TestFlight-Notes-Run: RUN_ID/ORIGINAL_ATTEMPT');
-            const attempt = explicitAttempt ? Number(explicitAttempt) : 1;
-            if (!Number.isSafeInteger(attempt) || attempt < 1 || attempt > run.run_attempt) {
+            if (attempt > run.run_attempt) {
               throw new Error('Invalid archive attempt');
             }
             const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
