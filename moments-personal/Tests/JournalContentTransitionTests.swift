@@ -11,10 +11,10 @@ final class JournalContentTransitionTests:XCTestCase {
     }
 
     func testCollectionDragFollowsFingerWithBoundedResistance() {
-        XCTAssertEqual(JournalContentTransition.dragOffset(CGSize(width:-100,height:0)),-20,accuracy:0.001)
-        XCTAssertEqual(JournalContentTransition.dragOffset(CGSize(width:100,height:0)),20,accuracy:0.001)
-        XCTAssertEqual(JournalContentTransition.dragOffset(CGSize(width:-400,height:0)),-48,accuracy:0.001)
-        XCTAssertEqual(JournalContentTransition.dragOffset(CGSize(width:50,height:60)),0,accuracy:0.001)
+        XCTAssertEqual(JournalContentTransition.dragOffset(CGSize(width:-100,height:0),startX:30),-20,accuracy:0.001)
+        XCTAssertEqual(JournalContentTransition.dragOffset(CGSize(width:100,height:0),startX:30),20,accuracy:0.001)
+        XCTAssertEqual(JournalContentTransition.dragOffset(CGSize(width:-400,height:0),startX:30),-48,accuracy:0.001)
+        XCTAssertEqual(JournalContentTransition.dragOffset(CGSize(width:50,height:60),startX:30),0,accuracy:0.001)
     }
 
     func testScopeSettleHonorsReduceMotionAndUsesShortDuration() {
