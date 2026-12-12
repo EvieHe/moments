@@ -243,12 +243,12 @@ struct StickerPreviewModal<Options: View>: View {
                     if let action=oversizedExportAction {performExport(action,fallback:.original)}
                 }
             }
-            Button(MomentL10n.text("Export smaller · 4096px")) {
+            Button(MomentL10n.text("Export smaller · max 4096px")) {
                 if let action=oversizedExportAction {performExport(action,fallback:.smaller)}
             }
             Button("Cancel",role:.cancel){oversizedExportAction=nil;oversizedHasRawPNG=false}
         } message: {
-            Text(MomentL10n.text("The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy."))
+            Text(MomentL10n.text("The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy with a 4096px maximum edge."))
         }
         .sheet(item: $shared) { JournalShareSheet(url: $0.url) }
         .sheet(item:$colorRequest) { request in
