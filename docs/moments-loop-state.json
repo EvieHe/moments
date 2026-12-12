@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "window": "2026-12-11T23:00:00+08:00",
+  "window": "2026-12-12T07:00:00+08:00",
   "status": "in_progress",
   "holder": "manual-codex-2321",
-  "lease_until": "2026-12-12T01:00:00+08:00",
-  "candidate_sha": "c125d86ebdae91c66c55c7ed2bff6993e880aa74",
-  "last_ci_run": 48807062707
+  "lease_until": "2026-12-12T09:00:00+08:00",
+  "candidate_sha": "4970177d3125cef26515d865d35176c4fec29290",
+  "last_ci_run": 48907299720
 }
