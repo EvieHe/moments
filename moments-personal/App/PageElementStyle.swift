@@ -83,7 +83,8 @@ enum PageElementStyleProperty: String, CaseIterable, Codable, Hashable {
         }
     }
     func supports(_ layer:PersonalLayer)->Bool {
-        category.accepts(layer) && (self != .photoCorners || layer.displayPhotoShape.isRectangular)
+        category.accepts(layer) && (self != .photoCorners ||
+            (layer.displayPhotoShape.isRectangular && (layer.photoContour == nil || layer.photoContour?.kind == .rounded)))
     }
     func value(_ layer:PersonalLayer)->Data? {field.get(layer)}
     func displayValue(_ layer:PersonalLayer)->Data? {
