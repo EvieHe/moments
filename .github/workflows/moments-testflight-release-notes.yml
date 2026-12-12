@@ -1,0 +1,70 @@
+name: Moments TestFlight Notes Only
+on:
+  push:
+    branches: [integration/ios-v1]
+    paths:
+      - '.github/workflows/moments-testflight-release-notes.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: moments-testflight-notes-only
+  cancel-in-progress: false
+jobs:
+  notes:
+    if: github.ref == 'refs/heads/integration/ios-v1' && contains(github.event.head_commit.message, '[testflight:notes-only]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify actual successful internal archive and its frozen request
+        id: release
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const message = context.payload.head_commit?.message ?? '';
+            const markers = [...message.matchAll(/^TestFlight-Notes-Run: ([1-9][0-9]+)$/gm)];
+            if (markers.length !== 1) throw new Error('Exactly one archived run ID is required');
+            const runId = Number(markers[0][1]);
+            if (!Number.isSafeInteger(runId)) throw new Error('Invalid archived run ID');
+            const repo = context.repo;
+            const { data: workflow } = await github.rest.actions.getWorkflow({ ...repo, workflow_id: 'moments-testflight.yml' });
+            const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: runId });
+            if (run.workflow_id !== workflow.id || run.head_repository?.full_name?.toLowerCase() !== context.payload.repository.full_name.toLowerCase() ||
+                run.head_branch !== 'integration/ios-v1' || run.event !== 'push' ||
+                run.conclusion !== 'success' || !/^[a-f0-9]{40}$/.test(run.head_sha) ||
+                !Number.isSafeInteger(run.run_number) || run.run_number <= 0 ||
+                !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
+              throw new Error('Run does not identify a successful Moments TestFlight release');
+            }
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+              ...repo, run_id: runId, attempt_number: run.run_attempt, per_page: 100
+            });
+            const uploads = jobs.filter(job => job.name === 'Archive and upload TestFlight beta' && job.conclusion === 'success');
+            if (uploads.length !== 1) throw new Error('Archive and upload must have actually succeeded');
+            const exec = require('node:child_process').execFileSync;
+            const commit = exec('git', ['show', '-s', '--format=%B', run.head_sha], {encoding:'utf8'});
+            if (!commit.includes('[testflight:internal-diagnostic]') || commit.includes('[testflight:external]')) {
+              throw new Error('Only an internal diagnostic request is eligible');
+            }
+            const fs = require('node:fs'), path = require('node:path');
+            const manifest = exec('git', ['show', run.head_sha + ':moments-personal/TestFlightRequest.txt'], {encoding:'utf8'});
+            const destination = path.join(process.env.RUNNER_TEMP, 'moments-frozen-notes.txt');
+            fs.writeFileSync(destination, manifest, {mode:0o600});
+            core.setOutput('manifest', destination);
+            core.setOutput('build', String(run.run_number) + '.' + String(run.run_attempt));
+      - name: Validate notes client and publish exact build metadata
+        working-directory: moments-personal
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          BUILD_NUMBER: ${{ steps.release.outputs.build }}
+          RELEASE_MANIFEST: ${{ steps.release.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          python3 scripts/asc-testflight-release-notes.py --self-check
+          python3 scripts/asc-testflight-release-notes.py --manifest "$RELEASE_MANIFEST"
