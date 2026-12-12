@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12",
+  "updated_at": "2026-12-12T03:08:11.140Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -461,7 +461,10 @@
       "verification_source": "1866bfe65de3c5156236bbbaaad5a2d668bd5415",
       "verification_run": 48920720231,
       "repair": "Prevalidate all media digests and candidate manifest; reject conflicts with existing media; roll back only newly created unreferenced files if staging or commit fails. Regression injects bad slot and late destination-directory conflict, then asserts retry, persisted contents and undo.",
-      "next": "Read actual native unit results of checkpoint 48920720231 and phase evidence of existing repair-first 48920075034. Preserve frozen diagnostic TestFlight 48920174143; do not duplicate upload. Re-freeze only after new cumulative repair decisions."
+      "next": "Fit the entire proposed layout to the available fixed paper without moving existing objects, preserve slot geometry, and rerun both Kit tests.",
+      "owner": "dot-ci-debug",
+      "lease_until": "2026-12-12T03:28:11.140Z",
+      "last_action": "Validated completed CI #48920720231 native logs: existing and new Kit tests fail because preview proposes a layout that exceeds fixed paper; apply rejects before writing. ENOENT may be secondary and stays open."
     }
   ],
   "audit": {
