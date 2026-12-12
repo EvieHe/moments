@@ -1376,19 +1376,30 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["day-\(fixture.day)"].tap()
         openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
-        app.buttons["editor-layout-menu"].tap()
-        let first=app.buttons["fixed-layout-variant-0"]
-        XCTAssertTrue(first.waitForExistence(timeout:8))
-        XCTAssertFalse(app.buttons["layout-category-Ratio"].exists)
-        XCTAssertFalse(app.buttons["layout-category-Template"].exists)
-        XCTAssertFalse(app.buttons["layout-category-Photo"].exists)
-        first.tap()
-        XCTAssertTrue(app.buttons["layout-rearrange"].exists)
+        if !app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch.exists {
+            app.buttons["studio-page-menu"].tap()
+            app.buttons["studio-fit-legacy-paper"].tap()
+            app.alerts["Adapt legacy paper?"].buttons["Fit to notebook"].tap()
+            XCTAssertTrue(app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch.waitForExistence(timeout:5))
+        }
+        let ids=r4MediaIDs(app)
+        let undo=app.buttons["Undo edit"], hadUndo=undo.isEnabled
+        let open=app.buttons["editor-layout-menu"]
+        open.tap()
+        let perRow=app.descendants(matching:.any)["recipe-per-row"].firstMatch
+        XCTAssertTrue(perRow.waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["fixed-layout-variant-0"].exists,"Ordinary layout must not expose obsolete presets")
         let close=app.buttons["Close Layout"]
         XCTAssertTrue(close.waitForExistence(timeout:5));close.tap()
-        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
-        app.buttons["Undo edit"].tap()
+        XCTAssertEqual(r4MediaIDs(app),ids,"Cancel must preserve all media identities")
+        XCTAssertEqual(undo.isEnabled,hadUndo,"Closing preview must not add an undo event")
+        open.tap()
+        let apply=app.buttons["layout-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
+        XCTAssertEqual(r4MediaIDs(app),ids)
+        XCTAssertTrue(undo.isEnabled);undo.tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        XCTAssertEqual(r4MediaIDs(app),ids)
     }
 
     @MainActor
