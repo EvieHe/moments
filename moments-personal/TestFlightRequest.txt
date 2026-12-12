@@ -41,3 +41,5 @@ MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"d8b40c00634ed3b1e2084e
 # WITHDRAWN: run 48929352625; newly discovered owner report of 27.1 launch crash; current source has no further startup fix. Do not retry until different repaired candidate.
 
 MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"2a523651b4bd492ffd37087add76dc514ba093af","ci_state":"pending","ci_run":null,"stage":"repair-diagnostic","modules":[{"name":"真机启动闪退","change":"根据 27.1 真机堆栈，对每个根界面弹窗及其内容单独切断 SwiftUI 类型嵌套，保留原有入口和存储。","check":"覆盖更新，不卸载；从 iPhone 桌面启动到首页，完全退出后再开。"},{"name":"发布范围","change":"个人诊断包直接归档签名上传；原生 CI 后台运行，本包不标绿。","check":"先只验证启动；若仍闪退请提交这个新构建的崩溃反馈。"}]}
+
+MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"42f2ffcd45f11f5dc2534ececf2420d6362b48c6","ci_state":"pending","ci_run":null,"stage":"repair-diagnostic","modules":[{"name":"真机启动","change":"依据 31.1 符号化堆栈调整启动首页、底栏和日历的类型边界，保留原界面与数据。","check":"覆盖更新、不卸载。从桌面启动墨漫；如果到首页，完全退出再开一次。"}]}
