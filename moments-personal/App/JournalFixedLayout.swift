@@ -39,6 +39,7 @@ enum JournalFixedLayout {
         var variant = 0
         var composition: Composition = .grid
         var selected: Set<UUID>? = nil
+        var selectedOrder: [UUID]? = nil
         var spread = 0.5
         var margin = 16.0
         var allowsOverlap = false
@@ -119,7 +120,14 @@ enum JournalFixedLayout {
     private static func arrangeUntranslated(_ page:PersonalPage,ratio:JournalPaperRatio,options:Options) throws -> PersonalPage {
         var base=page
         base.paperRatio=ratio
-        let unlocked=page.items.filter { $0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true) }
+        var unlocked=page.items.filter { $0.hasMedia && $0.locked != true && (options.selected?.contains($0.id) ?? true) }
+        if options.composition == .cluster, options.recipe?.clusterColumns != nil,
+           let order=options.selectedOrder {
+            let byID=Dictionary(uniqueKeysWithValues:unlocked.map{($0.id,$0)})
+            var seen=Set<UUID>()
+            let ordered=order.compactMap { id in byID[id].flatMap { seen.insert(id).inserted ? $0:nil } }
+            unlocked=ordered+unlocked.filter{!seen.contains($0.id)}
+        }
         let movable=options.recipe == nil ? unlocked.map { layoutPhoto($0,style:options.photoStyle,options:options) } : unlocked
         let ids=Set(movable.map(\.id))
         let obstacles=page.items.filter {!ids.contains($0.id)}.map {PaperBoardGeometry.occupied([$0])}
