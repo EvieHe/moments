@@ -3,13 +3,13 @@ import Foundation
 /// Each key has its own inheritance and override. Values are limited to the
 /// registry's typed Codable fields; an encoded nil is an explicit setting.
 enum PageElementStyleProperty: String, CaseIterable, Codable {
-    case photoCorners, photoBorderWidth, photoBorderColor, photoShadow, photoOpacity
+    case photoShape, photoCorners, photoBorderWidth, photoBorderColor, photoShadow, photoOpacity
     case stickerEdge, stickerEdgeWidth, stickerEdgeColor, stickerShadow, stickerOpacity
     case textColor, decorOpacity
 
     var category:PageStyleCategory {
         switch self {
-        case .photoCorners,.photoBorderWidth,.photoBorderColor,.photoShadow,.photoOpacity:return .photos
+        case .photoShape,.photoCorners,.photoBorderWidth,.photoBorderColor,.photoShadow,.photoOpacity:return .photos
         case .stickerEdge,.stickerEdgeWidth,.stickerEdgeColor,.stickerShadow,.stickerOpacity:return .stickers
         case .textColor:return .text
         case .decorOpacity:return .decor
@@ -35,8 +35,24 @@ enum PageElementStyleProperty: String, CaseIterable, Codable {
             return true
         })
     }
+    private struct ShapeBox:Codable {
+        var shape:JournalPhotoShape?
+        var contour:JournalPhotoContour?
+    }
     private var field:Field {
         switch self {
+        case .photoShape:
+            return Field(get:{layer in
+                let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+                return try? encoder.encode(ShapeBox(shape:layer.photoShape,contour:layer.photoContour))
+            },isPresent:{$0.photoShape != nil || $0.photoContour != nil},set:{bytes,layer in
+                if let bytes {
+                    guard bytes.count<=4096,let value=try? JSONDecoder().decode(ShapeBox.self,from:bytes) else{return false}
+                    layer.photoShape=value.shape;layer.photoContour=value.contour
+                } else {layer.photoShape=nil;layer.photoContour=nil}
+                if !layer.displayPhotoShape.isRectangular && layer.photoFrame?.requiresRectangle == true {layer.photoFrame = .white}
+                return true
+            })
         case .photoCorners:return Self.field(\.cornerFraction)
         case .photoBorderWidth:return Self.field(\.photoBorderWidth)
         case .photoBorderColor:return Self.field(\.photoBorderColor)
