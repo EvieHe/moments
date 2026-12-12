@@ -33,3 +33,5 @@ r6 rapid iteration: verify startup-crash fix and Kit geometry on the exact cumul
 
 [ci:focus] Calendar visual-slot rebuild and overflow regression.
 CI-Tests: testAutoLayoutPreviewCancelApplyAndUndo
+
+Calendar visual-slot rebuild: run its native unit suite and layout preview first; retain full 48971816409 independently.
