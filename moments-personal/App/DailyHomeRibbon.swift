@@ -69,9 +69,10 @@ struct DailyHomeRibbon: View {
                                 .accessibilityLabel(MomentL10n.text("Daily stickers"))
                                 .accessibilityIdentifier("daily-ribbon-record-" + record.id.uuidString)
                                 .scrollTransition(.interactive, axis: .horizontal) { content, phase in
-                                    let distance = min(1, abs(phase.value))
+                                    let distance = Double(min(1, abs(phase.value)))
                                     content.opacity(reduceMotion ? 1 : 1 - 0.32 * distance)
                                         .scaleEffect(reduceMotion ? 1 : CGFloat(1 - 0.14 * distance))
+                                        .shadow(color: ink.opacity(reduceMotion ? 0 : 0.10 * (1 - distance)), radius: 3, y: 2)
                                 }
                                 .id(record.id)
                             }
@@ -85,6 +86,7 @@ struct DailyHomeRibbon: View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
+            .accessibilityIdentifier("daily-ribbon-" + day)
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.always, axes: .horizontal)
             .scrollPosition(id: $position, anchor: .center)
@@ -93,7 +95,6 @@ struct DailyHomeRibbon: View {
             }
         }
         .frame(height: 96)
-        .accessibilityIdentifier("daily-ribbon-" + day)
     }
 }
 
