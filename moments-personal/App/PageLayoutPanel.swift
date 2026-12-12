@@ -234,28 +234,9 @@ struct PageLayoutPanel:View {
                     .accessibilityIdentifier("recipe-per-row")
                 Text("\((eligibleCount+count-1)/count) rows").font(.caption).foregroundStyle(.secondary)
             }
-            HStack {
-                Text("Size").font(.caption)
-                Slider(value:$recipe.size,in:0.45...1).accessibilityIdentifier("recipe-size")
-            }
-            HStack {
-                Text("Spacing").font(.caption)
-                Slider(value:Binding(get:{(recipe.gapX+recipe.gapY)/2},set:{recipe.gapX=$0;recipe.gapY=$0}),in:-64...100)
-                    .accessibilityIdentifier("recipe-spacing")
-            }
-            HStack {
-                Text("Margin").font(.caption)
-                Slider(value:Binding(get:{recipe.margin},set:{recipe.margin=$0;recipe.margins=nil}),in:0...48)
-                    .accessibilityIdentifier("recipe-margin")
-                Button("More"){splitMargins.toggle()}.font(.caption2).frame(minHeight:44)
-            }
-            if splitMargins {
-                Slider(value:$recipe.gapX,in:-64...100){Text("Column spacing")}.accessibilityIdentifier("recipe-column-spacing")
-                Slider(value:$recipe.gapY,in:-64...100){Text("Row spacing")}.accessibilityIdentifier("recipe-row-spacing")
-                edgeMargin("Top",keyPath:\.top)
-                edgeMargin("Right",keyPath:\.right)
-                edgeMargin("Bottom",keyPath:\.bottom)
-                edgeMargin("Left",keyPath:\.left)
+            LayoutSpacingAdjustment(size:$recipe.size,gapX:$recipe.gapX,gapY:$recipe.gapY,
+                margin:$recipe.margin,margins:$recipe.margins,gapRange:-64...100)
+            DisclosureGroup(MomentL10n.text("Alignment")) {
                 Picker("Within row",selection:Binding(get:{recipe.clusterRowAlignment ?? .center},set:{recipe.clusterRowAlignment=$0})) {
                     Text("Top").tag(JournalRecipeGeometry.Alignment.top)
                     Text("Center").tag(JournalRecipeGeometry.Alignment.center)
@@ -384,6 +365,40 @@ struct PageLayoutPanel:View {
             Slider(value:$horizontal,in:-120...120){Text("Horizontal position")}.accessibilityIdentifier("layout-offset-x")
             Slider(value:$vertical,in:-120...120){Text("Vertical position")}.accessibilityIdentifier("layout-offset-y")
             Slider(value:$rotation,in:-90...90){Text("Rotate group")}.accessibilityIdentifier("layout-rotate-group")
+        }.font(.caption)
+    }
+}
+
+
+/// Shared logical controls; layout-specific feasibility limits are supplied by the caller.
+@MainActor struct LayoutSpacingAdjustment:View {
+    @Binding var size:Double
+    @Binding var gapX:Double
+    @Binding var gapY:Double
+    @Binding var margin:Double
+    @Binding var margins:JournalRecipeGeometry.Margins?
+    let gapRange:ClosedRange<Double>
+    private func edge(_ field:WritableKeyPath<JournalRecipeGeometry.Margins,Double>)->Binding<Double> {
+        Binding(get:{(margins ?? .init(margin))[keyPath:field]},set:{value in
+            var next=margins ?? .init(margin)
+            next[keyPath:field]=value;margins=next
+        })
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:6) {
+            Slider(value:$size,in:0.45...1){Text("Size")}.accessibilityIdentifier("recipe-size")
+            Slider(value:Binding(get:{(gapX+gapY)/2},set:{gapX=$0;gapY=$0}),in:gapRange){Text("Spacing")}
+                .accessibilityIdentifier("recipe-spacing")
+            Slider(value:Binding(get:{margin},set:{margin=$0;margins=nil}),in:0...48){Text("Margin")}
+                .accessibilityIdentifier("recipe-margin")
+            DisclosureGroup(MomentL10n.text("Fine adjustments")) {
+                Slider(value:$gapX,in:gapRange){Text("Column spacing")}.accessibilityIdentifier("recipe-column-spacing")
+                Slider(value:$gapY,in:gapRange){Text("Row spacing")}.accessibilityIdentifier("recipe-row-spacing")
+                Slider(value:edge(\.top),in:0...48){Text("Top")}
+                Slider(value:edge(\.right),in:0...48){Text("Right")}
+                Slider(value:edge(\.bottom),in:0...48){Text("Bottom")}
+                Slider(value:edge(\.left),in:0...48){Text("Left")}
+            }
         }.font(.caption)
     }
 }
