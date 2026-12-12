@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T13:49:42.469Z",
+  "updated_at": "2026-12-12T13:54:12.947Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1068,8 +1068,8 @@
       "run": 48976769049,
       "archive_job": 150640006148,
       "ci_run": 48976395061,
-      "status": "missing_export_compliance",
-      "next": "Owner notified once to handle 43.1 only. Notes retry targets actual original 43.1; latest Actions attempt 43.2 was metadata only, no real upload. Do not rebuild. Wait for exact installability.",
+      "status": "ready_to_test",
+      "next": "No repeat ready notices. Monitor iPhone feedback and M04 UI regressions. Notes retry must use verified original archive build, not 43.2.",
       "build": "43.1",
       "uploaded_at": "2026-12-12T13:18:27Z",
       "archive_sdk": "26.2",
@@ -1077,7 +1077,9 @@
       "asc_probe_job": 150650945702,
       "notes_job": 150646825347,
       "notes_recovery_run": 48981676409,
-      "notes_pipeline_fix": "c795c89eaaeb96a99a0b96dc9d96379297ac7af4"
+      "notes_pipeline_fix": "c795c89eaaeb96a99a0b96dc9d96379297ac7af4",
+      "apple_ready_at": "2026-12-12T13:52:42Z",
+      "notification": "Private ChatGPT and owner Gmail both sent"
     }
   }
 }
