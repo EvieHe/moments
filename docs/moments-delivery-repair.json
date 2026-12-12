@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T13:23:35.802Z",
+  "updated_at": "2026-12-12T13:32:48.203Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1032,14 +1032,16 @@
       "run": 48976769049,
       "archive_job": 150640006148,
       "ci_run": 48976395061,
-      "status": "uploaded_apple_processing_unconfirmed",
-      "next": "Apple probe at 13:23 still showed 39.1 only; recheck exact 43.1 and write/readback notes. No duplicate upload.",
+      "status": "missing_export_compliance",
+      "next": "Owner notified once to handle 43.1 only. Notes retry targets actual original 43.1; latest Actions attempt 43.2 was metadata only, no real upload. Do not rebuild. Wait for exact installability.",
       "build": "43.1",
       "uploaded_at": "2026-12-12T13:18:27Z",
       "archive_sdk": "26.2",
-      "asc_probe_run": 48979368715,
-      "asc_probe_job": 150648216082,
-      "notes_job": 150646825347
+      "asc_probe_run": 48980180456,
+      "asc_probe_job": 150650945702,
+      "notes_job": 150646825347,
+      "notes_recovery_run": 48980212937,
+      "notes_pipeline_fix": "c795c89eaaeb96a99a0b96dc9d96379297ac7af4"
     }
   }
 }
