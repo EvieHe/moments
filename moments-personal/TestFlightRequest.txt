@@ -45,3 +45,5 @@ MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"2a523651b4bd492ffd3708
 MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"42f2ffcd45f11f5dc2534ececf2420d6362b48c6","ci_state":"pending","ci_run":null,"stage":"repair-diagnostic","modules":[{"name":"真机启动","change":"依据 31.1 符号化堆栈调整启动首页、底栏和日历的类型边界，保留原界面与数据。","check":"覆盖更新、不卸载。从桌面启动墨漫；如果到首页，完全退出再开一次。"}]}
 
 MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"e2259b86ff78b1382cd7298a4dad8a60f98b5a92","ci_state":"pending","ci_run":null,"stage":"repair-diagnostic","modules":[{"name":"启动恢复","change":"基于 32.1 的真机堆栈，拆开首页挂载、日历和相邻路由，减少启动时叠加构建视图；不改数据。","check":"仅在能够验证该候选后提示覆盖更新；别卸载，启动到首页并检查日历。"}]}
+
+MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"213675676bda8447e0a1700428028f356a1b02e3","ci_state":"pending","ci_run":48943155156,"stage":"repair-diagnostic","modules":[{"name":"P0 真机启动恢复","change":"依据两份 33.1 真机栈溢出堆栈，切断根视图同步构建链；仅实例化活跃导入弹窗，隔离首屏和非活跃编辑子树。无存储变更。","check":"内部诊断包，真机未验证；覆盖更新，不卸载、不清数据。不得将模拟器通过等同真机通过。"},{"name":"并行修复","change":"动态贴纸任务取消和帧数边界修复已在同一候选中。","check":"非启动验证范围，后续单独回归。"}]}
