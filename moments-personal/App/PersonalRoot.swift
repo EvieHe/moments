@@ -116,6 +116,7 @@ struct PersonalRoot: View {
     }
     @State private var layoutDraft:LayoutDraft?
     @State private var stagedLayoutMedia:PersonalStore.StagedLayoutMedia?
+    @State private var layoutExternalImportDay:String?
     private struct StudioDraft {
         let day:String
         let source:PersonalPage
@@ -5094,11 +5095,7 @@ struct PersonalRoot: View {
                         }
                     } else {
                         if source.items.isEmpty {
-                            Button(MomentL10n.text("Choose media")) {
-                                guard commitEditorProposal(day) else{return}
-                                editorSession.editorInspector=nil
-                                layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
-                            }.font(.caption).frame(minHeight:44).accessibilityIdentifier("layout-choose-media")
+                            layoutSourceMenu(day)
                         }
                         PageLayoutPanel(source:source,store:store,theme:theme,canvasOptions:layoutDraft?.options,apply:{proposed,options in
                             stageLayout(proposed,options:options,day:day)
@@ -5799,13 +5796,14 @@ struct PersonalRoot: View {
             dynamicStickerOpen=true
         }
     }
-    private func beginLivePhotoImport(replacing:UUID?=nil) {
+    private func beginLivePhotoImport(replacing:UUID?=nil,layoutDraftOnly:Bool=false) {
         guard case .paper(let day)=capture.route,editing,livePhotoImportTask==nil,
-              commitEditorProposal(day),finishInline(day) else{return}
+              (layoutDraftOnly || commitEditorProposal(day)),finishInline(day) else{return}
         if let replacing {
             guard let target=store.displayPage(day).items.first(where:{$0.id==replacing && $0.isPhoto && $0.locked != true}) else{return}
             livePhotoReplacement=target
         } else {livePhotoReplacement=nil}
+        layoutExternalImportDay=layoutDraftOnly ? day:nil
         livePhotoImportDay=day;palette=false
         // Present only after the Content drawer has relinquished presentation.
         Task { @MainActor in
@@ -5816,9 +5814,10 @@ struct PersonalRoot: View {
     }
     private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil) {
         guard livePhotoImportTask==nil else{return}
+        let forDraft=layoutExternalImportDay==day && replacement==nil
         importTotal=min(providers.count,replacement == nil ? 9:1);importDone=0
         livePhotoImportTask=Task { @MainActor in
-            defer {livePhotoImportTask=nil}
+            defer {livePhotoImportTask=nil;if forDraft && layoutExternalImportDay==day {layoutExternalImportDay=nil}}
             var loaded:[PickedPaperBackground]=[]
             var failed=0,totalBytes=0
             for provider in providers.prefix(replacement == nil ? 9:1) {
@@ -5839,6 +5838,10 @@ struct PersonalRoot: View {
             }
             guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
             guard !loaded.isEmpty else{show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."));return}
+            if forDraft {
+                guard layoutExternalImportDay==day else{return}
+                acceptLayoutPhotos(loaded,day:day);return
+            }
             do {
                 if let replacement {
                     guard store.displayPage(day).items.first(where:{$0.id==replacement.id})==replacement,let picked=loaded.first,let movie=picked.movie else {show("Photo changed. Select it again.");return}
@@ -6090,6 +6093,48 @@ struct PersonalRoot: View {
         }
     }
 
+    private func layoutSourceMenu(_ day:String)->some View {
+        Menu {
+            Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
+            Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true)}
+            Button(MomentL10n.text("Take photo")) {beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
+            Button(MomentL10n.text("Choose from stickers")) {
+                layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+            }
+        } label:{
+            Label(MomentL10n.text("Choose media"),systemImage:"photo.on.rectangle").font(.caption).frame(minHeight:44)
+        }.accessibilityIdentifier("layout-choose-media")
+    }
+
+    private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String) {
+        guard capture.route == .paper(day),editing,!entries.isEmpty else{return}
+        perform {
+            stagedLayoutMedia=try store.stageLayoutPhotos(entries,day:day)
+            layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
+            selection=nil;editorSession.editorInspector = .pageLayout
+        }
+    }
+
+    private func readLayoutPhotos(_ items:[PhotosPickerItem],day:String) {
+        let baseline=store.displayPage(day)
+        loadingPhoto=true;importTotal=items.count;importDone=0
+        photoReadTask=Task { @MainActor in
+            defer {loadingPhoto=false;photoReadTask=nil;if layoutExternalImportDay==day {layoutExternalImportDay=nil}}
+            var loaded:[PickedPaperBackground]=[]
+            var budget=128_000_000
+            for item in items {
+                defer {importDone+=1}
+                guard !Task.isCancelled,capture.route == .paper(day),layoutExternalImportDay==day else{return}
+                if let data=try? await item.loadTransferable(type:Data.self),data.count<=budget,UIImage(data:data) != nil {
+                    loaded.append(PickedPaperBackground(still:data,movie:nil));budget-=data.count
+                }
+            }
+            guard !Task.isCancelled,capture.route == .paper(day),layoutExternalImportDay==day,store.displayPage(day)==baseline else{return}
+            guard !loaded.isEmpty else{show(MomentL10n.text("Could not open these photos."));return}
+            acceptLayoutPhotos(loaded,day:day)
+        }
+    }
+
     private func layoutBaseline(_ day:String)->PersonalPage {
         let actual=store.displayPage(day)
         if let staged=stagedLayoutMedia,staged.day==day,staged.baseline==actual {return staged.source}
@@ -6117,7 +6162,7 @@ struct PersonalRoot: View {
     }
 
     private func discardArrangementDraft() {
-        arrangementGesture=nil
+        arrangementGesture=nil;layoutExternalImportDay=nil
         layoutDraft=nil;calendarDraft=nil;studioDraft=nil;stagedLayoutMedia=nil;calendarLayoutDay=nil;layoutFailure=nil
     }
 
@@ -7740,6 +7785,18 @@ struct PersonalRoot: View {
                 gallery=true
             }
         case .photo(let shot):
+            if case .paper(let day,nil)=context,layoutExternalImportDay==day {
+                layoutExternalImportDay=nil
+                if let movie=shot.movie {
+                    acceptLayoutPhotos([PickedPaperBackground(still:shot.still,movie:movie)],day:day)
+                } else {
+                    perform {
+                        let still=try shot.aspect.staticData(shot.still)
+                        acceptLayoutPhotos([PickedPaperBackground(still:still,movie:nil)],day:day)
+                    }
+                }
+                return
+            }
             if let movie=shot.movie {
                 let picked=PickedPaperBackground(still:shot.still,movie:movie)
                 switch context {
@@ -7799,11 +7856,12 @@ struct PersonalRoot: View {
 
     /// All editor entry points freeze the same destination before requesting
     /// permission or opening the album. Replacements must never insert a layer.
-    private func beginPaperCapture(_ day:String,replacing:UUID?=nil,fromLibrary:Bool=false,intent:EditorPhotoImportIntent = .choose) {
+    private func beginPaperCapture(_ day:String,replacing:UUID?=nil,fromLibrary:Bool=false,intent:EditorPhotoImportIntent = .choose,layoutDraftOnly:Bool=false) {
         guard capture.route == .paper(day),!camera,!gallery,!cameraPermissionInFlight,
               !loadingPhoto,batchTask==nil,editorSession.cropOriginal==nil,
-              commitEditorProposal(day),finishInline(day) else {return}
+              (layoutDraftOnly || commitEditorProposal(day)),finishInline(day) else {return}
         if let replacing, !store.displayPage(day).items.contains(where:{$0.id==replacing && $0.isPhoto}) {return}
+        layoutExternalImportDay=layoutDraftOnly ? day:nil
         libraryImportTarget=nil;globalCaptureDay=nil;picker=[]
         pickerDay=day;replacementID=replacing;typing=false
         editorPhotoImportIntent=replacing == nil ? intent:.choose
@@ -7850,6 +7908,7 @@ struct PersonalRoot: View {
             return
         }
         guard capture.route == .paper(day) else {replacementID=nil;return}
+        if layoutExternalImportDay==day {readLayoutPhotos(items,day:day);return}
         let intent=editorPhotoImportIntent;editorPhotoImportIntent = .choose
         if intent == .extract,replacementID == nil,items.count>1 {
             startBatch(day:day,sourceID:nil,count:items.count){index in
