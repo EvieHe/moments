@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T11:41:28.007Z",
+  "updated_at": "2026-12-12T11:48:31.313Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -960,6 +960,13 @@
       "notes_verified_run": 48969234444,
       "notes_verified_job": 150615989971,
       "notes_verified_at": "2026-12-12T11:36:21Z"
+    },
+    "notification_copy": {
+      "status": "verified_mock_no_delivery",
+      "source": "bcec38305fdc0f5ff7d38c43e54a7d0e266854a0",
+      "run": 48970540067,
+      "job": 150620095993,
+      "scope": "Separate pending, not run, evidence unverified and real CI failure; exact gate requirement unchanged. No archived build 40.1."
     }
   }
 }
