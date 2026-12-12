@@ -4643,6 +4643,7 @@ struct PersonalRoot: View {
                 guard commitEditorProposal(day),store.displayPage(day).items.contains(layer) else{return}
                 perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
             } label:{Label(MomentL10n.text("Delete"),systemImage:"trash")}
+            Button(MomentL10n.text("Cancel"),role:.cancel) {placementActions=nil}
         }
     }
 
