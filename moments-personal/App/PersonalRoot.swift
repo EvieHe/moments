@@ -4172,6 +4172,7 @@ struct PersonalRoot: View {
             ) { effect in
                 var next = recipe
                 next.effect = effect
+                next.order = .layers
                 if next != recipe {
                     next.stagger=nil
                     next.coastalWipe=nil
@@ -4181,7 +4182,7 @@ struct PersonalRoot: View {
                 revealReplay = reduceMotion ? nil : UUID()
             }
             Picker("Speed",selection:Binding(get:{recipe.speed},set:{speed in
-                var next=recipe;next.speed=speed
+                var next=recipe;next.speed=speed;next.order = .layers
                 if next != page.revealRecipe {perform {try store.setPageReveal(next,day:day)}}
                 selection=nil;revealReplay=reduceMotion ? nil:UUID()
             })) {
