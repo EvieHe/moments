@@ -86,6 +86,21 @@ enum PageElementStyleProperty: String, CaseIterable, Codable, Hashable {
         category.accepts(layer) && (self != .photoCorners || layer.displayPhotoShape.isRectangular)
     }
     func value(_ layer:PersonalLayer)->Data? {field.get(layer)}
+    func displayValue(_ layer:PersonalLayer)->Data? {
+        var displayed=layer
+        switch self {
+        case .photoCorners:displayed.cornerFraction=layer.cornerFraction ?? 0
+        case .photoBorderWidth:displayed.photoBorderWidth=layer.photoBorderWidth ?? 0
+        case .photoShadow,.stickerShadow:
+            displayed.shadow=layer.shadow == true
+            displayed.raisedShadow=layer.shadow == true && layer.raisedShadow == true
+        case .photoOpacity,.stickerOpacity,.decorOpacity:displayed.objectOpacity=layer.displayOpacity
+        case .stickerEdgeWidth:displayed.edgeWidth=layer.displayEdgeWidth
+        case .stickerGap:displayed.outlineGap=layer.outlineGap ?? 0
+        default:break
+        }
+        return value(displayed)
+    }
     func isAuthored(_ layer:PersonalLayer)->Bool {field.isPresent(layer)}
     @discardableResult
     func write(_ bytes:Data?,to layer:inout PersonalLayer)->Bool {
@@ -110,17 +125,19 @@ extension PersonalPage {
             defaults[property]=value
             elementStyleDefaults=defaults
         }
-        for i in items.indices {
-            var layer=items[i]
+        func update(_ original:PersonalLayer)->PersonalLayer {
+            var layer=original
             guard layer.locked != true,property.supports(layer),
-                  selected.isEmpty || selected.contains(layer.id) else{continue}
+                  selected.isEmpty || selected.contains(layer.id) else{return original}
             var local=layer.resolvedLocalStyle
-            if selected.isEmpty && local.contains(property) {continue}
-            guard property.write(value,to:&layer),layer.editorPropertiesValid else{continue}
+            if selected.isEmpty && local.contains(property) {return original}
+            guard property.write(value,to:&layer),layer.editorPropertiesValid else{return original}
             if !selected.isEmpty {local.insert(property)}
             layer.localStyleProperties=local
-            items[i]=layer
+            return layer
         }
+        items=items.map(update)
+        if selected.isEmpty {offPaperMedia=offPaperMedia.map(update)}
     }
 
     mutating func restoreStyle(_ property:PageElementStyleProperty,at index:Int) {
