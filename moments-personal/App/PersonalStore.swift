@@ -449,7 +449,7 @@ struct PersonalPage: Codable, Equatable {
         offPaperMedia=try c.decodeIfPresent([PersonalLayer].self,forKey:.offPaperMedia) ?? []
         studioMediaOrder=try c.decodeIfPresent([UUID].self,forKey:.studioMediaOrder)
         elementStyleDefaults=try c.decodeIfPresent([PageElementStyleProperty:Data].self,forKey:.elementStyleDefaults)
-        guard elementStyleDefaults?.allSatisfy({$0.value.count<=256}) ?? true else {throw PersonalStorageError.invalid}
+        guard elementStyleDefaults?.allSatisfy({$0.value.count<=4096}) ?? true else {throw PersonalStorageError.invalid}
         revealRecipe=try c.decodeIfPresent(JournalPageRevealRecipe.self,forKey:.revealRecipe)
         backgroundFraming=try c.decodeIfPresent(PaperBackgroundFraming.self,forKey:.backgroundFraming)
         pageGrade=try c.decodeIfPresent(ArtStudioColorGrade.self,forKey:.pageGrade)?.nonNeutral
@@ -2625,6 +2625,14 @@ final class PersonalStore: ObservableObject {
             result.edge=item.edge ?? result.edge
             result.edgeWidth=item.edgeWidth ?? result.edgeWidth
             result.customEdge=item.customEdge ?? result.customEdge
+        }
+        // Includes explicitly stored none/zero; nil does not mean inherit
+        // when this individual property is marked as overridden.
+        if let local=item.localStyleProperties {
+            for property in PageElementStyleProperty.allCases where local.contains(property) && property.category.accepts(item) {
+                property.write(property.value(item),to:&result)
+            }
+            result.localStyleProperties=local
         }
         return result
     }
