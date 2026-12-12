@@ -56,6 +56,42 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertEqual(output.width,32);XCTAssertEqual(output.height,24)
     }
 
+    func testDynamicFrameCompositorKeepsCutoutUprightAndTracksTopLeftBounds() throws {
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:8,height:8),format:format).image { drawing in
+            UIColor.red.setFill()
+            drawing.cgContext.fill(CGRect(x:0,y:0,width:8,height:4))
+            UIColor.blue.setFill()
+            drawing.cgContext.fill(CGRect(x:0,y:4,width:8,height:4))
+        }
+        let cutout=try XCTUnwrap(image.pngData())
+        let frames=try JournalSubjectLiftService.renderAnimationFrames([
+            (bounds:CGRect(x:0.25,y:0.125,width:0.5,height:0.5),cutout:cutout),
+            (bounds:CGRect(x:0.25,y:0.375,width:0.5,height:0.5),cutout:cutout)
+        ],union:CGRect(x:0,y:0,width:1,height:1),size:CGSize(width:16,height:16))
+
+        func pixel(_ frame:CGImage,_ y:Int) throws -> [UInt8] {
+            let crop=try XCTUnwrap(frame.cropping(to:CGRect(x:8,y:y,width:1,height:1)))
+            let bitmap=CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            let context=try XCTUnwrap(CGContext(data:nil,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:bitmap))
+            context.draw(crop,in:CGRect(x:0,y:0,width:1,height:1))
+            let bytes=try XCTUnwrap(context.data).assumingMemoryBound(to:UInt8.self)
+            return Array(UnsafeBufferPointer(start:bytes,count:4))
+        }
+
+        XCTAssertEqual(frames.count,2)
+        for (frame,offset) in zip(frames,[2,6]) {
+            let pixels=try XCTUnwrap(UIImage(data:frame)?.cgImage)
+            let upper=try pixel(pixels,offset+1),lower=try pixel(pixels,offset+6)
+            XCTAssertGreaterThan(upper[0],upper[2],"The original top remains red")
+            XCTAssertGreaterThan(lower[2],lower[0],"The original bottom remains blue")
+            XCTAssertEqual(try pixel(pixels,offset-1)[3],0,"The subject follows top-left placement")
+            XCTAssertEqual(try pixel(pixels,offset+8)[3],0,"The rest of the frame remains transparent")
+        }
+    }
+
     func testDailyForegroundNoiseFloorUsesMaskPixels() {
         XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:3,totalPixels:10000))
         XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:4,totalPixels:10000))
