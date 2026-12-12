@@ -2767,12 +2767,36 @@ final class PersonalStore: ObservableObject {
               layout.valid,layout.slots.count==proposal.records.count else { throw PersonalStorageError.invalid }
         let additions=Array(proposal.page.items.dropFirst(request.source.items.count))
         guard additions.allSatisfy(\.isPhoto),additions.map(\.sticker)==proposal.records.map(\.key) else { throw PersonalStorageError.invalid }
-        for media in proposal.records {
-            guard try stage(media.bytes)==media.key else { throw PersonalStorageError.invalid }
+        // Validate every record and the candidate manifest before touching media.
+        // A failed later slot must not leave earlier photos staged on disk.
+        guard openingError==nil,pendingPlacement==nil,!stagingPlacement,
+              proposal.records.allSatisfy({Self.digest($0.bytes)==$0.key && !$0.bytes.isEmpty && $0.bytes.count<=40_000_000 && UIImage(data:$0.bytes) != nil}) else {
+            throw PersonalStorageError.invalid
         }
-        try write {
-            try Self.save(proposal.page,day:request.day,in:&$0)
-            try Self.validateNotebook($0)
+        var candidate=notebook
+        try Self.save(proposal.page,day:request.day,in:&candidate)
+        try Self.validateNotebook(candidate)
+        var created:[URL]=[]
+        do {
+            for media in proposal.records {
+                let url=mediaDirectory.appendingPathComponent(media.key)
+                if FileManager.default.fileExists(atPath:url.path) {
+                    guard bytes(media.key)==media.bytes else{throw PersonalStorageError.invalid}
+                } else {
+                    guard try stage(media.bytes)==media.key else{throw PersonalStorageError.invalid}
+                    created.append(url)
+                }
+            }
+            try write {
+                guard Self.openPage(request.day,in:$0)==request.source else{throw PersonalStorageError.invalid}
+                $0=candidate
+            }
+        } catch {
+            let retained=Self.referencedKeys(notebook)
+            for url in created where !retained.contains(url.lastPathComponent) {
+                try? FileManager.default.removeItem(at:url)
+            }
+            throw error
         }
     }
 
