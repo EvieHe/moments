@@ -108,7 +108,8 @@ struct DynamicStickerResult {
         guard let directory else{throw JournalLiftError.invalidPhoto}
         let generator=try generator();defer{generator.cancelAllCGImageGeneration()}
         let image=try await frame(generator,time:time)
-        guard let data=image.pngData() else{throw JournalLiftError.invalidPhoto}
+        guard let cg=image.cgImage else{throw JournalLiftError.invalidPhoto}
+        let data=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(cg)}.value
         let output=directory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer{try? FileManager.default.removeItem(at:output)}
         guard let batch=try await JournalSubjectLiftService.extractAll(data,into:output,filterFragments:true),
@@ -131,11 +132,14 @@ struct DynamicStickerResult {
                 let fps=12,count=min(36,Int(floor(span*Double(fps))))
                 guard count>=2,let source else{throw JournalLiftError.invalidPhoto}
                 let generator=try generator();defer{generator.cancelAllCGImageGeneration()}
-                var previous=first.bounds,samples:[Sample]=[Sample(bounds:first.bounds,cutout:first.image)]
+                guard let firstCG=first.cutout.cgImage else{throw JournalLiftError.invalidPhoto}
+                let firstData=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(firstCG)}.value
+                var previous=first.bounds,samples:[(bounds:CGRect,cutout:Data)]=[(first.bounds,firstData)]
                 for i in 1..<count {
                     try Task.checkCancellation()
                     let image=try await frame(generator,time:selectionSampleTime+Double(i)/Double(fps))
-                    guard let png=image.pngData() else{throw JournalLiftError.invalidPhoto}
+                    guard let cg=image.cgImage else{throw JournalLiftError.invalidPhoto}
+                    let png=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(cg)}.value
                     let output=directory.appendingPathComponent(UUID().uuidString,isDirectory:true)
                     defer{try? FileManager.default.removeItem(at:output)}
                     guard let batch=try await JournalSubjectLiftService.extractAll(png,into:output,filterFragments:true),
@@ -149,10 +153,10 @@ struct DynamicStickerResult {
                         return (index,score)
                     }.sorted{$0.1>$1.1}
                     guard let best=ranked.first,best.1>=0.16,
-                          ranked.count==1 || best.1-ranked[1].1>=0.08,
-                          let cutout=UIImage(contentsOfFile:batch.cutouts[best.0].path) else{throw JournalLiftError.noSubjects}
+                          ranked.count==1 || best.1-ranked[1].1>=0.08 else{throw JournalLiftError.noSubjects}
+                    let cutout=try Data(contentsOf:batch.cutouts[best.0],options:.mappedIfSafe)
                     previous=batch.sourceBounds[best.0]
-                    samples.append(Sample(bounds:previous,cutout:cutout))
+                    samples.append((bounds:previous,cutout:cutout))
                     progress=Double(i)/Double(count)
                 }
                 let union=samples.reduce(CGRect.null){$0.union($1.bounds)}
@@ -160,18 +164,10 @@ struct DynamicStickerResult {
                 guard !union.isEmpty,!union.isNull else{throw JournalLiftError.invalidMask}
                 let scale=min(1,640/max(union.width*source.size.width,union.height*source.size.height))
                 let size=CGSize(width:max(1,ceil(union.width*source.size.width*scale)),height:max(1,ceil(union.height*source.size.height*scale)))
-                let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
-                var frames:[Data]=[],total=0
-                for sample in samples {
-                    try Task.checkCancellation()
-                    let data=UIGraphicsImageRenderer(size:size,format:format).pngData { _ in
-                        let b=sample.bounds
-                        sample.cutout.draw(in:CGRect(x:(b.minX-union.minX)/union.width*size.width,
-                            y:(b.minY-union.minY)/union.height*size.height,width:b.width/union.width*size.width,height:b.height/union.height*size.height))
-                    }
-                    total+=data.count;guard total<=24_000_000 else{throw JournalLiftError.invalidMask}
-                    frames.append(data)
+                let renderer=Task.detached(priority:.userInitiated) {
+                    try JournalSubjectLiftService.renderAnimationFrames(samples,union:union,size:size)
                 }
+                let frames=try await withTaskCancellationHandler(operation:{try await renderer.value},onCancel:{renderer.cancel()})
                 result=DynamicStickerResult(frames:frames,still:picked.still,movie:movie,fps:fps)
                 progress=1
             } catch {if !Task.isCancelled {self.error="Tracking failed. Choose the subject again or a shorter clip. "+error.localizedDescription}}
