@@ -391,11 +391,12 @@ struct PersonalPage: Codable, Equatable {
     var backgroundFraming:PaperBackgroundFraming?
     var revealRecipe:JournalPageRevealRecipe?
     var frozenLayout:JournalFrozenLayout?
+    var studio: MomentTemplate?
     var calendarSheet:JournalCalendarRecipe?
     var pageGrade:ArtStudioColorGrade?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
-        guard calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
+        guard studio?.valid ?? true, calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
         guard let style=compositionPaper else {return true}
         guard style.valid else {return false}
         guard let ratio=paperRatio else {return true}
@@ -403,7 +404,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        calendarSheet != nil || frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
+        studio != nil || calendarSheet != nil || frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -532,7 +533,7 @@ struct PersonalPage: Codable, Equatable {
         }
     }
 
-    var hasContent: Bool { pageGrade?.nonNeutral != nil || paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    var hasContent: Bool { studio != nil || pageGrade?.nonNeutral != nil || paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     var allText: String { items.filter(\.isText).compactMap(\.content).joined(separator: "\n") }
     var paperHeight: Double { max(340, bottom + 24, compositionPaper?.reserve.maxY ?? 0) }
     private var bottom: Double {
@@ -1788,7 +1789,7 @@ final class PersonalStore: ObservableObject {
         var added:[PersonalLayer]=[]
         try write {value in
             var page=Self.openPage(day,in:value)
-            added=try page.centeredMediaBatch(incoming)
+            added=try page.studioBatch(incoming)
             page.items.append(contentsOf:added)
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
@@ -1837,7 +1838,7 @@ final class PersonalStore: ObservableObject {
             try write {value in
                 if insertIntoPage {
                     var page=Self.openPage(day,in:value)
-                    added=try page.centeredMediaBatch(incoming)
+                    added=try page.studioBatch(incoming)
                     page.items.append(contentsOf:added)
                     try Self.save(page,day:day,in:&value)
                 }
@@ -1929,7 +1930,7 @@ final class PersonalStore: ObservableObject {
                 object.photoAspect = aspect
                 incoming.append(object)
             }
-            added = try page.centeredMediaBatch(incoming)
+            added = try page.studioBatch(incoming)
             page.items.append(contentsOf: added)
             try Self.save(page, day: day, in: &$0)
         }
@@ -2355,7 +2356,7 @@ final class PersonalStore: ObservableObject {
         }
         var page=source
         page.items=[]
-        page.calendarSheet=recipe
+        page.studio=nil;page.calendarSheet=recipe
         let ink:JournalRGB
         let paperTint:JournalRGB
         switch recipe.kind {
@@ -2448,6 +2449,16 @@ final class PersonalStore: ObservableObject {
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
             try Self.save(result,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
+    func applyStudio(_ recipe: MomentTemplate?, day: String) throws {
+        try write { value in
+            var page = Self.openPage(day,in:value)
+            if let recipe {page = try recipe.apply(to:page)}
+            else {page.studio = nil}
+            try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }
     }
@@ -3589,7 +3600,7 @@ final class PersonalStore: ObservableObject {
                     layer.stickerAspect = mediaAspect(layer.sticker).map { min(100,max(0.01,$0)) } ?? item.aspect
                     inserted.append(layer)
                 }
-                inserted = try page.arrangedBatch(inserted, columns: 3)
+                inserted = try page.studioBatch(inserted, stickers:true)
                 page.items.append(contentsOf: inserted)
                 try Self.save(page, day: day, in: &$0)
             }
@@ -3748,7 +3759,7 @@ final class PersonalStore: ObservableObject {
                 inserted.append(layer)
                 $0.stickers[key]?.lastUsed = .now
             }
-            inserted = try page.arrangedBatch(inserted, columns: 3)
+            inserted = try page.studioBatch(inserted, stickers:true)
             page.items.append(contentsOf: inserted)
             try Self.save(page, day: day, in: &$0)
         }

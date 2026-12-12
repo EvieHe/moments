@@ -3,6 +3,7 @@ import UIKit
 
 enum EditorV3Section: String, Hashable {
     case font = "Font", color = "Color", style = "Style", layout = "Layout"
+    case studio = "Presets"
     case pageStyle = "Page style", pageLayout = "Page layout", pageMotion = "Page motion"
     case outline = "Outline", effect = "Effect", flip = "Flip"
     case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper", layers = "Layers"
@@ -646,7 +647,7 @@ struct EditorV3Inspector: View {
                         knob("Scale",value:layer.displayScale,range:0.25...2.5,step:0.05) { $0.scale=$1 }
                     }
                 }
-            case .paper, .layers, .decorLibrary, .pageStyle, .pageLayout, .pageMotion: EmptyView()
+            case .studio, .paper, .layers, .decorLibrary, .pageStyle, .pageLayout, .pageMotion: EmptyView()
             }
         }
         .onChange(of:comparingPhoto){_,active in comparePhoto(active)}
@@ -771,4 +772,61 @@ struct EditorV3Inspector: View {
         }.presentationDetents([.large])
     }
 
+}
+
+/// Secondary tool choices. The parent owns the selection and its persistence.
+/// Re-tapping a choice is intentional (for example, to replay an effect).
+struct EditorInkTabs<Value: Hashable>: View {
+    let values: [Value]
+    let selection: Value
+    let ink: Color
+    let title: (Value) -> String
+    let choose: (Value) -> Void
+
+    @Namespace private var underline
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(values, id: \.self) { value in
+                        let active = selection == value
+                        Button {
+                            choose(value)
+                        } label: {
+                            Text(title(value))
+                                .font(.subheadline)
+                                .fontWeight(active ? .semibold : .regular)
+                                .fixedSize()
+                                .padding(.horizontal, 10)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                                .overlay(alignment: .bottom) {
+                                    if active {
+                                        RoundedRectangle(cornerRadius: 1)
+                                            .fill(ink)
+                                            .frame(height: 2)
+                                            .padding(.horizontal, 10)
+                                            .matchedGeometryEffect(id: "active", in: underline)
+                                            .allowsHitTesting(false)
+                                    }
+                                }
+                        }
+                        .id(value)
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+                .foregroundStyle(ink)
+                .animation(JournalMotion.local(reduced: reduceMotion), value: selection)
+            }
+            .onAppear { reader.scrollTo(selection, anchor: .center) }
+            .onChange(of: selection) { _, next in
+                withAnimation(JournalMotion.local(reduced: reduceMotion)) {
+                    reader.scrollTo(next, anchor: .center)
+                }
+            }
+        }
+    }
 }

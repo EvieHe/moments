@@ -3082,6 +3082,10 @@ struct PersonalRoot: View {
                             librarySelection.removeAll(); selectingLibrary = false; palette = false
                             selection = arrange ? nil:inserted.last?.id
                             if arrange {editorSession.editorInspector = .pageLayout;fitRequest=UUID()}
+                            else if store.displayPage(day).studio != nil {
+                                selection=nil
+                                beginPageStyle(day,selected:[],paperOnly:true)
+                            }
                             show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })
                         }
                     }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty)
@@ -3405,17 +3409,26 @@ struct PersonalRoot: View {
                                 guard commitEditorProposal(day),finishInline(day) else { return }
                                 perform { try store.redoEdit(); selection = nil; show(MomentL10n.text("Redone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
-                            if store.hasVisibleContent(day) || PageRef.isCustom(day) {
-                                tool("trash", "Delete page") {
-                                    guard commitEditorProposal(day), finishInline(day) else { return }
-                                    deleteDay=day
-                                }.accessibilityIdentifier("editor-delete-page")
-                            }
+                            Menu {
+                                Button(studioText("导出为模板","Export as template")) {exportStudio(day)}
+                                    .accessibilityIdentifier("studio-export")
+                                if store.hasVisibleContent(day) || PageRef.isCustom(day) {
+                                    Button("Delete journal",role:.destructive) {
+                                        guard commitEditorProposal(day),finishInline(day) else{return}
+                                        deleteDay=day
+                                    }.accessibilityIdentifier("editor-delete-page")
+                                }
+                            } label: {
+                                Image(systemName:"bookmark").frame(width:44,height:44)
+                            }.accessibilityLabel(Text(studioText("模板与页面","Template and page")))
+                            .accessibilityIdentifier("studio-page-menu")
                             tool("square.and.arrow.up", "Share journal") {
                                 guard commitEditorProposal(day),finishInline(day) else{return}
                                 exportJournal(day,pdf:false)
                             }.accessibilityIdentifier("journal-share-editing")
-                            Button("Done") { finishPaper(day) }.font(.callout.weight(.semibold))
+                            Button(MomentL10n.text("Done")) { finishPaper(day) }.font(.callout.weight(.semibold))
+                                .padding(.horizontal,12).frame(minHeight:34)
+                                .foregroundStyle(Color.white).background(theme.ink,in:Capsule())
                                 .frame(minHeight: 44).accessibilityIdentifier("journal-done")
                         }
                     } else {
@@ -3801,7 +3814,8 @@ struct PersonalRoot: View {
                 if let asset=page.paperBackground {
                     PaperBackgroundSurface(asset:asset,store:store,play:capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,rasterFrames:graded,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
                         .zIndex(-1)
-                } else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
+                } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).zIndex(-1)}
+                else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
@@ -3850,6 +3864,7 @@ struct PersonalRoot: View {
                     else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
                 }
               }
+              .overlay {if let recipe=page.studio {StudioArtwork(recipe:recipe,foreground:true)}}
               .journalGrade(page.pageGrade)
               if graded && editing {
                 if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
@@ -4109,21 +4124,20 @@ struct PersonalRoot: View {
     private func pageRevealControls(_ day:String,page:PersonalPage)->some View {
         let recipe=page.revealRecipe ?? .initial
         return VStack(alignment:.leading,spacing:4) {
-            ScrollView(.horizontal) {
-                HStack(spacing:6) {
-                    ForEach(JournalPageRevealRecipe.Effect.allCases,id:\.self) { effect in
-                        Button {
-                            var next=recipe;next.effect=effect;next.order = .layers
-                            if next != page.revealRecipe {perform {try store.setPageReveal(next,day:day)}}
-                            selection=nil;revealReplay=reduceMotion ? nil:UUID()
-                        } label:{Text(MomentL10n.text(effect.rawValue)).font(.caption).padding(.horizontal,10).frame(minHeight:44)
-                            .background(theme.ink.opacity(recipe.effect==effect ? 0.14:0.04),in:Capsule())}
-                        .buttonStyle(.plain).accessibilityAddTraits(recipe.effect==effect ? .isSelected:[])
-                    }
-                }
-            }.scrollIndicators(.hidden)
+            EditorInkTabs(
+                values: JournalPageRevealRecipe.Effect.allCases,
+                selection: recipe.effect,
+                ink: theme.ink,
+                title: { MomentL10n.text($0.rawValue) }
+            ) { effect in
+                var next = recipe
+                next.effect = effect
+                if next != recipe { perform { try store.setPageReveal(next, day: day) } }
+                selection = nil
+                revealReplay = reduceMotion ? nil : UUID()
+            }
             Picker("Speed",selection:Binding(get:{recipe.speed},set:{speed in
-                var next=recipe;next.speed=speed;next.order = .layers
+                var next=recipe;next.speed=speed
                 if next != page.revealRecipe {perform {try store.setPageReveal(next,day:day)}}
                 selection=nil;revealReplay=reduceMotion ? nil:UUID()
             })) {
@@ -4135,7 +4149,7 @@ struct PersonalRoot: View {
     private func paperReveal(_ layer:PersonalLayer,day:String)->JournalRevealPhase {
         guard capture.route == .paper(day),capture.held == nil,!paperPinching,
               !paperTouches.blocked,selection == nil,!typing,!layer.isDecoration else { return .immediate }
-        return editing && editorSession.editorInspector == .pageMotion && revealReplay != nil ? .arrival:.reveal
+        return editing && (editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) && revealReplay != nil ? .arrival:.reveal
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
@@ -4156,7 +4170,7 @@ struct PersonalRoot: View {
                     readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)
                 } label: {
                     PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
-                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
+                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                 }
                 .buttonStyle(.plain)
                 .frame(width: logical.width * unit, height: logical.height * unit)
@@ -4165,7 +4179,7 @@ struct PersonalRoot: View {
                 .accessibilityLabel("View original photo")
             } else {
                 PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil)
-                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
+                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
                     .position(board.local(layer.at))
@@ -4327,7 +4341,7 @@ struct PersonalRoot: View {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
         let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing)
-            .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:editorSession.editorInspector == .pageMotion ? revealReplay:nil)
+            .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
             .overlay {
@@ -4785,7 +4799,7 @@ struct PersonalRoot: View {
             let surface = EditorV3Surface(theme: theme, finish: paperPreview ?? page.finish)
             let isTyping = typing || inlineText != nil
             VStack(spacing: 8) {
-                if let section = editorSession.editorInspector {
+                if selected != nil, let section = editorSession.editorInspector {
                     paperInspectorContent(section,day:day,page:page,selected:selected,surface:surface)
                 }
                 HStack(spacing: 0) {
@@ -4843,6 +4857,9 @@ struct PersonalRoot: View {
                 .background { surface.chrome(corner: 24) }
                 .foregroundStyle(theme.ink)
                 .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
+                if selected == nil, let section = editorSession.editorInspector {
+                    paperInspectorContent(section,day:day,page:page,selected:nil,surface:surface)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 7)
@@ -4865,9 +4882,67 @@ struct PersonalRoot: View {
         }.pickerStyle(.segmented)
     }
 
+    private var activeStudioTool: StudioTool? {
+        switch editorSession.editorInspector {
+        case .studio: return .template
+        case .pageLayout: return .layout
+        case .pageStyle: return paperStyleOnly ? .background : .style
+        case .pageMotion: return .motion
+        default: return nil
+        }
+    }
+
+    private func chooseStudioTool(_ tool: StudioTool,day: String) {
+        if activeStudioTool == tool {closeEditorInspector(day);return}
+        guard commitEditorProposal(day),finishInline(day) else {return}
+        typing=false
+        selection=nil
+        editorSession.editorInspector=nil
+        switch tool {
+        case .template: editorSession.editorInspector = .studio
+        case .media:
+            layoutAfterPicker=false
+            librarySelection.removeAll()
+            selectingLibrary=true
+            palette=true
+        case .background: beginPageStyle(day,selected:[],paperOnly:true)
+        case .layout: requestAutoLayout(day)
+        case .style: beginPageStyle(day,selected:[])
+        case .text: addTextOnPaper(day)
+        case .motion: editorSession.editorInspector = .pageMotion
+        }
+    }
+
+    private func exportStudio(_ day:String) {
+        guard commitEditorProposal(day),finishInline(day) else{return}
+        do {
+            let value=try MomentTemplate.capture(store.displayPage(day))
+            let data=try JSONEncoder().encode(value)
+            let url=FileManager.default.temporaryDirectory.appendingPathComponent("Moments-\(UUID().uuidString).json")
+            try data.write(to:url,options:.atomic)
+            UserDefaults.standard.set(data,forKey:MomentTemplate.savedKey)
+            sharedFile=JournalSharedFile(url:url)
+        } catch {show(error.localizedDescription)}
+    }
+
+    private func studioPanel(_ day:String,surface:EditorV3Surface)->some View {
+        EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
+            StudioPicker(page:store.displayPage(day),apply:{ value in
+                guard capture.route == .paper(day),editing else{return}
+                perform {
+                    try store.applyStudio(value,day:day)
+                    selection=nil
+                    revealReplay=reduceMotion ? nil:UUID()
+                }
+            },media:{chooseStudioTool(.media,day:day)},error:{show($0)})
+        }
+    }
+
     private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
         AnyView(Group {
-            if section == .pageLayout {
+            if section == .studio {
+                studioPanel(day,surface:surface)
+            } else if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? store.displayPage(day)
                     if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
@@ -5085,23 +5160,9 @@ struct PersonalRoot: View {
                 }
                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
             } else {
-                editorDockButton("doc","Paper","Paper") {beginPageStyle(day,selected:[],paperOnly:true)}
-                    .accessibilityIdentifier("editor-paper-style")
-                editorDockButton("plus.circle","Content","Content") {
-                    guard commitEditorProposal(day),finishInline(day) else {return}
-                    typing=false;editorSession.editorInspector=nil;layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=true;palette=true
-                }.accessibilityIdentifier("editor-content-drawer")
-                Button {
-                    if editorSession.editorInspector == .pageLayout {closeEditorInspector(day)}
-                    else {requestAutoLayout(day)}
-                } label:{
-                    EditorV3DockGlyph(icon:"rectangle.portrait",title:"Layout",active:editorSession.editorInspector == .pageLayout,ink:theme.ink)
-                        .frame(width:58,height:48)
-                }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Layout"))
-                    .accessibilityIdentifier("editor-layout-menu")
-                editorDockButton("paintbrush", "Style", "Style") {beginPageStyle(day,selected:[])}
-                    .accessibilityIdentifier("editor-page-style")
-                editorSectionButton(.pageMotion,icon:"waveform",label:"Motion",day:day)
+                StudioBookmarks(active:activeStudioTool,theme:theme) { tool in
+                    chooseStudioTool(tool,day:day)
+                }
             }
         }
         .padding(.horizontal, 4)
@@ -5670,7 +5731,10 @@ struct PersonalRoot: View {
                     return
                 }
                 let added=try store.keepLivePhotos(loaded,day:day)
-                selection=added.count==1 ? added.first?.id:nil
+                if store.displayPage(day).studio != nil {
+                    selection=nil
+                    beginPageStyle(day,selected:[],paperOnly:true)
+                } else {selection=added.count==1 ? added.first?.id:nil}
                 show(failed==0 ? MomentL10n.text("Live Photo added.") : MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(failed)))
             } catch {show(MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."))}
         }
@@ -7564,8 +7628,13 @@ struct PersonalRoot: View {
                 else {
                     let added = try store.keepPhotos(photos, day: day)
                     if let item = added.last {
-                        selection = item.id
-                        revealPaperEnd = UUID()
+                        if store.displayPage(day).studio != nil {
+                            selection=nil
+                            beginPageStyle(day,selected:[],paperOnly:true)
+                        } else {
+                            selection = item.id
+                            revealPaperEnd = UUID()
+                        }
                         let failed=items.count-photos.count
                         show(failed==0 ? MomentL10n.text("Photos added."):MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(failed)))
                     } else { show(MomentL10n.text("Photos already in this journal.")) }

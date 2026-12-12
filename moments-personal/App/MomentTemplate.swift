@@ -1,0 +1,270 @@
+import SwiftUI
+
+/// Portable description. No asset keys, filenames, source photos or page identifiers.
+struct MomentTemplate: Codable, Equatable {
+    enum Kind: String, Codable, CaseIterable {
+        case lamp, summer, coast
+        var title: String {
+            switch self {
+            case .lamp: return studioText("灯下月历","Lamplight")
+            case .summer: return studioText("留在夏天","Summer")
+            case .coast: return studioText("海边来信","By the sea")
+            }
+        }
+    }
+    struct Slot: Codable, Equatable {
+        var frame: CGRect
+        var angle: Double = 0
+        var contour: JournalPhotoContour?
+        var shape: JournalPhotoShape?
+        var corner: Double?
+        var border: Double?
+        var borderColor: JournalRGB?
+        var style: PhotoFrameStyle?
+        var valid: Bool {
+            let f = frame
+            return [f.origin.x,f.origin.y,f.width,f.height].allSatisfy { $0.isFinite } &&
+                f.width > 0 && f.height > 0 && f.width <= 2 && f.height <= 2 &&
+                (0...1).contains(f.midX) && (0...1).contains(f.midY) && angle.isFinite &&
+                (contour?.valid ?? true) && (borderColor?.valid ?? true) &&
+                (corner.map { (0...0.5).contains($0) } ?? true) &&
+                (border.map { (0...12).contains($0) } ?? true)
+        }
+    }
+    var kind: Kind
+    var year = 2026
+    var month = 11
+    var slots: [Slot] = []
+    var color: JournalRGB?
+    var ornaments = true
+    var caption: String
+    var motion: JournalPageRevealRecipe
+    init(_ kind: Kind, date: Date = Date()) {
+        self.kind = kind
+        let parts = Self.calendar.dateComponents([.year,.month], from: date)
+        year = parts.year ?? 2026
+        month = parts.month ?? 11
+        motion = .initial
+        motion.order = .layers
+        switch kind {
+        case .lamp: caption = ""; motion.effect = .cascade
+        case .summer: caption = "Stay in summer."; motion.effect = .pop
+        case .coast: caption = "A better\nview, just\none ladder\naway."; motion.effect = .drift
+        }
+    }
+    static var calendar: Calendar { Calendar(identifier: .gregorian) }
+    var valid: Bool {
+        (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
+        slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
+    }
+    var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
+    var offset: Int { Self.calendar.component(.weekday,from:first)-1 }
+    var days: Int { Self.calendar.range(of:.day,in:.month,for:first)?.count ?? 28 }
+    var rows: Int { (offset + days + 6)/7 }
+    var cellHeight: Double { 765 / Double(max(5,rows)) }
+    var capacity: Int { max(slots.count, kind == .lamp ? days : kind == .summer ? 4 : 1) }
+    func slot(_ i: Int) -> Slot {
+        if slots.indices.contains(i) {return slots[i]}
+        let box: CGRect
+        var contour: JournalPhotoContour?
+        switch kind {
+        case .lamp:
+            let j = offset+i
+            box = CGRect(x:85 + Double(j%7)*152.5,y:762 + Double(j/7)*cellHeight,width:152.5,height:cellHeight)
+        case .summer:
+            let boxes = [CGRect(x:316,y:217,width:381,height:509),CGRect(x:194,y:699,width:444,height:320),
+                         CGRect(x:676,y:792,width:443,height:354),CGRect(x:452,y:1066,width:278,height:370)]
+            box = boxes[i%4]
+        case .coast:
+            // Intersect the bleed with the sheet before storing so fixed-paper bounds still hold.
+            box = CGRect(x:0,y:0,width:1290,height:785)
+            let edge: [(Double,Double)] = [(55,0),(39,143),(59,251),(40,308),(78,388),(82,440),(101,507),(135,551),(139,590),(155,625),(190,649),(217,688),(262,695),(328,721),(500,729),(562,750),(616,760),(735,785),(799,767),(848,743),(932,751),(1000,737),(1098,694),(1140,684),(1174,652),(1196,586),(1234,574),(1290,525),(1290,0)]
+            contour = JournalPhotoContour(kind:.custom,points:edge.map { .init(x:$0.0/1290,y:$0.1/785) })
+        }
+        return Slot(frame:CGRect(x:box.minX/1290,y:box.minY/1720,width:box.width/1290,height:box.height/1720),contour:contour)
+    }
+    func arranged(_ item: PersonalLayer, index: Int, in bounds: CGRect) throws -> PersonalLayer {
+        guard index < capacity else {throw PersonalStorageError.paperOverflow}
+        let spec = slot(index), f = spec.frame
+        let w = f.width*bounds.width, h = f.height*bounds.height
+        var result = item
+        result.at = LayerPoint(x:f.midX,y:f.midY*bounds.height/340)
+        result.angle = spec.angle
+        result.scale = 1
+        if result.isPhoto {
+            result.photoShape = spec.shape ?? .original
+            result.photoContour = spec.contour
+            result.cornerFraction = spec.corner ?? 0
+            result.photoFrame = spec.style ?? .original
+            result.photoBorderWidth = spec.border
+            result.photoBorderColor = spec.borderColor
+            let pad = result.photoPadding
+            let width = max(12,w-2*pad.side), height = max(12,h-pad.side-pad.bottom)
+            result.photoFrameWidth = width
+            result.photoFrameHeight = height
+            result.photoRatioLocked = true
+            if let crop = EditorV3Geometry.presetWindow(item.effectivePhotoCrop,sourceAspect:item.photoAspect ?? 1,targetAspect:width/height) {
+                result.crop = PhotoCrop(x:crop.minX,y:crop.minY,width:crop.width,height:crop.height)
+            }
+        } else {
+            let size = result.logicalSize()
+            result.scale = min(2.5,max(0.25,min(w/size.width,h/size.height)))
+        }
+        guard result.editorPropertiesValid else {throw PersonalStorageError.invalid}
+        return result
+    }
+    func apply(to source: PersonalPage) throws -> PersonalPage {
+        guard valid, source.calendarSheet == nil, source.compositionPaper == nil else {throw PersonalStorageError.invalid}
+        var next = source
+        let ratio = source.paperRatio ?? .portrait
+        next.paperRatio = ratio
+        next.studio = self
+        next.frozenLayout = nil
+        next.paperBackground = nil
+        next.backgroundFraming = nil
+        next.paperColor = color
+        next.revealRecipe = motion
+        var index = 0
+        for i in source.items.indices where source.items[i].studioMedia {
+            next.items[i] = try arranged(source.items[i], index:index, in:ratio.extent)
+            index += 1
+        }
+        guard next.fitsPaper else {throw PersonalStorageError.paperOverflow}
+        return next
+    }
+    static func capture(_ page: PersonalPage) throws -> Self {
+        guard let bounds = page.fixedBounds, page.calendarSheet == nil, page.compositionPaper == nil else {throw PersonalStorageError.invalid}
+        var value = page.studio ?? Self(.summer)
+        if page.studio == nil {value.ornaments = false; value.caption = ""}
+        value.color = page.paperColor ?? (page.studio == nil ? JournalRGB(r:1,g:1,b:1) : nil)
+        value.motion = page.revealRecipe ?? .initial
+        value.slots = page.items.filter(\.studioMedia).map { item in
+            let size = item.logicalSize()
+            let rect = CGRect(x:item.at.x-size.width/680,y:(item.at.y*340-size.height/2)/bounds.height,width:size.width/340,height:size.height/bounds.height)
+            return Slot(frame:rect,angle:item.angle,contour:item.photoContour,shape:item.photoShape,corner:item.cornerFraction,border:item.photoBorderWidth,borderColor:item.photoBorderColor,style:item.photoFrame)
+        }
+        guard value.valid else {throw PersonalStorageError.invalid}
+        return value
+    }
+}
+extension PersonalLayer {
+    var studioMedia: Bool { (isPhoto || isSticker) && locked != true && !isEmptyPhotoFrame }
+}
+func studioText(_ zh:String,_ en:String) -> String {
+    MomentL10n.locale.identifier.hasPrefix("zh") ? zh : en
+}
+
+extension PersonalPage {
+    mutating func studioBatch(_ items: [PersonalLayer], stickers: Bool = false) throws -> [PersonalLayer] {
+        if studio == nil, self.items.isEmpty, paperRatio != nil, calendarSheet == nil,
+           compositionPaper == nil, paperColor == nil, paperBackground == nil,
+           let data = UserDefaults.standard.data(forKey:MomentTemplate.defaultKey),
+           let preset = try? JSONDecoder().decode(MomentTemplate.self,from:data),
+           items.count <= preset.capacity, let proposed = try? preset.apply(to:self) {
+            self = proposed
+        }
+        guard let studio, let bounds = fixedBounds else {
+            return try stickers ? arrangedBatch(items,columns:3) : centeredMediaBatch(items)
+        }
+        let start = self.items.filter(\.studioMedia).count
+        guard items.count+start <= studio.capacity else {throw PersonalStorageError.paperOverflow}
+        return try items.enumerated().map {try studio.arranged($0.element,index:start+$0.offset,in:bounds)}
+    }
+}
+
+extension MomentTemplate {
+    static let defaultKey = "moments.studio.default.v1"
+    static let savedKey = "moments.studio.saved.v1"
+}
+
+struct StudioArtwork: View {
+    let recipe: MomentTemplate
+    var foreground = false
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x:size.width/1290,y:size.height/1720)
+            let paper = CGRect(x:0,y:0,width:1290,height:1720)
+            if foreground {
+                if recipe.ornaments { drawMarks(&context) }
+            } else {
+                let colors: [Color]
+                switch recipe.kind {
+                case .summer: colors = [Color(red:0.75,green:0.80,blue:0.77),Color(red:0.66,green:0.78,blue:0.68),Color(red:0.39,green:0.58,blue:0.35)]
+                case .coast: colors = [Color(red:0.97,green:0.94,blue:0.87),Color(red:0.95,green:0.92,blue:0.85)]
+                case .lamp: colors = [Color(red:0.13,green:0.07,blue:0.03),Color(red:0.52,green:0.33,blue:0.16),Color(red:0.35,green:0.26,blue:0.19)]
+                }
+                context.fill(Path(paper),with:.linearGradient(Gradient(colors:colors),startPoint:.zero,endPoint:CGPoint(x:0,y:1720)))
+                if recipe.kind == .lamp {
+                    context.fill(Path(paper),with:.radialGradient(Gradient(colors:[.orange.opacity(0.55),.clear]),center:CGPoint(x:590,y:380),startRadius:40,endRadius:670))
+                    context.fill(Path(CGRect(x:585,y:0,width:10,height:202)),with:.color(.black.opacity(0.6)))
+                    context.fill(Path(ellipseIn:CGRect(x:391,y:184,width:401,height:226)),with:.linearGradient(Gradient(colors:[.orange,Color(red:1,green:0.48,blue:0)]),startPoint:CGPoint(x:590,y:180),endPoint:CGPoint(x:590,y:398)))
+                    context.fill(Path(ellipseIn:CGRect(x:438,y:364,width:308,height:57)),with:.color(.yellow))
+                }
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func drawMarks(_ c: inout GraphicsContext) {
+        let ink = Color(red:0.24,green:0.21,blue:0.18)
+        func label(_ s:String,_ size:CGFloat,_ color:Color = .white) -> Text {
+            Text(verbatim:s).font(.system(size:size,design:.serif)).foregroundColor(color)
+        }
+        switch recipe.kind {
+        case .lamp:
+            let name = recipe.caption.isEmpty ? Calendar(identifier:.gregorian).monthSymbols[min(11,max(0,recipe.month-1))] : recipe.caption
+            c.draw(label(name,56),at:CGPoint(x:619,y:650))
+            var lines = Path()
+            let h = recipe.cellHeight
+            for i in 0...7 {
+                let x = 85+Double(i)*152.5
+                lines.move(to:CGPoint(x:x,y:762))
+                lines.addLine(to:CGPoint(x:x,y:762+Double(recipe.rows)*h))
+                if i<7 { c.draw(label(["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][i],26),at:CGPoint(x:x+9,y:728),anchor:.leading) }
+            }
+            for i in 0...recipe.rows {
+                let y = 762+Double(i)*h
+                lines.move(to:CGPoint(x:85,y:y))
+                lines.addLine(to:CGPoint(x:1152.5,y:y))
+            }
+            c.stroke(lines,with:.color(.white.opacity(0.48)),lineWidth:2)
+            let offset = recipe.offset
+            for i in 0..<recipe.days {
+                let j = offset+i
+                c.draw(label(String(i+1),22,.white.opacity(0.78)),at:CGPoint(x:96+Double(j%7)*152.5,y:781+Double(j/7)*h),anchor:.leading)
+            }
+        case .summer:
+            var tape = c
+            tape.translateBy(x:329,y:226)
+            tape.rotate(by:.degrees(-43))
+            tape.fill(Path(CGRect(x:-70,y:-17,width:140,height:34)),with:.color(Color(red:0.83,green:0.66,blue:0.43).opacity(0.92)))
+            c.fill(Path(CGRect(x:744,y:427,width:318,height:319)),with:.color(.white))
+            c.draw(label(recipe.caption,18,ink),at:CGPoint(x:903,y:586))
+            c.draw(Text("The wild places").font(.custom("SnellRoundhand",size:36)).foregroundColor(.white),at:CGPoint(x:884,y:278))
+            c.draw(label("“"+recipe.caption+"”",23),at:CGPoint(x:330,y:1352))
+            c.draw(label("Small things I want to remember.\nThe sun, the breeze, the long way home.",23),at:CGPoint(x:925,y:1220))
+        case .coast:
+            var p = Path()
+            func line(_ x:Double,_ y:Double,_ a:Double,_ b:Double) {
+                p.move(to:CGPoint(x:x,y:y));p.addLine(to:CGPoint(x:a,y:b))
+            }
+            line(684,763,684,908);line(786,756,786,906)
+            line(698,863,839,863);line(699,863,724,836);line(724,836,811,836);line(811,836,839,863)
+            line(734,863,633,1095);line(786,863,692,1164)
+            for j in 0...11 {
+                let i = Double(j)
+                line(731-8.7*i,870+20*i,784-6.3*i,872+20*i)
+            }
+            p.addEllipse(in:CGRect(x:810,y:805,width:14,height:16))
+            line(817,821,808,851);line(808,851,830,855);line(830,855,834,891)
+            line(817,824,822,847);line(822,847,840,858);line(840,858,842,889)
+            for i in 0..<3 {
+                let x = 840+Double(i)*28,y = 961-Double(i)*20
+                p.move(to:CGPoint(x:x,y:y))
+                p.addCurve(to:CGPoint(x:x+52,y:y),control1:CGPoint(x:x+16,y:y-11),control2:CGPoint(x:x+34,y:y+11))
+            }
+            c.stroke(p,with:.color(ink),lineWidth:3)
+            c.translateBy(x:890,y:1080);c.rotate(by:.degrees(-16))
+            c.draw(Text(verbatim:recipe.caption).font(.custom("ChalkboardSE-Regular",size:32)).tracking(3).foregroundColor(ink),at:.zero,anchor:.topLeading)
+        }
+    }
+}
