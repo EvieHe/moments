@@ -540,6 +540,96 @@
       "height": 196,
       "sha256": "ab2bc390e0116648fb04073f65b0455f9e22b528bd3b7fedf3fb8bed718b3a60",
       "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-watering-can",
+      "name": "Watering Can",
+      "category": "ink",
+      "width": 188,
+      "height": 130,
+      "sha256": "240fa9896faf65d8ab928c7619a9c900c383882c0fb0cb660f7e1a9bfba6e09e",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-window",
+      "name": "Window",
+      "category": "ink",
+      "width": 176,
+      "height": 157,
+      "sha256": "3392855f373344d621a13f948869f2d1e85b1027d0e821dc36ae136736f582f5",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-paper-beige-paper",
+      "name": "Beige Paper",
+      "category": "paper",
+      "width": 254,
+      "height": 121,
+      "sha256": "6281c3037108e44c7dad27ae9269f30ce197025dca78aadcb2a8897107f49647",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-clip-card",
+      "name": "Clip Card",
+      "category": "paper",
+      "width": 222,
+      "height": 208,
+      "sha256": "f9207d1668079dd16a006b615dc7d68c9d63b9642a21488bf1754be8b2f4cdaf",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-envelope",
+      "name": "Envelope",
+      "category": "paper",
+      "width": 255,
+      "height": 158,
+      "sha256": "940a1b0635bce4c2b2823a4e2d58c763919b107fcbcf4fd09f1dbdf744424200",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-fern-paper",
+      "name": "Fern Paper",
+      "category": "paper",
+      "width": 246,
+      "height": 173,
+      "sha256": "535b760f4e4713a42eaf8dbe75fe4ba073d9c3da5f59a6ba8ee193a470b62190",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-flower-paper",
+      "name": "Flower Paper",
+      "category": "paper",
+      "width": 194,
+      "height": 234,
+      "sha256": "55deca5abd078f3821ab3cd5d6f818de1596505d8f36436376077adb264b940d",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-fold",
+      "name": "Fold",
+      "category": "paper",
+      "width": 226,
+      "height": 190,
+      "sha256": "04c0fee29df767cca283d824958a35525e332e65469b52b835a5827db7cfb282",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-green-paper",
+      "name": "Green Paper",
+      "category": "paper",
+      "width": 237,
+      "height": 150,
+      "sha256": "04a0514bda074c1f1e39830c21b64c3f028caa792ebb5d7f896233a85e37c476",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-grid-paper",
+      "name": "Grid Paper",
+      "category": "paper",
+      "width": 239,
+      "height": 160,
+      "sha256": "cfe31f88592048ffa8f7f642b90a5fe0a330d62f31a72d4fb5af71cb57196b15",
+      "source": "中性纸艺素材拼贴贴纸表.png"
     }
   ]
 }
