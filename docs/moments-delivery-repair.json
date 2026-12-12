@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T05:20:00.945Z",
+  "updated_at": "2026-12-12T05:27:35.998Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -565,13 +565,13 @@
     },
     {
       "id": "testflight-27-1-launch-report",
-      "status": "verification_requested",
+      "status": "failed_verification",
       "priority": "P0",
       "failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
       "release_run": 48925274019,
       "observed": "Exact TestFlight 27.1 .ips received for 12:17 iPhone launch. Thread 0, stack guard SIGSEGV, repeated Swift metadata type decoding / resolveOpaqueType. Simulator prior pass was not representative; first application frame unavailable in excerpt.",
-      "last_action": "31.1 uploaded 04:31:38Z, Apple confirmed ready at 04:42:56Z, owner notified 04:44Z. Release simulator cold-start smoke passed; full CI failed five UI cases. Device verdict not received.",
-      "next": "Keep P0 open until physical cold-start result. Do not re-upload 31.1 or substitute simulator evidence.",
+      "last_action": "Owner confirmed TestFlight 31.1 still crashes on device at launch at 13:25 Beijing. Full CI result remained failed; Release simulator cold start passing did not predict device behavior.",
+      "next": "Do not release unchanged 31.1. Active P0 is testflight-31-1-launch-report.",
       "owner": "dot-p0-launch",
       "lease_until": "2026-12-12T04:33:22.202Z",
       "repair_source": "2a523651b4bd492ffd37087add76dc514ba093af",
@@ -584,7 +584,7 @@
         "release_cold_start_job": 150493479923,
         "release_cold_start": "passed",
         "full_ci": "failed",
-        "physical_iphone": "pending"
+        "physical_iphone": "failed"
       }
     },
     {
@@ -609,6 +609,18 @@
       "next": "Reconcile exact focused run; if the paper never settles within existing tolerance, repair workspace geometry rather than changing the threshold.",
       "verification_source": "919eee8b6de88c4e758f9f30c906014211a11453",
       "verification_run": 48935570771
+    },
+    {
+      "id": "testflight-31-1-launch-report",
+      "priority": "P0",
+      "status": "in_progress",
+      "owner": "dot-p0-launch",
+      "lease_until": "2026-12-12T05:47:35.998Z",
+      "failed_source": "2a523651b4bd492ffd37087add76dc514ba093af",
+      "release_run": 48930309670,
+      "observed": "Owner confirmed 31.1 still crashes immediately when opened on real device at 13:25 CST. Feedback submitted. Root sheet type boundaries alone were insufficient. Exact 31.1 exception pending.",
+      "last_action": "Triggered private ASC refresh cc8cc7b and preserved bounded application frames in collector c3ced69; no raw diagnostics checked in.",
+      "next": "Read exact 31.1 logs; find first app frame or diagnostic stop reason; substantially different targeted fix only. Do not re-release 31.1. No reset or deletion."
     }
   ],
   "audit": {
