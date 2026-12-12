@@ -3272,9 +3272,13 @@ final class PersonalNavigationTests: XCTestCase {
         let preview=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in self.r4MediaIDs(app).count==3 },object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[preview],timeout:8),.completed,"All three staged stickers must appear before applying")
         let ids=r4MediaIDs(app); XCTAssertEqual(ids.count,3)
-        let increment=perRow.buttons["Increment"]
+        let before=perRow.label
+        let increment=app.buttons["recipe-per-row-increase"]
         XCTAssertTrue(increment.waitForExistence(timeout:5))
+        XCTAssertTrue(increment.isEnabled)
         increment.tap()
+        let newCount=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label != %@",before),object:perRow)
+        XCTAssertEqual(XCTWaiter.wait(for:[newCount],timeout:5),.completed,"Changing the column count must update the control")
         let sameObjects=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in self.r4MediaIDs(app)==ids },object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[sameObjects],timeout:3),.completed,
                        "Changing columns must retain exactly the same sticker IDs; observed \(r4MediaIDs(app))")

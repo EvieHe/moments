@@ -231,8 +231,20 @@ struct PageLayoutPanel:View {
         VStack(alignment:.leading,spacing:6) {
             let count=recipe.clusterColumns ?? 1
             HStack {
-                Stepper("Per row: \(count)",value:Binding(get:{recipe.clusterColumns ?? 1},set:{recipe.clusterColumns=$0}),in:1...min(6,max(1,eligibleCount)))
+                let limit=min(6,max(1,eligibleCount))
+                Text("Per row: \(count)").font(.caption)
                     .accessibilityIdentifier("recipe-per-row")
+                Spacer(minLength:4)
+                Button {recipe.clusterColumns=max(1,count-1)} label:{
+                    Image(systemName:"minus").frame(minWidth:44,minHeight:44)
+                }.buttonStyle(.plain).disabled(count<=1)
+                    .accessibilityLabel("Decrease items per row")
+                    .accessibilityIdentifier("recipe-per-row-decrease")
+                Button {recipe.clusterColumns=min(limit,count+1)} label:{
+                    Image(systemName:"plus").frame(minWidth:44,minHeight:44)
+                }.buttonStyle(.plain).disabled(count>=limit)
+                    .accessibilityLabel("Increase items per row")
+                    .accessibilityIdentifier("recipe-per-row-increase")
                 Text("\((eligibleCount+count-1)/count) rows").font(.caption).foregroundStyle(.secondary)
             }
             LayoutSpacingAdjustment(size:Binding(get:{options.groupScale},set:{value in adjustGroup{$0.groupScale=value}}),gapX:$recipe.gapX,gapY:$recipe.gapY,

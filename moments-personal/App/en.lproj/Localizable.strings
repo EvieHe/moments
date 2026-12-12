@@ -666,3 +666,5 @@
 "Done to finish" = "Done to finish";
 "Only applicable items" = "Only applicable items";
 "Applicable %lld / %lld" = "Applicable %lld / %lld";
+"Decrease items per row" = "Decrease items per row";
+"Increase items per row" = "Increase items per row";

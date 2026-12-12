@@ -47,9 +47,19 @@ if [[ ! -d "$RESULT" ]]; then
 fi
 REPORT_UNIT="-"
 if [[ "$RUN_UNITS" == true ]]; then REPORT_UNIT="$INPUTS/unit-tests.json"; fi
-python3 scripts/ci-result-report.py "$RESULT" "$INPUTS/ui-shards.json" "$REPORT_UNIT" "$RUNNER_TEMP/ci-structured-result.json" "$INDEX" || echo "::warning::Structured result pilot unavailable or mismatched"
-# A structured diagnostic cannot promote a failed XCTest process.
+EVIDENCE="$RUNNER_TEMP/ci-structured-result.json"
+REPORT_STATUS=0
+rm -f "$EVIDENCE"
+python3 scripts/ci-result-report.py "$RESULT" "$INPUTS/ui-shards.json" "$REPORT_UNIT" "$EVIDENCE" "$INDEX" || REPORT_STATUS=$?
+# Never override a failing XCTest process. Prefer exact identities from xcresult
+# over console lines that can be split by interleaved simulator diagnostics.
 if [[ "$TEST_STATUS" -ne 0 ]]; then exit "$TEST_STATUS"; fi
+if [[ "$REPORT_STATUS" -eq 0 ]]; then exit 0; fi
+if [[ -s "$EVIDENCE" ]]; then
+  echo "Structured test evidence does not match the assigned tests."
+  exit "$REPORT_STATUS"
+fi
+echo "::warning::Structured result unavailable; checking strict console proof instead."
 python3 scripts/ci-ui-shards.py verify "$INPUTS/ui-shards.json" "$INDEX" "$LOG"
 if [[ "$RUN_UNITS" == true ]]; then
   python3 scripts/ci-ui-shards.py verify-unit "$INPUTS/unit-tests.json" "$LOG"
