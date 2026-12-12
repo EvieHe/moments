@@ -3,6 +3,30 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    func testActiveReaderDoesNotSilentlyFreezeMotionBeyondCoverBudget() {
+        func digest(_ digit:String)->String {String(repeating:digit,count:64)}
+        var media=(0..<7).map { _ in
+            PersonalLayer(sticker:digest("a"),at:.center,kind:.photo)
+        }
+        for index in 0..<5 {media[index].photoMovie=digest("b")}
+        media[4].motionPaused=true
+        var sticker=PersonalLayer(sticker:digest("c"),at:.center,kind:.sticker)
+        sticker.dynamicSticker=JournalDynamicSticker(frames:[digest("c"),digest("d")],fps:2,sourceMovie:digest("e"))
+        media[5]=sticker
+        var page=PersonalPage(items:media)
+        let expected=Set([media[0].id,media[1].id,media[2].id,media[3].id,sticker.id])
+        XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page),expected)
+        XCTAssertEqual(Set(media.filter(JournalPlaybackBudget.playsInReader).map(\.id)),expected)
+        XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page,surface:.coverPreview).count,3)
+        page.paperBackground=PaperBackgroundAsset(still:digest("f"),movie:digest("1"))
+        let visible=Set([media[2].id,media[3].id,media[4].id,sticker.id])
+        XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page),expected)
+        XCTAssertEqual(JournalPlaybackBudget.foregroundIDs(page,surface:.coverPreview,visibleIDs:visible),
+                       Set([media[2].id,media[3].id]))
+        XCTAssertEqual(page.items[4].motionPaused,true)
+        XCTAssertEqual(page.items[5].dynamicSticker,sticker.dynamicSticker)
+    }
+
     func testCoverFlightGeometryHasExactEndpointsAndRejectsClippedSource() {
         let source = CGRect(x: 20, y: 100, width: 267, height: 358)
         let target = CGRect(x: 0, y: 0, width: 390, height: 760)
