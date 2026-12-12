@@ -17,3 +17,4 @@
 2026-12-12 20:28 CST — recheck known Apple 39.1 internal availability blocker; no rebuild or distribution change.
 2026-12-12 21:27 CST — verify actual internal testing readiness of uploaded build 43.1; no rebuild, no external change.
 2026-12-12 21:35 CST — recheck uploaded 43.1, not the notes-only retry's hypothetical 43.2.
+2026-12-12 22:57 CST — owner requests complete unresolved feedback reconciliation; refresh private feedback and latest internal build availability only.
