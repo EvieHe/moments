@@ -145,7 +145,7 @@ struct PersonalRoot: View {
         let calendar:CalendarDraft?
     }
     @State private var arrangementGesture:ArrangementGesture?
-    private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage;let rebuilding:Bool;let draftID:UUID;let assignments:[String:UUID]}
+    private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage;let rebuilding:Bool;let draftID:UUID;let assignments:[String:UUID];var overflowIDs:Set<UUID>=[]}
     @State private var calendarDraft:CalendarDraft?
     @State private var calendarLayoutDay:String?
     @State private var calendarSlotImportTarget:String?
@@ -5093,9 +5093,9 @@ struct PersonalRoot: View {
                     if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
                     if source.items.isEmpty || stagedLayoutMedia != nil || layoutDraft != nil || calendarDraft != nil {layoutSourceMenu(day)}
                     if source.paperRatio != nil && calendarLayoutDay==day {
-                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments in
+                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments,overflowIDs in
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
-                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed,rebuilding:source.calendarSheet != nil,draftID:draftID,assignments:assignments)
+                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed,rebuilding:source.calendarSheet != nil,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
                             layoutFailure=nil
                         },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{
                             calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
@@ -5103,7 +5103,7 @@ struct PersonalRoot: View {
                                 editorSession.editorInspector=nil
                                 layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                             }
-                        },canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
+                        },canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasOverflowIDs:calendarDraft?.overflowIDs,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
                     } else if source.calendarSheet != nil {
                         VStack(alignment:.leading,spacing:8) {
                             Text("Calendar structure is saved. Select a date to edit its photo.").font(.caption)
@@ -5708,11 +5708,11 @@ struct PersonalRoot: View {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
                     if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
                     if calendarLayoutDay==day && source.calendarSheet==nil {
-                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,stage:{recipe,_,proposed,draftID,assignments in
+                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,stage:{recipe,_,proposed,draftID,assignments,overflowIDs in
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
-                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments)
+                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
                             layoutFailure=nil
-                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
+                        },discard:{calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasOverflowIDs:calendarDraft?.overflowIDs,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
                     } else {
                         PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current,selectedOrder:paperMultiOrder,canvasOptions:layoutDraft?.options) {proposed,options in
                             stageLayout(proposed,options:options,day:day)
@@ -6156,11 +6156,12 @@ struct PersonalRoot: View {
         guard let draft=calendarDraft,draft.day==day,layoutBaseline(day)==draft.source,
               !paperTouches.blocked,!paperPinching else{return}
         let assignments=PersonalStore.calendarDraftAssignments(calendarAssignments(draft),moving:id,to:slot)
+        let overflow=draft.overflowIDs.subtracting([id])
         do {
             let proposed=try store.calendarProposal(draft.recipe,source:draft.source,autoFill:draft.autoFill,
-                rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments)
+                rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments,overflowIDs:overflow)
             calendarDraft=CalendarDraft(day:day,source:draft.source,recipe:draft.recipe,autoFill:draft.autoFill,
-                proposed:proposed,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments)
+                proposed:proposed,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments,overflowIDs:overflow)
             layoutFailure=nil;UISelectionFeedbackGenerator().selectionChanged()
         } catch {show(error.localizedDescription)}
     }
@@ -6296,9 +6297,9 @@ struct PersonalRoot: View {
             }
             recipe.draftTransform=change
             guard let page=try? store.calendarProposal(recipe,source:draft.source,autoFill:draft.autoFill,rebuilding:draft.rebuilding,
-                                                       draftID:draft.draftID,assignments:draft.assignments) else{return}
+                                                       draftID:draft.draftID,assignments:draft.assignments,overflowIDs:draft.overflowIDs) else{return}
             calendarDraft=CalendarDraft(day:day,source:draft.source,recipe:recipe,autoFill:draft.autoFill,proposed:page,
-                rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments)
+                rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments,overflowIDs:draft.overflowIDs)
         }
     }
 
@@ -6327,10 +6328,11 @@ struct PersonalRoot: View {
                 vacant.removeAll{$0==target};vacant.insert(target,at:0)
             }
             for (slot,item) in zip(vacant,added) {assignments[slot]=item.id}
+            let overflow=draft.overflowIDs.union(added.dropFirst(vacant.count).map(\.id)).subtracting(assignments.values)
             let proposed=try store.calendarProposal(draft.recipe,source:staged.source,autoFill:draft.autoFill,
-                rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments)
+                rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments,overflowIDs:overflow)
             calendarDraft=CalendarDraft(day:day,source:staged.source,recipe:draft.recipe,autoFill:draft.autoFill,
-                proposed:proposed,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments)
+                proposed:proposed,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:assignments,overflowIDs:overflow)
         } else {layoutDraft=nil}
         stagedLayoutMedia=staged
         layoutFailure=nil
@@ -6480,11 +6482,12 @@ struct PersonalRoot: View {
                 let ids=Set(source.retainedItems.filter{$0.hasMedia && $0.locked != true}.map(\.id))
                 let assignments=draft.assignments.filter{keys.contains($0.key) && ids.contains($0.value)}
                 let rebuilding=source.calendarSheet != nil
+                let overflow=draft.overflowIDs.intersection(ids).subtracting(assignments.values)
                 let proposed=try store.calendarProposal(draft.recipe,source:source,autoFill:draft.autoFill,
-                    rebuilding:rebuilding,draftID:draft.draftID,assignments:assignments)
+                    rebuilding:rebuilding,draftID:draft.draftID,assignments:assignments,overflowIDs:overflow)
                 stagedLayoutMedia=rebased
                 calendarDraft=CalendarDraft(day:day,source:source,recipe:draft.recipe,autoFill:draft.autoFill,
-                    proposed:proposed,rebuilding:rebuilding,draftID:draft.draftID,assignments:assignments)
+                    proposed:proposed,rebuilding:rebuilding,draftID:draft.draftID,assignments:assignments,overflowIDs:overflow)
                 layoutFailure=nil
                 show(MomentL10n.text("Page changed. Start a new preview."))
                 return true
@@ -6574,7 +6577,7 @@ struct PersonalRoot: View {
                 return false
             }
             do {
-                try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments,staged:stagedLayoutMedia)
+                try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments,overflowIDs:draft.overflowIDs,staged:stagedLayoutMedia)
                 stagedLayoutMedia=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }

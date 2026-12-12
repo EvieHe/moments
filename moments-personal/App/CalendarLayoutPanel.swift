@@ -9,7 +9,7 @@ struct CalendarLayoutPanel:View {
     let store:PersonalStore
     let ink:Color
     var rebuilding=false
-    let stage:(JournalCalendarRecipe,Bool,PersonalPage,UUID,[String:UUID])->Void
+    let stage:(JournalCalendarRecipe,Bool,PersonalPage,UUID,[String:UUID],Set<UUID>)->Void
     let discard:()->Void
     let chooseMedia:()->Void
     @State private var recipe=JournalCalendarRecipe(kind:.quiet,date:.now)
@@ -19,6 +19,9 @@ struct CalendarLayoutPanel:View {
     var canvasTransform:JournalCalendarRecipe.DraftTransform?=nil
     var canvasRecipe:JournalCalendarRecipe?=nil
     var canvasAssignments:[String:UUID]?=nil
+    var canvasOverflowIDs:Set<UUID>?=nil
+    @State private var overflowIDs:Set<UUID>=[]
+    @State private var previousSlotOrder:[String]=[]
     var canvasDraftID:UUID?=nil
     var previewImage:((String)->UIImage?)?=nil
     private let autoFill=false
@@ -37,7 +40,7 @@ struct CalendarLayoutPanel:View {
     private func load(_ definition:JournalSavedCalendar) {
         recipe=definition.recipe
         period=recipe.date ?? .now
-        manualAssignments=false;assignments=[:]
+        manualAssignments=false;assignments=[:];overflowIDs=[];previousSlotOrder=[]
         started=true
         preview()
     }
@@ -110,6 +113,7 @@ struct CalendarLayoutPanel:View {
                                         Button("Assign to \(slot.label)") {
                                             manualAssignments=true
                                             assignments=PersonalStore.calendarDraftAssignments(assignments,moving:item.id,to:slot.key)
+                                            overflowIDs.remove(item.id)
                                             preview()
                                         }
                                     }
@@ -117,6 +121,7 @@ struct CalendarLayoutPanel:View {
                                         Button("Unassign",role:.destructive) {
                                             manualAssignments=true
                                             assignments.removeValue(forKey:assigned)
+                                            overflowIDs.remove(item.id)
                                             preview()
                                         }
                                     }
@@ -151,20 +156,36 @@ struct CalendarLayoutPanel:View {
     private func preview() {
         guard started else{return}
         do {
+            let nextKeys=slots.map(\.key)
+            let ids=Set(unassignedMedia.map(\.id))
+            overflowIDs.formIntersection(ids)
             if !manualAssignments && (!rebuilding || selectedIDs != nil) {
                 let media=unassignedMedia.filter{selectedIDs?.contains($0.id) ?? true}
                 let ids=media.map(\.id)
                 let supplied=(selectedOrder ?? []).filter{ids.contains($0)}
                 let order=supplied+ids.filter{!supplied.contains($0)}
-                assignments=Dictionary(uniqueKeysWithValues:zip(slots.map(\.key),order))
+                assignments=Dictionary(uniqueKeysWithValues:zip(nextKeys,order))
+                overflowIDs=Set(order.dropFirst(nextKeys.count))
+            } else if !previousSlotOrder.isEmpty && previousSlotOrder != nextKeys {
+                var remapped:[String:UUID]=[:]
+                for (index,key) in previousSlotOrder.enumerated() {
+                    guard let item=assignments[key],ids.contains(item) else{continue}
+                    if nextKeys.indices.contains(index) {remapped[nextKeys[index]]=item}
+                    else {overflowIDs.insert(item)}
+                }
+                let vacant=nextKeys.filter{remapped[$0]==nil}
+                let ordered=source.retainedItems.map(\.id).filter{overflowIDs.contains($0)}
+                for (key,id) in zip(vacant,ordered) {
+                    remapped[key]=id;overflowIDs.remove(id)
+                }
+                assignments=remapped
             }
-            let validKeys=Set(slots.map(\.key))
-            let filtered=assignments.reduce(into:[String:UUID]()) { result,pair in
-                if validKeys.contains(pair.key) {result[pair.key]=pair.value}
-            }
-            if filtered != assignments {assignments=filtered}
-            let page=try store.calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments)
-            stage(recipe,autoFill,page,draftID,assignments)
+            let validKeys=Set(nextKeys)
+            assignments=assignments.filter{validKeys.contains($0.key) && ids.contains($0.value)}
+            overflowIDs.subtract(assignments.values)
+            previousSlotOrder=nextKeys
+            let page=try store.calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
+            stage(recipe,autoFill,page,draftID,assignments,overflowIDs)
             lastValidTransform=recipe.draftTransform
             error=nil
         } catch {
@@ -245,6 +266,9 @@ struct CalendarLayoutPanel:View {
             }.font(.caption)
         }.foregroundStyle(ink)
             .onChange(of:recipe){_,_ in if started {preview()}}
+            .onChange(of:canvasOverflowIDs){_,value in
+                if let value,value != overflowIDs {overflowIDs=value}
+            }
             .onChange(of:canvasAssignments){_,value in
                 guard let value,value != assignments else{return}
                 assignments=value;manualAssignments=true
@@ -258,7 +282,8 @@ struct CalendarLayoutPanel:View {
                 initialized=true
                 if let external=canvasRecipe,let id=canvasDraftID {
                     recipe=external;period=external.date ?? .now;draftID=id
-                    assignments=canvasAssignments ?? [:];manualAssignments=true;started=true
+                    assignments=canvasAssignments ?? [:];overflowIDs=canvasOverflowIDs ?? []
+                    previousSlotOrder=slots.map(\.key);manualAssignments=true;started=true
                 } else if rebuilding,let previous=source.calendarSheet {
                     recipe=previous;period=previous.date ?? .now
                 } else if !unassignedMedia.isEmpty {started=true;preview()}

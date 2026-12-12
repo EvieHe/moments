@@ -2537,7 +2537,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool,
-                          rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:])throws->PersonalPage {
+                          rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:],overflowIDs:Set<UUID>=[])throws->PersonalPage {
         guard (source.calendarSheet != nil)==rebuilding,let paper=source.fixedBounds,
               let slots=recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
         let keys=Set(slots.map(\.key))
@@ -2547,6 +2547,8 @@ final class PersonalStore: ObservableObject {
         let rebuiltSlotKeys=Dictionary(uniqueKeysWithValues:zip(previousSlots.map(\.key),slots.map(\.key)))
         let assignedIDs=Set(assignments.values)
         guard assignedIDs.count==assignments.count,
+              assignedIDs.isDisjoint(with:overflowIDs),
+              overflowIDs.isSubset(of:Set(source.retainedItems.filter(\.studioMedia).map(\.id))),
               assignments.keys.allSatisfy({keys.contains($0)}),
               assignedIDs.allSatisfy({id in
                   guard let item=source.retainedItems.first(where:{$0.id==id}) else{return false}
@@ -2559,6 +2561,10 @@ final class PersonalStore: ObservableObject {
         var overflow=source.offPaperMedia.filter{!assignedIDs.contains($0.id)}
         let hiddenIDs=Set(source.offPaperMedia.map(\.id))
         for original in source.items {
+            if overflowIDs.contains(original.id) {
+                overflow.append(original)
+                continue
+            }
             if rebuilding {
                 if original.calendarHeaderRole != nil || original.calendarLabelDate != nil {
                     guard original.locked != true else{throw PersonalStorageError.invalid}
@@ -2588,7 +2594,7 @@ final class PersonalStore: ObservableObject {
             // media in visual order, but never consumes unrelated template
             // overflow or displaces an explicitly chosen/occupied slot.
             let vacant=slots.map(\.key).filter{assignments[$0]==nil && prior[$0]==nil}
-            let recovering=source.offPaperMedia.filter{$0.calendarSlotDate != nil && !assignedIDs.contains($0.id)}
+            let recovering=source.offPaperMedia.filter{$0.calendarSlotDate != nil && !assignedIDs.contains($0.id) && !overflowIDs.contains($0.id)}
             let ordered=recovering.sorted{($0.calendarSlotDate ?? "")<($1.calendarSlotDate ?? "")}
             for (key,item) in zip(vacant,ordered) {
                 prior[key]=item
@@ -2693,9 +2699,9 @@ final class PersonalStore: ObservableObject {
 
     func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool,
                              rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:],
-                             staged:StagedLayoutMedia?=nil)throws {
+                             overflowIDs:Set<UUID>=[],staged:StagedLayoutMedia?=nil)throws {
         try validateLayoutMedia(staged,source:source,day:day,in:notebook)
-        let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments)
+        let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
         try withDurableLayoutFiles(staged) {
             try write {value in
                 try validateLayoutMedia(staged,source:source,day:day,in:value)

@@ -488,6 +488,12 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(expanded.items.first{$0.id==last.id}?.sticker,last.sticker)
         XCTAssertEqual(expanded.retainedItems.filter{$0.id==last.id}.count,1)
         XCTAssertEqual(store.displayPage(day),source,"Preview must not mutate the stored page")
+        let explicit=try store.calendarProposal(february,source:source,autoFill:false,
+            assignments:[februarySlots[0].key:first.id],overflowIDs:[last.id])
+        XCTAssertEqual(explicit.offPaperMedia,[last])
+        XCTAssertFalse(explicit.items.contains{$0.id==last.id})
+        XCTAssertThrowsError(try store.calendarProposal(february,source:source,autoFill:false,
+            assignments:[februarySlots[0].key:first.id],overflowIDs:[first.id]))
     }
 
     func testRotationControlBoundsFiniteLegacyValuesWithoutChangingTransform() {
