@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T02:05:00Z",
+  "updated_at": "2026-12-12",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -390,15 +390,17 @@
       "job": 150430260697,
       "test": "testOptionalKitPhotoLayoutsAtomicNativePhotos",
       "observed": "One of 274 native unit tests failed with NSCocoaErrorDomain Code=4: a UUID temporary path could not be removed (POSIX ENOENT). The exact throwing phase is not yet known.",
-      "repair_source": "acd173dd39658a73d79f7e6e8791037e5cc32a4f",
-      "repair": "Added a checked phase wrapper around catalog load, photo-layout preview/apply, backup/restore, update and undo; no assertion removed or weakened.",
-      "verification_source": null,
-      "verification_run": null,
-      "next": "Run the exact focused method on the post-compile-fix source. Run 489149 failed to compile JournalMotion before executing this test; do not treat it as verification."
+      "repair_source": "3fcb3d9",
+      "repair": "Repair Swift interpolation in phase instrumentation and label both undo phases. No underlying ENOENT fix established; assertions retained.",
+      "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
+      "verification_run": 48920075034,
+      "next": "Read actual phase in failing test log if reproduced; establish root cause and verify without skipping data assertions.",
+      "latest_failed_run": 48915581026,
+      "latest_failed_source": "bbe4d06f54e2d3213dab3721003597741820a711"
     },
     {
       "id": "ci-489149-scroll-transition-visual-effect",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "failed_source": "2fb1caf57a094f87bf4a82a4f5679ec10b87ba5d",
       "failed_run": 48914986030,
       "job": 150439603342,
@@ -406,9 +408,9 @@
       "observed": "JournalMotion.swift:215:18: VisualEffect has no member animation; the animation modifier was placed inside the scrollTransition VisualEffect closure.",
       "repair_source": "bbdc6443642483b67903acafb30da722e715c191",
       "repair": "Remove the unsupported modifier from VisualEffect; retain interactive scrollTransition and shared collection 240ms settle animation.",
-      "verification_source": null,
-      "verification_run": null,
-      "next": "Verify on latest cumulative native build and full CI."
+      "verification_source": "bbe4d06f54e2d3213dab3721003597741820a711",
+      "verification_run": 48915581026,
+      "next": "Both SDK builds succeeded at verification source; current cumulative regression still required."
     },
     {
       "id": "ci-489149-localization-comment",
@@ -419,10 +421,35 @@
       "test": "scripts/verify-copy.py",
       "observed": "Strict localization verifier rejected an explanatory block comment in zh-Hans Localizable.strings.",
       "repair_source": "040f6cbb277aaf0b7ae715304d4977b0ec22940c",
-      "repair": "Remove only the two explanatory comments; preserve all nine bilingual key/value entries.",
-      "verification_source": null,
-      "verification_run": null,
-      "next": "Verify with the next latest-source fast feedback and full CI."
+      "repair": "Remove comments; synchronize both string catalogs and reviewed candidate JSON, including Choose media. Fast feedback success at latest source.",
+      "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
+      "verification_run": 48920075034,
+      "next": "Native/full gate remains pending."
+    },
+    {
+      "id": "ci-489155-r6-regression",
+      "status": "verification_requested",
+      "failed_source": "bbe4d06f54e2d3213dab3721003597741820a711",
+      "failed_run": 48915581026,
+      "tests": [
+        "testCompositionCurrentPagePreviewCancelApplyUndo",
+        "testAutoLayoutPreviewCancelApplyAndUndo",
+        "testKitPhotoLayoutSeparateFromStickerTemplates",
+        "testObjectAtlasNormalTrayPreviewApplyUndo",
+        "testObjectAtlasAlternativePreviewThenApply",
+        "testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce",
+        "testPaperChoiceCommitsUndoAndRestart",
+        "testVectorKitTrackerNativeToggle",
+        "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor",
+        "testV3PhotoShapeInspectorAndOnPaperCrop",
+        "testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel"
+      ],
+      "observed": "11 UI regression failures: draft freeze timing, forced blank-page calendar route, hit readiness, legacy fixtures and close animation geometry. Root causes for remaining runtime failures not assumed.",
+      "repair_source": "506ef9456dd42dad76aef3399c929439cf8f9d64",
+      "repair": "Expose general blank-page Layout, Choose media and Calendar layouts. Update tests to commit before Undo, use correct media/text routes, retain legacy adaptation, wait for actual hit/readiness and settled geometry (1pt tolerance unchanged); f4e7f898 and 9eb0c153.",
+      "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
+      "verification_run": 48920075034,
+      "next": "Priority 8 UI + all units; exact remaining UI complement after priority passes. Do not treat submitted changes as passing."
     }
   ],
   "audit": {
@@ -456,6 +483,16 @@
         "next": "User reported testing; no duplicate upload. Later candidates require own evidence.",
         "build": "23.1"
       }
+    },
+    "current_r6": {
+      "batch": "MF-20261211-03-r6",
+      "source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
+      "request": "6e402725ffe0606f65ae20bf5d1341535122e696",
+      "run": 48920174143,
+      "ci_run": 48920075034,
+      "status": "archive_upload_in_progress",
+      "ci_status": "fast passed; native and arm64 compiling",
+      "next": "Verify Archive/upload and exact Apple build eligibility; no duplicate upload. Diagnostic only, no merge or external distribution."
     }
   }
 }
