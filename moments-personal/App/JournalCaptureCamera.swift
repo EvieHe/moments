@@ -220,7 +220,7 @@ private final class JournalCameraController:ObservableObject {
             let token=self.generation
             let settings=AVCapturePhotoSettings()
             if let connection=self.output.connection(with:.video) {
-                if connection.isVideoOrientationSupported {connection.videoOrientation = .portrait}
+                if connection.isVideoRotationAngleSupported(90) {connection.videoRotationAngle = 90}
                 if connection.isVideoMirroringSupported {
                     connection.automaticallyAdjustsVideoMirroring=false
                     connection.isVideoMirrored=self.video?.device.position == .front
