@@ -25,6 +25,16 @@ final class MF20261211MediaAndSlotsTests:XCTestCase {
         return data
     }
 
+    func testDynamicStickerFrameCountRejectsInvalidTimeAndBoundsWork() {
+        XCTAssertEqual(DynamicStickerSession.frameCount(length:3,remaining:9),36)
+        XCTAssertEqual(DynamicStickerSession.frameCount(length:1,remaining:0.5),6)
+        XCTAssertEqual(DynamicStickerSession.frameCount(length:Double.greatestFiniteMagnitude,remaining:9),36)
+        for value in [Double.nan,.infinity,-.infinity,-1,0,0.01] {
+            XCTAssertNil(DynamicStickerSession.frameCount(length:value,remaining:9))
+            XCTAssertNil(DynamicStickerSession.frameCount(length:3,remaining:value))
+        }
+    }
+
     func testCameraAspectUsesCenteredCropAndPreservesStaticPixelRatio() throws {
         let original=try png(.brown,size:CGSize(width:300,height:400))
         for mode in JournalCameraAspect.allCases {

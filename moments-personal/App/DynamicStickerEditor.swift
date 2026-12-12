@@ -69,7 +69,7 @@ struct DynamicStickerResult {
         task=Task { @MainActor in
             defer {if !Task.isCancelled {working=false;task=nil}}
             do {try await prepare(picked)}
-            catch {if !Task.isCancelled {self.error=error.localizedDescription}}
+            catch {if !Task.isCancelled {self.error=error.localizedDescription;discardDirectory()}}
         }
     }
     private func prepare(_ picked:PickedPaperBackground) async throws {
@@ -83,12 +83,15 @@ struct DynamicStickerResult {
         try await withTaskCancellationHandler(operation:{try await writer.value},onCancel:{writer.cancel()})
         try Task.checkCancellation()
         let asset=AVURLAsset(url:url)
-        duration=try await asset.load(.duration).seconds
-        guard duration.isFinite,duration>0,duration<=10 else{throw JournalLiftError.invalidPhoto}
+        let loadedDuration=try await asset.load(.duration).seconds
+        try Task.checkCancellation()
+        guard loadedDuration.isFinite,loadedDuration>0,loadedDuration<=10 else{throw JournalLiftError.invalidPhoto}
+        duration=loadedDuration
         try await sampleSelection(time:0)
     }
     func seek(_ time:Double) {
-        guard !working,directory != nil else{return}
+        guard !working,directory != nil,time.isFinite,duration.isFinite,duration>0 else{return}
+        let time=max(0,min(duration-0.001,time))
         working=true;error=nil;result=nil;selected=nil;candidates=[]
         task=Task { @MainActor in
             defer{if !Task.isCancelled{working=false;task=nil}}
@@ -114,7 +117,11 @@ struct DynamicStickerResult {
         let generator=try generator();defer{generator.cancelAllCGImageGeneration()}
         let image=try await frame(generator,time:time)
         guard let cg=image.cgImage else{throw JournalLiftError.invalidPhoto}
-        let data=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(cg)}.value
+        let encoder=Task.detached(priority:.userInitiated){try JournalSubjectLiftService.encodePNG(cg)}
+        let data=try await withTaskCancellationHandler(operation:{try await encoder.value},onCancel:{encoder.cancel()})
+        // A cancelled task may resume after a different source has loaded.
+        // Never remove that source's candidate directory or publish stale state.
+        try Task.checkCancellation()
         if let candidateDirectory {try? FileManager.default.removeItem(at:candidateDirectory);self.candidateDirectory=nil}
         let output=directory.appendingPathComponent("selection-"+UUID().uuidString,isDirectory:true)
         var retained=false
@@ -123,9 +130,10 @@ struct DynamicStickerResult {
               batch.cutouts.count==batch.sourceBounds.count else{throw JournalLiftError.noSubjects}
         try Task.checkCancellation()
         let bounds=batch.sourceBounds,urls=batch.cutouts
-        let images=try await Task.detached(priority:.userInitiated) {
+        let decoder=Task.detached(priority:.userInitiated) {
             try JournalSubjectLiftService.previewCutouts(urls)
-        }.value
+        }
+        let images=try await withTaskCancellationHandler(operation:{try await decoder.value},onCancel:{decoder.cancel()})
         try Task.checkCancellation()
         guard bounds.count==images.count,!images.isEmpty else{throw JournalLiftError.noSubjects}
         candidates=zip(bounds,urls).enumerated().map {index,pair in
@@ -134,15 +142,19 @@ struct DynamicStickerResult {
         source=image;selectionSampleTime=time
         candidateDirectory=output;retained=true
     }
+    nonisolated static func frameCount(length:Double,remaining:Double)->Int? {
+        guard length.isFinite,remaining.isFinite,length>0,remaining>0 else{return nil}
+        let count=Int(floor(min(3,length,remaining)*12))
+        return count>=2 ? count:nil
+    }
     func generate(length:Double) {
         guard !working,let selected,let first=candidates.first(where:{$0.id==selected}),let picked,let movie=picked.movie,let directory else{return}
         working=true;error=nil;progress=0;result=nil
         task=Task { @MainActor in
             defer {if !Task.isCancelled {working=false;task=nil}}
             do {
-                let span=min(3,length,duration-selectionSampleTime)
-                let fps=12,count=min(36,Int(floor(span*Double(fps))))
-                guard count>=2,let source else{throw JournalLiftError.invalidPhoto}
+                let fps=12
+                guard let count=Self.frameCount(length:length,remaining:duration-selectionSampleTime),let source else{throw JournalLiftError.invalidPhoto}
                 let generator=try generator();defer{generator.cancelAllCGImageGeneration()}
                 let firstURL=first.url
                 let firstCG=try await Task.detached(priority:.userInitiated){try JournalSubjectLiftService.decodeCutout(firstURL)}.value
