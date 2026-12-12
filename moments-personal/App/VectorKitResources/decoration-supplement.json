@@ -1170,6 +1170,114 @@
       "height": 116,
       "sha256": "2dc7ef78d9d117e34cdb83b89b95f65469a5f9526bab5339c04983fdb661ade7",
       "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-happier",
+      "name": "Happier",
+      "category": "lettering",
+      "width": 241,
+      "height": 145,
+      "sha256": "cccf0c78802077249204f91bfcb167838eae5d85142d58cde10b5b73d587be52",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-hello",
+      "name": "Hello",
+      "category": "lettering",
+      "width": 234,
+      "height": 123,
+      "sha256": "b7091efb937c9645e5b0db875d68cd05339731fb6892a8a472f015c6a1156a9a",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-journal",
+      "name": "Journal",
+      "category": "lettering",
+      "width": 206,
+      "height": 108,
+      "sha256": "d79829f10d3a4c05bf6031f4e2c788217a66bab51c27aae91a13173bb0c52a98",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-life-notes",
+      "name": "Life Notes",
+      "category": "lettering",
+      "width": 183,
+      "height": 160,
+      "sha256": "c016965cff45630a9c567f5a2bac3034750d90c56a74e195f91e01032a3cc5cd",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-list",
+      "name": "List",
+      "category": "lettering",
+      "width": 208,
+      "height": 134,
+      "sha256": "275176e88f01810cd5fd1de5f91efb2e498ffed8bb2c657b5ceef8fc8ff2999d",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-myself",
+      "name": "Myself",
+      "category": "lettering",
+      "width": 247,
+      "height": 131,
+      "sha256": "82c67cad58c17de2a9df099c962e1c52b370a71b6a4e92961cf9d13902e68700",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-number",
+      "name": "Number",
+      "category": "lettering",
+      "width": 247,
+      "height": 123,
+      "sha256": "17259044e6f55829fae3d2deb3d1736e6ab68c63fda210aa7aab1e117ca94ac7",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-read-travel",
+      "name": "Read Travel",
+      "category": "lettering",
+      "width": 156,
+      "height": 169,
+      "sha256": "e9e60b6b3163f048b89f7223dd2d24798bc65b636c2da491feab60d851117c08",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-slow-days",
+      "name": "Slow Days",
+      "category": "lettering",
+      "width": 241,
+      "height": 96,
+      "sha256": "bcf949efe14d1cb317659e6118ab2ee61acb830276089775393355c2d9b97877",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-something",
+      "name": "Something",
+      "category": "lettering",
+      "width": 193,
+      "height": 183,
+      "sha256": "ee2ea5e76cb6e74ac2336137c540424dd6c7b4a1169e96024a5e4a1dadf682a4",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-today",
+      "name": "Today",
+      "category": "lettering",
+      "width": 240,
+      "height": 155,
+      "sha256": "c3c7b37174da88d66866672e41f96e6b3a3c70126130f084c542391569d6d945",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-weekend",
+      "name": "Weekend",
+      "category": "lettering",
+      "width": 230,
+      "height": 127,
+      "sha256": "99401a6208619d53fb8d053b59eea05a30c1d5f756473ffe47c092a8d0286a65",
+      "source": "a_clean_white_transparency_like_background_poster.png"
     }
   ]
 }
