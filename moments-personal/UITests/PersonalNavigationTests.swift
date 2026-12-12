@@ -1449,17 +1449,16 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["vector-category-food-weekly"].tap()
         app.buttons["vector-kind-component"].tap()
         let tracker=app.buttons["vector-add-b-08"]
-        // Lazy horizontal grid: scroll until the selected asset is fully visible.
         let assetGrid=app.scrollViews["vector-assets-grid"]
         XCTAssertTrue(assetGrid.waitForExistence(timeout:5))
-        for _ in 0..<6 where !tracker.exists || !tracker.isHittable { assetGrid.swipeLeft() }
-        if !tracker.exists || !tracker.isHittable {
-            // The bounded inspector also exposes a real catalog search.
-            let search=app.textFields["decor-search"]
-            XCTAssertTrue(search.waitForExistence(timeout:5))
-            search.tap();search.typeText("b-08")
-            if app.keyboards.firstMatch.exists {app.swipeDown()}
-        }
+        // Exercise actual catalog search without a global swipe that can
+        // dismiss the whole inspector rather than just the keyboard.
+        let search=app.textFields["decor-search"]
+        XCTAssertTrue(search.waitForExistence(timeout:5))
+        search.tap();search.typeText("b-08")
+        let done=app.buttons["decor-search-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:5));done.tap()
+        XCTAssertTrue(assetGrid.waitForExistence(timeout:5),"Finishing search must leave the inspector open")
         XCTAssertTrue(tracker.waitForExistence(timeout:5))
         XCTAssertTrue(tracker.isHittable);tracker.tap()
         tapEditorTool(app,"Style")
