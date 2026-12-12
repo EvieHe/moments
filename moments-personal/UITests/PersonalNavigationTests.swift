@@ -2507,7 +2507,17 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.sliders["Corners"].exists)
         app.sliders["Corners"].adjust(toNormalizedSliderPosition:0.6)
         app.buttons["Close Shape"].tap()
-        if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,initialPaperWidth,accuracy:1) }
+        // Wait for the actual closing transition, not a fixed delay. Still
+        // require the pre-drawer paper width before measuring the crop target.
+        let restoredPaper = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                workspacePaper.exists && abs(workspacePaper.frame.width - initialPaperWidth) <= 1
+            },
+            object: workspacePaper
+        )
+        XCTAssertGreaterThan(initialPaperWidth, 0)
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredPaper], timeout: 5), .completed)
+        XCTAssertEqual(workspacePaper.frame.width, initialPaperWidth, accuracy: 1)
         let beforeCrop = placed.frame
         app.buttons["Crop photo"].tap()
         let cropSurface = app.descendants(matching:.any)["editor-crop-surface"].firstMatch
