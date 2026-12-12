@@ -661,3 +661,8 @@
 "Select decorations" = "Select decorations";
 "Selection options" = "Selection options";
 "Editable component" = "Editable component";
+
+"Keep adding" = "Keep adding";
+"Done to finish" = "Done to finish";
+"Only applicable items" = "Only applicable items";
+"Applicable %lld / %lld" = "Applicable %lld / %lld";

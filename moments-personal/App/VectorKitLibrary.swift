@@ -5,7 +5,8 @@ import SwiftUI
 struct VectorKitLibrary: View {
     let day: String
     let ink: Color
-    let add: (JournalDecoration) -> Bool
+    let add: (JournalDecoration, Bool) -> Bool
+    @State private var keepAdding = false
     @AppStorage("moments.decor.category.v2") private var category = "ins"
     @State private var kind = "all"
     @State private var query = ""
@@ -27,7 +28,7 @@ struct VectorKitLibrary: View {
         favoriteIDs=next.prefix(256).joined(separator:"|")
     }
     private func addAsset(_ asset:VectorKitCatalog.Asset) {
-        guard add(VectorKitBundle.decoration(asset,day:day)) else{return}
+        guard add(VectorKitBundle.decoration(asset,day:day),keepAdding) else{return}
         recentIDs=([asset.id]+recent.filter{$0 != asset.id}).prefix(48).joined(separator:"|")
     }
     private var searchTerm:String {query.trimmingCharacters(in:.whitespacesAndNewlines)}
@@ -117,6 +118,18 @@ struct VectorKitLibrary: View {
             }.padding(.horizontal,10).frame(minHeight:44)
                 .background(ink.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
                 .onChange(of:query) {_,_ in kind="all"}
+            Button {
+                keepAdding.toggle()
+            } label: {
+                HStack(spacing:5) {
+                    Image(systemName:keepAdding ? "checkmark.circle.fill":"plus.square.on.square")
+                    Text(MomentL10n.text("Keep adding"))
+                    Spacer()
+                    if keepAdding { Text(MomentL10n.text("Done to finish")).font(.caption2).foregroundStyle(.secondary) }
+                }.font(.caption).frame(minHeight:44).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityIdentifier("decor-keep-adding")
+                .accessibilityAddTraits(keepAdding ? .isSelected:[])
             if searchTerm.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing:6) {
@@ -140,7 +153,7 @@ struct VectorKitLibrary: View {
                     HStack(spacing:8) {
                         ForEach(matchingNative,id:\.self) { shape in
                             let value=JournalDecoration.preset(shape,date:day)
-                            Button { _ = add(value) } label: {
+                            Button { _ = add(value,keepAdding) } label: {
                                 VStack(spacing:4) {
                                     JournalDecorationArt(value:value,unit:0.38).frame(width:44,height:38)
                                     Text(MomentL10n.text(shape.rawValue)).font(.caption2)

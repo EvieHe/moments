@@ -21,6 +21,19 @@ enum PageTextPreset:String,CaseIterable {
     var typeface:NoteTypeface {switch self {case .title:.serif;case .body,.caption:.system;case .handwritten:.handwritten}}
 }
 
+/// These are distinct renderer capabilities, not interchangeable color slots.
+enum DecorBatchCapability:Equatable {
+    case tint, shapeInk, componentForeground, stroke
+    func accepts(_ layer:PersonalLayer)->Bool {
+        guard layer.isDecoration,let value=layer.decoration else{return false}
+        switch self {
+        case .tint:return value.canTintKit
+        case .shapeInk,.stroke:return !value.isKitArtwork
+        case .componentForeground:return value.kitComponentSpec?.colorEditable == true
+        }
+    }
+}
+
 /// Value-only transaction. A scope is captured once and never silently
 /// widened. Each control edits only the explicit properties it owns.
 struct PageStyleDraft {
@@ -61,6 +74,25 @@ struct PageStyleDraft {
         for i in page.items.indices where ids.contains(page.items[i].id) {
             let before=page.items[i];change(&page.items[i])
             if before.isText,let baseline=source.items.first(where:{$0.id==before.id}) {page.items[i]=baseline.anchoredLayout(page.items[i])}
+        }
+    }
+    func decorTargets(_ capability:DecorBatchCapability)->[PersonalLayer] {
+        targets(.decor).filter(capability.accepts)
+    }
+    mutating func editDecor(_ capability:DecorBatchCapability,allowSubset:Bool,_ change:(inout JournalDecoration)->Void) {
+        let eligible=targets(.decor)
+        let supported=decorTargets(capability)
+        guard !supported.isEmpty,allowSubset || eligible.count==supported.count else{return}
+        let ids=Set(supported.map(\.id))
+        for i in page.items.indices where ids.contains(page.items[i].id) {
+            guard var value=page.items[i].decoration else{continue}
+            change(&value)
+            guard VectorKitBundle.valid(value) else {return}
+        }
+        // Validate all candidates first; a rejected value cannot partially mutate the draft.
+        for i in page.items.indices where ids.contains(page.items[i].id) {
+            guard var value=page.items[i].decoration else{continue}
+            change(&value);page.items[i].decoration=value
         }
     }
     func displayedStyle(_ property:PageElementStyleProperty)->PersonalLayer {
@@ -183,6 +215,7 @@ struct PageStylePanel: View {
     @GestureState private var comparingPhotos=false
     @State private var category:PageStyleCategory = .stickers
     @State private var adjusting=false
+    @State private var decorApplicableOnly=false
     @State private var pageGradeChannel:JournalGradeChannel = .brightness
     @State private var photoGradeChannel:JournalGradeChannel = .brightness
     @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
@@ -260,6 +293,29 @@ struct PageStylePanel: View {
     }
     private func edit(_ c:PageStyleCategory,_ action:(inout PersonalLayer)->Void) {
         var next=draft;next.edit(c,action);publish(next)
+    }
+    private func editDecor(_ capability:DecorBatchCapability,_ action:(inout JournalDecoration)->Void) {
+        var next=draft;next.editDecor(capability,allowSubset:decorApplicableOnly,action);publish(next)
+    }
+    @ViewBuilder private func decorColorRow(_ title:String,capability:DecorBatchCapability,values:[PersonalLayer],total:Int) -> some View {
+        if !values.isEmpty && (values.count==total || decorApplicableOnly) {
+            if values.count != total {
+                Text(MomentL10n.format("Applicable %lld / %lld",Int64(values.count),Int64(total)))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            let first=values.first?.decoration
+            let tint=capability == .tint
+            let current=tint ? first?.kitTint:first?.color
+            let mixed=values.dropFirst().contains{ layer in
+                (tint ? layer.decoration?.kitTint:layer.decoration?.color) != current
+            }
+            colors(title,current:current,mixed:mixed) { color in
+                editDecor(capability){value in
+                    if tint {value.kitTint=color}
+                    else if let color {value.color=color}
+                }
+            }
+        }
     }
     private func editProperty(_ property:PageElementStyleProperty,_ action:(inout PersonalLayer)->Void) {
         var next=draft;next.editProperty(property,action);publish(next)
@@ -683,20 +739,33 @@ struct PageStylePanel: View {
             choice("Original") {var next=draft;next.background(nil);publish(next)}
         case .decor:
             let decorations=draft.targets(.decor)
-            let tintable=decorations.filter{$0.decoration?.canTintKit==true}
-            let nativeColor=decorations.filter{$0.decoration?.isKitVector != true && $0.decoration?.isKitComponentFixedColor != true}
-            if !decorations.isEmpty && tintable.count==decorations.count {
-                colors("Color",current:tintable.first?.decoration?.kitTint,mixed:draft.mixed(.decor){$0.decoration?.kitTint}){v in edit(.decor){
-                    if $0.decoration?.canTintKit==true {$0.decoration?.kitTint=v}
-                }}
-            } else if !decorations.isEmpty && nativeColor.count==decorations.count {
-                colors("Color",current:nativeColor.first?.decoration?.color,mixed:draft.mixed(.decor){$0.decoration?.color}){v in edit(.decor){
-                    if $0.decoration?.isKitVector != true && $0.decoration?.isKitComponentFixedColor != true,let v {$0.decoration?.color=v}
-                }}
+            let tintable=draft.decorTargets(.tint)
+            let shapeInk=draft.decorTargets(.shapeInk)
+            let foreground=draft.decorTargets(.componentForeground)
+            let stroke=draft.decorTargets(.stroke)
+            let total=decorations.count
+            let hasPartial=[tintable.count,shapeInk.count,foreground.count,stroke.count].contains{ $0>0 && $0<total }
+            if hasPartial {
+                Button {
+                    decorApplicableOnly.toggle()
+                } label: {
+                    HStack {
+                        Image(systemName:decorApplicableOnly ? "checkmark.circle.fill":"circle")
+                        Text(MomentL10n.text("Only applicable items"))
+                    }.font(.caption).frame(minHeight:44)
+                }.buttonStyle(.plain).accessibilityIdentifier("decor-applicable-only")
+                    .accessibilityAddTraits(decorApplicableOnly ? .isSelected:[])
             }
+            decorColorRow("Tint",capability:.tint,values:tintable,total:total)
+            decorColorRow("Color",capability:.shapeInk,values:shapeInk,total:total)
+            decorColorRow("Foreground",capability:.componentForeground,values:foreground,total:total)
             propertyKnob("Opacity",.decorOpacity,range:0.15...1,value:{ $0.displayOpacity }){$0.objectOpacity=$1}
-            if !decorations.isEmpty && decorations.allSatisfy({$0.decoration?.isKitArtwork != true}) {
-                HStack {ForEach(JournalStrokePattern.allCases.filter{$0 != .none},id:\.self){p in choice(p.rawValue){edit(.decor){if $0.decoration?.isKitArtwork != true {$0.decoration?.pattern=p}}}}}
+            if !stroke.isEmpty && (stroke.count==total || decorApplicableOnly) {
+                if stroke.count != total {
+                    Text(MomentL10n.format("Applicable %lld / %lld",Int64(stroke.count),Int64(total)))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                HStack {ForEach(JournalStrokePattern.allCases.filter{$0 != .none},id:\.self){p in choice(p.rawValue){editDecor(.stroke){$0.pattern=p}}}}
             }
         }
     }

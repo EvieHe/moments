@@ -1985,7 +1985,7 @@ final class PersonalStore: ObservableObject {
         return added
     }
 
-    func addDecoration(_ value: JournalDecoration, day: String,motion:JournalDecorationMotion?=nil) throws -> PersonalLayer {
+    func addDecoration(_ value: JournalDecoration, day: String,motion:JournalDecorationMotion?=nil,stagger:Bool=false) throws -> PersonalLayer {
         guard VectorKitBundle.valid(value) else { throw PersonalStorageError.invalid }
         if let id=value.kitAssetID,JournalDecoration.isSupplementalArtworkID(id) {
             guard let asset=VectorKitBundle.asset(id),UIImage(named:asset.xcodeAssetName) != nil else {throw PersonalStorageError.invalid}
@@ -1998,7 +1998,11 @@ final class PersonalStore: ObservableObject {
             let requested = page.nextPosition(size: object.logicalSize(), topIfEmpty: true)
             if page.fixedBounds != nil {
                 // Decorations may deliberately overlap existing artwork.
-                let center=LayerPoint(x:0.5,y:Double(page.fixedBounds!.midY)/340)
+                // Fixed-paper continuous placement: small deterministic offsets,
+                // no changes to earlier layers or the camera/zoom.
+                let offsets:[(Double,Double)]=[(0,0),(-0.10,-0.08),(0.10,0.08),(0.10,-0.08),(-0.10,0.08),(0,-0.16),(0,0.16),(-0.19,0),(0.19,0)]
+                let offset=stagger ? offsets[page.items.filter(\.isDecoration).count % offsets.count]:(0,0)
+                let center=LayerPoint(x:0.5+offset.0,y:Double(page.fixedBounds!.midY)/340+offset.1)
                 guard let position = page.clampedFixedPosition(for: object, near: center) else {
                     throw PersonalStorageError.paperOverflow
                 }

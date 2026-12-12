@@ -336,6 +336,7 @@ struct PersonalRoot: View {
     @State private var targetMonth = PersonalDay.calendar.startOfDay(for: .now)
     @State private var editing = false
     @State private var selection: UUID?
+    @State private var decorInsertedSelection: UUID?
     @State private var paperMultiSelection: Set<UUID>?
     @State private var paperMultiOrder:[UUID]=[]
     @State private var paperMultiPrevious: UUID?
@@ -3440,6 +3441,8 @@ struct PersonalRoot: View {
         }
         .onChange(of: selection) { previous, next in
             if previous != next { placementActions = nil }
+            let keepDecorLibrary = editorSession.editorInspector == .decorLibrary && next != nil && next == decorInsertedSelection
+            decorInsertedSelection=nil
             // Drafts own selection until explicitly applied or discarded.
             if layoutDraft != nil || calendarDraft != nil || studioDraft != nil || stagedLayoutMedia != nil {
                 if next != nil {selection=nil}
@@ -3456,7 +3459,7 @@ struct PersonalRoot: View {
                 if !commitEditorProposal(day) {selection=previous;return}
             }
             let fillingNewFrame=editorSession.editorInspector == .shape && page.items.contains{$0.id==next && $0.isEmptyPhotoFrame}
-            if !fillingNewFrame && (editorSession.editorInspector != .layers || next == nil) {editorSession.editorInspector=nil}
+            if !keepDecorLibrary && !fillingNewFrame && (editorSession.editorInspector != .layers || next == nil) {editorSession.editorInspector=nil}
         }
         .alert("Adapt legacy paper?",isPresented:Binding(get:{legacyPaperPrompt==day},set:{if !$0 {legacyPaperPrompt=nil}})) {
             Button("Fit to notebook") {
@@ -5008,7 +5011,7 @@ struct PersonalRoot: View {
             let surface = EditorV3Surface(theme: theme, finish: paperPreview ?? page.finish)
             let isTyping = typing || inlineText != nil
             VStack(spacing: 8) {
-                if selected != nil, let section = editorSession.editorInspector {
+                if selected != nil, let section = editorSession.editorInspector, section != .decorLibrary {
                     paperInspectorContent(section,day:day,page:page,selected:selected,surface:surface)
                 }
                 HStack(spacing: 0) {
@@ -5066,8 +5069,8 @@ struct PersonalRoot: View {
                 .background { if selected != nil {surface.chrome(corner:24)} }
                 .foregroundStyle(theme.ink)
                 .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
-                if selected == nil, let section = editorSession.editorInspector {
-                    paperInspectorContent(section,day:day,page:page,selected:nil,surface:surface)
+                if let section = editorSession.editorInspector, selected == nil || section == .decorLibrary {
+                    paperInspectorContent(section,day:day,page:page,selected:selected,surface:surface)
                 }
             }
             .padding(.horizontal, 12)
@@ -5264,11 +5267,14 @@ struct PersonalRoot: View {
                             }
                         }
                     }.scrollIndicators(.hidden)
-                    VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value in
+                    VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value,keepOpen in
                         guard commitEditorProposal(day) else{return false}
                         do {
-                            let object=try store.addDecoration(value,day:day)
-                            selection=object.id; editorSession.editorInspector=nil; revealPaperEnd=UUID()
+                            let object=try store.addDecoration(value,day:day,stagger:keepOpen)
+                            decorInsertedSelection=keepOpen ? object.id:nil
+                            selection=object.id
+                            if !keepOpen {editorSession.editorInspector=nil}
+                            if !keepOpen || store.displayPage(day).fixedBounds == nil {revealPaperEnd=UUID()}
                             return true
                         } catch {show(error.localizedDescription);return false}
                     }

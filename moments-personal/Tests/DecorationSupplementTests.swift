@@ -91,6 +91,32 @@ final class DecorationSupplementTests:XCTestCase {
         XCTAssertEqual(store.page(day),before)
     }
 
+    func testExplicitDecorSubsetKeepsOriginalArtworkAndLocks() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day="2026-12-12"
+        let ink=try XCTUnwrap(VectorKitBundle.asset("ds2-ink-cat"))
+        let glass=try XCTUnwrap(VectorKitBundle.asset("ds2-jelly-heart"))
+        let a=try store.addDecoration(VectorKitBundle.decoration(ink),day:day)
+        let b=try store.addDecoration(VectorKitBundle.decoration(glass),day:day)
+        var locked=try store.addDecoration(VectorKitBundle.decoration(ink),day:day)
+        locked.locked=true;try store.update(locked,day:day)
+        let before=store.displayPage(day)
+        store.beginHistory()
+        var draft=PageStyleDraft(source:before,selected:[a.id,b.id,locked.id])
+        let red=JournalRGB(r:0.8,g:0.1,b:0.1)
+        XCTAssertEqual(draft.decorTargets(.tint).map(\.id),[a.id])
+        draft.editDecor(.tint,allowSubset:false){$0.kitTint=red}
+        XCTAssertEqual(draft.page,before)
+        draft.editDecor(.tint,allowSubset:true){$0.kitTint=red}
+        XCTAssertEqual(draft.page.items.first(where:{$0.id==b.id}),b)
+        XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id}),locked)
+        XCTAssertEqual(draft.page.items.first(where:{$0.id==a.id})?.decoration?.kitTint,red)
+        try store.applyPageStyle(draft,day:day)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),before)
+    }
+
     func testSupplementalManifestRejectsDuplicatesAndInvalidCategory() throws {
         let url=try XCTUnwrap(Bundle.main.url(forResource:"decoration-supplement",withExtension:"json"))
         let object=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:url)) as? [String:Any])

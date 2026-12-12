@@ -1497,6 +1497,30 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testContinuousDecorationInsertionKeepsLibraryAndUndo() throws {
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        tapEditorTool(app,"Decor")
+        selectDecorationCategory(app,"ins")
+        let toggle=app.buttons["decor-keep-adding"]
+        XCTAssertTrue(toggle.waitForExistence(timeout:5));toggle.tap()
+        let search=app.textFields["decor-search"]
+        XCTAssertTrue(search.waitForExistence(timeout:5));search.tap();search.typeText("headphones")
+        let done=app.buttons["decor-search-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:5));done.tap()
+        let asset=app.buttons["vector-add-ds2-ins-headphones"]
+        XCTAssertTrue(asset.waitForExistence(timeout:5));asset.tap()
+        XCTAssertTrue(asset.waitForExistence(timeout:5));XCTAssertTrue(asset.isHittable);asset.tap()
+        XCTAssertTrue(app.buttons["Close Decor"].waitForExistence(timeout:5))
+        app.buttons["Close Decor"].tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    @MainActor
     func testSupplementalDecorationSearchInsertAndUndo() throws {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
