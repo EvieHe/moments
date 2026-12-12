@@ -6652,18 +6652,26 @@ struct PersonalRoot: View {
         return true
     }
 
+    // Group selection is an editor mode, not saved layout state. All
+    // successful layout commits and explicit layout exits release it.
+    private func leaveLayoutGroup() {
+        paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
+        arrangementGesture=nil;multiTransformPreview=nil
+        calendarSlotDragID=nil;calendarSlotDragOffset = .zero
+        resetTransform();selection=nil
+        if editorSession.editorInspector == .pageLayout {editorSession.editorInspector=nil}
+    }
+
     @ViewBuilder private func layoutDraftActions(_ day:String)->some View {
         if layoutDraft?.day == day || calendarDraft?.day == day || stagedLayoutMedia?.day==day {
             HStack {
                 Button(MomentL10n.text("Cancel preview"),role:.cancel) {
                     discardArrangementDraft()
-                    editorSession.editorInspector=nil
+                    leaveLayoutGroup()
                 }.accessibilityIdentifier("layout-cancel-preview")
                 Spacer()
                 Button(MomentL10n.text("Apply layout")) {
-                    guard commitEditorProposal(day,applyArrangement:true) else{return}
-                    paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil
-                    editorSession.editorInspector=nil;calendarLayoutDay=nil
+                    _ = commitEditorProposal(day,applyArrangement:true)
                 }.accessibilityIdentifier("layout-apply")
                     .disabled(layoutDraft==nil && calendarDraft==nil)
             }.font(.caption).frame(minHeight:44)
@@ -6736,7 +6744,9 @@ struct PersonalRoot: View {
 
     private func closeEditorInspector(_ day: String) {
         if editorSession.editorInspector == .pageLayout || editorSession.editorInspector == .studio {
+            let layout=editorSession.editorInspector == .pageLayout
             discardArrangementDraft()
+            if layout {leaveLayoutGroup()}
             editorSession.editorInspector=nil
             return
         }
@@ -6791,6 +6801,7 @@ struct PersonalRoot: View {
             do {
                 try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments,overflowIDs:draft.overflowIDs,staged:stagedLayoutMedia)
                 invalidateArrangementImports();stagedLayoutMedia=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
+                leaveLayoutGroup()
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=layoutDraft {
@@ -6804,6 +6815,7 @@ struct PersonalRoot: View {
                     try store.applyStyledAutoLayout(draft.options,source:draft.source,day:day)
                 } else {try store.applyAutoLayout(draft.proposed,source:draft.source,day:day,markLayout:true)}
                 invalidateArrangementImports();stagedLayoutMedia=nil;layoutDraft=nil;layoutFailure=nil
+                leaveLayoutGroup()
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=pageStyleDraft {

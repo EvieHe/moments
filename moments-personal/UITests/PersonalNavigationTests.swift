@@ -1441,6 +1441,39 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testAppliedMultiLayoutRestoresIndividualPhotoAndStickerEditing() throws {
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        r4FitLegacyPaperIfNeeded(app)
+        let photos=r4MediaIDs(app,label:"Placed photo")
+        let stickers=r4MediaIDs(app)
+        XCTAssertEqual(photos.count,2);XCTAssertEqual(stickers.count,2)
+        app.buttons["paper-multi-open"].tap()
+        let select=app.buttons["paper-multi-all"]
+        XCTAssertTrue(select.waitForExistence(timeout:5));select.tap()
+        app.buttons["paper-multi-arrange"].tap()
+        let action=app.buttons["Layout selected"]
+        XCTAssertTrue(action.waitForExistence(timeout:5));action.tap()
+        let apply=app.buttons["layout-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout:8));apply.tap()
+        XCTAssertFalse(app.buttons["paper-multi-all"].exists)
+        XCTAssertFalse(app.buttons["Close Layout"].exists)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertEqual(r4MediaIDs(app),stickers)
+        let photo=app.descendants(matching:.any)[try XCTUnwrap(photos.sorted().first)].firstMatch
+        XCTAssertTrue(photo.isHittable);photo.tap()
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
+        let sticker=app.descendants(matching:.any)[try XCTUnwrap(stickers.sorted().first)].firstMatch
+        XCTAssertTrue(sticker.isHittable);sticker.tap()
+        XCTAssertTrue(app.buttons["editor-sticker-art"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["Crop photo"].exists)
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+    }
+
+    @MainActor
     func testVectorKitTemplateNormalTrayPreviewAndApply() throws {
 
         let run = UUID().uuidString
