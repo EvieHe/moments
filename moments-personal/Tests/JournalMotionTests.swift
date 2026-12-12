@@ -3,6 +3,18 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    func testCascadeDoesNotCollapseAfterTenOfThirtyItems() {
+        var recipe = JournalPageRevealRecipe.initial
+        for speed in JournalPageRevealRecipe.Speed.allCases {
+            recipe.speed = speed
+            let times=(0..<30).map { recipe.delay($0) }
+            XCTAssertTrue(zip(times,times.dropFirst()).allSatisfy { $0.0 < $0.1 })
+            XCTAssertLessThan(recipe.delay(999),1.0)
+        }
+        recipe.effect = .together
+        XCTAssertEqual(recipe.delay(29),0)
+    }
+
     func testActiveReaderDoesNotSilentlyFreezeMotionBeyondCoverBudget() {
         func digest(_ digit:String)->String {String(repeating:digit,count:64)}
         var media=(0..<7).map { _ in
@@ -107,7 +119,8 @@ final class JournalMotionTests: XCTestCase {
             XCTAssertGreaterThan(style.duration,0)
             XCTAssertLessThanOrEqual(style.duration,0.30)
             XCTAssertEqual(style.delay(order:-100),style.delay(order:0))
-            XCTAssertEqual(style.delay(order:999),style.delay(order:7))
+            XCTAssertGreaterThan(style.delay(order:29),style.delay(order:28))
+            XCTAssertLessThan(style.delay(order:999),0.85)
             XCTAssertLessThan(style.delay(order:7)+style.duration,0.46)
             XCTAssertGreaterThanOrEqual(style.initialScale,0.9)
             XCTAssertLessThanOrEqual(style.lift,5)
