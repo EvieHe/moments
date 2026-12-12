@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T04:21:22.202Z",
+  "updated_at": "2026-12-12T04:22:25.995Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -543,15 +543,17 @@
     },
     {
       "id": "testflight-27-1-launch-report",
-      "status": "open",
+      "status": "verification_requested",
       "priority": "P0",
       "failed_source": "70e7b4b0a95ea9f291d205f363ce453a6e94cc61",
       "release_run": 48925274019,
       "observed": "Exact TestFlight 27.1 .ips received for 12:17 iPhone launch. Thread 0, stack guard SIGSEGV, repeated Swift metadata type decoding / resolveOpaqueType. Simulator prior pass was not representative; first application frame unavailable in excerpt.",
-      "last_action": "Matched new exact 27.1 device report and claimed root presentation P0. Earlier batching left concrete sheet content types nested in their modifier metadata.",
-      "next": "Type-erase individual presentation base and destination before each attachment, preserve all binding and callbacks; direct diagnostic upload when committed.",
+      "last_action": "Patched individual root sheet/cover base and content type erasure; queued exact new personal TestFlight release, full CI triggered independently.",
+      "next": "Confirm actual release/CI Run IDs, Apple exact build eligibility, and owner physical-device cold-start. Do not mark fixed based on build or simulator.",
       "owner": "dot-p0-launch",
-      "lease_until": "2026-12-12T04:33:22.202Z"
+      "lease_until": "2026-12-12T04:33:22.202Z",
+      "repair_source": "2a523651b4bd492ffd37087add76dc514ba093af",
+      "release_request": "622b5086ff6f2e01101415a872acd64dfeac4f82"
     },
     {
       "id": "testflight-release-latency-27-1",
