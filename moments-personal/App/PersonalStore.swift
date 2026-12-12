@@ -2697,6 +2697,8 @@ final class PersonalStore: ObservableObject {
                 }
             } else {
                 page.studio = nil
+                page.lamplightGridManaged = nil
+                page.items.removeAll(where: \.isLamplightGrid)
                 for i in page.items.indices {page.items[i].studioOrnament=nil}
             }
             try Self.save(page,day:day,in:&value)
