@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T05:27:35.998Z",
+  "updated_at": "2026-12-12T05:29:52.591Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -613,14 +613,19 @@
     {
       "id": "testflight-31-1-launch-report",
       "priority": "P0",
-      "status": "in_progress",
+      "status": "verification_requested",
       "owner": "dot-p0-launch",
       "lease_until": "2026-12-12T05:47:35.998Z",
       "failed_source": "2a523651b4bd492ffd37087add76dc514ba093af",
       "release_run": 48930309670,
-      "observed": "Owner confirmed 31.1 still crashes immediately when opened on real device at 13:25 CST. Feedback submitted. Root sheet type boundaries alone were insufficient. Exact 31.1 exception pending.",
-      "last_action": "Triggered private ASC refresh cc8cc7b and preserved bounded application frames in collector c3ced69; no raw diagnostics checked in.",
-      "next": "Read exact 31.1 logs; find first app frame or diagnostic stop reason; substantially different targeted fix only. Do not re-release 31.1. No reset or deletion."
+      "observed": "Private symbolized 31.1 report confirmed thread 0 stack-guard SIGSEGV. The first product frame is captureSurfaceContent's default home VStack closure, PersonalRoot.swift:528. 24.1 had a distinct first product frame in calendar(target:).",
+      "last_action": "Bound the actual startup column, navigation items and previous calendar chain with concrete AnyView return types, no persistence change. Private archive preflight passed; archive is running, parallel CI separate.",
+      "next": "Verify actual exact build and Apple ready; notify owner of covering install and request two cold starts. Do not close on simulator evidence; do not duplicate upload.",
+      "repair_source": "42f2ffcd45f11f5dc2534ececf2420d6362b48c6",
+      "release_request": "201fa0d4f610e2071b73b75914f14e4ca2256ec9",
+      "release_run_repair": 48936445833,
+      "archive_job": 150510868573,
+      "verification_run": 48936434832
     }
   ],
   "audit": {
