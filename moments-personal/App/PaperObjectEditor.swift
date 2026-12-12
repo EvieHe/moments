@@ -388,9 +388,29 @@ private struct PhotoCropHandles: View {
     }
 }
 
+struct LamplightGridShape: Shape {
+    let rows: Int
+    func path(in rect: CGRect) -> Path {
+        guard (4...6).contains(rows), !rect.isEmpty else { return Path() }
+        var path = Path()
+        for column in 0...7 {
+            let x = rect.minX + rect.width * CGFloat(column) / 7
+            path.move(to: CGPoint(x: x, y: rect.minY))
+            path.addLine(to: CGPoint(x: x, y: rect.maxY))
+        }
+        for row in 0...rows {
+            let y = rect.minY + rect.height * CGFloat(row) / CGFloat(rows)
+            path.move(to: CGPoint(x: rect.minX, y: y))
+            path.addLine(to: CGPoint(x: rect.maxX, y: y))
+        }
+        return path
+    }
+}
+
 struct JournalDecorationShape: Shape {
     let value: JournalDecoration
     func path(in rect:CGRect) -> Path {
+        if let rows=value.lamplightGridRows {return LamplightGridShape(rows:rows).path(in:rect)}
         let box = rect.insetBy(dx:1,dy:1)
         if let shape=value.compositionShape {return shape.path(box,nodes:value.compositionNodes,bend:value.bend)}
         switch value.kind {
@@ -453,7 +473,7 @@ struct JournalDecorationArt: View {
             let stroke = max(0.1,value.stroke*unit)
             let shape = JournalDecorationShape(value:value)
             ZStack {
-                if value.filled && value.kind != .curve && value.kind != .stamp {
+                if value.filled && value.lamplightGridRows == nil && value.kind != .curve && value.kind != .stamp {
                     shape.fill(value.color.color)
                 }
                 if value.pattern != .none {
