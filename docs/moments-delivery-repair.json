@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T03:08:11.140Z",
+  "updated_at": "2026-12-12T03:09:10.319Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -458,13 +458,16 @@
       "repair_source": "d767d504e6efd2344629c49c99af160171fdd0c2",
       "test_source": "9c86824b7544bd831a10598508ce0b57004e3f4c",
       "test": "testKitPhotoLayoutRejectsCorruptSlotAndRollsBackStagedMedia",
-      "verification_source": "1866bfe65de3c5156236bbbaaad5a2d668bd5415",
-      "verification_run": 48920720231,
+      "verification_source": "fcacf5f9e135377d61e1e76814ecc8a9d44408a3",
+      "verification_run": 48923359038,
       "repair": "Prevalidate all media digests and candidate manifest; reject conflicts with existing media; roll back only newly created unreferenced files if staging or commit fails. Regression injects bad slot and late destination-directory conflict, then asserts retry, persisted contents and undo.",
-      "next": "Fit the entire proposed layout to the available fixed paper without moving existing objects, preserve slot geometry, and rerun both Kit tests.",
+      "next": "Consume CI #48923359038; confirm both Kit unit cases and named UI pass, then check remaining UI failures and full gate. ENOENT remains unproven until rerun. No TestFlight before complete CI.",
       "owner": "dot-ci-debug",
-      "lease_until": "2026-12-12T03:28:11.140Z",
-      "last_action": "Validated completed CI #48920720231 native logs: existing and new Kit tests fail because preview proposes a layout that exceeds fixed paper; apply rejects before writing. ENOENT may be secondary and stays open."
+      "lease_until": "2026-12-12T03:09:10.319Z",
+      "last_action": "Fixed the proven paperOverflow cause: fit preview slot group uniformly below existing objects before apply; regression asserts committable preview and preserved ratios. Started exact candidate CI #48923359038.",
+      "latest_failed_run": 48920720231,
+      "latest_failed_job": 150458963241,
+      "geometry_repair_source": "e1d628bc49d0492a5f3aaf698f592549f1141db1"
     }
   ],
   "audit": {
