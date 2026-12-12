@@ -8,3 +8,4 @@
 2026-12-12 14:40 CST — owner reports immediate launch crash after latest available build; refresh exact build 33.1 diagnostics privately, retain prior reports.
 2026-12-12 14:42 CST — owner confirmed 33.1 failed on physical launch. Refresh exact private diagnostics for repair owner.
 2026-12-12 15:15 CST — owner submitted several new personal TestFlight feedback records; refresh private intake now.
+2026-12-12 16:23 CST — verify eligibility of just-uploaded internal build 36.1.
