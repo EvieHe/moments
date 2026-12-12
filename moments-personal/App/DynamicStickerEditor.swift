@@ -116,9 +116,13 @@ struct DynamicStickerResult {
               batch.cutouts.count==batch.sourceBounds.count else{throw JournalLiftError.noSubjects}
         try Task.checkCancellation()
         source=image;selectionSampleTime=time
-        candidates=zip(batch.sourceBounds,batch.cutouts).enumerated().compactMap { index,pair in
-            guard let image=UIImage(contentsOfFile:pair.1.path) else{return nil}
-            return Candidate(id:index,bounds:pair.0,image:image)
+        let bounds=batch.sourceBounds,urls=batch.cutouts
+        let images=try await Task.detached(priority:.userInitiated) {
+            try JournalSubjectLiftService.previewCutouts(urls)
+        }.value
+        guard bounds.count==images.count else{throw JournalLiftError.noSubjects}
+        candidates=zip(bounds,images).enumerated().map {index,pair in
+            Candidate(id:index,bounds:pair.0,image:UIImage(cgImage:pair.1))
         }
         guard !candidates.isEmpty else{throw JournalLiftError.noSubjects}
     }
