@@ -17,6 +17,8 @@ jobs:
   preflight:
     if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:internal-diagnostic]') && !contains(github.event.head_commit.message, '[testflight:external]')
     name: Check Apple app record without a Mac
+    outputs:
+      release_kind: ${{ steps.release-policy.outputs.release_kind }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -27,7 +29,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Require exact full CI before TestFlight
+      - name: Classify internal release and require exact full CI for green packages
+        id: release-policy
         uses: actions/github-script@v8
         with:
           script: |
@@ -37,10 +40,15 @@ jobs:
               .split(/\r?\n/).filter(line => line.startsWith(prefix));
             if (!lines.length) throw new Error('Missing internal release request');
             const request = JSON.parse(lines.at(-1).slice(prefix.length));
-            if (!/^[0-9a-f]{40}$/.test(request.source ?? '') ||
-                request.ci_state !== 'passed' || request.stage !== 'first_green' ||
+            if (!/^[0-9a-f]{40}$/.test(request.source ?? '')) throw new Error('Invalid frozen source SHA');
+            if (request.stage === 'repair-diagnostic' && ['pending', 'failed', 'not_run'].includes(request.ci_state)) {
+              core.setOutput('release_kind', 'diagnostic');
+              core.info('Personal diagnostic: Release cold-start smoke is required before archive, full CI is independent.');
+              return;
+            }
+            if (request.ci_state !== 'passed' || request.stage !== 'first_green' ||
                 !Number.isSafeInteger(request.ci_run) || request.ci_run <= 0) {
-              throw new Error('Release requires a first_green request and a valid completed full-CI run');
+              throw new Error('Unsupported request: use repair-diagnostic or first_green with exact full CI');
             }
             const repo = context.repo;
             const { data: workflow } = await github.rest.actions.getWorkflow({
@@ -69,6 +77,7 @@ jobs:
                 throw new Error(`Required CI job is not successful: ${name}`);
               }
             }
+            core.setOutput('release_kind', 'green');
             core.info(`Verified exact full-CI gate: run ${request.ci_run}, source ${request.source}`);
       - name: Preflight App Store Connect record (before compilation)
         env:
@@ -114,7 +123,7 @@ jobs:
     # Alternate official hosted image; macos-15 includes Xcode 26.3.
     # This is not a higher account concurrency quota.
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       # The iteration loop never performs external distribution.
@@ -156,6 +165,17 @@ jobs:
           PY
           plutil -lint App/PrivacyInfo.xcprivacy
           xcodegen generate
+      - name: Verify three actual Release cold starts before diagnostic upload
+        if: needs.preflight.outputs.release_kind == 'diagnostic'
+        env:
+          MOMENTS_SMOKE_BUNDLE: com.eviehe.moments.ios
+        run: bash scripts/ci-release-launch.sh
+      - name: Require a recognized release path
+        env:
+          RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_KIND" == green || "$RELEASE_KIND" == diagnostic ]]
       - name: Check signing inputs, archive, validate and upload
         id: delivery
         shell: bash
