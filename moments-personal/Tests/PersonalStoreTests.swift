@@ -1794,6 +1794,8 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(destination.page(day).finish, .rough)
         XCTAssertNotNil(destination.image(layer.sticker))
         XCTAssertThrowsError(try destination.restore(Data("{}".utf8)))
+        // A persisted single-layer style adjustment records its authored scope.
+        layer.localStyleProperties = [.stickerEdge]
         XCTAssertEqual(PersonalStore(root: second).page(day).layers, [layer])
     }
 
@@ -1908,6 +1910,7 @@ final class PersonalStoreTests: XCTestCase {
         layer.edgeWidth = 5
         layer.shadow = false
         try store.update(layer, day: day)
+        layer.localStyleProperties = [.stickerEdge, .stickerEdgeWidth, .stickerShadow]
         let reopened = PersonalStore(root: root)
         XCTAssertEqual(reopened.page(day).layers, [layer])
         let restored = PersonalStore(root: dest)
@@ -2575,6 +2578,8 @@ final class PersonalStoreTests: XCTestCase {
         shaped.photoSaturation=0.5; shaped.objectOpacity=0.8
         shaped.photoBorderWidth=4.5; shaped.photoBorderColor=JournalRGB(r:0.2,g:0.4,b:0.6)
         try store.update(shaped,day:day)
+        // Nonrectangular shapes do not author a corner radius.
+        shaped.localStyleProperties = [.photoShape, .photoOpacity, .photoBorderWidth, .photoBorderColor]
         XCTAssertEqual(store.displayPage(day).items.first,shaped)
         try store.undoEdit()
         XCTAssertEqual(store.displayPage(day).items.first,original)
@@ -2602,6 +2607,7 @@ final class PersonalStoreTests: XCTestCase {
         photo.crop=PhotoCrop(x:0.2,y:0.1,width:0.6,height:0.7)
         photo.angle=18; photo.photoBorderWidth=3; photo.photoFrame = .white
         try store.update(photo,day:day)
+        photo.localStyleProperties = [.photoBorderWidth]
         store.beginHistory()
         let newData=image(CGSize(width:100,height:300))
         try store.replacePhoto(newData,objectID:photo.id,day:day)
