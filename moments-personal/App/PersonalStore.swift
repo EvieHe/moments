@@ -1656,29 +1656,27 @@ final class PersonalStore: ObservableObject {
 
     @discardableResult
     func importPaperBackground(_ picked:PickedPaperBackground,day:String,framing:PaperBackgroundFraming = .initial) throws ->PaperBackgroundAsset {
-        guard framing.valid,Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else {throw PersonalStorageError.invalid}
+        guard framing.valid,Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
+              picked.still.count<=40_000_000,Self.previewImage(picked.still) != nil else {throw PersonalStorageError.invalid}
         if let movie=picked.movie {guard PaperBackgroundAsset.validMovie(movie) else {throw PersonalStorageError.invalid}}
-        let still=try stage(picked.still)
-        let movie=try picked.movie.map {bytes ->String in
-            let key=Self.digest(bytes),url=mediaDirectory.appendingPathComponent(key)
-            if !FileManager.default.fileExists(atPath:url.path){try bytes.write(to:url,options:.atomic)}
-            return key
-        }
-        let asset=PaperBackgroundAsset(still:still,movie:movie)
+        let asset=PaperBackgroundAsset(still:Self.digest(picked.still),movie:picked.movie.map(Self.digest))
         guard asset.valid else {throw PersonalStorageError.invalid}
-        // Library import is permanent and distinct from undoable application.
-        try write(record:false) {value in
-            var assets=value.paperBackgrounds ?? []
-            if !assets.contains(asset){assets.append(asset);value.paperBackgrounds=assets}
-            try Self.validateNotebook(value)
-        }
-        try write {value in
-            var page=Self.openPage(day,in:value)
-            page.paperBackground=asset
-            page.backgroundFraming=framing == .initial ? nil : framing
-            page.paperColor=nil;page.compositionPaper=nil
-            try Self.save(page,day:day,in:&value)
-            try Self.validateNotebook(value)
+        var movies:[String:Data]=[:]
+        if let key=asset.movie,let movie=picked.movie {movies[key]=movie}
+        // Once confirmed the asset joins the library permanently (undoEdit
+        // deliberately preserves that library). Failed imports join neither
+        // the library nor the page and leave no newly written media behind.
+        try withDurableMediaFiles(stills:[asset.still:picked.still],movies:movies) {
+            try write {value in
+                var assets=value.paperBackgrounds ?? []
+                if !assets.contains(asset){assets.append(asset);value.paperBackgrounds=assets}
+                var page=Self.openPage(day,in:value)
+                page.paperBackground=asset
+                page.backgroundFraming=framing == .initial ? nil : framing
+                page.paperColor=nil;page.compositionPaper=nil
+                try Self.save(page,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
         }
         return asset
     }
@@ -1819,26 +1817,14 @@ final class PersonalStore: ObservableObject {
     /// A failure must not leave newly written unreferenced media.
     func keepLivePhotos(_ picked:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil,automatic:Bool=false)throws->[PersonalLayer] {
         guard (1...9).contains(picked.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
-        var created:[URL]=[]
-        var committed=false
-        defer {
-            if !committed {
-                let retained=Self.referencedKeys(notebook)
-                for url in created where !retained.contains(url.lastPathComponent) {try? FileManager.default.removeItem(at:url)}
-            }
-        }
+        var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
         for pair in picked {
             guard let movie=pair.movie,PaperBackgroundAsset.validMovie(movie),
-                  let image=UIImage(data:pair.still),image.size.height>0 else{throw PersonalStorageError.invalid}
-            let stillKey=Self.digest(pair.still),stillURL=mediaDirectory.appendingPathComponent(stillKey)
-            let movieKey=Self.digest(movie),movieURL=mediaDirectory.appendingPathComponent(movieKey)
-            let newStill = !FileManager.default.fileExists(atPath:stillURL.path)
-            let newMovie = !FileManager.default.fileExists(atPath:movieURL.path)
-            let still=try stage(pair.still)
-            if newStill {created.append(stillURL)}
-            if newMovie {try movie.write(to:movieURL,options:.atomic);created.append(movieURL)}
-            var layer=PersonalLayer(sticker:still,at:.center,kind:.photo)
+                  pair.still.count<=40_000_000,let image=Self.previewImage(pair.still),image.size.height>0 else{throw PersonalStorageError.invalid}
+            let stillKey=Self.digest(pair.still),movieKey=Self.digest(movie)
+            stills[stillKey]=pair.still;movies[movieKey]=movie
+            var layer=PersonalLayer(sticker:stillKey,at:.center,kind:.photo)
             layer.photoAspect=Double(image.size.width/image.size.height)
             if let cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
                 layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
@@ -1847,14 +1833,15 @@ final class PersonalStore: ObservableObject {
             incoming.append(layer)
         }
         var added:[PersonalLayer]=[]
-        try write {value in
-            var page=Self.openPage(day,in:value)
-            added=try page.studioBatch(incoming,automatic:automatic)
-            page.items.append(contentsOf:added)
-            try Self.save(page,day:day,in:&value)
-            try Self.validateNotebook(value)
+        try withDurableMediaFiles(stills:stills,movies:movies) {
+            try write {value in
+                var page=Self.openPage(day,in:value)
+                added=try page.studioBatch(incoming,automatic:automatic)
+                page.items.append(contentsOf:added)
+                try Self.save(page,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
         }
-        committed=true
         return added
     }
 
@@ -2073,52 +2060,38 @@ final class PersonalStore: ObservableObject {
     }
 
     func replacePhoto(_ data: Data, objectID: UUID, day: String, movie:Data?=nil) throws {
-        guard let image = UIImage(data: data), image.size.height > 0 else { throw PersonalStorageError.invalid }
+        guard data.count<=40_000_000,let image=Self.previewImage(data),image.size.height>0 else{throw PersonalStorageError.invalid}
         guard movie.map(PaperBackgroundAsset.validMovie) ?? true else{throw PersonalStorageError.invalid}
-        let stillURL=mediaDirectory.appendingPathComponent(Self.digest(data))
-        var created:[URL]=[]
-        var committed=false
-        defer {
-            if !committed {
-                let retained=Self.referencedKeys(notebook)
-                for url in created where !retained.contains(url.lastPathComponent) {try? FileManager.default.removeItem(at:url)}
+        let key=Self.digest(data),movieKey=movie.map(Self.digest)
+        var movies:[String:Data]=[:]
+        if let movie,let movieKey {movies[movieKey]=movie}
+        try withDurableMediaFiles(stills:[key:data],movies:movies) {
+            try write {
+                var page = Self.openPage(day, in: $0)
+                guard let i = page.items.firstIndex(where: { $0.id == objectID && $0.isPhoto && $0.locked != true }) else { throw PersonalStorageError.invalid }
+                let original = page.items[i]
+                let aspect = Double(image.size.width / image.size.height)
+                var replacement = original
+                replacement.sticker = key
+                replacement.emptyPhotoFrame=nil
+                replacement.photoMovie=movieKey;replacement.motionPaused=nil
+                replacement.photoAspect = aspect
+                let prior = original.effectivePhotoCrop
+                let target = original.logicalAspect
+                if original.crop == nil && original.displayPhotoShape == .original && abs(aspect-target) < 0.00001 {
+                    replacement.crop = nil
+                } else if let rect = EditorV3Geometry.replacementWindow(prior,sourceAspect:aspect,targetAspect:target) {
+                    replacement.crop = PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
+                } else {
+                    // A source beyond the normalized safety floor has no exact
+                    // representable crop. Keep the original placement instead.
+                    throw PersonalStorageError.invalid
+                }
+                page.items[i] = replacement
+                try Self.save(page, day: day, in: &$0)
+                try Self.validateNotebook($0)
             }
         }
-        let newStill = !FileManager.default.fileExists(atPath:stillURL.path)
-        let key = try stage(data)
-        if newStill {created.append(stillURL)}
-        var movieKey:String?
-        if let movie {
-            let digest=Self.digest(movie),url=mediaDirectory.appendingPathComponent(digest)
-            if !FileManager.default.fileExists(atPath:url.path) {try movie.write(to:url,options:.atomic);created.append(url)}
-            movieKey=digest
-        }
-        try write {
-            var page = Self.openPage(day, in: $0)
-            guard let i = page.items.firstIndex(where: { $0.id == objectID && $0.isPhoto && $0.locked != true }) else { throw PersonalStorageError.invalid }
-            let original = page.items[i]
-            let aspect = Double(image.size.width / image.size.height)
-            var replacement = original
-            replacement.sticker = key
-            replacement.emptyPhotoFrame=nil
-            replacement.photoMovie=movieKey;replacement.motionPaused=nil
-            replacement.photoAspect = aspect
-            let prior = original.effectivePhotoCrop
-            let target = original.logicalAspect
-            if original.crop == nil && original.displayPhotoShape == .original && abs(aspect-target) < 0.00001 {
-                replacement.crop = nil
-            } else if let rect = EditorV3Geometry.replacementWindow(prior,sourceAspect:aspect,targetAspect:target) {
-                replacement.crop = PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
-            } else {
-                // A source beyond the normalized safety floor has no exact
-                // representable crop. Keep the original placement instead.
-                throw PersonalStorageError.invalid
-            }
-            page.items[i] = replacement
-            try Self.save(page, day: day, in: &$0)
-            try Self.validateNotebook($0)
-        }
-        committed=true
     }
 
     func place(_ data: Data, original: Data?, day: String, at: LayerPoint, id: UUID = UUID()) throws -> Placement {

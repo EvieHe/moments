@@ -788,6 +788,36 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(PaperBackgroundAsset.validMovie(Data(repeating:0,count:40)))
     }
 
+    func testBackgroundAndLiveReplacementRejectCorruptMediaWithoutChangingPage() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let original=try png(.red),incoming=try png(.green)
+        let photo=try XCTUnwrap(store.keepPhotos([original],day:day).first)
+        let movie=Data([0,0,0,8,102,116,121,112,0,0,0,8,109,111,111,118,0,0,0,9,109,100,97,116,1])
+        let key=PersonalStore.digest(movie)
+        let occupied=root.appendingPathComponent("Media").appendingPathComponent(key)
+        try Data([1,2,3]).write(to:occupied)
+        let before=store.notebook
+        store.beginHistory()
+        let picked=PickedPaperBackground(still:incoming,movie:movie)
+        XCTAssertThrowsError(try store.importPaperBackground(picked,day:day))
+        XCTAssertThrowsError(try store.keepLivePhotos([picked],day:day))
+        XCTAssertThrowsError(try store.replacePhoto(incoming,objectID:photo.id,day:day,movie:movie))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertFalse(store.canUndoEdit)
+        XCTAssertNil(store.bytes(PersonalStore.digest(incoming)))
+        XCTAssertEqual(store.bytes(key),Data([1,2,3]))
+        try FileManager.default.removeItem(at:occupied)
+        _=try store.importPaperBackground(picked,day:day)
+        XCTAssertEqual(store.paperBackgroundAssets.count,1)
+        XCTAssertEqual(store.bytes(key),movie)
+        try store.undoEdit()
+        XCTAssertNil(store.displayPage(day).paperBackground)
+        XCTAssertEqual(store.paperBackgroundAssets.count,1)
+        XCTAssertFalse(store.canUndoEdit)
+    }
+
     func testPaperBackgroundRemovalProtectsActiveDeletedAndHistoryPages() throws {
         let root=directory()
         defer{try? FileManager.default.removeItem(at:root)}
