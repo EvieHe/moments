@@ -5752,7 +5752,9 @@ struct PersonalRoot: View {
             }
             do {
                 if draft.options.recipe != nil {try store.applyLayoutRecipe(draft.options,source:draft.source,day:day)}
-                else {try store.applyAutoLayout(draft.proposed,source:draft.source,day:day)}
+                else if (draft.options.photoStyle?.shape ?? .natural) != .natural || !draft.options.individualPhotoShapes.isEmpty || !draft.options.releaseIndividualPhotoShapes.isEmpty {
+                    try store.applyStyledAutoLayout(draft.options,source:draft.source,day:day)
+                } else {try store.applyAutoLayout(draft.proposed,source:draft.source,day:day)}
                 layoutDraft=nil;layoutFailure=nil
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
