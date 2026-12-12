@@ -1812,6 +1812,7 @@ final class PersonalNavigationTests: XCTestCase {
         let toggle=app.switches["work-include-sources"]
         XCTAssertTrue(toggle.exists);XCTAssertEqual(toggle.value as? String,"0")
         XCTAssertTrue(app.buttons["work-send-file"].exists)
+        XCTAssertTrue(app.buttons["work-send-nearby"].exists,"Nearby transfer must be reachable in production builds")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(sticker.waitForExistence(timeout:10))
     }
@@ -1824,6 +1825,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(options.waitForExistence(timeout:5));options.tap()
         let receive=app.buttons["library-receive-work"]
         XCTAssertTrue(receive.waitForExistence(timeout:5));receive.tap()
+        XCTAssertTrue(app.buttons["work-receive-nearby"].exists,"Nearby receive must be reachable in production builds")
         let invalid=app.buttons["work-receive-invalid-fixture"]
         XCTAssertTrue(invalid.waitForExistence(timeout:5));invalid.tap()
         let error=app.staticTexts["work-receive-error"]
