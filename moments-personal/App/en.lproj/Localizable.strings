@@ -639,7 +639,6 @@
 "Tint" = "Tint";
 "Fade" = "Fade";
 
-/* Moments r6: requested fonts and explicit oversized PNG export */
 "Device fonts and requested title faces" = "Device fonts and requested title faces";
 "Temporary system substitute · exact font not installed" = "Temporary system substitute · exact font not installed";
 "This sticker exceeds the safe full-resolution export limit." = "This sticker exceeds the safe full-resolution export limit.";
