@@ -39,3 +39,5 @@ MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"70e7b4b0a95ea9f291d205
 
 MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"d8b40c00634ed3b1e2084ee56646399cffb24cda","ci_state":"pending","ci_run":null,"stage":"repair-diagnostic","modules":[{"name":"装饰素材","change":"修复素材搜索键盘收起时误关闭面板、切换筛选时旧网格状态残留；精确回归在途。","check":"打开编辑器装饰素材，搜索 Tracker、收起键盘、切换分类并添加素材，检查面板保留及撤销。"},{"name":"快速内测交付","change":"移除发布流水线重复的 Release 模拟器编译；真机 Archive 直接上传，完整启动及回归验证独立执行。","check":"收到新版本后从桌面启动，重开已有手帐；当前为未通过全量 CI 的个人诊断包。"}]}
 # WITHDRAWN: run 48929352625; newly discovered owner report of 27.1 launch crash; current source has no further startup fix. Do not retry until different repaired candidate.
+
+MOMENTS_RELEASE_V1 {"batch":"MF-20261211-03-r6","source":"2a523651b4bd492ffd37087add76dc514ba093af","ci_state":"pending","ci_run":null,"stage":"repair-diagnostic","modules":[{"name":"真机启动闪退","change":"根据 27.1 真机堆栈，对每个根界面弹窗及其内容单独切断 SwiftUI 类型嵌套，保留原有入口和存储。","check":"覆盖更新，不卸载；从 iPhone 桌面启动到首页，完全退出后再开。"},{"name":"发布范围","change":"个人诊断包直接归档签名上传；原生 CI 后台运行，本包不标绿。","check":"先只验证启动；若仍闪退请提交这个新构建的崩溃反馈。"}]}
