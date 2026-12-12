@@ -17,3 +17,7 @@ CI-Tests: testWorkReceiveFilePreviewDestinationAndDuplicateReceipt
 MF-20261211-03 r6 — isolate the recurring Kit Photo Layout native test error; diagnostic phase labels preserve all original assertions.
 [ci:focus] Exact native regression only.
 CI-Tests: testOptionalKitPhotoLayoutsAtomicNativePhotos
+
+MF-20261211-03 r6 — re-run the instrumented Kit Photo Layout test after VisualEffect and strict localization fixes.
+[ci:focus] Exact native regression.
+CI-Tests: testOptionalKitPhotoLayoutsAtomicNativePhotos
