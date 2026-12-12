@@ -1,0 +1,62 @@
+# DS-20261213 Decoration Studio r1 — 待评审（禁止提前接入运行时）
+
+审计快照：e64c9d666059c31db559523f3b487bfc2a33ecac，PR #9 integration/ios-v1。M04 r3 二次补充优先。本批仅新增设计资产目录及本文；不修改现有编辑器，不改变已批准功能。审批后重新核对 HEAD 与并行改动。历史 ED/MF 兼容要求保留。视觉预览为矢量插画构图，不是真机截图或真实用户照片；需补实拍素材验收。
+
+## 调研、现状和取舍
+
+源码：VectorKitResources/asset-manifest.json 187 条（editorial 116、food-weekly 36、photo-layout 10、shared 25），另有 headphones 补充，188 个 SVG imageset。冻结旧 187 项契约，禁止重命名旧 ID。VectorKitBundle.isSupported 仅开放已支持 vector/text-style 与字段完全匹配的 native component；字段声明不等同于可编辑。VectorKitLibrary 已有搜索、收藏、最近使用（48/256）、分类、类型过滤；默认 native，标签依赖少数名称/ID，插入即关面板，recent 先于保存。PersonalRoot:5133 使用 addDecoration；动画入口额外创建同一种 star。EditorV3Inspector:355–388、578–653 已有颜色、文字/日期、弯曲、填充、透明度、描边、尺寸与三种动效；属性开放分散于条件判断。PersonalStore:194–213、2001–2018 负责比例及单次写入，允许装饰重叠并约束纸边。PaperObjectEditor:410–511 统一画面，native path 与 kit artwork 分支；矢量用 asset image/tint，缺失显示警告，不能直接提供真正描边。PersonalRoot:5620 起已有排除锁定的多选及图层 strip，装饰缩略图是通用图标，待补按能力批量属性。JournalDecorationMotion 已有 Sparkle/Pulse/Float、速度、暂停、Reduce Motion；不另造动画引擎。历史 editor-v2 PRODUCT 共同操作、MF-20261210-01 N05/N07/N08 与 M04-02/03/04/06/07 是约束。尚未穷尽全部历史 ED/MF 或并行未提交代码，接入前补完整差异审计。
+
+调研来源（网页公开证据，非实机操作）：
+- Zinnia https://apps.apple.com/us/app/planner-journal-zinnia/id1485310935 与 https://support.pixiteapps.com/hc/en-us/articles/32297292994067-Create-Stickers-in-Zinnia ：主题集合、胶带/卡片/框与收藏，借鉴成套搭配及纸上编辑，不引入订阅商城或独立 Studio 全屏。
+- Goodnotes https://support.goodnotes.com/hc/en-us/articles/7353727577359-Create-Use-and-Share-Elements 与 https://support.goodnotes.com/hc/en-us/articles/13682253498767-Improved-User-Interface ：可复用元素、区分等比缩放与内容重排；保留现有 Moments 选择和手势，不搬用套索作为必经入口。
+- Canva https://www.canva.com/design-school/resources/using-and-editing-elements/ 与 https://www.canva.com/help/layer-group-align/ 、https://www.canva.com/help/lock-and-unlock-elements/ ：根据素材能力显示属性、位置及层级操作。Moments 默认只显示常用项，不引入永久组。
+- 美图 https://www.meituxiuxiu.com/zh-Hans/academy/stickers ：同主题专辑帮助一致性，借鉴主题筛选，拒绝海量同质化图案。
+- 黄油 https://bybutter.com/ ：可编辑花字、场景模板；借鉴默认即好看与改文字，禁止复制花字、IP、授权字体。
+- Shuffles https://help.pinterest.com/en/article/shuffles 、https://apps.apple.com/us/app/shuffles-by-pinterest/id1573869498 ：取贴、层叠、动效和收藏。保留本地优先，不接外部图源或社交。
+- Pinterest https://create.pinterest.com/en-us/creators/trends/ ：手作、纸本记录与灵感板方向；仅用于探索。真实旅行手帐 https://www.acherryontop.com/blog/how-to-junk-journal-using-travel-photos-61706/ ：照片叠纸、胶带作为固定、印章做地点时间、笔迹串联回忆；https://www.acherryontop.com/blog/stash-busting-in-a-travelers-notebook-59316/ ：格纸锚定无照片页。黄油公开示例 https://www.sina.cn/media/3272061457 ：同色拼贴及压花器。小红书公开笔记未取得可核实的原始案例，不冒称完成该平台调研；后续用公开可访问原笔记补充。上述网站均非素材授权来源。
+
+## 一、功能点（纵向）
+
+DS01 分类和资产：一级按用途而非文件类型：笔迹/标记（连接、强调）、纸片（打底、写注释）、胶带（固定、叠层）、边框（构图、取景辅助，独立装饰不裁照片）、标签印章（日期地点编号）、插画（陪衬）、排版组件（文字/清单/日历）、氛围及动态（节奏、情绪）。二级场景标签 daily/food/travel/outfit/pet/reading/collection/mood/calendar/anniversary；主题系列为 Quiet Paper（首批）、以后可加 Moss Walk/Coastal Air 等。默认墨灰 #51483F、苔绿 #75806D、暖玫瑰 #AA8078、麦金 #BC9B69、雾蓝 #819BA0、纸米 #E8DCC7；同页建议至多两主色，装饰不抢媒体、留白建议约 30–45%，非强制。线条圆端、局部不规则，纸片轻微纹理，不使用拟真重阴影或荧光大面积色。首批 32 个不同几何或用途的原创样例，非换色计数。旧素材按稳定 ID 映射新分类（未知归 Legacy），不改旧外观或 favorite ID。每项声明来源、默认值、能力、viewBox、版本、缩略图。资产 [清单](../../design-assets/decoration-studio-r1/manifest.json) / [图集](../../design-assets/decoration-studio-r1/catalog.svg) / [场景](../../design-assets/decoration-studio-r1/README.md)。生产前核对权益与字体，SVG 禁脚本、外链、外部字体、任意 XML 实体。
+
+DS02 浏览与添加：M04 素材→装饰复用 VectorKitLibrary 与 EditorV3Panel，无第二入口；推荐/最近/收藏，默认推荐与八类横滑 chips，搜索中英文名称及场景 tag（不区分大小写、空格词 AND），筛选记忆本会话。空态可清筛选/搜全库，错误显示可重试并保留旧库。点选立即添加一次并选中，默认留在面板以支持连续添加；「完成」收起，纸面单选仍可直接拖动。点击缩略图不弹二级确认；长按预览/收藏，明确「替换」才进入过滤候选；取消不变。recent 仅成功保存后更新；收藏不写作品；单个添加失败不创建空页或误改历史。默认中心附近低重叠放置，连续添加依次错位，保留刻意重叠自由；边界夹取，不重排旧对象。44pt 可触控，纸面锚点稳定，遮挡选区最小平移后恢复。单页模板的装饰开关仍属于模板。
+
+DS03 能力矩阵：所有实例移动、等比缩放、旋转、透明度、复制、删除、锁、图层顺序、撤销；翻转仅非文字、日期、方向性标记和可安全镜像的几何/图形（X/Y），不镜像文字或日期。缩放与宽高调整分离，矢量默认等比；可重排的组件只改尺寸和可用区域。字段映射如下（除明确声明外不开放）：
+
+| 类型 | 额外单项属性 | 批量同语义属性 | 渲染 |
+|---|---|---|---|
+| 笔迹 | ink、stroke 0.5–12、dash、spacing 0.5–3、bend -1…1、长度 | 同语义 ink/stroke/dash/spacing；bend 同类 | SwiftUI Path / CoreGraphics |
+| 纸片/胶带 | fill、纹理、宽高、图案间距、透明度 | fill、opacity；同图案 spacing/texture | 参数化 Path + 有界纹理 tile |
+| 边框 | 线色、宽度、圆角、间距、宽高 | ink/stroke，按边框族支持尺寸 | Path；不改变照片裁切 |
+| 标签印章 | 前景、底色、文字/日期/编号、字体、边距 | 前景/底色；文字日期仅明确选择同 schema 且显示覆盖预览 | 既有 KitComponentArt + 字体目录 |
+| 手绘插画 | 单色 tint（原色多色禁止伪 recolor）、等比缩放、允许的翻转 | 同色语义 tint | 原始 SVG / asset catalog |
+| 排版组件 | text/items/date/number/spacing/宽高、字体 | ink/spacing；文本内容仅显式同 schema | KitComponentArt / 原生文本 |
+| 氛围及动态 | 透明度、支持时 tint/渐变 stops，effect/speed/pause | 同 motion recipe schema、色槽 | 复用 JournalAnimatedDecoration，静态导出固定相位 |
+| 静态位图（后续） | 透明度、等比缩放、合法翻转，不提供描边或改色 | 通用 | 有界解码缓存；首批无位图 |
+
+渐变只给 halo 的显式参数化版本，静态 SVG 原型不宣称可编辑渐变；未接入前不显示。纹理、图案间距、字体、motion 同理：声明是审批后的实现契约，必须以实际 render 输出测试通过才开放。属性语义 key 区分 ink/fill/tint，统一色可映射单色矢量 tint 与笔迹 ink，仅在同色语义。颜色用现有色盘+自定义，恢复默认只恢复当前属性。日期默认页面日期（自定义页沿用现有策略），不自动改历史。字体采用已获授权目录，不内置新字体。
+
+DS04 批量：复用 paperMultiSelection/Order 与现有对象条，选中图形使用真实缩略图；多选可在当前选择中继续添加/移除、同类别全选、全选装饰。锁定不进入可编辑集合；图层可查锁并单独解锁。混选默认能力交集，通用变换可见；只有主动点「仅修改适用项」才显示并集，标明确切 N/M，预览其他不动。不同值显示混合态而非任意第一值。一个 slider 从 gesture baseline 计算、一次松手提交；颜色即时提交一次；选中全套统一风格或批量替换走显式应用草稿，取消零写入。对齐使用旋转后的包围盒，分布至少三项，稳定层级与选择顺序，锁定和未选对象不变，不触发 Cluster/换槽。无法保持纸边时整次拒绝并恢复，禁止部分写入。替换仅目标对象 ID/位置/角度/层级/归属保留，兼容属性逐项传递，不适用采用新默认；预览新比例及边界，确认后单事务。复制新 ID、保留归属规则（模板层复制为手工层）；删除可撤销。解锁单独执行，普通编辑不绕过锁。
+
+DS05 技术：保留 JournalDecoration 与 PersonalLayer 现有字段；新增可选 versioned recipe/assetRef/typed properties，未知字段保留兼容，旧实例不重写。扩展 VectorKitBundle 的 supplemental catalog（独立 namespace，冻结旧 count）；新增 DecorationCapabilityResolver（按 renderer adapter + manifest + instance resolve，默认 deny）；共用 Inspector property descriptor（semanticKey、range、scope、read、validate、patch），不按 ID 写 UI。新增纯函数 batch planner：输入 baseline page revision、IDs、typed patch，输出 candidate page 或错误；预览用同一 renderer，提交到 PersonalStore 的同一 page write/undo 路径；过期 revision/锁定变化拒绝、重新预览，不覆盖其他改动。资源分层：static bitmap、vector、parameterized、motion recipe；矢量 SVG 适合 asset catalog，动态参数用 native Path/KitComponentArt，不能靠重着色位图假冒描边。渲染/导出/缩略图走 JournalDecorationArt/现有 PaperObjectArt，资源缺失的旧层保存原 ID、参数、fallback（可安全占位），不自动删，不能让新插入非法 asset ID。已保存作品与备份校验区分历史缺失容错和新资产严格验证，恢复可重连。模板实例标来源，替换模板仅替换模板管理层；手工装饰与 M04 未上纸资源保持。分享模板过滤私人媒体，不引入任意远程资源。保留静态导出的确定相位，动态导出使用同一确定时钟/recipe，编辑默认静帧，主动重播不写历史；Reduce Motion 仅降级显示，保存配方不变。
+
+DS06 性能、验证：建议首批增量打包 <2 MB（实测再定），缩略图按 viewport lazy load、内存 cache 有上限（建议 16 MB）、内存警告清理，可用现有 loader；纹理 tile 限尺寸；动态可见对象才播放且用既有时钟，不建立每资产 timer，编辑默认静帧。20/50/100 对象页滚动、缩放、切工具、连续添加和后台回前台需实机测，目标交互 60fps、低内存无崩溃；不以浏览器 SVG 预览代替 iOS。导出 PNG/PDF/动态一致性、透明 alpha、200% 放大、大小/裁剪边缘及字体核对。脚本对资源 ID、路径、XML、缩略图、重复 hash、来源做校验，未来加 viewBox/range/渲染样张与发布 bundle size。审批后接入前检查原始 CI 及并行变更；必要自检→分模块提交→同源精确 CI 与个人 TestFlight 并行；P0 启动/数据风险阻止坏包，全量绿后按 runbook 处理。当前不触发新功能包。
+
+## 二、用户路径（端到端）
+
+| ID | 路径 / 可观察验收 | 异常 |
+|---|---|---|
+| DS01 | 装饰按 8 类浏览；场景检索找到组合；旧作品打开像素对照；旧收藏 ID 可取 | 缺失/损坏资源不崩、不删对象、可恢复 |
+| DS02 | 自由页/模板页→素材→装饰→搜中英→连加 3 个→收藏→重开→最近顺序正确；模板填充路径不变 | 搜索空态、取消替换零写入、保存失败不更新 recent；关闭不重排 |
+| DS03 | 笔迹调粗细/虚实/弯曲；胶带调长宽/透明；日期戳改日期；多色插画无伪色槽；同一张纸面保持锚点 | 不合法参数拒绝；取消手势还原；滑杆一次撤销；重启/备份仍精确 |
+| DS04 | 选择三个装饰和一张照片→交集→仅适用项→颜色/透明度→对齐分布→撤销→锁定对象未改；同类替换保留 ID | 选择变化、并行页面变动、保存失败、越界均不部分提交；取消草稿原页一致 |
+| DS05 | 手工装饰+模板格线→试模板→取消→应用→重开/备份/恢复→PNG/PDF/动态导出；删除格线不重生 | 旧模板渲染一次，资源缺失回退，恢复后可重连；M04 双指手势与普通媒体独立 |
+| DS06 | 小屏、低内存、100 层、连续操作、动态暂停/重播、Reduce Motion、后台恢复、分享模板 | 记录真机/CI 精确 SHA，不能用静态检查关闭真实用例 |
+
+## 三、产品统一性（横向）
+
+DS01/02：唯一素材入口，原库查询和收藏存储迁移兼容，主题是筛选非新媒体类型。DS03/04：单选、多选共用 resolver、descriptor、即时属性与草稿提交；M04 不增加永久布局组；双指仍操作画布，晚到第二指取消未提交单指。手工装饰普通拖动只移动目标，格线沿用可见线命中，上层媒体优先；新细线/空框用路径命中，填充可命中内部，不以空白矩形吞点击；透明矢量 alpha 近似命中需有界缓存，图层列表可选。DS05：编辑、阅读、缩略图、导出共用状态和渲染；模板往返、页级默认样式不误改装饰；历史事务只新增一个撤销项；锁层不参与。DS06：系统字号、44pt 点击、既有主题、无额外浮窗；吸附一次轻触觉反馈，连续拖动不频繁震动，减少动效遵从系统。
+
+## 原型、验收证据与审批
+
+[浏览原型](../../design-assets/decoration-studio-r1/prototype.html) 展示添加、选区、透明度、对齐与撤销（浏览器预览，非 iOS；完整交互以本文为准）。[编辑前后](../../design-assets/decoration-studio-r1/edit-comparison.svg) 展示单线颜色/粗细/曲率与批量统一颜色/对齐/间距的视觉示意。八个 3:4 页面由同批 SVG 构图：日常、旅行、穿搭、宠物、阅读、日历/情绪、美食、纪念日；收藏可用旅行/图注/票根组合，真实照片场景与原生截图仍待补。素材初稿与设计交付并不等于功能已开发。三维自审：DS01–06 均有三维映射，原请求六大章节均覆盖设计条目；小红书原始案例、完整历史审计、实拍搭配与视觉审核未完成，不能称为全量验收。后续顺序：资产审核/分类映射→resolver+renderer→共用 Inspector/transaction→浏览与批量替换→回归及 TestFlight。需要负责人审批 R1 范围、视觉系列及混选默认交集/显式部分应用方案；批准前保持 review-only。
