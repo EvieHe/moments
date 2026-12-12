@@ -144,8 +144,37 @@ jobs:
           [[ "$source" =~ ^[0-9a-f]{40}$ ]]
           git cat-file -e "$source^{commit}"
           git merge-base --is-ancestor "$source" HEAD
-          git diff --exit-code "$source" HEAD -- moments-personal/App moments-personal/Tests moments-personal/UITests moments-personal/project.yml moments-personal/design-assets moments-personal/scripts/ci-release-launch.sh .github/workflows/moments-personal.yml .github/workflows/moments-testflight.yml
+          git diff --exit-code "$source" HEAD -- moments-personal/App moments-personal/Tests moments-personal/UITests moments-personal/project.yml moments-personal/design-assets moments-personal/scripts/ci-release-launch.sh moments-personal/scripts/bundle-release-history.py moments-personal/scripts/asc-testflight-release-notes.py .github/workflows/moments-personal.yml .github/workflows/moments-testflight.yml
           echo "Verified exact candidate $source"
+      - name: Find latest successful release history artifact
+        id: release-history
+        uses: actions/github-script@v8
+        continue-on-error: true
+        with:
+          script: |
+            const {data} = await github.rest.actions.listArtifactsForRepo({
+              ...context.repo, name: 'moments-release-history', per_page: 15
+            });
+            const artifact = data.artifacts.find(a => !a.expired &&
+              a.workflow_run?.head_branch === context.ref.replace(/^refs\/heads\//, ''));
+            if (artifact?.workflow_run?.id) core.setOutput('run_id', artifact.workflow_run.id);
+      - name: Recover history from the previous verified upload
+        if: steps.release-history.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: moments-release-history
+          path: ${{ runner.temp }}/moments-history
+          run-id: ${{ steps.release-history.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Bundle exact current release and offline history
+        env:
+          NOTES_BUILD: ${{ github.run_number }}.${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          python3 scripts/bundle-release-history.py --self-check
+          python3 scripts/bundle-release-history.py --build "$NOTES_BUILD" \
+            --history "$RUNNER_TEMP/moments-history/ReleaseNotesHistory.json"
       - name: Check toolchain and generate isolated distribution project
         run: |
           set -euo pipefail
@@ -363,6 +392,15 @@ jobs:
             echo '::error::No verified archive and upload completion; do not report success.'
             exit 1
           fi
+      - name: Preserve version history only after actual upload
+        if: success() && steps.delivery.outputs.uploaded == 'true'
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: moments-release-history
+          path: moments-personal/App/ReleaseNotesHistory.json
+          retention-days: 90
+          if-no-files-found: error
       - name: Email owner after successful App Store Connect upload
         if: success() && steps.delivery.outputs.uploaded == 'true'
         continue-on-error: true
@@ -395,6 +433,27 @@ jobs:
           UPLOAD_STATUS: failed
           FAILURE_STAGE: Archive / signing / validation / upload
         run: python3 scripts/send-testflight-notification.py
+
+  sync-build-notes:
+    needs: beta
+    name: Publish exact TestFlight update notes
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Write and read back Apple beta notes for this exact build
+        working-directory: moments-personal
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+        run: |
+          python3 scripts/asc-testflight-release-notes.py --self-check
+          python3 scripts/asc-testflight-release-notes.py
 
   notification-client-check:
     if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:notify-self-check]')
