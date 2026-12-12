@@ -184,6 +184,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var calendarLabelDate:String?
     // Identifies only generated calendar headers, never authored text.
     var calendarHeaderRole:String?
+    var localStyleProperties:Set<PageElementStyleProperty>?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -407,6 +408,7 @@ struct PersonalPage: Codable, Equatable {
     var studio: MomentTemplate?
     var calendarSheet:JournalCalendarRecipe?
     var pageGrade:ArtStudioColorGrade?
+    var elementStyleDefaults:[PageElementStyleProperty:Data]?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
         guard studio?.valid ?? true, calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
@@ -417,7 +419,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        !offPaperMedia.isEmpty || studio != nil || calendarSheet != nil || frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
+        elementStyleDefaults?.isEmpty == false || !offPaperMedia.isEmpty || studio != nil || calendarSheet != nil || frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -430,7 +432,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, offPaperMedia, studioMediaOrder }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, offPaperMedia, studioMediaOrder, elementStyleDefaults }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -446,6 +448,8 @@ struct PersonalPage: Codable, Equatable {
         layoutApplied=try c.decodeIfPresent(Bool.self,forKey:.layoutApplied)
         offPaperMedia=try c.decodeIfPresent([PersonalLayer].self,forKey:.offPaperMedia) ?? []
         studioMediaOrder=try c.decodeIfPresent([UUID].self,forKey:.studioMediaOrder)
+        elementStyleDefaults=try c.decodeIfPresent([PageElementStyleProperty:Data].self,forKey:.elementStyleDefaults)
+        guard elementStyleDefaults?.allSatisfy({$0.value.count<=256}) ?? true else {throw PersonalStorageError.invalid}
         revealRecipe=try c.decodeIfPresent(JournalPageRevealRecipe.self,forKey:.revealRecipe)
         backgroundFraming=try c.decodeIfPresent(PaperBackgroundFraming.self,forKey:.backgroundFraming)
         pageGrade=try c.decodeIfPresent(ArtStudioColorGrade.self,forKey:.pageGrade)?.nonNeutral
@@ -483,6 +487,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encode(items, forKey: .items)
         if !offPaperMedia.isEmpty {try c.encode(offPaperMedia, forKey: .offPaperMedia)}
         try c.encodeIfPresent(studioMediaOrder, forKey: .studioMediaOrder)
+        try c.encodeIfPresent(elementStyleDefaults,forKey:.elementStyleDefaults)
         try c.encode(finish, forKey: .finish)
         try c.encodeIfPresent(representative, forKey: .representative)
         try c.encodeIfPresent(paperRatio,forKey:.paperRatio)
@@ -1536,13 +1541,14 @@ final class PersonalStore: ObservableObject {
         return page
     }
 
-    private static func save(_ page: PersonalPage, day: String, in notebook: inout PersonalNotebook) throws {
+    private static func save(_ incoming: PersonalPage, day: String, in notebook: inout PersonalNotebook) throws {
+        var page=incoming
+        page.resolveStyleBeforeSave(previous:notebook.pages[day])
         guard Self.canEdit(day,in:notebook),page.paperColor?.valid ?? true,
               page.compositionPaper?.valid ?? true,
               page.paperGeometryValid else {throw PersonalStorageError.invalid}
         guard page.fitsPaper else {throw PersonalStorageError.paperOverflow}
         if case .notebook(let id,_)?=PageRef(key:day),let ratio=notebook.books?.first(where:{$0.id==id})?.paperRatio, page.paperRatio != ratio {throw PersonalStorageError.invalid}
-        var page=page
         if let previous=page.studioMediaOrder {
             let media=page.retainedItems.filter(\.studioMedia).map(\.id)
             let live=Set(media), known=Set(previous)
@@ -1569,7 +1575,7 @@ final class PersonalStore: ObservableObject {
                 if let prior=before[page.items[i].id]?.first,prior != page.items[i] {page.items[i].studioOrnament=nil}
             }
         }
-        notebook.pages[day] = page.hasContent || PageRef.isCustom(day) ? page : nil
+        notebook.pages[day] = page.hasContent || page.elementStyleDefaults?.isEmpty == false || PageRef.isCustom(day) ? page : nil
         if case .notebook(let bookID, _)? = PageRef(key: day),
            let index = notebook.books?.firstIndex(where: { $0.id == bookID }) {
             notebook.books?[index].updated = .now
@@ -3241,6 +3247,16 @@ final class PersonalStore: ObservableObject {
                 page.items[index] = layer
             }
             try Self.save(page, day: day, in: &$0)
+        }
+    }
+
+    func restoreElementStyle(_ property:PageElementStyleProperty,id:UUID,day:String) throws {
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            guard let index=page.items.firstIndex(where:{$0.id==id}),
+                  page.items[index].locked != true,property.supports(page.items[index]) else{throw PersonalStorageError.invalid}
+            page.restoreStyle(property,at:index)
+            try Self.save(page,day:day,in:&value)
         }
     }
 
