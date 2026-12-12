@@ -3899,7 +3899,7 @@ struct PersonalRoot: View {
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
                     if !typing && page.items.contains(where: \.isPrimary) {
-                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || (editing && (layer.isPhoto || layer.isSticker)))
+                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
