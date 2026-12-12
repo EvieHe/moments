@@ -42,11 +42,14 @@ struct DynamicStickerResult {
     private var candidateDirectory:URL?
     private var task:Task<Void,Never>?
     private var selectionSampleTime:Double=0
+    private func discardDirectory() {
+        if let directory {try? FileManager.default.removeItem(at:directory)}
+        directory=nil;candidateDirectory=nil;picked=nil
+    }
     func cancel() {
         task?.cancel();task=nil;working=false
-        if let directory {try? FileManager.default.removeItem(at:directory)}
-        directory=nil;candidateDirectory=nil
-        picked=nil;source=nil;candidates=[];selected=nil;result=nil
+        discardDirectory()
+        source=nil;candidates=[];selected=nil;result=nil
         duration=0;progress=0;selectionSampleTime=0
     }
     func load(_ provider:NSItemProvider) {
@@ -57,7 +60,7 @@ struct DynamicStickerResult {
             do {
                 let picked=try await PaperBackgroundLoader.load(provider)
                 try await prepare(picked)
-            } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
+            } catch {if !Task.isCancelled {self.error=error.localizedDescription;discardDirectory()}}
         }
     }
     func load(_ picked:PickedPaperBackground) {
