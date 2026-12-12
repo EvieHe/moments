@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Release startup is a separate real launch gate, not a compilation assertion.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BUNDLE="${MOMENTS_SMOKE_BUNDLE:-com.eviehe.moments.personal}"
+ROOT="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+BUILD="$ROOT/MomentsReleaseSmoke"
+UDID=""
+cleanup() {
+  if [[ -n "$UDID" ]]; then
+    xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+    xcrun simctl delete "$UDID" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+command -v xcodegen >/dev/null || brew install xcodegen
+xcodegen generate
+RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
+DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone (16|17)$"))][-1].identifier')"
+if [[ -z "$DEVICE" || "$DEVICE" == null ]]; then
+  DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | startswith("iPhone"))][-1].identifier')"
+fi
+[[ -n "$RUNTIME" && "$RUNTIME" != null && -n "$DEVICE" && "$DEVICE" != null ]]
+UDID="$(xcrun simctl create Moments-Release-Smoke "$DEVICE" "$RUNTIME")"
+xcrun simctl boot "$UDID"
+xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
+  -configuration Release -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$BUILD" ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO build \
+  2>&1 | tee "$ROOT/MomentsReleaseSmoke-build.log"
+APP="$BUILD/Build/Products/Release-iphonesimulator/MomentsPersonal.app"
+test -d "$APP"
+xcrun simctl bootstatus "$UDID" -b
+xcrun simctl install "$UDID" "$APP"
+DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
+MARKER="$DATA/tmp/Moments-release-ready"
+for attempt in 1 2 3; do
+  xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+  rm -f "$MARKER"
+  launched="$(SIMCTL_CHILD_MOMENTS_RELEASE_SMOKE=1 xcrun simctl launch "$UDID" "$BUNDLE")"
+  echo "$launched"
+  pid="${launched##*: }"
+  [[ "$pid" =~ ^[0-9]+$ ]]
+  alive() {
+    local state
+    state="$(ps -p "$pid" -o stat= 2>/dev/null)" || return 1
+    [[ -n "$state" && "$state" != *Z* ]]
+  }
+  for second in {1..30}; do
+    if ! alive; then echo "::error::Release startup process died (attempt $attempt)"; exit 1; fi
+    [[ -f "$MARKER" ]] && break
+    sleep 1
+  done
+  [[ -f "$MARKER" && "$(cat "$MARKER")" == home-mounted ]] || {
+    echo "::error::Release startup did not mount home (attempt $attempt)"; exit 1;
+  }
+  for second in {1..8}; do
+    alive || { echo "::error::Release app died after mounting home (attempt $attempt)"; exit 1; }
+    sleep 1
+  done
+  echo "Release startup attempt $attempt: home mounted and process survived"
+done
+echo "Verified Release launch: three cold starts, including same-container relaunches."
