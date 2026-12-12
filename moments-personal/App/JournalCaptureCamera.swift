@@ -70,6 +70,9 @@ private final class JournalCameraController:ObservableObject {
     private var audio:AVCaptureDeviceInput?
     private var processor:JournalCaptureProcessor?
     private var generation=0
+    // Main-queue presentation epoch fences callbacks already dispatched by
+    // the session queue when the full-screen camera is dismissed.
+    private var presentationEpoch=UUID()
     /// Owned exclusively by the serial session queue. Interruption recovery
     /// must never restart a camera after its presentation has been dismissed.
     private var wantsRunning=false
@@ -130,7 +133,9 @@ private final class JournalCameraController:ObservableObject {
         session.commitConfiguration()
     }
     func start() {
+        let presentation=presentationEpoch
         queue.async {
+            if self.wantsRunning,self.session.isRunning,self.processor != nil {return}
             self.wantsRunning=true
             self.generation+=1
             do {
@@ -145,8 +150,17 @@ private final class JournalCameraController:ObservableObject {
                     } catch {if let input=self.video {self.session.removeInput(input);self.video=nil};self.session.commitConfiguration();throw error}
                 }
                 if !self.session.isRunning {self.session.startRunning()}
-                DispatchQueue.main.async {self.ready=true;self.error=nil}
-            } catch {DispatchQueue.main.async {self.ready=false;self.error="Camera unavailable. Choose a photo instead."}}
+                let running=self.session.isRunning
+                let front=self.video?.device.position == .front
+                DispatchQueue.main.async {
+                    guard self.presentationEpoch==presentation else{return}
+                    self.ready=running;self.front=front
+                    self.error=running ? nil:"Camera unavailable. Choose a photo instead."
+                }
+            } catch {DispatchQueue.main.async {
+                guard self.presentationEpoch==presentation else{return}
+                self.ready=false;self.error="Camera unavailable. Choose a photo instead."
+            }}
         }
     }
     private func installVideo(_ position:AVCaptureDevice.Position)throws {
@@ -154,7 +168,8 @@ private final class JournalCameraController:ObservableObject {
         let input=try AVCaptureDeviceInput(device:device),old=video
         if let old {session.removeInput(old)}
         guard session.canAddInput(input) else {
-            if let old,session.canAddInput(old){session.addInput(old)}
+            if let old,session.canAddInput(old){session.addInput(old);video=old}
+            else {video=nil}
             throw PersonalStorageError.unavailable
         }
         session.addInput(input);video=input
@@ -230,6 +245,7 @@ private final class JournalCameraController:ObservableObject {
         guard ready,!busy else{return}
         busy=true;error=nil
         let wantsLive=live
+        let presentation=presentationEpoch
         queue.async {
             guard self.wantsRunning,self.session.isRunning,self.processor==nil else {
                 DispatchQueue.main.async{self.busy=false};return
@@ -253,9 +269,12 @@ private final class JournalCameraController:ObservableObject {
             }
             let processor=JournalCaptureProcessor(url:url,aspect:aspect) { result in
                 self.queue.async {
+                    // Never release a newer processor when a cancelled capture
+                    // finally calls its delegate on the old presentation.
+                    guard token==self.generation,self.wantsRunning else{return}
                     self.processor=nil
-                    guard token==self.generation else{return}
                     DispatchQueue.main.async {
+                        guard self.presentationEpoch==presentation else{return}
                         self.busy=false
                         switch result {
                         case .success(let shot):completion(shot)
@@ -269,6 +288,7 @@ private final class JournalCameraController:ObservableObject {
         }
     }
     func stop() {
+        presentationEpoch=UUID()
         ready=false;live=false;busy=false
         queue.async {
             self.wantsRunning=false
