@@ -2815,7 +2815,7 @@ final class PersonalStore: ObservableObject {
 
     /// Side-effect-free preview. Always recompute from the unmodified page
     /// snapshot, never from the preceding preview's partially filled paper.
-    func studioProposal(_ recipe:MomentTemplate, source:PersonalPage, keeping:Set<UUID>?=nil) throws -> PersonalPage {
+    func studioProposal(_ recipe:MomentTemplate, source:PersonalPage, keeping:Set<UUID>?=nil,preserveLamplightGrid:Bool=false) throws -> PersonalPage {
         guard recipe.valid else {throw PersonalStorageError.invalid}
         if keeping == nil, source.studio == recipe {return source}
         let candidates=source.studioMediaCandidates
@@ -2831,7 +2831,7 @@ final class PersonalStore: ObservableObject {
         let selectedIDs=Set(selected.map(\.id))
         var base=source
         base.items.removeAll(where:\.studioMedia)
-        var next=try recipe.apply(to:base)
+        var next=try recipe.apply(to:base,preserveLamplightGrid:preserveLamplightGrid)
         let bounds=next.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
         let byID=Dictionary(uniqueKeysWithValues:try zip(slots,selected).map { index,item in
             (item.id,try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:]))
@@ -2850,7 +2850,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func applyStudio(_ recipe: MomentTemplate?, day: String, keeping:Set<UUID>?=nil, metadata:Bool=false,
-                     expected:PersonalPage?=nil,importedPackage:StudioPackage?=nil) throws {
+                     expected:PersonalPage?=nil,importedPackage:StudioPackage?=nil,preserveLamplightGrid:Bool=false) throws {
         if let expected,expected != displayPage(day) {throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         if let importedPackage {
@@ -2880,7 +2880,7 @@ final class PersonalStore: ObservableObject {
                             guard (value.paperBackgrounds ?? []).contains(asset) || page.paperBackground==asset else {throw PersonalStorageError.unavailable}
                         }
                     }
-                    page = try studioProposal(recipe,source:page,keeping:keeping)
+                    page = try studioProposal(recipe,source:page,keeping:keeping,preserveLamplightGrid:preserveLamplightGrid)
                 }
             } else {
                 page.studio = nil

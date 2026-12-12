@@ -125,6 +125,7 @@ struct PersonalRoot: View {
         let keeping:Set<UUID>?
         let package:StudioPackage?
         let importedBackgroundPreview:UIImage?
+        let preserveGrid:Bool
     }
     @State private var studioDraft:StudioDraft?
     @State private var studioFillDay:String?
@@ -5140,8 +5141,8 @@ struct PersonalRoot: View {
                     selection=nil
                     if !metadata {revealReplay=reduceMotion ? nil:UUID()}
                 }
-            },preview:{recipe,keeping,package in
-                stageStudio(recipe,keeping:keeping,day:day,package:package)
+            },preview:{recipe,keeping,package,preserveGrid in
+                stageStudio(recipe,keeping:keeping,day:day,package:package,preserveGrid:preserveGrid)
             },commitPreview:{
                 commitEditorProposal(day,applyArrangement:true)
             },discardPreview:{
@@ -6517,7 +6518,7 @@ struct PersonalRoot: View {
         layoutFailure=nil
     }
 
-    private func stageStudio(_ recipe:MomentTemplate,keeping:Set<UUID>?,day:String,package:StudioPackage?=nil)->Int? {
+    private func stageStudio(_ recipe:MomentTemplate,keeping:Set<UUID>?,day:String,package:StudioPackage?=nil,preserveGrid:Bool=false)->Int? {
         let source=store.displayPage(day)
         guard capture.route == .paper(day),editing,editorSession.editorInspector == .studio else{return nil}
         let existing=Set(source.studioMediaCandidates.map(\.id))
@@ -6531,8 +6532,8 @@ struct PersonalRoot: View {
             } else {backgroundPreview=nil}
             let proposed:PersonalPage
             if recipe==source.studio && keeping==nil {proposed=source}
-            else {proposed=try store.studioProposal(recipe,source:source,keeping:keeping)}
-            studioDraft=StudioDraft(day:day,source:source,proposed:proposed,recipe:recipe,keeping:keeping,package:retainedPackage,importedBackgroundPreview:backgroundPreview)
+            else {proposed=try store.studioProposal(recipe,source:source,keeping:keeping,preserveLamplightGrid:preserveGrid)}
+            studioDraft=StudioDraft(day:day,source:source,proposed:proposed,recipe:recipe,keeping:keeping,package:retainedPackage,importedBackgroundPreview:backgroundPreview,preserveGrid:preserveGrid)
             layoutFailure=nil
             return proposed.offPaperMedia.count
         } catch {show(error.localizedDescription);return nil}
@@ -6581,9 +6582,9 @@ struct PersonalRoot: View {
             if let draft=studioDraft,draft.day==day,actual != draft.source {
                 let candidates=Set(actual.studioMediaCandidates.map(\.id))
                 let keeping=draft.keeping?.intersection(candidates)
-                let proposed=try store.studioProposal(draft.recipe,source:actual,keeping:keeping)
+                let proposed=try store.studioProposal(draft.recipe,source:actual,keeping:keeping,preserveLamplightGrid:draft.preserveGrid)
                 studioDraft=StudioDraft(day:day,source:actual,proposed:proposed,recipe:draft.recipe,keeping:keeping,
-                    package:draft.package,importedBackgroundPreview:draft.importedBackgroundPreview)
+                    package:draft.package,importedBackgroundPreview:draft.importedBackgroundPreview,preserveGrid:draft.preserveGrid)
                 layoutFailure=nil
                 show(MomentL10n.text("Page changed. Start a new preview."))
                 return true
@@ -6680,7 +6681,7 @@ struct PersonalRoot: View {
                 if draft.proposed != draft.source || draft.package != nil {
                     // Encode before committing; update the saved-template preference only on success.
                     let importedRecipe=try draft.package.map {try JSONEncoder().encode($0.template)}
-                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source,importedPackage:draft.package)
+                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source,importedPackage:draft.package,preserveLamplightGrid:draft.preserveGrid)
                     if let importedRecipe {UserDefaults.standard.set(importedRecipe,forKey:MomentTemplate.savedKey)}
                     if draft.proposed != draft.source {revealReplay=reduceMotion ? nil:UUID()}
                 }

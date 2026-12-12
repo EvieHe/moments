@@ -81,7 +81,7 @@ enum StudioMovie {
                 try await Task.sleep(nanoseconds:5_000_000)
             }
             try autoreleasepool {
-                var rendered=page,media=images
+                var rendered=page,media=images,frameTrim=trim
                 if let bg=page.paperBackground,let key=bg.movie {media[bg.still]=samples[key]}
                 for (i,item) in page.items.enumerated() where item.motionPaused != true {
                     let key=item.id.uuidString
@@ -93,8 +93,12 @@ enum StudioMovie {
                         media[key]=try StickerShareExport.decode(bytes,maximum:512)
                     } else {continue}
                     rendered.items[i].sticker=key
+                    // A cached cover crop belongs to the still, not the sampled
+                    // frame. Preserve the normalized trim on the layer and let
+                    // PaperObjectArt crop each sampled frame exactly once.
+                    frameTrim.removeValue(forKey:item.id)
                 }
-                let image=try JournalExport.render(day:"",page:rendered,theme:theme,images:media,trimmedImages:trim,sampleTime:time)
+                let image=try JournalExport.render(day:"",page:rendered,theme:theme,images:media,trimmedImages:frameTrim,sampleTime:time)
                 var target:CVPixelBuffer?
                 guard let raster=image.cgImage,CVPixelBufferPoolCreatePixelBuffer(nil,pool,&target)==kCVReturnSuccess,
                       let target,CVPixelBufferLockBaseAddress(target,[])==kCVReturnSuccess else {throw PersonalStorageError.unavailable}

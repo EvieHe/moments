@@ -220,6 +220,29 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),applied)
     }
 
+    func testMonthNavigationRetainsDeletedGridAndExplicitPresetRestoresIt() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let lamp=MomentTemplate(.lamp)
+        try store.applyStudio(lamp,day:day)
+        let grid=try XCTUnwrap(store.displayPage(day).items.first(where:\.isLamplightGrid))
+        try store.remove(grid.id,day:day)
+        let deleted=store.displayPage(day)
+        var next=lamp
+        let nextDate=try XCTUnwrap(MomentTemplate.calendar.date(byAdding:.month,value:1,to:lamp.first))
+        next.year=MomentTemplate.calendar.component(.year,from:nextDate)
+        next.month=MomentTemplate.calendar.component(.month,from:nextDate)
+        let preview=try store.studioProposal(next,source:deleted,preserveLamplightGrid:true)
+        XCTAssertFalse(preview.items.contains(where:\.isLamplightGrid))
+        XCTAssertEqual(store.displayPage(day),deleted)
+        try store.applyStudio(next,day:day,expected:deleted,preserveLamplightGrid:true)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),preview)
+        var reapply=next;reapply.lamplightGridIncluded=true
+        try store.applyStudio(reapply,day:day)
+        XCTAssertEqual(store.displayPage(day).items.filter(\.isLamplightGrid).count,1)
+    }
+
     func testImportedStudioPreviewIsZeroWriteAndApplyIsOneUndo() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

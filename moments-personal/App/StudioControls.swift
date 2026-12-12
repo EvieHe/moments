@@ -68,20 +68,21 @@ struct StudioPicker: View {
     let store:PersonalStore
     @Binding var drawing:Bool
     let apply: (MomentTemplate?,Set<UUID>?,Bool) -> Void
-    let preview: (MomentTemplate,Set<UUID>?,StudioPackage?) -> Int?
+    let preview: (MomentTemplate,Set<UUID>?,StudioPackage?,Bool) -> Int?
     let commitPreview: () -> Bool
     let discardPreview: () -> Void
     @State private var choice:StudioSelection?
     @State private var selectedTemplate:MomentTemplate?
+    @State private var preserveGridOnSelection=false
     @State private var unplacedCount=0
     @State private var reading=false
     private var mediaCandidates:[PersonalLayer] {page.studioMediaCandidates}
-    private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil) {
+    private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil,preserveGrid:Bool=false) {
         drawing=false
-        guard let count=preview(value,keeping,package) else{return}
-        selectedTemplate=value;unplacedCount=count
+        guard let count=preview(value,keeping,package,preserveGrid) else{return}
+        selectedTemplate=value;unplacedCount=count;preserveGridOnSelection=preserveGrid
     }
-    private func resetChoice() {selectedTemplate=nil;unplacedCount=0}
+    private func resetChoice() {selectedTemplate=nil;unplacedCount=0;preserveGridOnSelection=false}
     let media: () -> Void
     let error: (String) -> Void
     @AppStorage(MomentTemplate.savedKey) private var saved = Data()
@@ -163,7 +164,7 @@ struct StudioPicker: View {
         }
         .onDisappear {drawing=false}
         .sheet(item:$choice){ item in
-            StudioMediaChoice(choice:item,store:store){ ids in request(item.recipe,keeping:ids) }
+            StudioMediaChoice(choice:item,store:store){ ids in request(item.recipe,keeping:ids,preserveGrid:preserveGridOnSelection) }
         }
         .disabled(reading)
         .alert(studioText("文字","Caption"),isPresented:$editing) {
@@ -202,7 +203,7 @@ struct StudioPicker: View {
         next.month=MomentTemplate.calendar.component(.month,from:date)
         next.year=MomentTemplate.calendar.component(.year,from:date)
         next.slots=[]
-        request(next)
+        request(next,preserveGrid:true)
     }
     private func card(_ recipe:MomentTemplate,_ name:String)->some View {
         Button {
