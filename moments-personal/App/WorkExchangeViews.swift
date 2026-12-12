@@ -125,7 +125,7 @@ struct WorkReceiveSheet: View {
     @State private var nearbyOpen=false
     @State private var task:Task<Void,Never>?
     @State private var previewTask:Task<Void,Never>?
-    @State private var previews:[String:Data]=[:]
+    @State private var previews:[UUID:Data]=[:]
     @State private var fixtureURL:URL?
     @State private var fixtureDirectory:URL?
     @State private var staged:WorkPackageCodec.Staged?
@@ -276,7 +276,7 @@ struct WorkReceiveSheet: View {
         let directory=value.directory
         previewTask=Task { @MainActor in
             let worker=Task.detached(priority:.userInitiated) {
-                var output:[String:Data]=[:]
+                var output:[UUID:Data]=[:]
                 for (id,asset) in entries {
                     try Task.checkCancellation()
                     output[id]=try WorkPackageCodec.previewPNG(at:directory.appendingPathComponent(asset))
