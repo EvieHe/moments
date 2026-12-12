@@ -3883,12 +3883,12 @@ struct PersonalRoot: View {
                             EmptyView()
                         } else {
                             if !layer.hasMedia {
-                                paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded).zIndex(Double(index))
+                                paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded || (editing && (layer.isPhoto || layer.isSticker))).zIndex(Double(index))
                             } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
-                                paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded).zIndex(Double(index))
+                                paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded || (editing && (layer.isPhoto || layer.isSticker))).zIndex(Double(index))
                             } else {
                                 JournalPaperMedia(store:store,key:layer.sticker,tier:editing && selection != layer.id ? .medium:.detail) {image in
-                                    paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded)
+                                    paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:graded || (editing && (layer.isPhoto || layer.isSticker)))
                                 }.zIndex(Double(index))
                             }
                         }
@@ -3899,7 +3899,7 @@ struct PersonalRoot: View {
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
                     if !typing && page.items.contains(where: \.isPrimary) {
-                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded)
+                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || (editing && (layer.isPhoto || layer.isSticker)))
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
@@ -3931,9 +3931,9 @@ struct PersonalRoot: View {
                         }
                     }.zIndex(9_991)
                 }
-                if pageStyleDraft?.hasChanges != true && pageStyleSaveTask == nil && editorSession.cropOriginal == nil {
-                    detachedSelectionChrome(page:page,day:day,size:size,board:board).zIndex(9_993)
-                }
+              }
+              if editing && pageStyleDraft?.hasChanges != true && pageStyleSaveTask == nil && editorSession.cropOriginal == nil {
+                  detachedSelectionChrome(page:page,day:day,size:size,board:board,mediaOnly:!graded).zIndex(9_993)
               }
                 if framingPaper,let asset=page.paperBackground {
                     paperFramingOverlay(day,size:size,asset:asset,base:page.backgroundFraming ?? .initial)
@@ -4485,11 +4485,11 @@ struct PersonalRoot: View {
             }
     }
 
-    @ViewBuilder private func detachedSelectionChrome(page:PersonalPage,day:String,size:CGSize,board:PaperBoardGeometry)->some View {
+    @ViewBuilder private func detachedSelectionChrome(page:PersonalPage,day:String,size:CGSize,board:PaperBoardGeometry,mediaOnly:Bool)->some View {
         ForEach(page.items,id:\.id){layer in
             let multi=paperMultiSelection != nil
             let chosen=multi ? paperMultiSelection?.contains(layer.id)==true : selection==layer.id
-            if chosen && (!multi || layer.locked != true) && layer.id != inlineText?.id && !(layer.isPrimary && typing) {
+            if chosen && (!mediaOnly || layer.isPhoto || layer.isSticker) && (!multi || layer.locked != true) && layer.id != inlineText?.id && !(layer.isPrimary && typing) {
                 let aspect=layer.photoAspect ?? layer.stickerAspect ?? 1
                 let logical=layer.logicalSize(aspect:aspect)
                 let center=board.local(layer.at)
