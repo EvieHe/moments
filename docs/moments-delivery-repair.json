@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T14:48:21.225Z",
+  "updated_at": "2026-12-12T14:54:57.591Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -845,18 +845,19 @@
     },
     {
       "id": "ci-48971816409-sticker-rotation-entry",
-      "owner": "agent-3",
-      "status": "open",
+      "owner": "dot-ci-supervision",
+      "status": "repair_committed",
       "failed_run": 48971816409,
       "failed_source": "caff647f5f29f5e94c021f26d7bcf726caa04344",
       "job": 150625084382,
       "test": "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement",
       "observed": "Rotate sticker is no longer fully reachable after contextual tool consolidation; exact line 673.",
-      "last_action": "Read exact UI-3 logs and handed to Agent 3 before its next scheduled run.",
-      "next": "Fix or disambiguate the actual interaction with targeted evidence; do not just loosen the assertion.",
+      "last_action": "Agent 3 started and finished without repair or logs. Dot moved the existing Rotate action alongside Outline, preserving persisted +15° and undo. Used skip ci to leave 48986997024 running.",
+      "next": "Once the active product focus completes, trigger original rotation test against current source and read real unit/arm64/e2e results.",
       "latest_failed_run": 48983423088,
       "latest_failed_job": 150664339387,
-      "latest_failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2"
+      "latest_failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
+      "repair_source": "e6b4458180e60840d559056bdd6b35831a6bde25"
     },
     {
       "id": "ci-48971816409-sticker-drag-undo",
