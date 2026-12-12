@@ -192,7 +192,18 @@ struct StudioPicker: View {
         request(next)
     }
     private func card(_ recipe:MomentTemplate,_ name:String)->some View {
-        Button {request(recipe)} label:{
+        Button {
+            var target=recipe
+            if selectedTemplate == nil, let active=page.studio, active.kind == .lamp,
+               recipe.kind == .lamp, recipe.fixed == nil, recipe.lamplightGridIncluded == nil,
+               active.year == recipe.year, active.month == recipe.month,
+               !page.items.contains(where: \.isLamplightGrid) {
+                // Explicitly choosing an already active built-in preset can
+                // restore its grid; comparing drafts still restores the original.
+                target.lamplightGridIncluded = active.lamplightGridIncluded == true ? nil : true
+            }
+            request(target)
+        } label:{
             VStack(spacing:5) {
                 ZStack {
                     if let bg=recipe.background {
