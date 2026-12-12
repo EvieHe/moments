@@ -23,7 +23,8 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(p.items.last?.sticker,"secret-30")
         recipe.month=2
         XCTAssertThrowsError(try recipe.apply(to:p))
-        XCTAssertEqual(p.items.count,31)
+        XCTAssertEqual(p.items.filter(\.studioMedia).count,31)
+        XCTAssertEqual(p.items.filter(\.isLamplightGrid).count,1)
     }
     func testCoastMaskAndMovie() throws {
         var p=page(1)
