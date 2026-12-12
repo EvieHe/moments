@@ -274,7 +274,7 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(reopened.displayPage(day),page)
         for item in added {
             let sequence=try XCTUnwrap(reopened.displayPage(day).items.first{$0.id==item.id}?.dynamicSticker)
-            XCTAssertEqual(reopened.bytes(sequence.frames[0]),try store.bytes(sequence.frames[0]))
+            XCTAssertEqual(reopened.bytes(sequence.frames[0]),store.bytes(sequence.frames[0]))
             XCTAssertEqual(try Data(contentsOf:try XCTUnwrap(reopened.paperMovieURL(try XCTUnwrap(sequence.sourceMovie)))),movie)
         }
     }
