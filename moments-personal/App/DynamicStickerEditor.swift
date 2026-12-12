@@ -128,7 +128,7 @@ struct DynamicStickerResult {
         }.value
         try Task.checkCancellation()
         guard bounds.count==images.count,!images.isEmpty else{throw JournalLiftError.noSubjects}
-        candidates=zip(bounds,images).enumerated().map {index,pair in
+        candidates=zip(bounds,urls).enumerated().map {index,pair in
             Candidate(id:index,bounds:pair.0,url:pair.1,preview:UIImage(cgImage:images[index]))
         }
         source=image;selectionSampleTime=time
