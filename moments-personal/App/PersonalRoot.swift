@@ -399,7 +399,7 @@ struct PersonalRoot: View {
                 .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(ivory.ignoresSafeArea())
                 .tint(theme.ink)
-            } else { AnyView(stickerModalHost) }
+            } else { StartupDeferredView { AnyView(stickerModalHost) } }
         }
         // One photo picker on the persistent root: route changes and the
         // camera's cover must not replace its presentation coordinator.
@@ -462,12 +462,12 @@ struct PersonalRoot: View {
     private var stickerModalHost: some View {
         let shown = detail != nil
         return ZStack {
-            AnyView(confirmations)
+            StartupDeferredView { AnyView(confirmations) }
                 .blur(radius: shown && !reduceTransparency ? 18 : 0, opaque: false)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: shown)
                 .accessibilityHidden(shown)
             if let sticker = detail {
-                AnyView(stickerDetail(sticker))
+                StartupDeferredView { AnyView(stickerDetail(sticker)) }
                     .id(sticker.id)
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .zIndex(1)
@@ -553,69 +553,7 @@ struct PersonalRoot: View {
             }
             if capture.route == .targets { StartupDeferredView { AnyView(heldDestination) }.transition(.opacity) }
             if palette {
-                GeometryReader { geo in
-                    let baseHeight = geo.size.height * (paletteExpanded ? 0.93 : 0.58)
-                    let currentHeight = min(geo.size.height * 0.96, max(110, baseHeight - trayTranslation))
-                    ZStack(alignment: .bottom) {
-                        Color.black.opacity(0.13 * min(1, currentHeight / max(1, baseHeight))).ignoresSafeArea()
-                            .onTapGesture { closePalette() }
-                        VStack(spacing: 0) {
-                            Capsule().fill(Color.secondary.opacity(0.45)).frame(width: 34, height: 4)
-                                .frame(height: 26).frame(maxWidth: .infinity)
-                                .contentShape(Rectangle())
-                                .onTapGesture { withAnimation(panelMotion) { paletteExpanded.toggle() } }
-                                .gesture(DragGesture(minimumDistance: 6)
-                                    .updating($trayTranslation) { value, state, _ in
-                                        guard capture.held == nil else { return }
-                                        state = value.translation.height
-                                    }
-                                    .onEnded { value in
-                                        guard capture.held == nil else { return }
-                                        let projected = value.predictedEndTranslation.height
-                                        withAnimation(panelMotion) {
-                                            if projected < -45 { paletteExpanded = true }
-                                            else if projected > 65 {
-                                                if paletteExpanded { paletteExpanded = false }
-                                                else { palette = false }
-                                            }
-                                        }
-                                    })
-                                .accessibilityLabel("Expand or collapse stickers")
-                                .accessibilityAddTraits(.isButton)
-                                .accessibilityAction { withAnimation(panelMotion) { paletteExpanded.toggle() } }
-                            if case .paper(let day)=capture.route,templateSelectionID==nil,!layoutAfterPicker {
-                                HStack(spacing:0) {
-                                    editorDockButton("square.grid.2x2","Stickers","Stickers") {}
-                                        .accessibilityAddTraits(.isSelected)
-                                        .accessibilityIdentifier("tray-stickers-tab")
-                                    Menu {
-                                        Button("Add original photos"){beginTrayCapture(camera:false,intent:.originals)}
-                                        Button("Extract stickers"){beginTrayCapture(camera:false,intent:.extract)}
-                                        Button("Empty frame"){guard commitEditorProposal(day) else{return};closePalette();perform{let layer=try store.addEmptyPhotoFrame(day:day);selection=layer.id;editorSession.editorInspector = .shape}}
-                                    } label:{EditorV3DockGlyph(icon:"photo",title:"Photos",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
-                                        .accessibilityIdentifier("tray-add-photo")
-                                    Menu {
-                                        Button("Add Live Photos"){beginLivePhotoImport()}
-                                        Button("Extract dynamic stickers"){beginDynamicSticker()}
-                                    } label:{EditorV3DockGlyph(icon:"livephoto",title:"Live",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
-                                        .accessibilityIdentifier("tray-motion")
-                                    editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
-                                        .accessibilityIdentifier("tray-take-photo")
-                                    editorDockButton("text.cursor","Text","Write text") {
-                                        librarySelection.removeAll();selectingLibrary=false;closePalette();addTextOnPaper(day)
-                                    }
-                                    editorDockButton("square.on.circle","Decor","Decor") {
-                                        librarySelection.removeAll();selectingLibrary=false;closePalette();editorSession.editorInspector = .decorLibrary
-                                    }
-                                }.frame(maxWidth:.infinity).padding(.bottom,4)
-                            }
-                            stickerPalette
-                        }
-                        .frame(height: currentHeight)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21))
-                        .clipShape(RoundedRectangle(cornerRadius: 21))
-                    }
-                }.transition(.move(edge: .bottom)).zIndex(5)
+                StartupDeferredView { capturePaletteContent }.transition(.move(edge: .bottom)).zIndex(5)
             }
             if let flight = coverFlight, !reduceMotion, capture.held == nil {
                 GeometryReader { geometry in
@@ -827,6 +765,73 @@ struct PersonalRoot: View {
         }
     }
 
+    // Do not embed the inactive editor tray's generic type in the launch tree.
+    private var capturePaletteContent: AnyView {
+        return AnyView(GeometryReader { geo in
+                    let baseHeight = geo.size.height * (paletteExpanded ? 0.93 : 0.58)
+                    let currentHeight = min(geo.size.height * 0.96, max(110, baseHeight - trayTranslation))
+                    ZStack(alignment: .bottom) {
+                        Color.black.opacity(0.13 * min(1, currentHeight / max(1, baseHeight))).ignoresSafeArea()
+                            .onTapGesture { closePalette() }
+                        VStack(spacing: 0) {
+                            Capsule().fill(Color.secondary.opacity(0.45)).frame(width: 34, height: 4)
+                                .frame(height: 26).frame(maxWidth: .infinity)
+                                .contentShape(Rectangle())
+                                .onTapGesture { withAnimation(panelMotion) { paletteExpanded.toggle() } }
+                                .gesture(DragGesture(minimumDistance: 6)
+                                    .updating($trayTranslation) { value, state, _ in
+                                        guard capture.held == nil else { return }
+                                        state = value.translation.height
+                                    }
+                                    .onEnded { value in
+                                        guard capture.held == nil else { return }
+                                        let projected = value.predictedEndTranslation.height
+                                        withAnimation(panelMotion) {
+                                            if projected < -45 { paletteExpanded = true }
+                                            else if projected > 65 {
+                                                if paletteExpanded { paletteExpanded = false }
+                                                else { palette = false }
+                                            }
+                                        }
+                                    })
+                                .accessibilityLabel("Expand or collapse stickers")
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { withAnimation(panelMotion) { paletteExpanded.toggle() } }
+                            if case .paper(let day)=capture.route,templateSelectionID==nil,!layoutAfterPicker {
+                                HStack(spacing:0) {
+                                    editorDockButton("square.grid.2x2","Stickers","Stickers") {}
+                                        .accessibilityAddTraits(.isSelected)
+                                        .accessibilityIdentifier("tray-stickers-tab")
+                                    Menu {
+                                        Button("Add original photos"){beginTrayCapture(camera:false,intent:.originals)}
+                                        Button("Extract stickers"){beginTrayCapture(camera:false,intent:.extract)}
+                                        Button("Empty frame"){guard commitEditorProposal(day) else{return};closePalette();perform{let layer=try store.addEmptyPhotoFrame(day:day);selection=layer.id;editorSession.editorInspector = .shape}}
+                                    } label:{EditorV3DockGlyph(icon:"photo",title:"Photos",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
+                                        .accessibilityIdentifier("tray-add-photo")
+                                    Menu {
+                                        Button("Add Live Photos"){beginLivePhotoImport()}
+                                        Button("Extract dynamic stickers"){beginDynamicSticker()}
+                                    } label:{EditorV3DockGlyph(icon:"livephoto",title:"Live",active:false,ink:theme.ink).frame(minWidth:44,minHeight:48)}
+                                        .accessibilityIdentifier("tray-motion")
+                                    editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
+                                        .accessibilityIdentifier("tray-take-photo")
+                                    editorDockButton("text.cursor","Text","Write text") {
+                                        librarySelection.removeAll();selectingLibrary=false;closePalette();addTextOnPaper(day)
+                                    }
+                                    editorDockButton("square.on.circle","Decor","Decor") {
+                                        librarySelection.removeAll();selectingLibrary=false;closePalette();editorSession.editorInspector = .decorLibrary
+                                    }
+                                }.frame(maxWidth:.infinity).padding(.bottom,4)
+                            }
+                            stickerPalette
+                        }
+                        .frame(height: currentHeight)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21))
+                        .clipShape(RoundedRectangle(cornerRadius: 21))
+                    }
+        })
+    }
+
     private var photoPresentation: some View {
         captureSurface
         .allowsHitTesting(batchTask == nil && batchSelection == nil && dailyDraft == nil && !loadingPhoto)
@@ -837,34 +842,7 @@ struct PersonalRoot: View {
             Button("Keep writing") { confirmingSource = false }
         }
 
-        .overlay {
-            if let draft=dailyDraft {
-                DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
-                    selectedIndex:$dailyPhotoIndex,busy:batchTask != nil,progress:batchProgress,
-                    cancel:{ if batchTask != nil {batchTask?.cancel()} else {dailyDraft=nil;globalCaptureDay=nil;batchImportMessage=nil}},
-                    add:{prepared in recordDailyDraft(draft,prepared:prepared)})
-                    .transition(.opacity)
-            } else if batchTask != nil && dailyFlights.isEmpty && dailyLandingIDs.isEmpty {
-                batchImportProgress
-            } else if let choice = batchSelection {
-                JournalPhotoBatchChooser(selection: choice, ink: theme.ink, paper: ivory,
-                    message: batchImportMessage,
-                    onCancel: { batchSelection = nil; batchImportMessage = nil },
-                    onStickers: { startBatch(day: choice.day, sourceID: nil, count: choice.items.count) { index in
-                        guard let data = try await choice.items[index].loadTransferable(type: Data.self) else {
-                            throw PersonalStorageError.invalid
-                        }
-                        return data
-                    } },
-                    onPhotos: {
-                        batchSelection = nil; batchImportMessage = nil
-                        importPhotos(choice.items, day: choice.day, keepRaw: true)
-                    })
-            } else if loadingPhoto {
-                ProgressView("Opening photos…").padding(22)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-            }
-        }
+        .overlay { StartupDeferredView { AnyView(photoImportOverlay) } }
         .momentsTypeBoundary()
         .onPreferenceChange(DailyPhotoFrames.self) {dailySourceFrames=$0}
         .onPreferenceChange(DailyTargetFrames.self) {dailyTargetFrames=$0}
@@ -904,8 +882,37 @@ struct PersonalRoot: View {
         }
     }
 
+    @ViewBuilder private var photoImportOverlay: some View {
+            if let draft=dailyDraft {
+                DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
+                    selectedIndex:$dailyPhotoIndex,busy:batchTask != nil,progress:batchProgress,
+                    cancel:{ if batchTask != nil {batchTask?.cancel()} else {dailyDraft=nil;globalCaptureDay=nil;batchImportMessage=nil}},
+                    add:{prepared in recordDailyDraft(draft,prepared:prepared)})
+                    .transition(.opacity)
+            } else if batchTask != nil && dailyFlights.isEmpty && dailyLandingIDs.isEmpty {
+                batchImportProgress
+            } else if let choice = batchSelection {
+                JournalPhotoBatchChooser(selection: choice, ink: theme.ink, paper: ivory,
+                    message: batchImportMessage,
+                    onCancel: { batchSelection = nil; batchImportMessage = nil },
+                    onStickers: { startBatch(day: choice.day, sourceID: nil, count: choice.items.count) { index in
+                        guard let data = try await choice.items[index].loadTransferable(type: Data.self) else {
+                            throw PersonalStorageError.invalid
+                        }
+                        return data
+                    } },
+                    onPhotos: {
+                        batchSelection = nil; batchImportMessage = nil
+                        importPhotos(choice.items, day: choice.day, keepRaw: true)
+                    })
+            } else if loadingPhoto {
+                ProgressView("Opening photos…").padding(22)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+    }
+
     private var notebookPresentation: some View {
-        AnyView(photoPresentation)
+        StartupDeferredView { AnyView(photoPresentation) }
         .startupBoundSheet(isPresented: $bookJump, onDismiss: {
             if let key = pendingBookJump {
                 pendingBookJump = nil
@@ -940,7 +947,7 @@ struct PersonalRoot: View {
 
     // Explicit type-erasure boundaries keep each presentation stack shallow on device.
     private var settingsPresentation: AnyView {
-        AnyView(AnyView(notebookPresentation)
+        AnyView(StartupDeferredView { AnyView(notebookPresentation) }
         .startupBoundSheet(isPresented: $settings) { settingsView }
         .startupBoundSheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
         .startupBoundSheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
@@ -949,7 +956,7 @@ struct PersonalRoot: View {
     }
 
     private var stickerPresentation: AnyView {
-        AnyView(settingsPresentation
+        AnyView(StartupDeferredView { AnyView(settingsPresentation) }
         .startupBoundSheet(item:$batchStickerShare) { request in BatchStickerShareSheet(store:store,request:request) }
         .startupBoundSheet(item:$batchOutlineRequest) {request in BatchStickerOutlineSheet(store:store,request:request)}
         .startupBoundSheet(item:$libraryArtRequest) { request in
@@ -964,7 +971,7 @@ struct PersonalRoot: View {
     }
 
     private var layoutPresentation: AnyView {
-        AnyView(stickerPresentation
+        AnyView(StartupDeferredView { AnyView(stickerPresentation) }
         .startupBoundSheet(item: $layoutReview) { request in
             JournalLayoutReview(request:request,store:store,theme:theme,apply:{ proposed in
                 try store.applyAutoLayout(proposed,source:request.source,day:request.day)
@@ -1007,7 +1014,7 @@ struct PersonalRoot: View {
     }
 
     private var mediaPresentation: AnyView {
-        AnyView(layoutPresentation
+        AnyView(StartupDeferredView { AnyView(layoutPresentation) }
         .startupBoundSheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
         .startupBoundSheet(item:$refineLayer){layer in
             if let image=store.image(layer.sticker),let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
@@ -1056,7 +1063,7 @@ struct PersonalRoot: View {
     }
 
     private var navigationPresentation: AnyView {
-        AnyView(mediaPresentation
+        AnyView(StartupDeferredView { AnyView(mediaPresentation) }
         .startupBoundSheet(isPresented: $searchOpen) { searchView }
         .startupBoundSheet(isPresented: $monthJump) {
             NavigationStack {
@@ -1088,7 +1095,7 @@ struct PersonalRoot: View {
     }
 
     private var auxiliaryPresentation: AnyView {
-        AnyView(navigationPresentation
+        AnyView(StartupDeferredView { AnyView(navigationPresentation) }
          .startupBoundSheet(isPresented: $subjectMenu) { subjects }
         .startupBoundSheet(isPresented: $objectStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route {
@@ -1122,7 +1129,7 @@ struct PersonalRoot: View {
     }
 
     private var backupPresentation: some View {
-        auxiliaryPresentation
+        StartupDeferredView { auxiliaryPresentation }
         .fileExporter(isPresented: $exporting, document: backupFile, contentType: .json,
                       defaultFilename: "Moments-backup") { result in
             if case .failure = result { show(MomentL10n.text("Could not export the backup.")) }
@@ -1142,7 +1149,7 @@ struct PersonalRoot: View {
     }
 
     private var confirmations: some View {
-        backupPresentation
+        StartupDeferredView { AnyView(backupPresentation) }
             .confirmationDialog("Move journal to recently deleted?", isPresented: Binding(
                 get: { deleteDay != nil }, set: { if !$0 { deleteDay = nil } }
             ), presenting: deleteDay) { day in
@@ -1750,7 +1757,7 @@ struct PersonalRoot: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing:8) {
                         ForEach(ribbonDays,id:\.self) { key in
-                            dailyRibbonTile(key, width:tileWidth)
+                            StartupDeferredView { AnyView(dailyRibbonTile(key, width:tileWidth)) }
                         }
                     }.scrollTargetLayout()
                 }.contentMargins(.horizontal,max(0,(geometry.size.width-tileWidth)/2),for:.scrollContent)
@@ -1912,14 +1919,14 @@ struct PersonalRoot: View {
             }.padding(.horizontal, 6)
             if target {
                 ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) { ref in
-                    notebookBanner(ref,target:true)
+                    StartupDeferredView { AnyView(notebookBanner(ref,target:true)) }
                 }
             } else {
                 // Keep drop-target regions and hover routing in the existing
                 // banner; the browse surface uses the approved two-column cover.
                 LazyVGrid(columns:[GridItem(.flexible(),spacing:14),GridItem(.flexible(),spacing:14)],spacing:14) {
                     ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) {ref in
-                        notebookCoverTile(ref)
+                        StartupDeferredView { AnyView(notebookCoverTile(ref)) }
                     }
                 }.padding(.horizontal,6)
             }
@@ -2185,14 +2192,14 @@ struct PersonalRoot: View {
             Group {
                     ZStack(alignment: .topLeading) {
                         if let dailyMark, !target {
-                            DailyStickerImage(store: store, record: dailyMark)
+                            StartupDeferredView { AnyView(DailyStickerImage(store: store, record: dailyMark)) }
                                 .padding(.horizontal, 3).padding(.top, 15).padding(.bottom, 2)
                                 .journalReveal(reveal,style:.calendar,order:order)
                             Text(dayNumber).font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(calendarDateInk).padding(.leading, 4).padding(.top, 4)
                         } else if hasContent {
-                            JournalDayMark(page: page, theme: theme, store: store,
-                                           draft: store.notebook.drafts[day] != nil, enlarged: true)
+                            StartupDeferredView { AnyView(JournalDayMark(page: page, theme: theme, store: store,
+                                           draft: store.notebook.drafts[day] != nil, enlarged: true)) }
                                 .padding(.horizontal, 1)
                                 .padding(.top, 15)
                                 .padding(.bottom, 2)
