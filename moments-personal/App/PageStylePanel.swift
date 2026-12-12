@@ -176,7 +176,7 @@ struct PageStylePanel: View {
             (representative?.photoFilter?.preset ?? .original)==preset
         Button {chooseFilter(preset)} label:{
             VStack(spacing:3) {
-                if let store=backgroundStore,var candidate=representative,!candidate.isEmptyPhotoFrame {
+                if let store=backgroundStore,let candidate=representative,!candidate.isEmptyPhotoFrame {
                     let value = {var photo=candidate;photo.photoFilter=JournalPhotoFilter(preset:preset,intensity:candidate.photoFilter?.intensity ?? 100);return photo}()
                     JournalThumbnail(store:store,key:value.sticker,tier:.small,showProgress:false){image in
                         let size=value.logicalSize()
