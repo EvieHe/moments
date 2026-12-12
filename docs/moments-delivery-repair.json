@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T14:59:20.586Z",
+  "updated_at": "2026-12-12T15:14:15.227Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1030,6 +1030,24 @@
       "verification_source": "de76fa46407c957bdae7e660b7c740e124f14c3e",
       "test": "testLayoutPreviewMovesAsAGroupButAppliedObjectsEditIndependently",
       "next": "Use next exact CI once 48986997024 finishes; exercise ordinary Layout mixed media, preview movement and cancel, later independent edit, explicit rebuild. Calendar slot handling is independent."
+    },
+    {
+      "id": "fb-20261212-live-background-placeholder",
+      "test": "Live background long-press and reading on ungraded/graded paper; real device required",
+      "status": "repair_committed",
+      "owner": "dot-ci-supervision",
+      "repair_source": "e3e2c1cfd353bc1900ca562b0d2926d4e511892c",
+      "verification_source": "86f77d0c3b09cc3c173408398b03eb20cada6e6d",
+      "next": "After prior distinct focused run ends, run same-source focus and verify actual device background pixels separately."
+    },
+    {
+      "id": "fb-20261212-editor-content-first-level",
+      "test": "testContentDrawerShowsImportSourcesBeforeStickerCollection",
+      "status": "repair_committed",
+      "owner": "dot-ci-supervision",
+      "repair_source": "e3e2c1cfd353bc1900ca562b0d2926d4e511892c",
+      "verification_source": "86f77d0c3b09cc3c173408398b03eb20cada6e6d",
+      "next": "After prior distinct focused run ends, run same-source focus and verify actual device background pixels separately."
     }
   ],
   "audit": {
