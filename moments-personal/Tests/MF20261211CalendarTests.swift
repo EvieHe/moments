@@ -112,7 +112,7 @@ final class MF20261211CalendarTests:XCTestCase {
         }
     }
 
-    func testNonemptyCalendarRebuildPreservesAuthoredLayersAndOutOfPeriodMedia() throws {
+    func testNonemptyCalendarRebuildPreservesAuthoredLayersAndVisualMediaOrder() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root)
@@ -146,7 +146,8 @@ final class MF20261211CalendarTests:XCTestCase {
         try store.applyCalendarRecipe(future,source:samePeriod,day:day,autoFill:false,rebuilding:true)
         let after=store.displayPage(day)
         let retained=try XCTUnwrap(after.items.first{$0.id==slot.id})
-        XCTAssertNil(retained.calendarSlotDate)
+        let firstVisualSlot=try XCTUnwrap(future.slots(in:try XCTUnwrap(after.fixedBounds))?.first)
+        XCTAssertEqual(retained.calendarSlotDate,firstVisualSlot.key)
         XCTAssertEqual(store.bytes(retained.sticker),bytes)
         XCTAssertEqual(after.items.first{$0.id==note.id},note)
         XCTAssertEqual(PersonalStore(root:root).displayPage(day),after)
@@ -331,7 +332,7 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(reopened.dailyRepresentative(day)?.id,second.id)
     }
 
-    func testCalendarAssignmentPersistsAndMovesOutOfPeriodMediaWithoutDuplication() throws {
+    func testCalendarAssignmentPersistsAndKeepsVisualSlotsWithoutDuplication() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root)
@@ -393,7 +394,9 @@ final class MF20261211CalendarTests:XCTestCase {
         let unassignedB=try XCTUnwrap(rebuilt.items.first{$0.id==media[1].id})
         XCTAssertEqual(moved.calendarSlotDate,nextSlot.key)
         XCTAssertEqual(moved.sticker,media[2].sticker)
-        XCTAssertNil(unassignedA.calendarSlotDate);XCTAssertNil(unassignedB.calendarSlotDate)
+        XCTAssertNil(unassignedA.calendarSlotDate)
+        let secondSlot=try XCTUnwrap(next.slots(in:try XCTUnwrap(rebuilt.fixedBounds))?.dropFirst().first)
+        XCTAssertEqual(unassignedB.calendarSlotDate,secondSlot.key)
         XCTAssertEqual(unassignedA.sticker,media[0].sticker)
         XCTAssertEqual(unassignedB.sticker,media[1].sticker)
         for item in media {XCTAssertEqual(rebuilt.items.filter{$0.id==item.id}.count,1)}
@@ -403,7 +406,7 @@ final class MF20261211CalendarTests:XCTestCase {
         for index in media.indices {XCTAssertEqual(reopened.bytes(media[index].sticker),images[index])}
     }
 
-    func testCalendarRebuildCanReassignOutOfPeriodMediaWithoutLosingIdentity() throws {
+    func testCalendarRebuildKeepsVisualMediaInsteadOfDuplicateLegacyEmptyFrame() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root)
@@ -427,10 +430,10 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertEqual(moved.calendarSlotDate,target.key)
         XCTAssertEqual(assigned.items.filter{$0.id==mediaID}.count,1)
         let unassigned=try store.calendarProposal(nextRecipe,source:source,autoFill:false,rebuilding:true)
-        let detached=try XCTUnwrap(unassigned.items.first{$0.id==mediaID})
-        XCTAssertNil(detached.calendarSlotDate)
-        XCTAssertEqual(detached.sticker,media.sticker)
-        XCTAssertEqual(detached.id,mediaID)
+        let retained=try XCTUnwrap(unassigned.items.first{$0.id==mediaID})
+        XCTAssertEqual(retained.calendarSlotDate,target.key)
+        XCTAssertEqual(retained.sticker,media.sticker)
+        XCTAssertEqual(unassigned.items.filter{$0.id==mediaID}.count,1)
     }
 
     func testCalendarRebuildSwapsOccupiedSlotMediaWithoutDeletingEitherItem() throws {
