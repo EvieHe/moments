@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T11:32:42.715Z",
+  "updated_at": "2026-12-12T11:41:28.007Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -950,9 +950,16 @@
       "notes_job": 150615046816,
       "ci_run": 48965963781,
       "ci_status": "291 unit tests, 4 focused UI tests and unsigned arm64 passed; not full",
-      "status": "upload_verified_apple_eligibility_pending",
+      "status": "missing_export_compliance",
       "uploaded_at": "2026-12-12T11:30:04Z",
-      "next": "Verify exact 39.1 Apple eligibility and release-note readback; 11:31 ASC probe was still reporting 38.1. No duplicate archive."
+      "next": "Owner notified of this exact compliance blocker once. Wait for change; no duplicate archive or guessing declarations. Once testing is confirmed notify private chat and owner email.",
+      "asc_run": 48969915341,
+      "asc_job": 150618136203,
+      "apple_processing": "VALID",
+      "internal_beta_state": "MISSING_EXPORT_COMPLIANCE",
+      "notes_verified_run": 48969234444,
+      "notes_verified_job": 150615989971,
+      "notes_verified_at": "2026-12-12T11:36:21Z"
     }
   }
 }
