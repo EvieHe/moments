@@ -159,6 +159,35 @@ struct PageLayoutPanel:View {
         }
     }
 
+    private var editablePhotos:[PersonalLayer] {
+        source.items.filter { $0.isPhoto && $0.hasMedia && $0.locked != true && (targetIDs?.contains($0.id) ?? true) }
+    }
+
+    private func setIndividualShape(_ shape:JournalRecipeGeometry.Shape?,for id:UUID) {
+        let previous=options
+        options.individualPhotoShapes[id]=shape
+        if shape == nil {options.releaseIndividualPhotoShapes.insert(id)}
+        else {options.releaseIndividualPhotoShapes.remove(id)}
+        commit(options.variant)
+        if error != nil {options=previous}
+    }
+
+    private var individualPhotoShapeMenu:some View {
+        Menu {
+            ForEach(Array(editablePhotos.enumerated()),id:\.element.id) { entry in
+                Menu(MomentL10n.text("Photo")+" "+String(entry.offset+1)) {
+                    Button("Use layout shape") {setIndividualShape(nil,for:entry.element.id)}
+                    ForEach(JournalRecipeGeometry.Shape.allCases,id:\.self) { shape in
+                        Button(MomentL10n.text(shape.rawValue)) {setIndividualShape(shape,for:entry.element.id)}
+                    }
+                }
+            }
+        } label:{
+            Label("Individual photo shape",systemImage:"photo.on.rectangle").font(.caption).frame(minHeight:44)
+        }
+        .accessibilityIdentifier("layout-individual-photo-shape")
+    }
+
     private var recipeControls:some View {
         VStack(alignment:.leading,spacing:6) {
             if options.composition == .grid {
@@ -258,6 +287,7 @@ struct PageLayoutPanel:View {
             templateMenu
             compositionStrip
             photoShapeControls
+            if !editablePhotos.isEmpty {individualPhotoShapeMenu}
             if recipeEnabled {
                 recipeControls
             } else {
