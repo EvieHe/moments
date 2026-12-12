@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T05:29:52.591Z",
+  "updated_at": "2026-12-12T05:38:51Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -477,11 +477,10 @@
       "repair": "Expose general blank-page Layout, Choose media and Calendar layouts. Update tests to commit before Undo, use correct media/text routes, retain legacy adaptation, wait for actual hit/readiness and settled geometry (1pt tolerance unchanged); f4e7f898 and 9eb0c153.",
       "verification_source": "908c231d4b2537f02d7144d2b6807c88457ded9a",
       "verification_run": 48920075034,
-      "next": "Avoid rerunning failed full source. Grade exact focused run triggered separately. Remaining cases open for available agent; respect active leases; get complete same-source delivery after fixes.",
+      "next": "Run 48936434832 native/arm64/fast passed, UI shards and Release smoke in flight; read exact case logs before closing remaining cases. Grade focused run 48935570771 passed; do not duplicate.",
       "last_action": "Read live full CI 48925249546 shard ui-1: captured two new exact failing tests while other jobs and Release smoke reconcile.",
       "open_ui_tests": [
         "testObjectAtlasAlternativePreviewThenApply",
-        "testR6GlobalGradePersistsAndUndoDoesNotResizePaper",
         "testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce",
         "testJournalShareSocialCardTemplateAndBrandStayInPreview",
         "testVectorKitTrackerNativeToggle"
@@ -599,16 +598,20 @@
     },
     {
       "id": "ci-489302-grade-style-close",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "failed_run": 48930286986,
       "failed_source": "2a523651b4bd492ffd37087add76dc514ba093af",
       "job": 150493480016,
       "test": "testR6GlobalGradePersistsAndUndoDoesNotResizePaper",
       "observed": "Paper returned 370.855 vs initial 373 immediately after closing Style; brightness and in-panel width assertions passed. Focused test requires settled width within same 1pt tolerance.",
       "repair_source": "919eee8b6de88c4e758f9f30c906014211a11453",
-      "next": "Reconcile exact focused run; if the paper never settles within existing tolerance, repair workspace geometry rather than changing the threshold.",
+      "next": "Exact focused case closed; cumulative run 48936434832 UI and Release smoke still in flight; reopen on regression.",
       "verification_source": "919eee8b6de88c4e758f9f30c906014211a11453",
-      "verification_run": 48935570771
+      "verification_run": 48935570771,
+      "owner": "agent-3",
+      "lease_until": "2026-12-12T05:58:51Z",
+      "verification_job": 150507956544,
+      "last_action": "Actual focused xcodebuild log: testR6GlobalGradePersistsAndUndoDoesNotResizePaper passed at 05:38:10 UTC (98.639s), run 48935570771."
     },
     {
       "id": "testflight-31-1-launch-report",
