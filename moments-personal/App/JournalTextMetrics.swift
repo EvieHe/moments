@@ -88,9 +88,9 @@ enum JournalDeviceFonts {
         var glyphs = Array(repeating: CGGlyph(0), count: chars.count)
         return CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count) && glyphs.allSatisfy { $0 != 0 }
     })
-    // Only expose actual registered device faces. These are curated system
-    // alternatives while the specified downloadable families await licensing
-    // and packaging; never claim a substitute is the requested font.
+    // Curated shelves include registered device faces plus the five
+    // user-requested title identities. Requested faces use an explicitly
+    // disclosed system substitute until their exact licensed files are supplied.
     enum Shelf:String,CaseIterable {case everyday="Everyday",vintage="Vintage",typewriter="Typewriter",handwritten="Handwritten",playful="Playful"}
     static func curated(_ shelf:Shelf)->[String] {
         let proposed:[String]
