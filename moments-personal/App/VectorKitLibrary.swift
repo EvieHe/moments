@@ -5,14 +5,14 @@ import SwiftUI
 struct VectorKitLibrary: View {
     let day: String
     let ink: Color
-    let add: (JournalDecoration) -> Void
-    @State private var category = "native"
+    let add: (JournalDecoration) -> Bool
+    @AppStorage("moments.decor.category.v2") private var category = "ins"
     @State private var kind = "all"
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @AppStorage("moments.decor.recent.v1") private var recentIDs = ""
     @AppStorage("moments.decor.favorites.v1") private var favoriteIDs = ""
-    private let categories = [("native","Shapes"),("recent","Recent"),("favorites","Favorites"),("calendar","Calendar"),("frames","Frames"),("everyday","Everyday"),("editorial","Editorial"),("food-weekly","Food & Weekly"),("shared","Shared")]
+    private let categories = [("ins","INS"),("jelly","Glass"),("ink","Ink doodles"),("paper","Paper"),("tape","Washi"),("watercolor","Watercolor"),("lettering","Lettering"),("native","Shapes"),("recent","Recent"),("favorites","Favorites"),("calendar","Calendar"),("frames","Frames"),("everyday","Everyday"),("editorial","Editorial"),("food-weekly","Food & Weekly"),("shared","Shared")]
     private var recent: [String] { recentIDs.split(separator:"|").map(String.init) }
     private var favorites: [String] { favoriteIDs.split(separator:"|").map(String.init) }
     private func toggleFavorite(_ id:String) {
@@ -21,12 +21,13 @@ struct VectorKitLibrary: View {
         favoriteIDs=next.prefix(256).joined(separator:"|")
     }
     private func addAsset(_ asset:VectorKitCatalog.Asset) {
+        guard add(VectorKitBundle.decoration(asset,day:day)) else{return}
         recentIDs=([asset.id]+recent.filter{$0 != asset.id}).prefix(48).joined(separator:"|")
-        add(VectorKitBundle.decoration(asset,day:day))
     }
     private var searchTerm:String {query.trimmingCharacters(in:.whitespacesAndNewlines)}
     private func tags(_ asset:VectorKitCatalog.Asset)->String {
         let name=asset.name.lowercased()
+        if JournalDecoration.isSupplementalArtworkID(asset.id) {return SupplementalDecorSearch.tags(asset)}
         if ["b-06","b-07","b-05","a-31","e-17"].contains(asset.id) || name.contains("date") || name.contains("calendar") {return "calendar date month week 日历 日期 月历 周历"}
         if name.contains("frame") || name.contains("stamp") || name.contains("border") {return "frame stamp border photo 相框 邮票 邮戳 边框"}
         if name.contains("headphone") {return "everyday headphone headphones 生活 耳机"}
@@ -49,8 +50,8 @@ struct VectorKitLibrary: View {
                 default:matchesCategory=asset.category==category
             }}
             let haystack=[asset.id,asset.name,asset.category,asset.kind,tag].joined(separator:" ")
-            return matchesCategory && (kind=="all" || asset.kind==kind) &&
-                (searchTerm.isEmpty || haystack.localizedCaseInsensitiveContains(searchTerm))
+            return matchesCategory && (kind=="all" || asset.kind==kind || (kind=="vector" && asset.kind=="bitmap")) &&
+                (searchTerm.isEmpty || searchTerm.split(whereSeparator:{ $0.isWhitespace }).allSatisfy{ haystack.localizedCaseInsensitiveContains(String($0)) })
         }
         if searchTerm.isEmpty && category=="recent" {return recent.compactMap { id in filtered.first{$0.id==id} }}
         if searchTerm.isEmpty && category=="favorites" {return favorites.compactMap { id in filtered.first{$0.id==id} }}
@@ -117,7 +118,7 @@ struct VectorKitLibrary: View {
                     HStack(spacing:8) {
                         ForEach(matchingNative,id:\.self) { shape in
                             let value=JournalDecoration.preset(shape,date:day)
-                            Button { add(value) } label: {
+                            Button { _ = add(value) } label: {
                                 VStack(spacing:4) {
                                     JournalDecorationArt(value:value,unit:0.38).frame(width:44,height:38)
                                     Text(MomentL10n.text(shape.rawValue)).font(.caption2)
@@ -139,7 +140,7 @@ struct VectorKitLibrary: View {
                         .accessibilityAddTraits(kind == filter ? .isSelected : [])
                     }
                 }
-                if VectorKitBundle.bundledCatalog == nil {
+                if VectorKitBundle.editorAssets.isEmpty {
                     Text("Decoration resources unavailable").font(.caption)
                 } else if assets.isEmpty {
                     Text(MomentL10n.text("No decorations found")).font(.caption)

@@ -5265,10 +5265,12 @@ struct PersonalRoot: View {
                         }
                     }.scrollIndicators(.hidden)
                     VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value in
-                        perform {
+                        guard commitEditorProposal(day) else{return false}
+                        do {
                             let object=try store.addDecoration(value,day:day)
                             selection=object.id; editorSession.editorInspector=nil; revealPaperEnd=UUID()
-                        }
+                            return true
+                        } catch {show(error.localizedDescription);return false}
                     }
                 }
             } else if section == .paper {
@@ -5366,6 +5368,8 @@ struct PersonalRoot: View {
                         editorSectionButton(.decorStroke,icon:"lineweight",label:"Stroke",day:day)
                     }
                     editorSectionButton(.decorSize,icon:"arrow.up.left.and.arrow.down.right",label:"Size",day:day)
+                    editorDockButton("checkmark.circle","Select","Select decorations") {enterPaperMulti(day)}
+                        .accessibilityIdentifier("editor-decoration-select")
                 } else if layer.isSticker {
                     editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
                     // A primary transform belongs next to Outline, not
@@ -5835,6 +5839,8 @@ struct PersonalRoot: View {
                                     }
                                 } else if layer.isText {
                                     Text(layer.content ?? "").font(.caption2).lineLimit(2)
+                                } else if let decoration=layer.decoration,layer.isDecoration {
+                                    JournalDecorationArt(value:decoration,unit:0.3)
                                 } else {Image(systemName:"square.on.circle")}
                             }.frame(width:42,height:42).padding(3)
                                 .overlay(alignment:.topTrailing) {
@@ -5843,7 +5849,7 @@ struct PersonalRoot: View {
                                 .background(theme.ink.opacity(current.contains(layer.id) ? 0.14:0.035),in:RoundedRectangle(cornerRadius:8))
                         }.buttonStyle(.plain)
                             .accessibilityIdentifier("paper-multi-thumb-"+layer.id.uuidString)
-                            .accessibilityLabel(MomentL10n.text("Sticker layer"))
+                            .accessibilityLabel(MomentL10n.text(layer.isDecoration ? "Decoration layer" : layer.isText ? "Text layer" : "Sticker layer"))
                             .accessibilityAddTraits(current.contains(layer.id) ? .isSelected:[])
                     }
                 }.padding(.horizontal,8)
@@ -5854,6 +5860,16 @@ struct PersonalRoot: View {
                     paperMultiSelection=current==ids ? []:ids
                     paperMultiOrder=current==ids ? []:eligible.map(\.id)
                 }.frame(minHeight:44).accessibilityIdentifier("paper-multi-all").disabled(ids.isEmpty)
+                if eligible.contains(where:{ $0.isDecoration }) {
+                    Menu {
+                        Button(MomentL10n.text("Select decorations")) {
+                            guard commitEditorProposal(day) else{return}
+                            let decorations=eligible.filter{$0.isDecoration}.map(\.id)
+                            paperMultiSelection=Set(decorations);paperMultiOrder=decorations
+                        }
+                    } label:{Image(systemName:"square.stack").frame(minWidth:44,minHeight:44)}
+                        .accessibilityLabel(MomentL10n.text("Selection options"))
+                }
                 Spacer()
                 editorDockButton("paintbrush","Style","Style") {
                     if !promptBeforeDraftExit(day,{beginPageStyle(day,selected:current)}) {beginPageStyle(day,selected:current)}

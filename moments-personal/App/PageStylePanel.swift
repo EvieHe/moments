@@ -682,12 +682,22 @@ struct PageStylePanel: View {
             }
             choice("Original") {var next=draft;next.background(nil);publish(next)}
         case .decor:
-            colors("Color",current:layer?.decoration?.color){v in edit(.decor){
-                if $0.decoration?.canTintKit==true {$0.decoration?.kitTint=v}
-                else if $0.decoration?.isKitVector != true && $0.decoration?.isKitComponentFixedColor != true,let v {$0.decoration?.color=v}
-            }}
+            let decorations=draft.targets(.decor)
+            let tintable=decorations.filter{$0.decoration?.canTintKit==true}
+            let nativeColor=decorations.filter{$0.decoration?.isKitVector != true && $0.decoration?.isKitComponentFixedColor != true}
+            if !decorations.isEmpty && tintable.count==decorations.count {
+                colors("Color",current:tintable.first?.decoration?.kitTint){v in edit(.decor){
+                    if $0.decoration?.canTintKit==true {$0.decoration?.kitTint=v}
+                }}
+            } else if !decorations.isEmpty && nativeColor.count==decorations.count {
+                colors("Color",current:nativeColor.first?.decoration?.color){v in edit(.decor){
+                    if $0.decoration?.isKitVector != true && $0.decoration?.isKitComponentFixedColor != true,let v {$0.decoration?.color=v}
+                }}
+            }
             propertyKnob("Opacity",.decorOpacity,range:0.15...1,value:{ $0.displayOpacity }){$0.objectOpacity=$1}
-            HStack {ForEach(JournalStrokePattern.allCases.filter{$0 != .none},id:\.self){p in choice(p.rawValue){edit(.decor){if $0.decoration?.isKitArtwork != true {$0.decoration?.pattern=p}}}}}
+            if !decorations.isEmpty && decorations.allSatisfy({$0.decoration?.isKitArtwork != true}) {
+                HStack {ForEach(JournalStrokePattern.allCases.filter{$0 != .none},id:\.self){p in choice(p.rawValue){edit(.decor){if $0.decoration?.isKitArtwork != true {$0.decoration?.pattern=p}}}}}
+            }
         }
     }
 }

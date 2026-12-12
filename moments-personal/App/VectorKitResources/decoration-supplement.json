@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "assets": [
+    {
+      "id": "ds2-ins-ballet-flats",
+      "name": "Ballet Flats",
+      "category": "ins",
+      "width": 282,
+      "height": 242,
+      "sha256": "5a6ca3a58620e08f6ca12c294d4aac2e560564cc81cf5c0fd5d71919da6d1a74",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-cake",
+      "name": "Cake",
+      "category": "ins",
+      "width": 215,
+      "height": 199,
+      "sha256": "164f9ce26eea6c777968c165d815a74236efc6831eb91bfd84d26035df0a79f8",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-cherries",
+      "name": "Cherries",
+      "category": "ins",
+      "width": 219,
+      "height": 224,
+      "sha256": "6a843aaa98c96125e7c845ac8f18304c1197f7c3f7c0c0fcad90d426edb3b6ba",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-earbuds",
+      "name": "Earbuds",
+      "category": "ins",
+      "width": 203,
+      "height": 306,
+      "sha256": "bd868d04f27dafa6696fa71c0a0ca1770546348a48dc640cc2c9f591242484a3",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-flip-phone",
+      "name": "Flip Phone",
+      "category": "ins",
+      "width": 244,
+      "height": 394,
+      "sha256": "09be2cb84f16b8619185c45d9ccf614537dd07188d7153e12ad96b1f71945b8c",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-glass-heart",
+      "name": "Glass Heart",
+      "category": "ins",
+      "width": 155,
+      "height": 147,
+      "sha256": "99e2350b0344fa262b0b1cfcf982bf89a19236485853217207e47ad225273ecf",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-hair-clip",
+      "name": "Hair Clip",
+      "category": "ins",
+      "width": 255,
+      "height": 182,
+      "sha256": "1978f5b96a8c87ba5072d3df386cff8eda3ca95b72300d31bac7870dbd300032",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-headphones",
+      "name": "Headphones",
+      "category": "ins",
+      "width": 308,
+      "height": 353,
+      "sha256": "2fe89ac3eb5aa7865d212166f0f42b59e75b6a1c56cfbbd3e2854cc334760161",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-heart-charm",
+      "name": "Heart Charm",
+      "category": "ins",
+      "width": 116,
+      "height": 161,
+      "sha256": "d814d1c9066168a06a5ab3569beebd52d6b7443f5fd2fbc2c72cf9259028ea22",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-iced-americano",
+      "name": "Iced Americano",
+      "category": "ins",
+      "width": 223,
+      "height": 362,
+      "sha256": "2aba1f133d4f258b8274d304c9f6f04648bde3663b159d9957a057ec4ec1efa8",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    }
+  ]
+}
