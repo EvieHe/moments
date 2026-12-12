@@ -1331,13 +1331,21 @@ final class PersonalStore: ObservableObject {
             var page = sourcePage ?? PersonalPage(finish: book.finish)
             if source == nil { page.paperRatio = book.fixedPaperRatio }
             if source != nil {
-                var representative: UUID?
+                var ids:[UUID:UUID]=[:]
                 for i in page.items.indices {
-                    let newID = UUID()
-                    if page.items[i].id == page.representative { representative = newID }
-                    page.items[i].id = newID
+                    let old=page.items[i].id,new=UUID()
+                    ids[old]=new;page.items[i].id=new
                 }
-                page.representative = representative
+                for i in page.offPaperMedia.indices {
+                    let old=page.offPaperMedia[i].id,new=UUID()
+                    ids[old]=new;page.offPaperMedia[i].id=new
+                }
+                page.representative=page.representative.flatMap{ids[$0]}
+                page.studioMediaOrder=page.studioMediaOrder?.compactMap{ids[$0]}
+                if let layout=page.frozenLayout {
+                    let copied=JournalFrozenLayout(settings:layout.settings,members:layout.members.compactMap{ids[$0]})
+                    page.frozenLayout=copied.valid ? copied:nil
+                }
             }
             $0.pages[key] = page
             if let source, let title = $0.pageNames?[source] {
@@ -2237,10 +2245,60 @@ final class PersonalStore: ObservableObject {
         try write(record:false) {value in value.savedCalendars=(value.savedCalendars ?? []).filter{$0.id != id}}
     }
 
+    /// Library media chosen inside a layout exists only in this value
+    /// until confirmed. Stable IDs are shared by preview and final placement.
+    struct StagedLayoutMedia {
+        let day:String
+        let baseline:PersonalPage
+        fileprivate let keys:[String]
+        fileprivate let layers:[PersonalLayer]
+        fileprivate let paperRatio:JournalPaperRatio
+        var source:PersonalPage {
+            var page=baseline
+            if page.paperRatio == nil {page.paperRatio=paperRatio}
+            page.items.append(contentsOf:layers)
+            return page
+        }
+    }
+
+    private func layoutLibraryLayer(_ key:String,in value:PersonalNotebook) throws -> PersonalLayer {
+        guard let item=value.stickers[key],bytes(key) != nil else {throw PersonalStorageError.invalid}
+        var layer=item.snapshotLayer(source:item.sourcePhoto,at:.center)
+        guard bytes(layer.sticker) != nil else {throw PersonalStorageError.invalid}
+        layer.stickerAspect=mediaAspect(layer.sticker).map{min(100,max(0.01,$0))}
+        return layer
+    }
+
+    func stageLayoutMedia(_ keys:[String],day:String) throws -> StagedLayoutMedia {
+        guard canOpen(day),(1...100).contains(keys.count) else {throw PersonalStorageError.invalid}
+        let source=displayPage(day)
+        let layers=try keys.map{try layoutLibraryLayer($0,in:notebook)}
+        return StagedLayoutMedia(day:day,baseline:source,keys:keys,layers:layers,
+                                 paperRatio:source.paperRatio ?? bookPaperRatio(bookRef(day)))
+    }
+
+    private func validateLayoutMedia(_ staged:StagedLayoutMedia?,source:PersonalPage,day:String,
+                                     in value:PersonalNotebook) throws {
+        guard let staged else {
+            guard Self.openPage(day,in:value)==source else {throw PersonalStorageError.invalid}
+            return
+        }
+        guard staged.day==day,staged.source==source,
+              Self.openPage(day,in:value)==staged.baseline,
+              staged.keys.count==staged.layers.count else {throw PersonalStorageError.invalid}
+        for (key,snapshot) in zip(staged.keys,staged.layers) {
+            var current=try layoutLibraryLayer(key,in:value)
+            current.id=snapshot.id
+            guard current==snapshot else {throw PersonalStorageError.invalid}
+        }
+    }
+
     /// Regenerate from the exact baseline rather than trusting a UI-authored
     /// proposal; the only permitted changed layers are the recipe's targets.
-    func applyLayoutRecipe(_ options:JournalFixedLayout.Options,source:PersonalPage,day:String)throws {
-        guard var recipe=options.recipe,let ratio=source.paperRatio,displayPage(day)==source else{throw PersonalStorageError.invalid}
+    func applyLayoutRecipe(_ options:JournalFixedLayout.Options,source:PersonalPage,day:String,
+                           staged:StagedLayoutMedia?=nil)throws {
+        try validateLayoutMedia(staged,source:source,day:day,in:notebook)
+        guard var recipe=options.recipe,let ratio=source.paperRatio else{throw PersonalStorageError.invalid}
         switch options.composition {
         case .grid:recipe.kind = .grid
         case .cluster:recipe.kind = .cluster
@@ -2259,8 +2317,9 @@ final class PersonalStore: ObservableObject {
         guard instance.valid else{throw PersonalStorageError.invalid}
         next.frozenLayout=instance
         try write {value in
-            guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+            try validateLayoutMedia(staged,source:source,day:day,in:value)
             try Self.save(next,day:day,in:&value)
+            if let staged { for key in staged.keys {value.stickers[key]?.lastUsed = .now} }
             try Self.validateNotebook(value)
         }
     }
@@ -2485,12 +2544,14 @@ final class PersonalStore: ObservableObject {
     }
 
     func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool,
-                             rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:])throws {
-        guard displayPage(day)==source else{throw PersonalStorageError.invalid}
+                             rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:],
+                             staged:StagedLayoutMedia?=nil)throws {
+        try validateLayoutMedia(staged,source:source,day:day,in:notebook)
         let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments)
         try write {value in
-            guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+            try validateLayoutMedia(staged,source:source,day:day,in:value)
             try Self.save(result,day:day,in:&value)
+            if let staged { for key in staged.keys {value.stickers[key]?.lastUsed = .now} }
             try Self.validateNotebook(value)
         }
     }
