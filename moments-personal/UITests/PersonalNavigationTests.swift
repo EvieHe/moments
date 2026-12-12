@@ -290,13 +290,22 @@ final class PersonalNavigationTests: XCTestCase {
         let diary=try XCTUnwrap(pages[fixture.day] as? [String:Any])
         let items=try XCTUnwrap(diary["items"] as? [[String:Any]])
         let sticker=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
-        let photo=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="photo"})?["sticker"] as? String)
         let recordIDs=(0..<5).map{_ in UUID().uuidString}
-        notebook["dailyStickers"]=(0..<5).map { index in
-            ["id":recordIDs[index],"day":fixture.day,"asset":sticker,"source":photo,
-             "recorded":1000+index,"metadata":[:]] as [String:Any]
+        var media=try XCTUnwrap(root["media"] as? [String:String])
+        // The store rejects duplicate (day, cutout, original) records. Use
+        // five actual originals, not five IDs referring to one same record.
+        notebook["dailyStickers"]=try recordIDs.enumerated().map { index,id in
+            let sourceImage=UIGraphicsImageRenderer(size:CGSize(width:24,height:24)).image { context in
+                UIColor(hue:CGFloat(index)/5,saturation:0.72,brightness:0.8,alpha:1).setFill()
+                context.cgContext.fill(CGRect(x:0,y:0,width:24,height:24))
+            }
+            let bytes=try XCTUnwrap(sourceImage.pngData())
+            let source=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
+            media[source]=bytes.base64EncodedString()
+            return ["id":id,"day":fixture.day,"asset":sticker,"source":source,
+                    "recorded":1000+index,"metadata":[:]] as [String:Any]
         }
-        root["notebook"]=notebook;root["version"]=4
+        root["notebook"]=notebook;root["media"]=media;root["version"]=4
         let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
         app.buttons["day-"+fixture.day].tap()
         let strip=app.scrollViews["daily-ribbon-"+fixture.day].firstMatch
@@ -305,6 +314,8 @@ final class PersonalNavigationTests: XCTestCase {
         for _ in 0..<4 where !strip.isHittable { browse.swipeUp() }
         XCTAssertTrue(strip.waitForExistence(timeout:8),app.debugDescription)
 
+        XCTAssertEqual(app.buttons["daily-open-collection"].value as? String,"5",
+                       "The validated backup must restore all five unique daily records")
         let cards = strip.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
         // Native virtualization can keep offscreen cards out of the accessibility
         // tree. Record accessible IDs reached by actual swipes rather than
