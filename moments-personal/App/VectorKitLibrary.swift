@@ -167,6 +167,7 @@ struct VectorKitLibrary: View {
                 }.scrollIndicators(.hidden)
             }
             if activeCategory != "native" || !searchTerm.isEmpty {
+                if searchTerm.isEmpty {
                 HStack(spacing:14) {
                     ForEach(["all","vector","text-style","component"],id:\.self) { filter in
                         Button { kind=filter } label: {
@@ -177,6 +178,7 @@ struct VectorKitLibrary: View {
                         .accessibilityIdentifier("vector-kind-"+filter)
                         .accessibilityAddTraits(kind == filter ? .isSelected : [])
                     }
+                }
                 }
                 if VectorKitBundle.editorAssets.isEmpty {
                     Text("Decoration resources unavailable").font(.caption)

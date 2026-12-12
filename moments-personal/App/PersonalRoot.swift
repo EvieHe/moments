@@ -3382,7 +3382,8 @@ struct PersonalRoot: View {
     }
 
     private func paper(_ day: String) -> AnyView {
-        var page=multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? store.displayPage(day)
+        let stagedSource = editorSession.editorInspector == .pageLayout ? layoutBaseline(day) : store.displayPage(day)
+        var page=multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
@@ -5254,6 +5255,17 @@ struct PersonalRoot: View {
                 }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
+                    VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value,keepOpen in
+                        guard commitEditorProposal(day) else{return false}
+                        do {
+                            let object=try store.addDecoration(value,day:day,stagger:keepOpen)
+                            decorInsertedSelection=keepOpen ? object.id:nil
+                            selection=object.id
+                            if !keepOpen {editorSession.editorInspector=nil}
+                            if !keepOpen || store.displayPage(day).fixedBounds == nil {revealPaperEnd=UUID()}
+                            return true
+                        } catch {show(error.localizedDescription);return false}
+                    }
                     ScrollView(.horizontal) {
                         HStack(spacing:12) {
                             Text(MomentL10n.text("Animated decor")).font(.caption)
@@ -5268,17 +5280,6 @@ struct PersonalRoot: View {
                             }
                         }
                     }.scrollIndicators(.hidden)
-                    VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value,keepOpen in
-                        guard commitEditorProposal(day) else{return false}
-                        do {
-                            let object=try store.addDecoration(value,day:day,stagger:keepOpen)
-                            decorInsertedSelection=keepOpen ? object.id:nil
-                            selection=object.id
-                            if !keepOpen {editorSession.editorInspector=nil}
-                            if !keepOpen || store.displayPage(day).fixedBounds == nil {revealPaperEnd=UUID()}
-                            return true
-                        } catch {show(error.localizedDescription);return false}
-                    }
                 }
             } else if section == .paper {
                 EditorV3Panel(title: "Paper", surface: surface, close: { editorSession.editorInspector = nil }) {
@@ -5379,6 +5380,7 @@ struct PersonalRoot: View {
                         .accessibilityIdentifier("editor-decoration-select")
                 } else if layer.isSticker {
                     editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
+                    editorPrecisionButton(layer)
                     // A primary transform belongs next to Outline, not
                     // behind secondary tools in the horizontal dock.
                     editorDockButton("rotate.right", "Rotate", "Rotate sticker") {
@@ -6132,6 +6134,14 @@ struct PersonalRoot: View {
         canvasArtRequest=CanvasStickerArtRequest(day:day,source:page,initial: selected.map{Set([$0])} ?? Set(eligible))
     }
 
+    private func editorPrecisionButton(_ layer:PersonalLayer)->some View {
+        editorDockButton("slider.horizontal.3","Precision","Precise transform and advanced style") {
+            editorSession.editorInspector=nil
+            if layer.isSticker {stickerStyle=true}
+            else {objectStyleDetent = .large;objectStyle=true}
+        }
+    }
+
     private func editorDockButton(_ icon: String, _ title: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { EditorV3DockGlyph(icon: icon, title: title, active: false, ink: theme.ink).frame(width: 58, height: 48).contentShape(Rectangle()) }
             .buttonStyle(.plain).accessibilityLabel(MomentL10n.text(label))
@@ -6169,13 +6179,7 @@ struct PersonalRoot: View {
             editorDockButton("lock", "Lock", "Lock") {
                 var next = layer; next.locked = true; _ = commitEditorStyle(next, day: day)
             }
-            if !layer.isDecoration {
-            editorDockButton("slider.horizontal.3", "Precision", "Precise transform and advanced style") {
-                editorSession.editorInspector = nil
-                if layer.isSticker { stickerStyle = true }
-                else { objectStyleDetent = .large; objectStyle = true }
-            }
-            }
+            if !layer.isDecoration && !layer.isSticker { editorPrecisionButton(layer) }
             if layer.isSticker {
                 editorDockButton("paintbrush", "Copy style", "Copy style") { copiedStickerStyle = layer }
                 if let style = copiedStickerStyle {

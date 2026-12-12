@@ -135,7 +135,9 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     private func r4OpenLayout(_ app: XCUIApplication) {
         let layout = app.buttons["editor-layout-menu"]
+        if app.buttons["Close Layout"].exists { return }
         XCTAssertTrue(layout.waitForExistence(timeout: 8)); layout.tap()
+        XCTAssertTrue(app.buttons["Close Layout"].waitForExistence(timeout:8))
     }
 
     @MainActor
@@ -1747,7 +1749,15 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertTrue(app.buttons["Duplicate"].waitForExistence(timeout:5))
             XCTAssertTrue(app.buttons["Delete"].exists)
             XCTAssertEqual(app.buttons["Live Photo"].exists,name == "Placed photo")
-            app.buttons["Cancel"].tap()
+            let cancel=app.buttons["Cancel"]
+            if cancel.isHittable {cancel.tap()}
+            else {
+                // UIKit presents these anchored actions as a popover on some
+                // simulator layouts. Tapping the scrim dismisses that dialog.
+                app.coordinate(withNormalizedOffset:CGVector(dx:0.95,dy:0.15)).tap()
+            }
+            XCTAssertFalse(app.buttons["Live Photo"].exists)
+            XCTAssertTrue(app.buttons["journal-done"].exists)
         }
     }
 
@@ -3222,6 +3232,8 @@ final class PersonalNavigationTests: XCTestCase {
         r4OpenLayout(app);r6ChooseLayoutMedia(app);r4ConfirmStickers(app, count: 3)
         let perRow=app.descendants(matching:.any)["recipe-per-row"].firstMatch
         XCTAssertTrue(perRow.waitForExistence(timeout:8))
+        let preview=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in self.r4MediaIDs(app).count==3 },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[preview],timeout:8),.completed,"All three staged stickers must appear before applying")
         let ids=r4MediaIDs(app); XCTAssertEqual(ids.count,3)
         let increment=perRow.buttons["Increment"]
         XCTAssertTrue(increment.waitForExistence(timeout:5))
