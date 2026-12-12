@@ -631,10 +631,9 @@ final class PersonalNavigationTests: XCTestCase {
         let content=app.buttons["editor-content-drawer"]
         if ["Write text","Add photo","Take photo","Decor","Choose from stickers"].contains(label),content.exists {
             XCTAssertTrue(content.isHittable);content.tap()
-            if label != "Choose from stickers" {
-                let item=app.buttons[label].firstMatch
-                XCTAssertTrue(item.waitForExistence(timeout:5));XCTAssertTrue(item.isHittable);item.tap()
-            }
+            let action = label == "Choose from stickers" ? "tray-stickers-tab" : label == "Add photo" ? "tray-add-photo" : label
+            let item=app.buttons[action].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout:5));XCTAssertTrue(item.isHittable);item.tap()
             return
         }
         let layout=app.buttons["editor-layout-menu"]
@@ -1583,6 +1582,22 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testContentDrawerShowsImportSourcesBeforeStickerCollection() throws {
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        tapWriteToday(app)
+        app.buttons["editor-content-drawer"].tap()
+        for id in ["tray-add-photo","tray-motion","tray-import-stickers","tray-import-dynamic-stickers"] {
+            let item=app.buttons[id]
+            XCTAssertTrue(item.waitForExistence(timeout:5))
+            XCTAssertTrue(item.isHittable)
+        }
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertFalse(sticker.exists)
+        app.buttons["tray-stickers-tab"].tap()
+        XCTAssertTrue(sticker.waitForExistence(timeout:5))
+    }
+
+    @MainActor
     func testMediaCornerActionsOpenForPhotoAndSticker() throws {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
@@ -2099,6 +2114,7 @@ final class PersonalNavigationTests: XCTestCase {
         let choose=app.buttons["editor-content-drawer"]
         XCTAssertTrue(choose.waitForExistence(timeout:8))
         choose.tap()
+        app.buttons["tray-stickers-tab"].tap()
         let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
         XCTAssertTrue(sticker.waitForExistence(timeout:5))
         sticker.tap()
@@ -2163,6 +2179,7 @@ final class PersonalNavigationTests: XCTestCase {
         let choose=app.buttons["editor-content-drawer"]
         XCTAssertTrue(choose.waitForExistence(timeout:8))
         choose.tap()
+        app.buttons["tray-stickers-tab"].tap()
         app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch.tap()
         let add = app.buttons["tray-add-selected"]
         XCTAssertTrue(add.waitForExistence(timeout:5))
@@ -2680,10 +2697,9 @@ final class PersonalNavigationTests: XCTestCase {
         let initial=paper.frame
         XCTAssertGreaterThan(initial.width,0)
         app.buttons["editor-content-drawer"].tap()
-        let photos=app.buttons["tray-add-photo"]
-        XCTAssertTrue(photos.waitForExistence(timeout:5))
-        photos.tap()
-        app.buttons["Empty frame"].tap()
+        let empty=app.buttons["Empty frame"]
+        XCTAssertTrue(empty.waitForExistence(timeout:5))
+        empty.tap()
         let shape=app.buttons["Shape"]
         XCTAssertTrue(shape.waitForExistence(timeout:5))
         // Ten opens and ten closes exercise the approved 20-transition contract.
