@@ -643,8 +643,8 @@
 "Temporary system substitute · exact font not installed" = "Temporary system substitute · exact font not installed";
 "This sticker exceeds the safe full-resolution export limit." = "This sticker exceeds the safe full-resolution export limit.";
 "Original PNG · no outline" = "Original PNG · no outline";
-"Export smaller · 4096px" = "Export smaller · 4096px";
-"The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy." = "The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy.";
+"Export smaller · max 4096px" = "Export smaller · max 4096px";
+"The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy with a 4096px maximum edge." = "The normal export never silently reduces pixels. Choose the original PNG without an outline, or explicitly export a smaller copy with a 4096px maximum edge.";
 "Some stickers exceed the safe full-resolution export limit." = "Some stickers exceed the safe full-resolution export limit.";
-"Export all at 4096px" = "Export all at 4096px";
-"The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker." = "The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker.";
+"Export all · max 4096px" = "Export all · max 4096px";
+"The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker with a 4096px maximum edge." = "The original-size export was not reduced automatically. You can explicitly create a smaller copy of every selected sticker with a 4096px maximum edge.";
