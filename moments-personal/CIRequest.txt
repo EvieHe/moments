@@ -51,3 +51,5 @@ M04 cumulative checkpoint: media intent, reversible templates, Cluster, homepage
 Retest after simplifying the home-ribbon compiler expression. Native units also cover template persistence and staged layout selection.
 
 Retest the fixed reduced-motion actor isolation and cumulative layout/template work.
+
+M04 integrated compile and focused run: staged Photos and Live, shared paper gestures, material shelf, lamplight grid and style scope.
