@@ -704,6 +704,10 @@ struct PersonalRoot: View {
         }
         .momentsTypeBoundary()
         .onChange(of: capture.route) { previous, next in
+            if case .paper(let original)=previous,next != .paper(original) {
+                discardArrangementDraft()
+                pendingDraftExit=nil;confirmingDraftExit=false
+            }
             paperMultiSelection=nil;paperMultiPrevious=nil
             if next == .photo || next == .targets {
                 coverFlight = nil
@@ -7786,7 +7790,7 @@ struct PersonalRoot: View {
         let choice=cameraChoice,context=cameraContext
         cameraChoice=nil;cameraContext=nil
         guard let context,context==activeCameraContext,let choice else {
-            globalCaptureDay=nil;libraryImportTarget=nil;replacementID=nil;return
+            globalCaptureDay=nil;libraryImportTarget=nil;replacementID=nil;layoutExternalImportDay=nil;return
         }
         switch choice {
         case .gallery:
