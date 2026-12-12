@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T05:58:52.086Z",
+  "updated_at": "2026-12-12T06:01:19.957Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -666,9 +666,9 @@
       "lease_until": "2026-12-12T06:18:52.086Z",
       "failed_source": "42f2ffcd45f11f5dc2534ececf2420d6362b48c6",
       "release_run": 48936445833,
-      "observed": "32.1 physical iPhone launch failed. Fresh private ASC snapshot at 05:58Z confirms ARM64 32.1 main-thread stack guard SIGSEGV, first application metadata-instantiation frame followed by PersonalRoot.home.getter, startupHomeColumn, captureSurfaceContent, and nested presentation getters. Ultimate root cause not yet independently confirmed.",
-      "last_action": "Interactive review independently read fresh symbolized report and actual App/root source; committed f82a5172a2ac321f9e9883582ca740fc41027e63, separating home modifier/builder metadata and deferring capture/home/tab construction in a concrete non-generic View. Readback confirmed. Full CI push run 48939168984 pending. Existing owner lease retained.",
-      "next": "Existing P0 owner: consume exact repair CI/Release startup results, check current HEAD and competing fixes, coordinate one new candidate after necessary checks. Do not release unchanged 32.1, duplicate uploads, or infer device success from simulator. If still fails inspect fresh first product frame and pursue independent device verification or minimal compatible recovery. Retain user data.",
+      "observed": "Exact 32.1 device crash: thread 0 stack-guard SIGSEGV. First app frame is PersonalRoot.home getter (after type instantiation), then startupHomeColumn. Prior repairs moved the crash down the startup tree, not out of it.",
+      "last_action": "Current integration contains a separate startup view / deferred construction with non-generic boundaries, CI triggered. Avoided duplicate concurrent edit after file-CAS conflict. History confirms an older branch could reach the editor before crashing, but no exact safe rollback build or tested backward-compatible store identified.",
+      "next": "Watch exact CI/ARM64 and establish release evidence beyond simulator before asking owner to reinstall or verify. No data rollback or deletion, no repeated speculative test request. If change fails compile, repair and rerun; if independent device is unavailable, surface that limitation rather than declaring success.",
       "repair_source": "f82a5172a2ac321f9e9883582ca740fc41027e63",
       "verification_run": 48939168984,
       "evidence": {
