@@ -64,6 +64,7 @@ struct JournalStaticCanvas: View {
     var rasterGrade=false
     var playForeground=false
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
+    var sampleTime:Double?=nil
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -102,7 +103,7 @@ struct JournalStaticCanvas: View {
             else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe)}
             else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight)}
         }
-        .overlay {if let recipe=page.studio {StudioArtwork(recipe:recipe,foreground:true)}}
+        .overlay {if let recipe=page.studio {StudioMarks(recipe:recipe,replay:nil,seconds:sampleTime)}}
         .clipped()
     }
 
@@ -122,6 +123,7 @@ struct JournalStaticCanvas: View {
                               dynamicStore:active ? store:nil,playDecoration:playForeground)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:page.revealRecipe?.rank(item,in:page) ?? order,recipe:page.revealRecipe)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
+            .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:page.revealRecipe?.rank(item,in:page) ?? order))
             .rotationEffect(.degrees(item.angle))
             .position(board.local(item.at))
     }

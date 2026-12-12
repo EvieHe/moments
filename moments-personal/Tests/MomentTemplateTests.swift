@@ -98,3 +98,14 @@ extension MomentTemplateTests {
         XCTAssertFalse(recipe.valid)
     }
 }
+
+extension MomentTemplateTests {
+    func testExportAndReplayTiming() {
+        var recipe=MomentTemplate(.lamp).motion
+        XCTAssertEqual(recipe.progress(at:0,order:1),0)
+        XCTAssertGreaterThan(recipe.progress(at:0.1,order:0),recipe.progress(at:0.1,order:1))
+        XCTAssertEqual(recipe.progress(at:3.9,order:30),1)
+        recipe.effect = .none
+        XCTAssertEqual(recipe.progress(at:0,order:3),1)
+    }
+}

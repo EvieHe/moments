@@ -195,9 +195,14 @@ extension MomentTemplate {
     static let savedKey = "moments.studio.saved.v1"
 }
 
-struct StudioArtwork: View {
+struct StudioArtwork: View, Animatable {
     let recipe: MomentTemplate
     var foreground = false
+    var progress: CGFloat = 1
+    var animatableData:CGFloat {
+        get {progress}
+        set {progress=newValue}
+    }
     var body: some View {
         Canvas { context, size in
             context.scaleBy(x:size.width/1290,y:size.height/1720)
@@ -217,11 +222,12 @@ struct StudioArtwork: View {
                 case .lamp: colors = [Color(red:0.13,green:0.07,blue:0.03),Color(red:0.52,green:0.33,blue:0.16),Color(red:0.35,green:0.26,blue:0.19)]
                 }
                 context.fill(Path(paper),with:.linearGradient(Gradient(colors:colors),startPoint:.zero,endPoint:CGPoint(x:0,y:1720)))
-                if recipe.kind == .lamp {
-                    context.fill(Path(paper),with:.radialGradient(Gradient(colors:[.orange.opacity(0.55),.clear]),center:CGPoint(x:590,y:380),startRadius:40,endRadius:670))
-                    context.fill(Path(CGRect(x:585,y:0,width:10,height:202)),with:.color(.black.opacity(0.6)))
-                    context.fill(Path(ellipseIn:CGRect(x:391,y:184,width:401,height:226)),with:.linearGradient(Gradient(colors:[.orange,Color(red:1,green:0.48,blue:0)]),startPoint:CGPoint(x:590,y:180),endPoint:CGPoint(x:590,y:398)))
-                    context.fill(Path(ellipseIn:CGRect(x:438,y:364,width:308,height:57)),with:.color(.yellow))
+                if recipe.kind == .lamp {lamp(&context)}
+                else {
+                    var grain=context
+                    grain.opacity=0.065
+                    grain.blendMode = .softLight
+                    grain.draw(Image("moments-voyage-forest"),in:paper)
                 }
             }
         }.allowsHitTesting(false).accessibilityHidden(true)
@@ -256,15 +262,16 @@ struct StudioArtwork: View {
                 c.draw(label(String(i+1),22,.white.opacity(0.78)),at:CGPoint(x:96+Double(j%7)*152.5,y:781+Double(j/7)*h),anchor:.leading)
             }
         case .summer:
+            c.opacity=progress
             var tape = c
             tape.translateBy(x:329,y:226)
             tape.rotate(by:.degrees(-43))
             tape.fill(Path(CGRect(x:-70,y:-17,width:140,height:34)),with:.color(Color(red:0.83,green:0.66,blue:0.43).opacity(0.92)))
             c.fill(Path(CGRect(x:744,y:427,width:318,height:319)),with:.color(.white))
-            c.draw(label(recipe.caption,18,ink),at:CGPoint(x:903,y:586))
+            c.draw(label(recipe.caption,18,ink),in:CGRect(x:756,y:572,width:294,height:138))
             c.draw(Text("The wild places").font(.custom("SnellRoundhand",size:36)).foregroundColor(.white),at:CGPoint(x:884,y:278))
-            c.draw(label("“"+recipe.caption+"”",23),at:CGPoint(x:330,y:1352))
-            c.draw(label("Small things I want to remember.\nThe sun, the breeze, the long way home.",23),at:CGPoint(x:925,y:1220))
+            c.draw(label("“"+recipe.caption+"”",23),in:CGRect(x:142,y:1338,width:298,height:122))
+            c.draw(label("Today’s mood: blooming like wildflowers.\nRemember: you’re allowed to grow softly.\nToday’s mantra: progress > perfection.",23),at:CGPoint(x:925,y:1220))
         case .coast:
             var p = Path()
             func line(_ x:Double,_ y:Double,_ a:Double,_ b:Double) {
@@ -285,9 +292,10 @@ struct StudioArtwork: View {
                 p.move(to:CGPoint(x:x,y:y))
                 p.addCurve(to:CGPoint(x:x+52,y:y),control1:CGPoint(x:x+16,y:y-11),control2:CGPoint(x:x+34,y:y+11))
             }
-            c.stroke(p,with:.color(ink),lineWidth:3)
+            c.stroke(p.trimmedPath(from:0,to:progress),with:.color(ink),style:StrokeStyle(lineWidth:3,lineCap:.round,lineJoin:.round))
+            c.opacity=max(0,progress*2-1)
             c.translateBy(x:890,y:1080);c.rotate(by:.degrees(-16))
-            c.draw(Text(verbatim:recipe.caption).font(.custom("ChalkboardSE-Regular",size:32)).tracking(3).foregroundColor(ink),at:.zero,anchor:.topLeading)
+            c.draw(Text(verbatim:recipe.caption).font(.custom("ChalkboardSE-Regular",size:32)).tracking(3).foregroundColor(ink),in:CGRect(x:0,y:0,width:304,height:380))
         }
     }
 }

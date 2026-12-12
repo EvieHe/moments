@@ -431,7 +431,7 @@ struct PageStylePanel: View {
                         Button {filterShelf=shelf} label:{
                             Text(MomentL10n.text(shelf.rawValue)).font(.caption2)
                                 .padding(.horizontal,9).frame(minHeight:44)
-                                .background(ink.opacity(filterShelf==shelf ? 0.14:0.04),in:Capsule())
+                                .studioIndicator(filterShelf==shelf,ink:ink)
                         }.buttonStyle(.plain).accessibilityAddTraits(filterShelf==shelf ? .isSelected:[])
                     }
                     if let layer {
@@ -467,7 +467,7 @@ struct PageStylePanel: View {
                         Button {pageGradeChannel=channel} label:{
                             Text(MomentL10n.text(channel.rawValue)).font(.caption2)
                                 .padding(.horizontal,9).frame(minHeight:44)
-                                .background(ink.opacity(pageGradeChannel==channel ? 0.14:0.03),in:Capsule())
+                                .studioIndicator(pageGradeChannel==channel,ink:ink)
                         }.buttonStyle(.plain).accessibilityIdentifier("page-grade-"+channel.rawValue)
                     }
                 }
@@ -497,7 +497,7 @@ struct PageStylePanel: View {
                         Button {paperSection=section} label:{
                             Text(MomentL10n.text(section.rawValue)).font(.caption2)
                                 .padding(.horizontal,9).frame(minWidth:44,minHeight:44)
-                                .background(ink.opacity(paperSection==section ? 0.14:0.04),in:Capsule())
+                                .studioIndicator(paperSection==section,ink:ink)
                         }.buttonStyle(.plain).accessibilityIdentifier("paper-section-"+section.rawValue)
                             .accessibilityAddTraits(paperSection==section ? .isSelected:[])
                     }

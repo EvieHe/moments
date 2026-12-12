@@ -3636,7 +3636,13 @@ struct PersonalRoot: View {
             }
             let image=try JournalExport.render(day:day,page:page,theme:theme,images:images,
                 pageTitle:PageRef.isCustom(day) ? store.pageLabel(day):nil,trimmedImages:trimmedImages)
-            journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image:image,pdf:pdf,workPageKey:day,sectionRects:JournalExport.sectionRects(page:page,image:image))
+            var preview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image:image,pdf:pdf,workPageKey:day,sectionRects:JournalExport.sectionRects(page:page,image:image))
+            if page.studio != nil,page.fixedBounds != nil {
+                preview.movie = { [store,theme,images,trimmedImages] in
+                    try await StudioMovie.export(page:page,store:store,theme:theme,images:images,trim:trimmedImages)
+                }
+            }
+            journalExportPreview=preview
         }
     }
 
@@ -3868,7 +3874,7 @@ struct PersonalRoot: View {
               }
               .overlay {
                 if let recipe=page.studio {
-                    StudioArtwork(recipe:recipe,foreground:true)
+                    StudioMarks(recipe:recipe,replay:editorSession.editorInspector == .studio || editorSession.editorInspector == .pageMotion ? revealReplay:nil)
                     if studioDrawing && editing && editorSession.editorInspector == .studio {
                         StudioInk(dark:recipe.kind == .coast) {stroke in
                             guard var next=store.displayPage(day).studio else {return}

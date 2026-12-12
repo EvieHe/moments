@@ -170,7 +170,7 @@ struct CalendarLayoutPanel:View {
                             recipe=JournalCalendarRecipe(kind:kind,date:period);started=true;preview()
                         } label:{
                             Text(MomentL10n.text(kind.rawValue)).font(.caption).padding(.horizontal,10)
-                                .frame(minHeight:44).background(ink.opacity(recipe.kind==kind ? 0.14:0.04),in:Capsule())
+                                .frame(minHeight:44).studioIndicator(recipe.kind==kind,ink:ink)
                         }.buttonStyle(.plain).accessibilityAddTraits(recipe.kind==kind ? .isSelected:[])
                     }
                 }

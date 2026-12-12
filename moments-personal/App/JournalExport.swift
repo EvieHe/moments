@@ -57,19 +57,20 @@ private struct JournalExportPaper: View {
     let images: [String: UIImage]
     var trimmedImages: [UUID: UIImage] = [:]
     var pageTitle: String? = nil
+    var sampleTime:Double?=nil
     var body: some View {
         let extent = page.boardExtent()
         let full=page.paperRatio != nil || page.compositionPaper != nil
         let board = PaperBoardGeometry(extent: extent, unit: (full ? 390:340) / max(1, extent.width))
         if page.compositionPaper != nil {
-            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages,rasterGrade:true).frame(width:390,alignment:.leading)
+            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages,rasterGrade:true,sampleTime:sampleTime).frame(width:390,alignment:.leading)
         } else if page.paperRatio != nil {
-            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages,rasterGrade:true)
+            JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages,rasterGrade:true,sampleTime:sampleTime)
                 .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
         } else {
         VStack(alignment: .leading, spacing: 12) {
             JournalPaperHeader(day: day, theme: theme, finish: page.finish, pageTitle: pageTitle)
-            JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height, images: images,trimmedImages:trimmedImages,rasterGrade:true)
+            JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height, images: images,trimmedImages:trimmedImages,rasterGrade:true,sampleTime:sampleTime)
         }
         .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
         .frame(width: 390, alignment: .leading)
@@ -87,7 +88,7 @@ enum JournalExport {
         return min(targetWidth/390,12000/height,sqrt(24_000_000/(390*height)))
     }
 
-    static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil,trimmedImages:[UUID:UIImage]=[:]) throws -> UIImage {
+    static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil,trimmedImages:[UUID:UIImage]=[:],sampleTime:Double?=nil) throws -> UIImage {
         // Resolve graded photos before creating ImageRenderer. Any failed
         // color conversion aborts the export rather than sharing wrong colors.
         var exportPage=page
@@ -104,11 +105,11 @@ enum JournalExport {
             exportImages[key]=graded;exportPage.items[index].sticker=key
             exportPage.items[index].photoGrade=nil;exportPage.items[index].photoFilter=nil
         }
-        let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: exportPage, theme: theme, images: exportImages, trimmedImages:trimmedImages,pageTitle: pageTitle))
+        let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: exportPage, theme: theme, images: exportImages, trimmedImages:trimmedImages,pageTitle: pageTitle,sampleTime:sampleTime))
         let extent = page.boardExtent()
         let full=page.paperRatio != nil || page.compositionPaper != nil
         let height = extent.height * (full ? 390:340) / max(1,extent.width)
-        renderer.scale=renderScale(logicalHeight:height+(full ? 0:150))
+        renderer.scale=renderScale(logicalHeight:height+(full ? 0:150),targetWidth:sampleTime == nil ? 2160:900)
         guard let image = renderer.uiImage else { throw PersonalStorageError.invalid }
         return try JournalGradeRaster.apply(image,grade:page.pageGrade)
     }
@@ -224,6 +225,7 @@ struct JournalExportPreview: Identifiable {
     let pdf: Bool
     var workPageKey: String? = nil
     var sectionRects:[CGRect]=[]
+    var movie:(@MainActor () async throws -> URL)?=nil
 }
 
 @MainActor
@@ -241,6 +243,7 @@ struct JournalExportPreviewSheet: View {
     @State private var socialImages:[UIImage]=[]
     @State private var socialError=false
     @State private var saving = false
+    @State private var movieTask:Task<Void,Never>?
     @State private var savedMessage: String?
     @State private var shared: JournalSharedFile?
     @State private var error: String?
@@ -345,6 +348,20 @@ struct JournalExportPreviewSheet: View {
                         .font(.caption).padding(.horizontal,24).accessibilityIdentifier("journal-export-split")
                 }
             }
+            if let movie=preview.movie,!formatPDF,template == .original {
+                Button(movieTask == nil ? studioText("导出动态视频","Export video"):studioText("取消导出","Cancel export")) {
+                    if let task=movieTask {task.cancel();return}
+                    error=nil
+                    movieTask=Task { @MainActor in
+                        defer {movieTask=nil}
+                        do {
+                            let url=try await movie()
+                            if Task.isCancelled {try? FileManager.default.removeItem(at:url);return}
+                            shared=JournalSharedFile(url:url)
+                        } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
+                    }
+                }.frame(minHeight:44).accessibilityIdentifier("studio-video-export")
+            }
             if let error { Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal) }
             if let savedMessage { Text(savedMessage).font(.footnote).foregroundStyle(.secondary) }
             if workStore != nil && preview.workPageKey != nil {
@@ -401,6 +418,7 @@ struct JournalExportPreviewSheet: View {
         }
         .onChange(of:template) { _,_ in refreshSocial() }
         .onChange(of:includeBrand) { _,_ in refreshSocial() }
+        .onDisappear {movieTask?.cancel()}
         .sheet(item: $shared) { JournalShareSheet(url: $0.url, additionalURLs: $0.additionalURLs) }
         .sheet(isPresented:$sendWorkOpen) {
             if let store=workStore,let key=preview.workPageKey {

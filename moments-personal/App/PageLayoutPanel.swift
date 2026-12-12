@@ -65,7 +65,7 @@ struct PageLayoutPanel:View {
                     Button {chooseComposition(composition)} label:{
                         Text(MomentL10n.text(composition.rawValue)).font(.caption)
                             .padding(.horizontal,9).frame(minHeight:44)
-                            .background(theme.ink.opacity(options.composition==composition ? 0.14:0.04),in:Capsule())
+                            .studioIndicator(options.composition==composition,ink:theme.ink)
                     }.buttonStyle(.plain)
                         .accessibilityIdentifier("layout-composition-"+composition.rawValue)
                         .accessibilityAddTraits(options.composition==composition ? .isSelected:[])
