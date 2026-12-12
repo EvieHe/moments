@@ -1824,6 +1824,10 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(options.waitForExistence(timeout:5));options.tap()
         let receive=app.buttons["library-receive-work"]
         XCTAssertTrue(receive.waitForExistence(timeout:5));receive.tap()
+        let invalid=app.buttons["work-receive-invalid-fixture"]
+        XCTAssertTrue(invalid.waitForExistence(timeout:5));invalid.tap()
+        let error=app.staticTexts["work-receive-error"]
+        XCTAssertTrue(error.waitForExistence(timeout:10),"An invalid package should show a recoverable error")
         let fixture=app.buttons["work-receive-fixture"]
         XCTAssertTrue(fixture.waitForExistence(timeout:5));fixture.tap()
         let preview=app.staticTexts["work-receive-preview-count"]
