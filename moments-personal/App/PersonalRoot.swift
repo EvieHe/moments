@@ -902,13 +902,14 @@ struct PersonalRoot: View {
                                 .accessibilityLabel("Expand or collapse stickers")
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityAction { withAnimation(panelMotion) { paletteExpanded.toggle() } }
-                            if case .paper(let day)=capture.route,templateSelectionID==nil,!layoutAfterPicker {
+                            if sourceOnly, case .paper(let day)=capture.route {
                                 editorContentSources(day)
-                                if showsEditorSources && !showsTrayStickers {
-                                    editorOffPaperShelf(day)
-                                }
+                                editorOffPaperShelf(day)
                             }
-                            if !showsEditorSources || showsTrayStickers || templateSelectionID != nil || layoutAfterPicker {
+                            // The sticker library occupies its own drawer tier.
+                            // Keep its grid and confirmation bar out of the
+                            // vertical layout budget of the source buttons.
+                            if !sourceOnly {
                                 stickerPalette
                             } else {
                                 Button(MomentL10n.text("Cancel")) { closePalette() }.frame(minHeight:44)
@@ -935,9 +936,9 @@ struct PersonalRoot: View {
                 editorDockButton("sparkles","Dynamic stickers","Extract dynamic stickers") {beginDynamicSticker()}
                     .accessibilityIdentifier("tray-import-dynamic-stickers")
                 editorDockButton("square.grid.2x2","Stickers","Stickers") {
-                    showsTrayStickers.toggle()
-                    selectingLibrary=showsTrayStickers
                     librarySelection.removeAll()
+                    selectingLibrary=true
+                    withAnimation(panelMotion) { showsTrayStickers=true }
                 }.accessibilityAddTraits(showsTrayStickers ? .isSelected:[])
                     .accessibilityIdentifier("tray-stickers-tab")
                 editorDockButton("camera","Camera","Take photo") {beginTrayCapture(camera:true)}
@@ -7783,7 +7784,15 @@ struct PersonalRoot: View {
             .navigationTitle(MomentL10n.text("Select stickers"))
             .onAppear {selectingLibrary=true}
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { closePalette() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        if showsEditorSources && showsTrayStickers && templateSelectionID==nil && !layoutAfterPicker {
+                            librarySelection.removeAll()
+                            selectingLibrary=false
+                            withAnimation(panelMotion) { showsTrayStickers=false }
+                        } else { closePalette() }
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Take photo") { beginTrayCapture(camera: true) }

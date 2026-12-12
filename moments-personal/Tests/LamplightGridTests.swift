@@ -67,14 +67,14 @@ final class LamplightGridTests: XCTestCase {
         XCTAssertEqual(grid.angle,page.items[index].angle)
 
         let nextPeriod=recipe(2)
-        let adjusted=try nextPeriod.apply(to:page)
+        let adjusted=try nextPeriod.apply(to:page,preserveLamplightGrid:true)
         XCTAssertEqual(adjusted.items.first?.at,page.items[index].at)
         XCTAssertEqual(adjusted.items.first?.decoration?.lamplightGridRows,4)
 
         page.items.remove(at:index)
         let deleted=try roundTrip(page)
         XCTAssertFalse(deleted.items.contains(where: \.isLamplightGrid))
-        XCTAssertFalse(try nextPeriod.apply(to:deleted).items.contains(where: \.isLamplightGrid))
+        XCTAssertFalse(try nextPeriod.apply(to:deleted,preserveLamplightGrid:true).items.contains(where: \.isLamplightGrid))
         let withoutGrid=try MomentTemplate.capture(deleted)
         XCTAssertFalse(withoutGrid.showsLamplightGrid)
         XCTAssertFalse(try withoutGrid.apply(to:PersonalPage()).items.contains(where: \.isLamplightGrid))

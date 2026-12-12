@@ -555,7 +555,8 @@ jobs:
     needs: build
     if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'repair')
     runs-on: macos-15
-    timeout-minutes: 25
+    # Cold caches must leave time for the three real launch assertions after Swift optimization.
+    timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       MOMENTS_SMOKE_BUNDLE: com.eviehe.moments.ios
