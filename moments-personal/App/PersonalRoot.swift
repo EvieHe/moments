@@ -409,6 +409,7 @@ struct PersonalRoot: View {
             if !shown {consumePickerSelection()}
         }
         .disabled(archiveBusy)
+        .momentsTypeBoundary()
         .overlay {
             if archiveBusy && (!privacyEnabled || unlocked) {
                 ZStack {
@@ -427,6 +428,7 @@ struct PersonalRoot: View {
                 ivory.ignoresSafeArea()
             }
         }
+        .momentsTypeBoundary()
         .onOpenURL { url in
             guard WorkOpenRequest.accepts(url) else { return }
             pendingWorkOpen=WorkOpenRequest(url:url)
@@ -435,6 +437,7 @@ struct PersonalRoot: View {
         .onChange(of:unlocked) { _,_ in presentPendingWork() }
         .onChange(of:capture.route) { _,_ in presentPendingWork() }
         .onChange(of:detail?.id) { _,_ in closeLibraryMenu();presentPendingWork() }
+        .momentsTypeBoundary()
         .onChange(of: scenePhase) { _, phase in
             if phase != .active,let restored=librarySweep.cancel() { librarySelection=restored }
             if phase == .background && privacyEnabled {
@@ -707,6 +710,7 @@ struct PersonalRoot: View {
             capture.trayActive = palette && !selecting
             if !selecting { templateSelectionID=nil }
         }
+        .momentsTypeBoundary()
         .onChange(of: capture.route) { previous, next in
             paperMultiSelection=nil;paperMultiPrevious=nil
             if next == .photo || next == .targets {
@@ -791,6 +795,7 @@ struct PersonalRoot: View {
                 if let sourcePage,PageRef.isCustom(sourcePage) { targetMonth=month }
             }
         }
+        .momentsTypeBoundary()
         .onChange(of: typing) { _, focused in
             if !focused { store.closeDraftGroup() }
             else if editorSession.editorInspector == .layers { editorSession.editorInspector = nil }
@@ -846,6 +851,7 @@ struct PersonalRoot: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             }
         }
+        .momentsTypeBoundary()
         .onPreferenceChange(DailyPhotoFrames.self) {dailySourceFrames=$0}
         .onPreferenceChange(DailyTargetFrames.self) {dailyTargetFrames=$0}
         .onPreferenceChange(DailyCollectionViewport.self) {dailyViewport=$0}
@@ -855,6 +861,7 @@ struct PersonalRoot: View {
         .onChange(of:dailyExpanded) {_,expanded in
             if !expanded {clearDailyFlights()}
         }
+        .momentsTypeBoundary()
         .overlay {
             if !dailyFlights.isEmpty {
                 GeometryReader {g in
@@ -917,12 +924,18 @@ struct PersonalRoot: View {
         } message: { _ in Text("Restore the notebook and all its pages from Settings. Shared stickers remain available.") }
     }
 
-    private var auxiliaryPresentation: some View {
-        AnyView(notebookPresentation)
+    // Explicit type-erasure boundaries keep each presentation stack shallow on device.
+    private var settingsPresentation: AnyView {
+        AnyView(AnyView(notebookPresentation)
         .sheet(isPresented: $settings) { settingsView }
         .sheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
         .sheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
         .sheet(item:$workSend) { request in WorkSendSheet(store:store,request:request) }
+        )
+    }
+
+    private var stickerPresentation: AnyView {
+        AnyView(settingsPresentation
         .sheet(item:$batchStickerShare) { request in BatchStickerShareSheet(store:store,request:request) }
         .sheet(item:$batchOutlineRequest) {request in BatchStickerOutlineSheet(store:store,request:request)}
         .sheet(item:$libraryArtRequest) { request in
@@ -933,6 +946,11 @@ struct PersonalRoot: View {
         }
         .sheet(isPresented:$workReceive,onDismiss:{presentPendingWork()}) { WorkReceiveSheet(store:store) }
         .sheet(item:$workOpen,onDismiss:{presentPendingWork()}) { request in WorkReceiveSheet(store:store,initialURL:request.url) }
+        )
+    }
+
+    private var layoutPresentation: AnyView {
+        AnyView(stickerPresentation
         .sheet(item: $layoutReview) { request in
             JournalLayoutReview(request:request,store:store,theme:theme,apply:{ proposed in
                 try store.applyAutoLayout(proposed,source:request.source,day:request.day)
@@ -971,6 +989,11 @@ struct PersonalRoot: View {
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
             }
         }
+        )
+    }
+
+    private var mediaPresentation: AnyView {
+        AnyView(layoutPresentation
         .sheet(item: $readingPhoto) { photo in JournalReadingPhotoView(photo: photo) }
         .sheet(item:$refineLayer){layer in
             if let image=store.image(layer.sticker),let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
@@ -1015,6 +1038,11 @@ struct PersonalRoot: View {
                 if let provider,let day {loadPaperBackground(provider,day:day)}
             }
         }
+        )
+    }
+
+    private var navigationPresentation: AnyView {
+        AnyView(mediaPresentation
         .sheet(isPresented: $searchOpen) { searchView }
         .sheet(isPresented: $monthJump) {
             NavigationStack {
@@ -1042,6 +1070,11 @@ struct PersonalRoot: View {
                 }
             }
         }
+        )
+    }
+
+    private var auxiliaryPresentation: AnyView {
+        AnyView(navigationPresentation
          .sheet(isPresented: $subjectMenu) { subjects }
         .sheet(isPresented: $objectStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route {
@@ -1071,6 +1104,7 @@ struct PersonalRoot: View {
                 .presentationDragIndicator(.visible)
             }
         }
+        )
     }
 
     private var backupPresentation: some View {
@@ -7700,4 +7734,9 @@ private struct StickerStyleEditor: View {
             }
         }
     }
+}
+
+private extension View {
+    /// Break nested ModifiedContent metadata without changing view state ownership.
+    func momentsTypeBoundary() -> AnyView { AnyView(self) }
 }
