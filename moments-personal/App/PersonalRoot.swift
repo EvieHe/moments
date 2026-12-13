@@ -3603,10 +3603,10 @@ struct PersonalRoot: View {
             // a panel only changes the visible scroll viewport.
             let fitViewport = EditorV3Geometry.workspaceFitViewport(reference)
             VStack(spacing: 0) {
-                paperHeader(day,page:page,activePaper:activePaper)
-                paperViewport(day,page:page,activePaper:activePaper,fitViewport:fitViewport)
+                StartupDeferredView { paperHeader(day,page:page,activePaper:activePaper) }
+                StartupDeferredView { AnyView(paperViewport(day,page:page,activePaper:activePaper,fitViewport:fitViewport)) }
                     .allowsHitTesting(pendingDirectSave==nil)
-                paperFooter(day,page:page,activePaper:activePaper)
+                StartupDeferredView { AnyView(paperFooter(day,page:page,activePaper:activePaper)) }
             }
             .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.editorInspector != nil)
             .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.cropOriginal != nil)
@@ -3987,8 +3987,8 @@ struct PersonalRoot: View {
             if editing {
                 Group {
                     if activePaper {
-                        if pendingDirectSave != nil {AnyView(directSaveRecovery(day))}
-                        else {AnyView(paperToolbar(day, page: page))}
+                        if pendingDirectSave != nil {StartupDeferredView {AnyView(directSaveRecovery(day))}}
+                        else {StartupDeferredView {AnyView(paperToolbar(day, page: page))}}
                     } else {
                         // Keep the paper's viewport height and the source
                         // anchor, but not any invisible buttons or menus.
@@ -4081,7 +4081,7 @@ struct PersonalRoot: View {
                 }.frame(minHeight:44)
                 layoutSourceMenu(day)
             } else if explicit==nil && activeDirectGroup != nil && directLayoutTool != .layout {
-                directGroupParameters(day,page:page,ids:members)
+                StartupDeferredView {AnyView(directGroupParameters(day,page:page,ids:members))}
             } else {
             if members.count>=2 {
                 Text(studioText("切换布局会重新排列素材，可撤销。","Changing layouts rearranges your items. Undo is available."))
@@ -5637,11 +5637,11 @@ struct PersonalRoot: View {
             }.padding(.horizontal,16).padding(.vertical,6)
                 .background(ivory)
         } else if capture.held != nil {
-            legacyPaperToolbar(day, page: page)
+            StartupDeferredView {AnyView(legacyPaperToolbar(day, page: page))}
         } else if let selected=paperMultiSelection {
-            paperMultiToolbar(day,page:page,selected:selected)
+            StartupDeferredView {AnyView(paperMultiToolbar(day,page:page,selected:selected))}
         } else if let draft = editorSession.cropDraft {
-            editorCropToolbar(day, layer: draft, finish: page.finish)
+            StartupDeferredView {AnyView(editorCropToolbar(day, layer: draft, finish: page.finish))}
         } else {
             let selected = inlineText.flatMap { draft in page.items.first(where: { $0.id == draft.id }) }
                 ?? (typing ? page.items.first(where: \.isPrimary) ?? emptyNote() : nil)
@@ -5650,11 +5650,11 @@ struct PersonalRoot: View {
             let isTyping = typing || inlineText != nil
             VStack(spacing: 8) {
                 if selected != nil, let section = editorSession.editorInspector, section != .decorLibrary {
-                    paperInspectorContent(section,day:day,page:page,selected:selected,surface:surface)
+                    StartupDeferredView {paperInspectorContent(section,day:day,page:page,selected:selected,surface:surface)}
                 }
                 HStack(spacing: 0) {
                     ScrollView(.horizontal) {
-                        paperDockContent(day,page:page,selected:selected,isTyping:isTyping)
+                        StartupDeferredView {paperDockContent(day,page:page,selected:selected,isTyping:isTyping)}
                     }
                     .scrollIndicators(.hidden)
                     .frame(maxWidth: .infinity)
@@ -5708,7 +5708,7 @@ struct PersonalRoot: View {
                 .foregroundStyle(theme.ink)
                 .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
                 if let section = editorSession.editorInspector, selected == nil || section == .decorLibrary {
-                    paperInspectorContent(section,day:day,page:page,selected:selected,surface:surface)
+                    StartupDeferredView {paperInspectorContent(section,day:day,page:page,selected:selected,surface:surface)}
                 }
             }
             .padding(.horizontal, 12)
@@ -5880,12 +5880,12 @@ struct PersonalRoot: View {
     private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
         AnyView(Group {
             if section == .studio {
-                studioPanel(day,surface:surface)
+                StartupDeferredView {AnyView(studioPanel(day,surface:surface))}
             } else if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
                     let source=layoutBaseline(day)
-                    directLayoutLibrary(day,page:source)
-                    layoutRecovery(day)
+                    StartupDeferredView {AnyView(directLayoutLibrary(day,page:source))}
+                    StartupDeferredView {AnyView(layoutRecovery(day))}
                 }
             } else if section == .pageStyle,let draft=pageStyleDraft {
                 EditorV3Panel(title:paperStyleOnly ? "Paper":"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
@@ -5982,11 +5982,18 @@ struct PersonalRoot: View {
     }
 
     private func paperDockContent(_ day:String,page:PersonalPage,selected:PersonalLayer?,isTyping:Bool)->AnyView {
-        AnyView(
+        // Select the dock before building any variadic SwiftUI content.
+        // 54.1 exhausted the stack at directGroupDock entry, with the
+        // parent GeometryReader/VStack/HStack/ScrollView still on stack.
+        if !activeTemplateIDs.isEmpty {
+            return AnyView(StartupDeferredView {AnyView(templateGroupDock(day))}.padding(.horizontal,4))
+        }
+        if activeDirectGroup != nil {
+            return AnyView(StartupDeferredView {directGroupDock(day)}.padding(.horizontal,4))
+        }
+        return AnyView(
         HStack(spacing: 2) {
-            if !activeTemplateIDs.isEmpty {templateGroupDock(day)}
-            else if activeDirectGroup != nil {directGroupDock(day)}
-            else if let layer = selected {
+            if let layer = selected {
                 if page.editableTemplateMemberIDs.contains(layer.id) && page.editableTemplateMemberIDs.count>=2 {
                     editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中模板整体","Select template group")) {selectTemplateGroup(day)}
                         .accessibilityIdentifier("editor-template-group")
@@ -6074,8 +6081,8 @@ struct PersonalRoot: View {
                         .accessibilityIdentifier("editor-layout-selected")
                 }
                 if !isTyping {
-                    if layer.isPhoto {photoMoreMenu(layer,day:day,page:page)}
-                    else {editorDirectActions(layer,day:day,page:page)}
+                    if layer.isPhoto {StartupDeferredView {photoMoreMenu(layer,day:day,page:page)}}
+                    else {StartupDeferredView {AnyView(editorDirectActions(layer,day:day,page:page))}}
                 }
             } else {
                 StudioBookmarks(active:activeStudioTool,theme:theme,offPaperCount:page.offPaperMedia.count,
@@ -6604,8 +6611,8 @@ struct PersonalRoot: View {
             }
             if editorSession.editorInspector == .pageLayout,pageStyleDraft==nil {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
-                    directLayoutLibrary(day,page:layoutBaseline(day),explicit:current)
-                    layoutRecovery(day)
+                    StartupDeferredView {AnyView(directLayoutLibrary(day,page:layoutBaseline(day),explicit:current))}
+                    StartupDeferredView {AnyView(layoutRecovery(day))}
                 }
             }
             // A second route to overlapping or offscreen objects. The same
