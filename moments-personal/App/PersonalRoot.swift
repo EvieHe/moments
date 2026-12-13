@@ -143,6 +143,9 @@ struct PersonalRoot: View {
     @EditorHeapState private var layoutDraft:LayoutDraft? = nil
     @State private var directLayoutGroupSelection:UUID?
     @State private var directLayoutTool:DirectGroupTool = .layout
+    @State private var directLayoutFilter="all"
+    @State private var directLayoutScrollID:String?
+    @State private var directImportGroup:UUID?
     @State private var directGroupDeleteConfirm=false
     @State private var templateGroupSelected=false
     private enum DirectGroupTool:String,CaseIterable {
@@ -314,6 +317,7 @@ struct PersonalRoot: View {
     @State private var orderedImportChoice=false
     private func invalidateArrangementImports() {
         arrangementEpoch=UUID()
+        directImportGroup=nil
         pendingOrderedImport=nil;orderedImportChoice=false
         if layoutImportEpoch != nil {photoReadTask?.cancel();livePhotoImportTask?.cancel()}
     }
@@ -368,6 +372,9 @@ struct PersonalRoot: View {
     @State private var calendarSlotImportTarget:String?
     private var explicitFillRemaining:Int? {
         if let studioFillRemaining {return studioFillRemaining}
+        if let group=directImportGroup,case .paper(let day)=capture.route {
+            return max(0,12-store.displayPage(day).items.filter{$0.directLayoutGroup==group}.count)
+        }
         guard let target=calendarSlotImportTarget,let draft=calendarDraft else{return nil}
         let vacant=draft.proposed.items.filter{$0.isEmptyPhotoFrame && $0.locked != true}.compactMap(\.calendarSlotDate)
         return vacant.contains(target) ? vacant.count:0
@@ -1532,7 +1539,7 @@ struct PersonalRoot: View {
                 let day=livePhotoImportDay,replacement=livePhotoReplacement,mixed=mixedForegroundImport
                 livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false;mixedForegroundImport=false
                 if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement,mixed:mixed)}
-                else {layoutExternalImportDay=nil;layoutImportEpoch=nil;calendarSlotImportTarget=nil;clearStudioFill()}
+                else {layoutExternalImportDay=nil;layoutImportEpoch=nil;calendarSlotImportTarget=nil;directImportGroup=nil;clearStudioFill()}
             }
         }
         .startupBoundSheet(item:$paperBackgroundImport) { request in
@@ -3504,8 +3511,8 @@ struct PersonalRoot: View {
                                     try updateStagedLayout(staged,day:day)
                                     selection=nil;editorSession.editorInspector = .studio
                                 } else {
-                                    let added=try store.commitStagedDirectBatch(staged,day:day)
-                                    stagedLayoutMedia=nil;layoutDraft=nil
+                                    let added=try store.commitStagedDirectBatch(staged,day:day,group:directImportGroup)
+                                    directImportGroup=nil;stagedLayoutMedia=nil;layoutDraft=nil
                                     finishOrdinaryImport(added,day:day)
                                 }
                                 layoutAfterPicker=false
@@ -4092,6 +4099,7 @@ struct PersonalRoot: View {
                             Button {
                                 guard flushDirectParameter(day) else{return}
                                 clearDirectGroupInteraction();directLayoutGroupSelection=id;directLayoutTool = .layout
+                                directLayoutFilter="all";directLayoutScrollID=nil;directImportGroup=nil
                             } label:{
                                 HStack(spacing:5) {
                                     if let first=eligible.first(where:{$0.directLayoutGroup==id}) {
@@ -4116,6 +4124,9 @@ struct PersonalRoot: View {
             } else if explicit==nil && activeDirectGroup != nil && directLayoutTool != .layout {
                 StartupDeferredView {AnyView(directGroupParameters(day,page:page,ids:members))}
             } else {
+            if explicit==nil,let group,!lockedMember {
+                layoutSourceMenu(day,group:group)
+            }
             JournalDirectLayoutLibrary(page:page,ids:members,ink:theme.ink,choose:{choice in
                 guard flushDirectParameter(day) else{return}
                 let source=store.displayPage(day)
@@ -4133,7 +4144,7 @@ struct PersonalRoot: View {
                         layoutFailure=nil
                     })
                 } catch {show(error.localizedDescription)}
-            })
+            },ratioFilter:$directLayoutFilter,scrollID:$directLayoutScrollID)
             }
         }
     }
@@ -6848,7 +6859,7 @@ struct PersonalRoot: View {
             guard let target=store.displayPage(day).items.first(where:{$0.id==replacing && $0.isPhoto && $0.locked != true}) else{return}
             livePhotoReplacement=target
         } else {livePhotoReplacement=nil}
-        if !layoutDraftOnly {clearStudioFill()}
+        if !layoutDraftOnly {clearStudioFill();directImportGroup=nil}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
         layoutImportEpoch=layoutDraftOnly ? arrangementEpoch:nil
         mixedForegroundImport=mixed;livePhotoImportDay=day;palette=false
@@ -7578,14 +7589,21 @@ struct PersonalRoot: View {
     }
 
     @inline(never)
-    private func layoutSourceMenu(_ day:String)->AnyView {
-        let commands:[PaperMenuCommand]=[
-            .init(id:"layout-source-photos",title:MomentL10n.text("Photo library"),action:{calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
-            .init(id:"layout-source-live",title:MomentL10n.text("Live Photos"),action:{calendarSlotImportTarget=nil;beginLivePhotoImport(layoutDraftOnly:true)}),
-            .init(id:"layout-source-camera",title:MomentL10n.text("Take photo"),action:{calendarSlotImportTarget=nil;beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}),
-            .init(id:"layout-source-stickers",title:MomentL10n.text("Choose from stickers"),action:{calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true})
+    private func layoutSourceMenu(_ day:String,group:UUID?=nil)->AnyView {
+        var commands:[PaperMenuCommand]=[] 
+        if let group,store.displayPage(day).items.filter({$0.directLayoutGroup==group}).count<12 {
+            commands += [
+                .init(id:"layout-add-group-photos",title:studioText("添加照片／视频到当前组","Add photos / videos to this layout"),action:{directImportGroup=group;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
+                .init(id:"layout-add-group-stickers",title:studioText("添加贴纸到当前组","Add stickers to this layout"),action:{directImportGroup=group;calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true})
+            ]
+        }
+        commands += [
+             .init(id:"layout-source-photos",title:group == nil ? MomentL10n.text("Photo library"):studioText("新建排版（照片／视频）","New layout (photos / videos)"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
+            .init(id:"layout-source-live",title:MomentL10n.text("Live Photos"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginLivePhotoImport(layoutDraftOnly:true)}),
+            .init(id:"layout-source-camera",title:MomentL10n.text("Take photo"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}),
+            .init(id:"layout-source-stickers",title:group == nil ? MomentL10n.text("Choose from stickers"):studioText("新建排版（贴纸）","New layout (stickers)"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true})
         ]
-        return AnyView(PaperCommandMenu(commands:commands,trigger:Label(MomentL10n.text("Choose media"),systemImage:"photo.on.rectangle").font(.caption).frame(minHeight:44))
+        return AnyView(PaperCommandMenu(commands:commands,trigger:Label(group == nil ? MomentL10n.text("Choose media"):studioText("添加素材","Add media"),systemImage:"photo.on.rectangle").font(.caption).frame(minHeight:44))
             .accessibilityIdentifier("layout-choose-media"))
     }
 
@@ -7623,8 +7641,8 @@ struct PersonalRoot: View {
                 try updateStagedLayout(staged,day:day)
                 selection=nil;editorSession.editorInspector = .studio
             } else {
-                let added=try store.commitStagedDirectBatch(staged,day:day)
-                stagedLayoutMedia=nil;layoutDraft=nil
+                let added=try store.commitStagedDirectBatch(staged,day:day,group:directImportGroup)
+                directImportGroup=nil;stagedLayoutMedia=nil;layoutDraft=nil
                 finishOrdinaryImport(added,day:day)
             }
             return true
@@ -9561,7 +9579,7 @@ struct PersonalRoot: View {
               !loadingPhoto,batchTask==nil,editorSession.cropOriginal==nil,
               (layoutDraftOnly || commitEditorProposal(day)),finishInline(day) else {return}
         if let replacing, !store.displayPage(day).items.contains(where:{$0.id==replacing && $0.isPhoto}) {return}
-        if !layoutDraftOnly {clearStudioFill()}
+        if !layoutDraftOnly {clearStudioFill();directImportGroup=nil}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
         layoutImportEpoch=layoutDraftOnly ? arrangementEpoch:nil
         libraryImportTarget=nil;globalCaptureDay=nil;picker=[]
