@@ -20,10 +20,20 @@ def table(path):
         result[k] = v
     return result
 
+def require_exact(label, actual, expected):
+    missing = sorted(expected.keys() - actual.keys())
+    extra = sorted(actual.keys() - expected.keys())
+    changed = sorted(k for k in expected.keys() & actual.keys() if expected[k] != actual[k])
+    if missing or extra or changed:
+        raise SystemExit(
+            f"{label} diverges from review candidates: "
+            f"missing={missing!r}, extra={extra!r}, changed={changed!r}"
+        )
+
 zh = table(root / "App/zh-Hans.lproj/Localizable.strings")
 en = table(root / "App/en.lproj/Localizable.strings")
-assert zh == catalog, "Chinese resource diverges from review candidates"
-assert en == {k: k for k in catalog}, "English resource diverges from review candidates"
+require_exact("Chinese resource", zh, catalog)
+require_exact("English resource", en, {k: k for k in catalog})
 for k, v in zh.items():
     assert sorted(re.findall(r'%(?:lld|@|%)', k)) == sorted(re.findall(r'%(?:lld|@|%)', v)), k
     assert v.strip(), k
