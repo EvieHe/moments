@@ -2640,17 +2640,8 @@ final class PersonalStore: ObservableObject {
         let fm=FileManager.default
         guard fm.fileExists(atPath:importRecoveryURL.path) else{return}
         guard openingError==nil,pendingPlacement==nil,!stagingPlacement else{throw PersonalStorageError.unavailable}
-        let keys=try JSONDecoder().decode([String].self,from:Data(contentsOf:importRecoveryURL))
-        guard keys.count<=24,keys.allSatisfy(WorkPackageCodec.validDigest) else{throw PersonalStorageError.invalid}
         let retained=([notebook]+undoHistory+redoHistory).reduce(into:Set<String>()){$0.formUnion(Self.referencedKeys($1))}
-        for key in Set(keys) where !retained.contains(key) {
-            let url=mediaDirectory.appendingPathComponent(key)
-            guard fm.fileExists(atPath:url.path) else{continue}
-            guard try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]).isRegularFile==true,
-                  try url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink != true else{throw PersonalStorageError.invalid}
-            try fm.removeItem(at:url)
-        }
-        try fm.removeItem(at:importRecoveryURL)
+        try JournalImportRecovery.recover(marker:importRecoveryURL,media:mediaDirectory,retained:retained)
     }
 
     private func withDurableMediaFiles(stills:[String:Data],movies:[String:Data],recoverableImport:Bool=false,operation:() throws -> Void) throws {
@@ -2666,13 +2657,13 @@ final class PersonalStore: ObservableObject {
         var created:[URL]=[]
         var committed=false
         defer {
-            if !committed {
+            if recoverableImport {
+                if committed {try? fm.removeItem(at:importRecoveryURL)}
+                else {try? recoverInterruptedImportedMedia()}
+            } else if !committed {
                 let retained=Self.referencedKeys(notebook)
                 for path in created where !retained.contains(path.lastPathComponent) {try? FileManager.default.removeItem(at:path)}
             }
-        }
-        defer {
-            if recoverableImport && committed {try? fm.removeItem(at:importRecoveryURL)}
         }
         // Existing paths may be directories or corrupt files; content-addressed
         // deduplication is safe only when the existing bytes are identical.
