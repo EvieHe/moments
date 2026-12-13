@@ -174,6 +174,8 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertFalse(DailyFlightGeometry.validSource(CGRect(x:0,y:0,width:1,height:1),in:.zero))
         XCTAssertEqual(DailyFlightGeometry.fit(CGSize(width:CGFloat.infinity,height:40),in:source),.zero)
         XCTAssertEqual(DailyFlightGeometry.fit(CGSize(width:100,height:100),in:source),CGRect(x:20,y:90,width:200,height:200))
+        XCTAssertEqual(DailyFlightGeometry.artworkFrame(source),source.insetBy(dx:StickerGridMetrics.artworkInset,dy:StickerGridMetrics.artworkInset))
+        XCTAssertEqual(DailyFlightGeometry.artworkFrame(.zero),.zero)
     }
     func testDailyFlightTargetsExcludeOffscreenPartialAndInvalidGeometry() {
         let visible=UUID(),partial=UUID(),outside=UUID(),invalid=UUID(),missing=UUID()
