@@ -1126,11 +1126,43 @@
       "observed": "Native simulator and arm64 compilation failed with nested private declarations after unclosed group-selection scope in arrangementCanvasControls. Subsequent arm64 run exposed extraneous top-level brace at line 10124: directGroupCanvas had a closing brace but lacked its browsingDirectSlots guard.",
       "repair": "Closed missing scope without altering group interaction; preserved subsequent parallel editor header changes. Restored the missing slot-mode guard; full file lexical brace balance zero and all inspected method scope depths correct.",
       "repair_source": "1b3d5a5085c08ca29c0e08bbeb5a43103951edfd",
-      "verification_source": "1b3d5a5085c08ca29c0e08bbeb5a43103951edfd",
-      "verification_run": 49090953197,
+      "verification_source": "218107028460e8908619f9a27d5c02a1b3fae7b3",
+      "verification_run": 49096624550,
       "release_hold": true,
-      "last_action": "Pushed [ci:repair] with five exact text UI methods; run 49090953197 in progress. Native and release smoke not yet passed.",
-      "next": "Consume exact current source native and arm64 plus Release cold-start smoke results. Fix real compile/launch failures immediately; do not cancel a valid latest-source run for duplicate CI. Once all three exact-source jobs succeed and no known P0/data risk, submit one repair-diagnostic TestFlight request (first_green only if exact full gate passed); latest-only, do not bypass crash-prevention preflight. Track archive/upload and Apple eligibility. Text r1 open implementation/visual gaps remain in main:docs/MF-20261213-TEXT.md; do not report full acceptance until verified."
+      "last_action": "R01–R08 refinement candidate 2181070 is current HEAD; Linux feedback and supersede jobs succeeded. Read actual jobs, no completed native/ARM64 failure yet. Preserve this in-flight full run; no redundant CI.",
+      "next": "Consume exact current source native and arm64 plus Release cold-start smoke results. Fix real compile/launch failures immediately; do not cancel a valid latest-source run for duplicate CI. Once all three exact-source jobs succeed and no known P0/data risk, submit one repair-diagnostic TestFlight request (first_green only if exact full gate passed); latest-only, do not bypass crash-prevention preflight. Track archive/upload and Apple eligibility. Text r1 open implementation/visual gaps remain in main:docs/MF-20261213-TEXT.md; do not report full acceptance until verified.",
+      "verification_jobs": [
+        {
+          "id": 151025133998,
+          "name": "Fast feedback (Linux; not iOS acceptance)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 151025134068,
+          "name": "Supersede obsolete CI and prioritize TestFlight",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 151025135217,
+          "name": "Draft integration — push diagnostics only (not merge acceptance)",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 151025177607,
+          "name": "Device SDK build (unsigned arm64)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 151025177618,
+          "name": "Native build (once)",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ]
     }
   ],
   "audit": {
@@ -1286,11 +1318,11 @@
     },
     "text_acceptance": {
       "batch": "MF-20261213-TEXT",
-      "source": "1b3d5a5085c08ca29c0e08bbeb5a43103951edfd",
-      "ci_run": 49090953197,
+      "source": "218107028460e8908619f9a27d5c02a1b3fae7b3",
+      "ci_run": 49096624550,
       "status": "awaiting_exact_source_crash_prevention_gate",
       "request": null,
-      "next": "User authorized personal TestFlight. Once native build, unsigned arm64 and Release cold-start smoke pass for exact safe latest source, request one internal diagnostic with per-module checks; if full CI passes use first_green. Recheck latest HEAD, do not duplicate or bypass gate."
+      "next": "Read exact latest product source full CI 49096624550; repair actual failures only. Retain crash-prevention hold until native, unsigned arm64 and Release cold-start succeed. If exact full CI succeeds request one first_green internal TestFlight; if safe but full non-green apply explicitly approved diagnostic policy only. Do not duplicate or reset queue. Verify archive/upload/Apple eligibility."
     }
   }
 }
