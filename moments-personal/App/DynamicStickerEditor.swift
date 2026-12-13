@@ -538,9 +538,10 @@ struct JournalDynamicStickerFrame:View {
     var body:some View {
         let tier=JournalDynamicPlayback.tier(logical:layer.logicalSize(),unit:unit,displayScale:displayScale)
         let playback=Playback(motion:motion,tier:tier,active:scenePhase == .active && !reducedMotion)
-        let image=(playback.active && motion.frames.contains(frameKey ?? "")) ? (frame ?? still):still
+        let showingFrame=playback.active && frame != nil && motion.frames.contains(frameKey ?? "")
+        let image=showingFrame ? (frame ?? still):still
         let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
-        let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(frameKey ?? layer.sticker)+String(describing:layer.templateStickerTrim))
+        let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(showingFrame ? (frameKey ?? layer.sticker):layer.sticker)+String(describing:layer.templateStickerTrim))
         PersonalCutout(image:visible,whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
             width:layer.displayEdgeWidth,hasShadow:layer.displayShadow,customTint:layer.customEdge?.color,
             backingTint:layer.backing?.color,raised:layer.raisedShadow==true,outlinePattern:layer.outlinePattern,
