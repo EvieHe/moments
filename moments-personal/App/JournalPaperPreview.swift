@@ -80,10 +80,12 @@ struct JournalStaticCanvas: View {
 
     var body: some View {
         let visible=Self.visibleItems(page.items,board:board,height:visibleHeight)
+        let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
         let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:playbackSurface,visibleIDs:Set(visible.map(\.id))) : []
         ZStack(alignment: .topLeading) {
             Color.clear
-            ForEach(Array(visible.enumerated()),id:\.element.id) { order,item in
+            ForEach(Array(visible.enumerated()),id:\.element.id) { index,item in
+                let order=ranks[item.id] ?? index
                 if let cropped=trimmedImages[item.id] {
                     positioned(item,image:cropped,alreadyTrimmed:true,order:order,active:activeIDs.contains(item.id))
                 } else if let original=images[item.sticker],item.hasMedia {
@@ -121,9 +123,9 @@ struct JournalStaticCanvas: View {
         let movie=active ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
         return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
                               dynamicStore:active ? store:nil,playDecoration:playForeground)
-            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:page.revealRecipe?.rank(item,in:page) ?? order,recipe:page.revealRecipe)
+            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
-            .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:page.revealRecipe?.rank(item,in:page) ?? order))
+            .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:order))
             .rotationEffect(.degrees(item.angle))
             .position(board.local(item.at))
     }
