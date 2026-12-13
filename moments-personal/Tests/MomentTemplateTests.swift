@@ -393,7 +393,7 @@ extension MomentTemplateTests {
         let day="2026-12-13"
         let photos=[UIColor.red,UIColor.blue].map {color in
             UIGraphicsImageRenderer(size:CGSize(width:60,height:80)).pngData {context in
-                color.setFill();context.fill(CGRect(x:0,y:0,width:60,height:80))
+                context.cgContext.setFillColor(color.cgColor);context.cgContext.fill(CGRect(x:0,y:0,width:60,height:80))
             }
         }
         store.beginHistory()
@@ -437,7 +437,7 @@ extension MomentTemplateTests {
         copy.normalizeDirectLayoutGroups()
         XCTAssertEqual(copy,legacy)
         var grouped=legacy
-        grouped.items=try JournalDirectLayout.initial(legacy.items,on:legacy)
+        grouped.items=try JournalDirectLayout.initial(legacy.items,on:page(0))
         grouped.items[1].directLayoutOrder=grouped.items[0].directLayoutOrder
         let original=grouped.items
         grouped.normalizeDirectLayoutGroups()
