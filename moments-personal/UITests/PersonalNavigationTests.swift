@@ -1873,18 +1873,33 @@ final class PersonalNavigationTests: XCTestCase {
         r4FitLegacyPaperIfNeeded(app)
         r4OpenLayout(app);openDirectLayoutCandidates(app)
         directLayoutCandidates(app).firstMatch.tap()
-        let gap=app.buttons["direct-group-tool-gap"],margin=app.buttons["direct-group-tool-margin"]
+        let gap=app.buttons["direct-group-tool-gap"],corner=app.buttons["direct-group-tool-corner"]
         XCTAssertTrue(gap.waitForExistence(timeout:5));gap.tap()
         XCTAssertTrue(app.sliders["direct-parameter-gap"].waitForExistence(timeout:5))
-        margin.tap()
-        XCTAssertTrue(app.sliders["direct-parameter-margin"].waitForExistence(timeout:5))
+        corner.tap()
+        XCTAssertTrue(app.sliders["direct-parameter-corner"].waitForExistence(timeout:5))
         XCTAssertFalse(app.sliders["direct-parameter-gap"].exists)
-        let size=app.buttons["direct-group-tool-size"]
-        size.tap();XCTAssertTrue(app.sliders["direct-parameter-size"].waitForExistence(timeout:5))
-        app.sliders["direct-parameter-size"].adjust(toNormalizedSliderPosition:0.5)
-        let position=app.buttons["direct-group-tool-position"];position.tap()
-        XCTAssertTrue(app.buttons["direct-position-0-0"].waitForExistence(timeout:5))
-        app.buttons["direct-position-0-0"].tap()
+        for removed in ["margin","size","position"] {
+            XCTAssertFalse(app.buttons["direct-group-tool-"+removed].exists)
+        }
+        let handle=app.descendants(matching:.any)["direct-group-corner-3"].firstMatch
+        let move=app.descendants(matching:.any)["direct-group-move"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout:5));XCTAssertTrue(handle.isHittable)
+        XCTAssertTrue(move.waitForExistence(timeout:5))
+        let ids=r4MediaIDs(app,label:"Placed photo")
+        let before=handle.frame
+        let origin=handle.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        origin.press(forDuration:0.1,thenDragTo:origin.withOffset(CGVector(dx:-20,dy:-20)))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),ids)
+        let changed=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            handle.exists && (abs(handle.frame.midX-before.midX)>2 || abs(handle.frame.midY-before.midY)>2)
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:5),.completed,"A direct handle must really resize the group")
+        XCTAssertTrue(app.sliders["direct-parameter-corner"].exists,"Resizing must not switch tools")
+        let moveOrigin=move.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        moveOrigin.press(forDuration:0.1,thenDragTo:moveOrigin.withOffset(CGVector(dx:8,dy:8)))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),ids)
+        captureScreenshot(app,name:"Layout-direct-handles")
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         XCTAssertFalse(app.buttons["layout-apply"].exists)
     }
@@ -1936,6 +1951,27 @@ final class PersonalNavigationTests: XCTestCase {
             returned.exists && abs(returned.frame.midX - app.frame.midX) <= 2
         }, object: returned)
         XCTAssertEqual(XCTWaiter.wait(for: [aligned], timeout: 5), .completed)
+    }
+
+    @MainActor
+    func testPaperImportShowsBothModesWithoutSecondPickerAndCancelIsZeroWrite() throws {
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        let originalPhotos=r4MediaIDs(app,label:"Placed photo"),originalStickers=r4MediaIDs(app)
+        app.buttons["editor-content-drawer"].tap()
+        app.buttons["tray-add-photo"].tap()
+        let photo=app.buttons["layout-import-photos"],sticker=app.buttons["layout-import-stickers"]
+        XCTAssertTrue(photo.waitForExistence(timeout:10))
+        XCTAssertTrue(sticker.exists)
+        XCTAssertGreaterThanOrEqual(photo.frame.height,44);XCTAssertGreaterThanOrEqual(sticker.frame.height,44)
+        XCTAssertFalse(photo.isEnabled);XCTAssertFalse(sticker.isEnabled)
+        XCTAssertFalse(app.buttons["import-next"].exists)
+        captureScreenshot(app,name:"Paper-picker-explicit-import-modes")
+        app.buttons["import-cancel"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),originalPhotos)
+        XCTAssertEqual(r4MediaIDs(app),originalStickers)
     }
 
     @MainActor
