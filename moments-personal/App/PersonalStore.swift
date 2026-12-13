@@ -4047,6 +4047,7 @@ final class PersonalStore: ObservableObject {
         copy.primaryNote = false
         copy.compositionGenerated=nil
         copy.calendarSlotDate=nil;copy.calendarLabelDate=nil;copy.calendarHeaderRole=nil
+        copy.directLayoutGroup=nil;copy.directLayoutChoice=nil;copy.directLayoutOrder=nil
         copy.at = LayerPoint(x: PaperBoardGeometry.clamp(layer.at.x + 0.04), y: PaperBoardGeometry.clamp(layer.at.y + 0.04))
         try write {
             var page = Self.openPage(day, in: $0)
