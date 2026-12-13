@@ -48,5 +48,11 @@
     "fix_commit": "e6b4458180e60840d559056bdd6b35831a6bde25",
     "protect_active_run": 48986997024,
     "next": "After the existing product focus completes, request exact sticker rotation CI on the latest source. Check original use case, not schedule completion."
+  },
+  "feedback_refresh": {
+    "owner": "interactive-import-crash",
+    "status": "requested",
+    "lease_until": "2026-12-13T04:25:00Z",
+    "scope": "private feedback refresh only"
   }
 }
