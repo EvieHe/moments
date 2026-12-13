@@ -3316,6 +3316,10 @@ final class PersonalStore: ObservableObject {
             let old=source.items[i],new=proposed.items[i]
             if ids.contains(old.id),old.locked != true {
                 allowed.items[i].at=new.at;allowed.items[i].scale=new.scale;allowed.items[i].angle=new.angle
+                if old.isSticker && old.directLayoutGroup != nil {
+                    guard new.templateStickerBaseEdge.map({$0.isFinite && (0.5...108.8).contains($0)}) ?? true else{throw PersonalStorageError.invalid}
+                    allowed.items[i].templateStickerBaseEdge=new.templateStickerBaseEdge
+                }
             }
         }
         guard ids.isSubset(of:Set(source.items.filter{$0.locked != true}.map(\.id))),allowed==proposed,proposed.items.allSatisfy(\.editorPropertiesValid) else{throw PersonalStorageError.invalid}
