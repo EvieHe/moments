@@ -369,7 +369,10 @@ struct PersonalRoot: View {
         if layoutImportEpoch != nil {photoReadTask?.cancel();livePhotoImportTask?.cancel()}
     }
     private func arrangementImportIsCurrent(_ epoch:UUID?,day:String)->Bool {
-        epoch==arrangementEpoch && layoutImportEpoch==epoch && capture.route == .paper(day) && editing
+        epoch==arrangementEpoch && layoutImportEpoch==epoch && paperImportContextIsCurrent(day)
+    }
+    private func paperImportContextIsCurrent(_ day:String)->Bool {
+        capture.route == .paper(day) && editing && scenePhase == .active && (!privacyEnabled || unlocked)
     }
     private struct StudioDraft {
         let day:String
@@ -1153,6 +1156,10 @@ struct PersonalRoot: View {
             else if editorSession.editorInspector == .layers { editorSession.editorInspector = nil }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                // A provider can return after the editor has been suspended.
+                photoReadTask?.cancel();livePhotoImportTask?.cancel()
+            }
             if phase != .active {
                 batchTask?.cancel()
                 clearDailyFlights()
@@ -7592,6 +7599,11 @@ struct PersonalRoot: View {
             var remainingSources=retained
             var remainingSourceBytes=retained.values.reduce(0){$0+$1.still.count+($1.movie?.count ?? 0)}
             var retainedFailureBytes=0
+            func retainFailureSource(_ picked:PickedPaperBackground,index:Int,preparedBytes:Int) {
+                let bytes=picked.still.count+(picked.movie?.count ?? 0)
+                guard JournalImportBudget.fits(adding:bytes,occupied:[preparedBytes,retainedFailureBytes,remainingSourceBytes]) else{return}
+                failedSources[index]=picked;retainedFailureBytes+=bytes
+            }
             var reasons:[String]=[]
             func note(_ reason:String) {if !reasons.contains(reason) {reasons.append(reason)}}
             var byteCount=prior.values.reduce(0){$0+$1.byteCount}
@@ -7623,17 +7635,9 @@ struct PersonalRoot: View {
                     }
                     try Task.checkCancellation()
                     guard paperLayoutImportIsCurrent(request) else{return}
-                    if result.byteCount>128_000_000-byteCount-retainedFailureBytes-remainingSourceBytes {
+                    if !JournalImportBudget.fits(adding:result.byteCount,occupied:[byteCount,retainedFailureBytes,remainingSourceBytes]) {
                         failed.append(index)
-                        // The generated cutout may exceed the budget even when
-                        // the original still fits. Keep the explicit recovery
-                        // option rather than forcing the user to select again.
-                        if case .sticker=request.mode {
-                            let bytes=picked.still.count+(picked.movie?.count ?? 0)
-                            if bytes<=128_000_000-byteCount-retainedFailureBytes-remainingSourceBytes {
-                                failedSources[index]=picked;retainedFailureBytes+=bytes
-                            }
-                        }
+                        retainFailureSource(picked,index:index,preparedBytes:byteCount)
                         note(studioText("本批素材超出处理容量，可使用已处理素材、原图或减少数量。","This batch exceeds the processing limit. Use loaded items, originals, or choose fewer."))
                         batchCompleted+=1
                         continue
@@ -7642,11 +7646,12 @@ struct PersonalRoot: View {
                 } catch {
                     if Task.isCancelled || !paperLayoutImportIsCurrent(request) {return}
                     failed.append(index)
-                    if case .sticker=request.mode,let picked=loadedSource {
-                        note(studioText("未能识别或跟踪主体，可重试失败项。","A subject could not be detected or tracked. Retry the failed items."))
-                        let bytes=picked.still.count+(picked.movie?.count ?? 0)
-                        if bytes<=128_000_000-byteCount-retainedFailureBytes-remainingSourceBytes {
-                            failedSources[index]=picked;retainedFailureBytes+=bytes
+                    if let picked=loadedSource {
+                        retainFailureSource(picked,index:index,preparedBytes:byteCount)
+                        if case .sticker=request.mode {
+                            note(studioText("未能识别或跟踪主体，可重试失败项。","A subject could not be detected or tracked. Retry the failed items."))
+                        } else {
+                            note(studioText("素材准备失败，可重试已读取的原图。","Media preparation failed. Retry the original when available."))
                         }
                     } else {note(studioText("素材读取失败，请重试。","Media could not be read. Try again."))}
                 }
@@ -7666,13 +7671,16 @@ struct PersonalRoot: View {
         let useLoaded:(()->Void)? = prepared.isEmpty ? nil:{commitPaperLayoutImport(request,prepared:prepared)}
         var pending=PendingOrderedImport(retry:{startPaperLayoutImport(request,indices:failed,prior:prepared,retained:failedSources)},
             useLoaded:useLoaded,loaded:prepared.count,total:request.count,reason:reason)
-        if let index=failed.sorted().first(where:{failedSources[$0] != nil}),let source=failedSources[index] {
+        if case .sticker=request.mode,let index=failed.sorted().first(where:{failedSources[$0] != nil}),let source=failedSources[index] {
             pending.manual={
                 guard paperLayoutImportIsCurrent(request) else{return}
                 paperLayoutManualResume={presentPaperLayoutFailure(request,prepared:prepared,failed:failed,failedSources:failedSources,reason:reason)}
                 paperLayoutManual=PaperLayoutManualRequest(source:source,save:{item in
                     guard paperLayoutImportIsCurrent(request) else{throw PersonalStorageError.invalid}
-                    guard item.byteCount<=128_000_000-prepared.values.reduce(0,{$0+$1.byteCount}) else{throw PersonalStorageError.invalid}
+                    let otherSources=failedSources.filter{$0.key != index}.values
+                        .reduce(0){$0+$1.still.count+($1.movie?.count ?? 0)}
+                    guard JournalImportBudget.fits(adding:item.byteCount,
+                        occupied:[prepared.values.reduce(0,{$0+$1.byteCount}),otherSources]) else{throw PersonalStorageError.invalid}
                     var recovered=prepared;recovered[index] = .sticker(item)
                     let remaining=failed.filter{$0 != index}
                     var sources=failedSources;sources[index]=nil
@@ -7696,7 +7704,10 @@ struct PersonalRoot: View {
                 if remaining.isEmpty {commitPaperLayoutImport(request,prepared:recovered)}
                 else if recovered.count>prepared.count {
                     presentPaperLayoutFailure(request,prepared:recovered,failed:remaining,failedSources:failedSources.filter{remaining.contains($0.key)},reason:reason)
-                } else {show(studioText("素材超出导入容量，请减少数量","Import capacity exceeded. Use fewer items."))}
+                } else {
+                    let message=studioText("素材超出导入容量，请减少数量","Import capacity exceeded. Use fewer items.")
+                    show(message,retry:{presentPaperLayoutFailure(request,prepared:prepared,failed:failed,failedSources:failedSources,reason:reason)})
+                }
             }
         }
         pendingOrderedImport=pending;orderedImportChoice=true
@@ -7781,7 +7792,7 @@ struct PersonalRoot: View {
                     failed.append(provider);failedPositions.append(index)
                 }
             }
-            guard !Task.isCancelled,editing,capture.route == .paper(day),arrangementEpoch==ordinaryEpoch,store.displayPage(day)==baseline,!forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
+            guard !Task.isCancelled,paperImportContextIsCurrent(day),arrangementEpoch==ordinaryEpoch,store.displayPage(day)==baseline,!forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
             let loaded=ordered.ordered
             if forDraft {
                 if failed.isEmpty {_=acceptLayoutPhotos(loaded,day:day)}
@@ -7796,7 +7807,7 @@ struct PersonalRoot: View {
             }
             let retained=ordered,missing=failed,missingPositions=failedPositions
             @MainActor func commitLoaded() {
-                guard capture.route == .paper(day),editing,arrangementEpoch==ordinaryEpoch,
+                guard paperImportContextIsCurrent(day),arrangementEpoch==ordinaryEpoch,
                       store.displayPage(day)==baseline,!loaded.isEmpty else{return}
                 do {
                     if let replacement {
@@ -8671,7 +8682,7 @@ struct PersonalRoot: View {
         // the original selection indices; never append a successful suffix
         // ahead of a failed earlier item.
         let restore:()->Bool = {
-            guard arrangementEpoch==epoch,capture.route == .paper(day),editing,
+            guard arrangementEpoch==epoch,paperImportContextIsCurrent(day),
                   !loadingPhoto,livePhotoImportTask==nil,store.displayPage(day)==baseline,
                   stagedLayoutMedia?.source==expectedStage,calendarDraft?.draftID==expectedCalendar else{return false}
             if forFill {
@@ -10788,10 +10799,10 @@ struct PersonalRoot: View {
                    PersonalStore.previewImage(data) != nil,ordered.insert(.init(still:data,movie:nil),at:index) {continue}
                 failed.append(item);failedPositions.append(index)
             }
-            guard !Task.isCancelled,editing,capture.route == .paper(day),arrangementEpoch==epoch,store.displayPage(day)==baseline else{return}
+            guard !Task.isCancelled,paperImportContextIsCurrent(day),arrangementEpoch==epoch,store.displayPage(day)==baseline else{return}
             let retained=ordered,loaded=ordered.ordered
             @MainActor func commitLoaded() {
-                guard capture.route == .paper(day),editing,arrangementEpoch==epoch,store.displayPage(day)==baseline,
+                guard paperImportContextIsCurrent(day),arrangementEpoch==epoch,store.displayPage(day)==baseline,
                       let first=loaded.first?.still else{return}
                 do {
                     if let replacement {try store.replacePhoto(first,objectID:replacement,day:day)}

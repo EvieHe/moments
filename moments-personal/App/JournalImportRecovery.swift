@@ -41,3 +41,17 @@ enum JournalImportRecovery {
         try fm.removeItem(at:marker)
     }
 }
+
+/// Account for prepared output and every retained retry source without overflow.
+enum JournalImportBudget {
+    static let limit=128_000_000
+    static func fits(adding:Int,occupied:[Int])->Bool {
+        guard adding>=0,adding<=limit else{return false}
+        var remaining=limit-adding
+        for count in occupied {
+            guard count>=0,count<=remaining else{return false}
+            remaining-=count
+        }
+        return true
+    }
+}

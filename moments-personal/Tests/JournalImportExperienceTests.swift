@@ -71,6 +71,16 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath:marker.path))
     }
 
+    func testImportBudgetIncludesEveryRetainedRetrySource() {
+        XCTAssertTrue(JournalImportBudget.fits(adding:48_000_000,occupied:[40_000_000,40_000_000]))
+        XCTAssertFalse(JournalImportBudget.fits(adding:48_000_001,occupied:[40_000_000,40_000_000]))
+        XCTAssertFalse(JournalImportBudget.fits(adding:20_000_000,occupied:[100_000_000,10_000_000]))
+        XCTAssertFalse(JournalImportBudget.fits(adding:0,occupied:[Int.max,Int.max]))
+        XCTAssertFalse(JournalImportBudget.fits(adding:-1,occupied:[]))
+        XCTAssertFalse(JournalImportBudget.fits(adding:1,occupied:[-1]))
+        XCTAssertTrue(JournalImportBudget.fits(adding:0,occupied:[128_000_000]))
+    }
+
     func testProgressIsBoundedAcrossEmptyCompleteAndRetriedBatches() {
         XCTAssertEqual(JournalImportProgress(total:0,completed:0).fraction,0)
         XCTAssertEqual(JournalImportProgress(total:12,completed:3).fraction,0.25)
