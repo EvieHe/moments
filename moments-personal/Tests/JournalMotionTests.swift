@@ -205,6 +205,22 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:380),frames:frames,viewport:.zero))
     }
 
+    func testRevealEpochRestartsOnlyOnNewArrivalOrReplay() {
+        var epoch=JournalRevealEpoch()
+        let a=UUID(),b=UUID()
+        XCTAssertFalse(epoch.advance(phase:.reveal,replay:nil))
+        XCTAssertFalse(epoch.advance(phase:.reveal,replay:nil))
+        XCTAssertTrue(epoch.advance(phase:.arrival,replay:a))
+        XCTAssertFalse(epoch.advance(phase:.arrival,replay:a))
+        XCTAssertTrue(epoch.advance(phase:.arrival,replay:b))
+        XCTAssertFalse(epoch.advance(phase:.immediate,replay:nil))
+        XCTAssertFalse(epoch.advance(phase:.reveal,replay:nil))
+        XCTAssertTrue(epoch.advance(phase:.arrival,replay:nil))
+        XCTAssertFalse(epoch.advance(phase:.arrival,replay:nil))
+        XCTAssertFalse(epoch.advance(phase:.concealed,replay:nil))
+        XCTAssertTrue(epoch.advance(phase:.arrival,replay:nil))
+    }
+
     func testReduceMotionDisablesCustomTransitions() {
         XCTAssertNil(JournalMotion.route(reduced: true))
         XCTAssertNil(JournalMotion.panel(reduced: true))
