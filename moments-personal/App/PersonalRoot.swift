@@ -8128,6 +8128,8 @@ struct PersonalRoot: View {
     // Group selection is an editor mode, not saved layout state. All
     // successful layout commits and explicit layout exits release it.
     private func leaveLayoutGroup() {
+        clearDirectGroupInteraction()
+        directLayoutGroupSelection=nil;directImportGroup=nil;templateGroupSelected=false
         paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
         arrangementGesture=nil;multiTransformPreview=nil
         calendarSlotDragID=nil;calendarSlotDragOffset = .zero
@@ -9855,7 +9857,7 @@ struct PersonalRoot: View {
             }
             if request.recordsDaily {
                 guard tab == .time,activeBook==nil,importedDailyReceipt==nil else{throw PersonalStorageError.invalid}
-                importedDailyReceipt=DailyCaptureDraft(day:request.day,preparedData:media.map(\.still))
+                importedDailyReceipt=DailyCaptureDraft(day:request.day,preparedData:media.map(\.still),preparedMetadata:media.map(\.importMetadata))
             } else if request.collectsStickers {
                 guard tab == .library,validCollectionScope(collectionID)==request.collectionScope,
                       validCollectionScope(request.collectionScope)==request.collectionScope,
