@@ -695,7 +695,14 @@ enum JournalDirectLayout {
     static func reflow(_ page:PersonalPage,ids:Set<UUID>,choice:Choice)throws->PersonalPage {
         let picked=page.items.filter{ids.contains($0.id)}
         guard picked.count==ids.count,picked.count>=2,picked.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
-        let sameGroup=picked.first?.directLayoutGroup != nil && picked.allSatisfy{$0.directLayoutGroup==picked.first?.directLayoutGroup}
+        // Explicit multi-select can include only part of an existing group.
+        // Reflowing that subset must not silently retain the old group ID,
+        // which would make future whole-group edits include unselected peers.
+        let existingGroup=picked.first?.directLayoutGroup
+        let sameGroup=existingGroup.map { group in
+            picked.allSatisfy{$0.directLayoutGroup==group} &&
+                Set(page.items.filter{$0.directLayoutGroup==group}.map(\.id))==ids
+        } ?? false
         let members=sameGroup ? picked.enumerated().sorted { a,b in
             let ai=a.element.directLayoutOrder ?? a.offset,bi=b.element.directLayoutOrder ?? b.offset
             return ai==bi ? a.offset<b.offset:ai<bi
