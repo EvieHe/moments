@@ -107,6 +107,19 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertEqual(try pixels(layer), visible)
     }
 
+    func testHardRestoreOnlyBypassesMaskWhenWholeCurrentCanvasIsCovered() {
+        var restore=JournalTextMaskStroke(points:[.init(x:0,y:0)],radius:100,hardness:1,restore:true)
+        XCTAssertTrue(restore.restoresEntireCanvas(size:CGSize(width:100,height:100),factor:1))
+        XCTAssertFalse(restore.restoresEntireCanvas(size:CGSize(width:220,height:100),factor:1),"Growing text must reveal retained history")
+        XCTAssertFalse(restore.restoresEntireCanvas(size:CGSize(width:100,height:100),factor:0.5))
+        restore.points=[.init(x:90,y:0)]
+        XCTAssertFalse(restore.restoresEntireCanvas(size:CGSize(width:100,height:100),factor:1))
+        restore.points=[.init(x:0,y:0)];restore.hardness=0.5
+        XCTAssertFalse(restore.restoresEntireCanvas(size:CGSize(width:100,height:100),factor:1))
+        restore.hardness=1;restore.restore=false
+        XCTAssertFalse(restore.restoresEntireCanvas(size:CGSize(width:100,height:100),factor:1))
+    }
+
     func testTextTransformSeparatesRadialScaleAndArcRotation() throws {
         let center=CGPoint(x:100,y:100),start=CGPoint(x:140,y:100)
         let radial=try XCTUnwrap(JournalTextTransform.resolve(start:start,current:CGPoint(x:160,y:100),

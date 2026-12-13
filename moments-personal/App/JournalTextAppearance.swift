@@ -480,6 +480,22 @@ struct JournalTextMaskStroke:Codable,Equatable {
         }
     }
 
+    /// A hard restore that covers every corner restores the entire current
+    /// element, regardless of the previous strokes. Keep history unchanged:
+    /// a later text/style change may enlarge the canvas and reveal old masks.
+    func restoresEntireCanvas(size:CGSize,factor:CGFloat)->Bool {
+        guard restore,hardness >= 0.999,valid,factor.isFinite,factor>0,
+              size.width.isFinite,size.height.isFinite,size.width>0,size.height>0 else{return false}
+        let halfWidth=Double(size.width/factor)/2
+        let halfHeight=Double(size.height/factor)/2
+        // One render-point of safety avoids a partially antialiased edge.
+        let innerRadius=radius-Double(1/factor)
+        guard innerRadius>0 else{return false}
+        return points.contains { point in
+            hypot(abs(point.x)+halfWidth,abs(point.y)+halfHeight)<=innerRadius
+        }
+    }
+
     var valid:Bool {
         !points.isEmpty && points.count<=Self.maxPoints &&
         radius.isFinite && (0.1...500).contains(radius) &&
@@ -719,8 +735,12 @@ struct JournalTextMaskModifier:ViewModifier {
     let unit:CGFloat
     var cacheHistory=false
     @ViewBuilder func body(content:Content)->some View {
-        if let strokes=layer.textMask,!strokes.isEmpty {
-            content.mask(JournalTextAlphaMask(strokes:strokes,factor:unit*layer.displayScale,cacheHistory:cacheHistory))
+        let size=layer.logicalSize()
+        let canvas=CGSize(width:size.width*unit,height:size.height*unit)
+        let factor=unit*layer.displayScale
+        if let strokes=layer.textMask,!strokes.isEmpty,
+           strokes.last?.restoresEntireCanvas(size:canvas,factor:factor) != true {
+            content.mask(JournalTextAlphaMask(strokes:strokes,factor:factor,cacheHistory:cacheHistory))
         } else {content}
     }
 }
