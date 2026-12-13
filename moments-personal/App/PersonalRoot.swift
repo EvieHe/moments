@@ -432,11 +432,11 @@ struct PersonalRoot: View {
     @State private var calendarRebuildConfirm=false
     @State private var layoutFailure:String?
     @State private var paperStyleOnly=false
-    @GestureState private var liveBackgroundFrame:PaperBackgroundFraming?
+    @State private var liveBackgroundFrame:PaperBackgroundFraming?
     private var framingPaper:Bool {
         editing && paperStyleOnly && editorSession.editorInspector == .pageStyle &&
             pageStyleDraft?.page.paperBackground != nil && paperBackgroundImport==nil &&
-            pageStyleSaveTask==nil && capture.held==nil
+            pageStyleSaveTask==nil && pageStyleFailure==nil && capture.held==nil
     }
     @State private var studioDrawing=false
     @State private var revealReplay:UUID?=nil
@@ -4918,24 +4918,16 @@ struct PersonalRoot: View {
     }
 
     private func paperFramingOverlay(_ day:String,size:CGSize,asset:PaperBackgroundAsset,base:PaperBackgroundFraming)->some View {
-        Color.clear.contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance:3).simultaneously(with:MagnifyGesture())
-                .updating($liveBackgroundFrame){value,state,_ in
-                    state=base.adjusted(in:size,delta:value.first?.translation ?? .zero,
-                        magnification:Double(value.second?.magnification ?? 1),anchor:value.second?.startAnchor ?? .center)
-                }.onEnded{value in
-                    guard framingPaper,capture.route == .paper(day),var draft=pageStyleDraft,
-                          draft.page.paperBackground==asset,store.displayPage(day)==draft.source else{return}
-                    let frame=base.adjusted(in:size,delta:value.first?.translation ?? .zero,
-                        magnification:Double(value.second?.magnification ?? 1),anchor:value.second?.startAnchor ?? .center)
-                    guard frame != base else{return}
-                    draft.frameBackground(frame)
-                    do {
-                        try store.applyPageStyle(draft,day:day)
-                        pageStyleDraft=PageStyleDraft(source:store.displayPage(day),selected:[])
-                        pageStyleFailure=nil
-                    } catch {show(error.localizedDescription)}
-                })
+        PaperBackgroundFramingInput(size:size,base:base,preview:{liveBackgroundFrame=$0},commit:{frame in
+            guard framingPaper,capture.route == .paper(day),var draft=pageStyleDraft,
+                  draft.page.paperBackground==asset,(draft.page.backgroundFraming ?? .initial)==base,
+                  store.displayPage(day)==draft.source else{return}
+            draft.frameBackground(frame)
+            // The shared page-style recovery retains this proposal if disk
+            // persistence fails, offering retry/discard against the same source.
+            pageStyleDraft=draft
+            applyPageStyle(day)
+        })
             .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:10)
                 .sequenced(before:DragGesture(minimumDistance:0)).updating($paperMotionPressed){value,state,_ in
                     if case .second(true,_) = value {state=true}

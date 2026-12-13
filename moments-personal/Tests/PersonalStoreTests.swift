@@ -1331,6 +1331,38 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(PaperBackgroundAsset.validMovie(Data(repeating:0,count:40)))
     }
 
+    func testBackgroundFramingFailedSaveRetainsSourceAndRetriesOnce() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let asset=try store.importPaperBackground(PickedPaperBackground(still:png(.orange),movie:nil),day:day)
+        let source=store.displayPage(day)
+        store.beginHistory()
+        let target=PaperBackgroundFraming(zoom:2,x:0.3,y:-0.4)
+        var draft=PageStyleDraft(source:source,selected:[])
+        draft.frameBackground(target)
+        let manifest=root.appendingPathComponent("Notebook.json"),saved=root.appendingPathComponent("Notebook.saved")
+        let fm=FileManager.default
+        try fm.moveItem(at:manifest,to:saved)
+        try fm.createDirectory(at:manifest,withIntermediateDirectories:false)
+        try Data([1]).write(to:manifest.appendingPathComponent("block-write"))
+        let revision=store.manifestRevision
+        XCTAssertThrowsError(try store.applyPageStyle(draft,day:day))
+        XCTAssertEqual(store.manifestRevision,revision)
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(draft.page.backgroundFraming,target)
+        XCTAssertFalse(store.canUndoEdit)
+        try fm.removeItem(at:manifest);try fm.moveItem(at:saved,to:manifest)
+        try store.applyPageStyle(draft,day:day)
+        XCTAssertEqual(store.displayPage(day).paperBackground,asset)
+        XCTAssertEqual(store.displayPage(day).backgroundFraming,target)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertFalse(store.canUndoEdit)
+        try store.redoEdit()
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day).backgroundFraming,target)
+    }
+
     func testBackgroundAndLiveReplacementRejectCorruptMediaWithoutChangingPage() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

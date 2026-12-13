@@ -326,6 +326,73 @@ struct PaperBackgroundPicker:UIViewControllerRepresentable {
     }
 }
 
+/// Shared physical-touch ownership for both a new background preview and
+/// an existing paper. A second finger discards the tentative single-finger
+/// pan, and lifting one finger never restarts that pan.
+@MainActor
+struct PaperBackgroundFramingInput:View {
+    let size:CGSize
+    let base:PaperBackgroundFraming
+    let preview:(PaperBackgroundFraming?)->Void
+    let commit:(PaperBackgroundFraming)->Void
+
+    private struct Pair {
+        let base:PaperBackgroundFraming
+        let size:CGSize
+        let anchor:UnitPoint
+    }
+    @State private var gate=InteractionTouchGate()
+    @State private var singleBase:PaperBackgroundFraming?
+    @State private var pair:Pair?
+    @GestureState private var dragging=false
+
+    var body:some View {
+        Color.clear.contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance:3)
+                .updating($dragging){_,state,_ in state=true}
+                .onChanged{value in
+                    guard !gate.blocked,let start=singleBase,start==base else{return}
+                    preview(start.adjusted(in:size,delta:value.translation,magnification:1))
+                }
+                .onEnded{value in
+                    guard !gate.blocked,let start=singleBase,start==base else{return}
+                    singleBase=nil
+                    let result=start.adjusted(in:size,delta:value.translation,magnification:1)
+                    preview(nil)
+                    if result != start {commit(result)}
+                })
+            .background {
+                InteractionTouchProbe(gate:gate,pairStartsInBounds:true,first:{
+                    singleBase=base;pair=nil;preview(nil)
+                },begin:{center in
+                    singleBase=nil
+                    guard size.width>0,size.height>0 else{return}
+                    let anchor=UnitPoint(x:min(1,max(0,center.x/size.width)),
+                                         y:min(1,max(0,center.y/size.height)))
+                    pair=Pair(base:base,size:size,anchor:anchor)
+                    preview(base)
+                },changed:{scale,delta in
+                    guard let session=pair,session.base==base,session.size==size else{return}
+                    preview(session.base.adjusted(in:session.size,delta:delta,
+                        magnification:Double(scale),anchor:session.anchor))
+                },ended:{scale,delta,cancelled in
+                    let session=pair
+                    pair=nil;singleBase=nil;preview(nil)
+                    guard !cancelled,let session,session.base==base,session.size==size else{return}
+                    let result=session.base.adjusted(in:session.size,delta:delta,
+                        magnification:Double(scale),anchor:session.anchor)
+                    if result != session.base {commit(result)}
+                })
+            }
+            .onChange(of:dragging){_,active in
+                if !active && pair==nil {preview(nil)}
+            }
+            .onChange(of:base){_,_ in singleBase=nil;pair=nil;preview(nil)}
+            .onChange(of:size){_,_ in singleBase=nil;pair=nil;preview(nil)}
+            .onDisappear{singleBase=nil;pair=nil;preview(nil)}
+    }
+}
+
 /// Selection and framing share the same sheet. Neither the media nor the page
 /// is changed while the picker, loading state, or framing preview is open.
 @MainActor
@@ -343,7 +410,7 @@ struct PaperBackgroundImportFlow: View {
     }
     @State private var phase: Phase = .picker
     @State private var framing = PaperBackgroundFraming.initial
-    @GestureState private var transientFraming: PaperBackgroundFraming? = nil
+    @State private var transientFraming: PaperBackgroundFraming? = nil
     @State private var saveFailed = false
 
     var body: some View {
@@ -393,7 +460,7 @@ struct PaperBackgroundImportFlow: View {
                         .aspectRatio(aspect, contentMode: .fit)
                     Text("Drag to move. Pinch to zoom.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Button("Reset framing") { framing = .initial }
+                    Button("Reset framing") { transientFraming=nil;framing = .initial;saveFailed=false }
                     if saveFailed {
                         Text("Could not save background").font(.caption).foregroundStyle(.secondary)
                     }
@@ -421,20 +488,10 @@ struct PaperBackgroundImportFlow: View {
                 .frame(width: geo.size.width, height: geo.size.height).clipped()
                 .scaleEffect(current.zoom).offset(current.offset(in: geo.size))
                 .frame(width: geo.size.width, height: geo.size.height).clipped()
-                .contentShape(Rectangle())
-                .gesture(DragGesture().simultaneously(with: MagnifyGesture())
-                    .updating($transientFraming) { value, state, _ in
-                        state = framing.adjusted(in: geo.size,
-                            delta: value.first?.translation ?? .zero,
-                            magnification: Double(value.second?.magnification ?? 1),
-                            anchor: value.second?.startAnchor ?? .center)
-                    }
-                    .onEnded { value in
-                        framing = framing.adjusted(in: geo.size,
-                            delta: value.first?.translation ?? .zero,
-                            magnification: Double(value.second?.magnification ?? 1),
-                            anchor: value.second?.startAnchor ?? .center)
-                    })
+                .overlay {
+                    PaperBackgroundFramingInput(size:geo.size,base:framing,
+                        preview:{transientFraming=$0},commit:{framing=$0;saveFailed=false})
+                }
                 .accessibilityIdentifier("background-framing-preview")
         }
     }
