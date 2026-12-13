@@ -2115,7 +2115,7 @@ final class PersonalStore: ObservableObject {
         guard Self.canEdit(day,in:notebook) else{throw PersonalStorageError.invalid}
         let (stills,movies,incoming)=try prepareImportedMedia(picked,cameraAspect:cameraAspect)
         var added:[PersonalLayer]=[]
-        try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true) {
+        try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true,prevalidatedStills:true) {
             try write {value in
                 var page=Self.openPage(day,in:value)
                 added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic)
@@ -2168,7 +2168,7 @@ final class PersonalStore: ObservableObject {
         }
         let pageID=UUID(),key=PageRef.notebook(bookID:id,pageID:pageID).key
         var added:[PersonalLayer]=[]
-        try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true) {
+        try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true,prevalidatedStills:true) {
             try write(record:false) { value in
                 if let newBook {
                     guard !(value.books ?? []).contains(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
@@ -2375,7 +2375,9 @@ final class PersonalStore: ObservableObject {
         }
         var added:[PersonalLayer]=[]
         var collected:[String:PersonalSticker]=[:]
-        try withDurableMediaFiles(stills:stills,movies:movies) {
+        // Keep the existing validation of all generated frames, but journal
+        // their new files as well so an interrupted manifest write is safe.
+        try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true) {
             try write {value in
                 var page=Self.openPage(day,in:value)
                 guard page==expected else{throw PersonalStorageError.invalid}
@@ -2922,7 +2924,7 @@ final class PersonalStore: ObservableObject {
 
     private func withDurableLayoutFiles(_ staged:StagedLayoutMedia?,operation:() throws -> Void) throws {
         guard let staged, !staged.transientStills.isEmpty else {try operation();return}
-        try withDurableMediaFiles(stills:staged.transientStills,movies:staged.transientMovies,operation:operation)
+        try withDurableMediaFiles(stills:staged.transientStills,movies:staged.transientMovies,recoverableImport:true,operation:operation)
     }
 
     /// A sidecar is written before new content-addressed files. If killed
@@ -2936,14 +2938,14 @@ final class PersonalStore: ObservableObject {
         try JournalImportRecovery.recover(marker:importRecoveryURL,media:mediaDirectory,retained:retained)
     }
 
-    private func withDurableMediaFiles(stills:[String:Data],movies:[String:Data],recoverableImport:Bool=false,operation:() throws -> Void) throws {
+    private func withDurableMediaFiles(stills:[String:Data],movies:[String:Data],recoverableImport:Bool=false,prevalidatedStills:Bool=false,operation:() throws -> Void) throws {
         let span=JournalTrace.begin("ImportDurableMedia")
         defer {JournalTrace.end(span)}
         let fm=FileManager.default
         if recoverableImport {
             try recoverInterruptedImportedMedia()
             let absent=Set(stills.keys).union(movies.keys).filter{!fm.fileExists(atPath:mediaDirectory.appendingPathComponent($0).path)}
-            guard absent.count<=24,absent.allSatisfy(WorkPackageCodec.validDigest) else{throw PersonalStorageError.invalid}
+            guard absent.count<=JournalImportRecovery.maximumKeys,absent.allSatisfy(WorkPackageCodec.validDigest) else{throw PersonalStorageError.invalid}
             try JSONEncoder().encode(absent.sorted()).write(to:importRecoveryURL,options:.atomic)
         }
         var created:[URL]=[]
@@ -2965,7 +2967,7 @@ final class PersonalStore: ObservableObject {
             if FileManager.default.fileExists(atPath:path.path) {
                 guard bytes(key)==data else {throw PersonalStorageError.invalid}
             } else {
-                if recoverableImport {
+                if recoverableImport && prevalidatedStills {
                     // The immutable original was already decoded and checked
                     // by prepareImportedMedia; avoid decoding it again here.
                     try data.write(to:path,options:.atomic)
