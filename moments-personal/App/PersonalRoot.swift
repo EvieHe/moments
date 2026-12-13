@@ -4738,7 +4738,11 @@ struct PersonalRoot: View {
                 slotCropID=a;owner = .object(a)
             } else {owner = .viewport}
         } else {
-            owner=canEdit ? PaperPairGeometry.owner(first:directGroupHit(first,page:visible),second:directGroupHit(second,page:visible),editable:editable,group:group,insideGroup:inside):.viewport
+            // M04 ordinary media: the second finger transfers ownership to
+            // the viewport, never commits a pending object move. Preserve the
+            // separately owned text specialist and explicit group contracts.
+            let pairEditable=group == nil ? editable.intersection(Set(source.items.filter(\.isText).map(\.id))):editable
+            owner=canEdit ? PaperPairGeometry.owner(first:directGroupHit(first,page:visible),second:directGroupHit(second,page:visible),editable:pairEditable,group:group,insideGroup:inside):.viewport
         }
         // Restore the selection existing before the tentative first drag.
         if case .single(let id)=mode {selection=id}
@@ -4801,7 +4805,7 @@ struct PersonalRoot: View {
 
     private func endPaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double,cancelled:Bool) {
         guard let session=paperPairSession,session.day==day else{return}
-        if session.slotCropID != nil,!cancelled {updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)}
+        if session.owner != .viewport,!cancelled {updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)}
         let proposed=paperPairPreview
         var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
         withTransaction(transaction) {
@@ -5658,7 +5662,7 @@ struct PersonalRoot: View {
             } else {
                 let xPad=max(0,(88-handleSize.width)/2),yPad=max(0,(88-handleSize.height)/2)
                 if layer.isPhoto && !layer.isEmptyPhotoFrame {
-                    textActionHandle("crop",label:studioText("裁剪照片","Crop photo")) {beginEditorCrop(layer,day:day)}
+                    textActionHandle("crop",label:studioText("纸面裁剪","Crop on paper")) {beginEditorCrop(layer,day:day)}
                         .position(x:-xPad,y:-yPad).accessibilityIdentifier("object-crop-handle")
                 } else {
                     objectCornerHandle(layer,day:day,corner:0,handleSize:handleSize,anchor:anchor,size:size,aspect:aspect,center:center,board:board)
