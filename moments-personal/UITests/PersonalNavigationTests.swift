@@ -2050,6 +2050,51 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testDirectLayoutStationaryHoldSwapsOnlyTwoSlots() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        r4FitLegacyPaperIfNeeded(app)
+        r4OpenLayout(app);openDirectLayoutCandidates(app)
+        directLayoutCandidates(app).firstMatch.tap()
+        let body=app.descendants(matching:.any)["direct-layout-body"].firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout:5))
+        let photos=r4MediaIDs(app,label:"Placed photo").sorted()
+        XCTAssertEqual(photos.count,2)
+        let first=app.descendants(matching:.any)[photos[0]].firstMatch
+        let second=app.descendants(matching:.any)[photos[1]].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout:5));XCTAssertTrue(second.exists)
+        let a=first.frame,b=second.frame
+        XCTAssertGreaterThan(hypot(a.midX-b.midX,a.midY-b.midY),20)
+        let stickers=r4MediaIDs(app)
+        let others=Dictionary(uniqueKeysWithValues:stickers.map { id in
+            (id,app.descendants(matching:.any)[id].firstMatch.frame)
+        })
+        let center=CGVector(dx:0.5,dy:0.5)
+        first.coordinate(withNormalizedOffset:center).press(forDuration:0.55,thenDragTo:second.coordinate(withNormalizedOffset:center))
+        let swapped=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            abs(first.frame.midX-b.midX)<3 && abs(first.frame.midY-b.midY)<3 &&
+            abs(second.frame.midX-a.midX)<3 && abs(second.frame.midY-a.midY)<3
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[swapped],timeout:5),.completed,"A stationary hold followed by drag must swap the two slot centers")
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),Set(photos))
+        XCTAssertEqual(r4MediaIDs(app),stickers)
+        for (id,old) in others {
+            let current=app.descendants(matching:.any)[id].firstMatch.frame
+            XCTAssertEqual(current.midX,old.midX,accuracy:3)
+            XCTAssertEqual(current.midY,old.midY,accuracy:3)
+        }
+        XCTAssertTrue(app.buttons["Close Layout"].exists)
+        app.buttons["Undo edit"].tap()
+        let restored=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            abs(first.frame.midX-a.midX)<3 && abs(first.frame.midY-a.midY)<3 &&
+            abs(second.frame.midX-b.midX)<3 && abs(second.frame.midY-b.midY)<3
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:5),.completed,"One undo must restore both slots")
+    }
+
+    @MainActor
     func testGridLayoutShowsIndependentSpacingControls() throws {
         let fixture=try mixedJournalBackup(twoPhotos:true)
         let app=app(run:UUID().uuidString,backup:fixture.data)
