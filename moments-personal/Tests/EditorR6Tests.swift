@@ -123,6 +123,9 @@ final class EditorR6Tests:XCTestCase {
         var photo=try XCTUnwrap(page.items.first(where: \.isPhoto))
         photo.photoFrameWidth=100;photo.photoFrameHeight=80
         photo.photoFrame = .original
+        // Import scales the source to its initial fit. Start upright at a
+        // known scale so the original frame is 1 pt inside and Polaroid crosses 4 pt.
+        photo.scale=1;photo.angle=0
         photo.at=LayerPoint(x:(paper.maxX-51)/340,y:0.5)
         try store.update(photo,day:day)
         let source=store.displayPage(day)
@@ -131,6 +134,8 @@ final class EditorR6Tests:XCTestCase {
         store.beginHistory()
         var framed=before
         framed.photoFrame = .polaroid
+        XCTAssertEqual(PaperBoardGeometry.occupied([before]).maxX,paper.maxX-1,accuracy:0.01)
+        XCTAssertEqual(PaperBoardGeometry.occupied([framed]).maxX,paper.maxX+4,accuracy:0.01)
         try store.update(framed,day:day,expected:before)
         let direct=store.displayPage(day)
         XCTAssertTrue(try XCTUnwrap(direct.items.first(where: \.isPhoto)).permitsAuthoredMediaOverflow)
