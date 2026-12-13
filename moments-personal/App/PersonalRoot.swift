@@ -4984,9 +4984,9 @@ struct PersonalRoot: View {
 
     private func blankPrimaryNote() -> PersonalLayer {
         var note = PersonalLayer(id: PersonalPage.stableID("primary"), sticker: "", at: LayerPoint(x: 0.5, y: 38.0 / 340))
-        note.kind = .text; note.primaryNote = true; note.content = ""; note.autoTextWidth = true
+        note.kind = .text; note.primaryNote = true; note.content = ""; note.autoTextWidth = true;note.explicitTextLines=true
         let size = note.logicalSize()
-        note.at = LayerPoint(x: (30 + size.width/2)/340, y: (18 + size.height/2)/340)
+        note.at = LayerPoint(x:0.5,y:(18+size.height/2)/340)
         return note
     }
 
@@ -5001,7 +5001,8 @@ struct PersonalRoot: View {
                 perform {
                     let empty = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     if empty && !(layer.content ?? "").isEmpty { editorSession.primaryStyleTemplate = layer.reflowingText("") }
-                    try store.draft(value, day: day, template: editorSession.primaryStyleTemplate)
+                    let existing=store.displayPage(day).items.contains(where:\.isPrimary)
+                    try store.draft(value, day: day, template: editorSession.primaryStyleTemplate ?? (existing ? nil:layer))
                     if !empty { editorSession.primaryStyleTemplate = nil }
                 }
             }
@@ -5009,7 +5010,8 @@ struct PersonalRoot: View {
         .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:typing, ink:theme.ink, showArtwork:showArtwork,grade:grade))
         .textFieldStyle(.plain)
         .focused($typing)
-        .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+        .frame(width:layer.explicitTextLines == true ? min(board.size.width*0.90,max(100,logical.width*unit)):logical.width*unit,
+               height:layer.explicitTextLines == true ? min(150,max(44,logical.height*unit)):logical.height*unit,alignment:.top)
         .overlay { if typing { inputTextChrome(layer,day:day,board:board) } }
         .overlay(alignment:.top) {
             if showArtwork {
