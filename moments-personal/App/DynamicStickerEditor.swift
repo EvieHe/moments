@@ -529,15 +529,17 @@ struct JournalDynamicStickerFrame:View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.journalMotionLoad) private var motionLoad
     @State private var playbackToken:UUID?
     private struct Playback:Equatable {
         let motion:JournalDynamicSticker
         let tier:JournalPreviewTier
         let active:Bool
+        let sampleRate:Int
     }
     var body:some View {
         let tier=JournalDynamicPlayback.tier(logical:layer.logicalSize(),unit:unit,displayScale:displayScale)
-        let playback=Playback(motion:motion,tier:tier,active:scenePhase == .active && !reducedMotion)
+        let playback=Playback(motion:motion,tier:tier,active:scenePhase == .active && !reducedMotion,sampleRate:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps))
         let showingFrame=playback.active && frame != nil && motion.frames.contains(frameKey ?? "")
         let image=showingFrame ? (frame ?? still):still
         let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
@@ -553,7 +555,7 @@ struct JournalDynamicStickerFrame:View {
                 guard playback.active,playback.motion.valid else{return}
                 let started=ProcessInfo.processInfo.systemUptime
                 let clock=ContinuousClock()
-                let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.motion.fps))
+                let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.sampleRate))
                 while !Task.isCancelled,playbackToken==token {
                     let deadline=clock.now+tick
                     if let index=JournalDynamicPlayback.index(elapsed:ProcessInfo.processInfo.systemUptime-started,fps:playback.motion.fps,count:playback.motion.frames.count) {
