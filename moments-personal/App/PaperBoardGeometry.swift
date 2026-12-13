@@ -204,3 +204,65 @@ final class PaperBoardScroll: NSObject, ObservableObject {
         }
     }
 }
+
+
+// MARK: - One physical pair, one immutable paper-space transform.
+enum PaperPairGeometry {
+    enum Owner:Equatable {case viewport,object(UUID),group(Set<UUID>)}
+    static func owner(first:UUID?,second:UUID?,editable:Set<UUID>,group:Set<UUID>?,insideGroup:Bool)->Owner {
+        if let group {return insideGroup && !group.isEmpty ? .group(group):.viewport}
+        if let first,first==second,editable.contains(first) {return .object(first)}
+        return .viewport
+    }
+    static func center(_ center:CGPoint,anchor:CGPoint,factor:Double,radians:Double,translation:CGSize)->CGPoint {
+        let x=Double(center.x-anchor.x)*factor,y=Double(center.y-anchor.y)*factor
+        return CGPoint(x:Double(anchor.x)+x*cos(radians)-y*sin(radians)+Double(translation.width),
+                       y:Double(anchor.y)+x*sin(radians)+y*cos(radians)+Double(translation.height))
+    }
+    static func rotation(_ radians:Double)->Double {
+        let deadzone=3.0*Double.pi/180
+        return abs(radians)<=deadzone ? 0:radians-(radians>0 ? deadzone:-deadzone)
+    }
+    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize)throws->PersonalPage {
+        guard !ids.isEmpty,factor.isFinite,factor>0,radians.isFinite,
+              [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite) else{throw PersonalStorageError.invalid}
+        let moving=source.items.filter{ids.contains($0.id) && $0.locked != true}
+        guard moving.count==ids.count else{throw PersonalStorageError.invalid}
+        let lower=moving.map{0.25/$0.displayScale}.max() ?? 1
+        var upper=moving.map{2.5/$0.displayScale}.min() ?? 1
+        let angle=ids.count==1 ? rotation(radians):0
+        // Rotation may change the bounding box. Determine legal scale at the
+        // requested angle before applying the common scale and anchor.
+        let rotated=moving.map{item -> PersonalLayer in
+            var next=item
+            next.angle += angle*180/Double.pi
+            let c=center(CGPoint(x:item.at.x*340,y:item.at.y*340),anchor:anchor,factor:1,radians:angle,translation:.zero)
+            next.at=LayerPoint(x:c.x/340,y:c.y/340)
+            return next
+        }
+        if let paper=source.fixedBounds {
+            let b=PaperBoardGeometry.occupied(rotated)
+            upper=min(upper,Double(paper.width/max(0.001,b.width)),Double(paper.height/max(0.001,b.height)))
+        }
+        guard lower<=upper else{throw PersonalStorageError.paperOverflow}
+        let applied=min(upper,max(lower,factor))
+        var next=source
+        for i in next.items.indices where ids.contains(next.items[i].id) {
+            let item=source.items[i]
+            let c=center(CGPoint(x:item.at.x*340,y:item.at.y*340),anchor:anchor,factor:applied,radians:angle,translation:translation)
+            next.items[i].at=LayerPoint(x:c.x/340,y:c.y/340)
+            next.items[i].scale=min(2.5,max(0.25,item.displayScale*applied))
+            next.items[i].angle=(item.angle+angle*180/Double.pi).truncatingRemainder(dividingBy:360)
+        }
+        if let paper=source.fixedBounds {
+            let b=PaperBoardGeometry.occupied(next.items.filter{ids.contains($0.id)})
+            let dx=min(paper.maxX-b.maxX,max(paper.minX-b.minX,0))
+            let dy=min(paper.maxY-b.maxY,max(paper.minY-b.minY,0))
+            for i in next.items.indices where ids.contains(next.items[i].id) {
+                next.items[i].at.x += Double(dx/340);next.items[i].at.y += Double(dy/340)
+            }
+        }
+        guard next.fitsPaper,next.items.allSatisfy({PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y)}) else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
+}
