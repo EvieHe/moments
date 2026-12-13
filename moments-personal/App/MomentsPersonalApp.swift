@@ -13,7 +13,7 @@ struct MomentsPersonalApp: App {
         let files = FileManager.default
         let base = files.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? files.temporaryDirectory
         var root = base.appendingPathComponent("MomentsPersonal", isDirectory: true)
-        #if DEBUG
+        #if DEBUG || (targetEnvironment(simulator) && MOMENTS_RELEASE_UI_FIXTURES)
         let environment = ProcessInfo.processInfo.environment
         if let run = environment["MOMENTS_UI_RUN"], let id = UUID(uuidString: run) {
             root = files.temporaryDirectory.appendingPathComponent("MomentsUITest-" + id.uuidString)
@@ -28,7 +28,8 @@ struct MomentsPersonalApp: App {
                     catch { preconditionFailure("Dense photo fixture failed: \(error)") }
                 } else if let encoded = environment["MOMENTS_UI_BACKUP"],
                           let backup = Data(base64Encoded: encoded) {
-                    try? testStore.restore(backup)
+                    do { try testStore.restore(backup) }
+                    catch { preconditionFailure("Journal UI fixture restore failed: \(error)") }
                 }
             }
             _store = StateObject(wrappedValue: testStore)
@@ -38,7 +39,7 @@ struct MomentsPersonalApp: App {
         _store = StateObject(wrappedValue: PersonalStore(root: root))
     }
 
-    #if DEBUG
+    #if DEBUG || (targetEnvironment(simulator) && MOMENTS_RELEASE_UI_FIXTURES)
     private static func seedDensePhotos(_ store:PersonalStore)throws {
         let format=UIGraphicsImageRendererFormat()
         format.scale=1;format.opaque=true
