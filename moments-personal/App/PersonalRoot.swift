@@ -132,6 +132,8 @@ struct PersonalRoot: View {
     @State private var inlineIndex = 0
     @State private var inlineWasNew = false
     @State private var inlineInputToken = UUID()
+    @State private var lastTextSection:EditorV3Section = .style
+    @State private var inlineReturnSection:EditorV3Section = .style
     @State private var revealPaperEnd = UUID()
     @EditorHeapState private var stylePreview: PersonalLayer? = nil
     @EditorHeapState private var editorSession = EditorV3Session()
@@ -5074,6 +5076,7 @@ struct PersonalRoot: View {
         // A new title starts on the readable Text tab. Reopening an existing
         // title still uses the last chosen style tab.
         UserDefaults.standard.set(0,forKey:"moments.editor.text-style-tab.v2")
+        lastTextSection = .style;inlineReturnSection = .style
         resetTransform()
         store.closeDraftGroup()
         var note = PersonalLayer(sticker: "", at: .center, kind: .text)
@@ -5101,6 +5104,7 @@ struct PersonalRoot: View {
     private func beginInline(_ layer: PersonalLayer, day: String) {
         guard layer.isText, layer.locked != true, commitEditorProposal(day), finishInline(day) else { return }
         boardScroll.beginTextViewport()
+        inlineReturnSection = textInspectorOpen ? (editorSession.editorInspector == .textErase ? .style : editorSession.editorInspector ?? .style) : lastTextSection
         typing = false
         editorSession.editorInspector=nil
         resetTransform()
@@ -5902,7 +5906,7 @@ struct PersonalRoot: View {
                                 inlineFocused=false;inlineInputToken=UUID();inlineText=nil;inlineDraft="";typing=false
                                 selection=existing?.id
                                 if existing == nil {textEditCheckpoint=nil}
-                                editorSession.editorInspector=existing == nil ? nil:.style
+                                editorSession.editorInspector=existing == nil ? nil:inlineReturnSection
                             }
                         }
                         editorDockButton("checkmark", "Done", "Done editing text") {
@@ -5912,7 +5916,7 @@ struct PersonalRoot: View {
                                 if let current=store.displayPage(day).items.first(where:{$0.id==selection}), textEditCheckpoint?.id != current.id {
                                     textEditCheckpoint=store.textSessionCheckpoint(current.id,day:day)
                                 }
-                                editorSession.editorInspector=selection == nil ? nil:.style
+                                editorSession.editorInspector=selection == nil ? nil:inlineReturnSection
                             }
                         }
                     }
@@ -6153,7 +6157,7 @@ struct PersonalRoot: View {
                     textEditCheckpoint=store.textSessionCheckpoint(current.id,day:day)
                 }
                 boardScroll.beginTextViewport()
-                editorSession.editorInspector = .style;editorSession.inspectorReveal=UUID()
+                editorSession.editorInspector = lastTextSection;editorSession.inspectorReveal=UUID()
             }.accessibilityIdentifier("editor-text-open")
         }
     }
@@ -7428,6 +7432,9 @@ struct PersonalRoot: View {
             else {
                 guard commitEditorProposal(day) else { return }
                 let opening = editorSession.editorInspector == nil
+                if [.style,.font,.textPreset].contains(section),store.displayPage(day).items.contains(where:{$0.id==selection && $0.isText}) {
+                    lastTextSection=section
+                }
                 editorSession.editorInspector = section
                 if opening { editorSession.inspectorReveal = UUID() }
             }
