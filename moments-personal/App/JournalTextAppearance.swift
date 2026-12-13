@@ -255,15 +255,8 @@ struct JournalExplicitTextArt:View {
                 defer { UIGraphicsPopContext();cg.restoreGState() }
                 if effects.backgroundEnabled != false,let color=layer.textBackground {
                     // Fill the union once, not one translucent box per line.
-                    let rectangles=layout.lines.compactMap { line -> CGRect? in
-                        let visible=line.text.replacingOccurrences(of:"\\s+$",with:"",options:.regularExpression)
-                        guard !visible.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return nil}
-                        var bounds=line.rect
-                        if layer.verticalText != true {
-                            let width=ceil((visible as NSString).size(withAttributes:[.font:layout.font,.kern:layer.letterSpacing ?? 0]).width)
-                            bounds.size.width=max(0,min(bounds.width,width))
-                        }
-                        return bounds.insetBy(dx:-effects.padding,dy:-effects.padding)
+                    let rectangles=layout.lines.compactMap { line in
+                        line.backgroundRect?.insetBy(dx:-effects.padding,dy:-effects.padding)
                     }
                     cg.addPath(JournalTextBackgroundGeometry.path(rectangles:rectangles,radius:effects.corner,vertical:layer.verticalText == true))
                     cg.setFillColor(UIColor(color.color).withAlphaComponent(effects.opacity).cgColor)
@@ -342,13 +335,17 @@ struct JournalTextMaskStroke:Codable,Equatable {
         hardness.isFinite && (0...1).contains(hardness) &&
         points.allSatisfy { $0.x.isFinite && $0.y.isFinite && abs($0.x)<=20_000 && abs($0.y)<=20_000 }
     }
-    mutating func append(_ point:LayerPoint, force:Bool=false) {
-        guard point.x.isFinite,point.y.isFinite,abs(point.x)<=20_000,abs(point.y)<=20_000 else{return}
-        if !force,let last=points.last,hypot(last.x-point.x,last.y-point.y)<max(0.1,radius*0.12) {return}
+    @discardableResult mutating func append(_ point:LayerPoint, force:Bool=false)->Bool {
+        guard point.x.isFinite,point.y.isFinite,abs(point.x)<=20_000,abs(point.y)<=20_000 else{return false}
+        if let last=points.last {
+            let distance=hypot(last.x-point.x,last.y-point.y)
+            if distance==0 || (!force && distance<max(0.1,radius*0.12)) {return false}
+        }
         if points.count>=Self.maxPoints {
             points=points.enumerated().compactMap { $0.offset.isMultiple(of:2) ? $0.element:nil }
         }
         points.append(point)
+        return true
     }
 }
 
@@ -503,8 +500,9 @@ struct JournalTextEraseSurface:View {
                         active=JournalTextMaskStroke(points:[],radius:max(0.1,min(500,diameter/(2*max(0.001,unit*target.displayScale)))),hardness:hardness,restore:restore)
                     }
                     guard let baseline,var stroke=active else{return}
-                    stroke.append(local(value.location));active=stroke;cursor=value.location
-                    guard !stroke.points.isEmpty else{return}
+                    cursor=value.location
+                    guard stroke.append(local(value.location)) else{return}
+                    active=stroke
                     var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
                     preview(next)
                 }.onEnded { value in
