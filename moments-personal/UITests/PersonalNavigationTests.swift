@@ -2140,15 +2140,23 @@ final class PersonalNavigationTests: XCTestCase {
         }
         let handle=app.descendants(matching:.any)["direct-group-corner-3"].firstMatch
         let move=app.descendants(matching:.any)["direct-group-move"].firstMatch
-        XCTAssertTrue(handle.waitForExistence(timeout:5));XCTAssertTrue(handle.isHittable)
+        XCTAssertTrue(handle.waitForExistence(timeout:5))
+        let viewport=app.descendants(matching:.any)["paper-viewport"].firstMatch
+        XCTAssertTrue(handle.isHittable,"Group corner \(handle.frame) must be reachable in viewport \(viewport.frame)")
         XCTAssertTrue(move.waitForExistence(timeout:5))
         let ids=r4MediaIDs(app,label:"Placed photo")
-        let before=handle.frame
+        XCTAssertEqual(ids.count,2)
+        let photos=ids.sorted().map {app.descendants(matching:.any)[$0].firstMatch}
+        let before=photos.map { $0.frame.size }
         let origin=handle.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
         origin.press(forDuration:0.1,thenDragTo:origin.withOffset(CGVector(dx:-20,dy:-20)))
         XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),ids)
         let changed=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
-            handle.exists && (abs(handle.frame.midX-before.midX)>2 || abs(handle.frame.midY-before.midY)>2)
+            // The visible handle may stay pinned to the viewport edge; only
+            // the actual media geometry can prove that the group was resized.
+            zip(photos,before).contains { pair in
+                pair.0.exists && (abs(pair.0.frame.width-pair.1.width)>2 || abs(pair.0.frame.height-pair.1.height)>2)
+            }
         },object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:5),.completed,"A direct handle must really resize the group")
         XCTAssertTrue(app.sliders["direct-parameter-corner"].exists,"Resizing must not switch tools")
