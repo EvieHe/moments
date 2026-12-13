@@ -210,9 +210,13 @@ struct EditorV3Inspector: View {
     var componentText:Binding<String>?=nil
     var openTextErase:()->Void={}
     var colorPaper:(() throws -> UIImage)?=nil
-    @State private var paperColorImage:UIImage?
-    @State private var paperColorMutation:((inout PersonalLayer,JournalRGB)->Void)?
-    @State private var paperColorOpen=false
+    private struct PaperColorRequest:Identifiable {
+        let id=UUID()
+        let image:UIImage
+        let baseline:PersonalLayer
+        let mutate:(inout PersonalLayer,JournalRGB)->Void
+    }
+    @State private var paperColorRequest:PaperColorRequest?
     @State private var paperColorError=false
     @GestureState private var comparingPhoto=false
     @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
@@ -232,6 +236,8 @@ struct EditorV3Inspector: View {
     @AppStorage("moments.editor.favorite-fonts") private var favoriteFontData = Data()
     @State private var activeSlider: String?
     @State private var sliderTouches: Set<String> = []
+    @State private var sliderCommitTask:Task<Void,Never>?
+    @State private var sliderCommitToken:UUID?
     @State private var pendingShape: JournalPhotoShape?
     @State private var customContourOpen=false
     @State private var contourCommitted=false
@@ -248,7 +254,27 @@ struct EditorV3Inspector: View {
         recentColorData=JournalColorPalette.remember(color,in:recentColorData)
     }
 
+    /// SwiftUI sliders can deliver a final value after the tracking-ended
+    /// callback, and accessibility adjustments may not start tracking at all.
+    /// Stage every value and finalize once after the final callback, never
+    /// create an undo record per tick.
+    @discardableResult private func flushSlider()->Bool {
+        sliderCommitTask?.cancel();sliderCommitTask=nil;sliderCommitToken=nil
+        activeSlider=nil
+        return finish()
+    }
+    private func scheduleSliderCommit(_ key:String) {
+        sliderCommitTask?.cancel()
+        let token=UUID();sliderCommitToken=token
+        sliderCommitTask=Task { @MainActor in
+            try? await Task.sleep(nanoseconds:120_000_000)
+            guard !Task.isCancelled,sliderCommitToken==token,activeSlider==key,
+                  !sliderTouches.contains(key) else{return}
+            _ = flushSlider()
+        }
+    }
     private func set(_ update: (inout PersonalLayer) -> Void) {
+        guard activeSlider==nil || flushSlider() else{return}
         var next = layer; update(&next); _ = change(next)
     }
     private func knob(_ title: String, value: Double, range: ClosedRange<Double>, step: Double = 0.01,
@@ -258,20 +284,24 @@ struct EditorV3Inspector: View {
         return HStack(spacing: 8) {
             Text(MomentL10n.text(title)).font(.caption).frame(minWidth: 55, alignment: .leading)
             Slider(value: Binding(get: { value }, set: { v in
-                guard !sliderTouches.contains(key) || activeSlider==key else{return}
-                guard activeSlider==nil || activeSlider==key else{return}
-                var next = layer; setValue(&next, v)
-                if activeSlider==key { preview(next) } else { _ = change(next) }
+                if let previous=activeSlider,previous != key {
+                    guard !sliderTouches.contains(previous),flushSlider() else{return}
+                }
+                // A setter without a touch begin is an accessibility/keyboard
+                // adjustment. It uses the same transient draft.
+                activeSlider=key
+                var next=layer;setValue(&next,v);preview(next)
+                if !sliderTouches.contains(key) {scheduleSliderCommit(key)}
             }), in: range, step: step, onEditingChanged: { active in
                 if active {
-                    sliderTouches.insert(key)
-                    if activeSlider==nil {activeSlider=key}
+                    if let previous=activeSlider,previous != key {
+                        guard !sliderTouches.contains(previous),flushSlider() else{return}
+                    }
+                    sliderCommitTask?.cancel();sliderCommitTask=nil;sliderCommitToken=nil
+                    sliderTouches.insert(key);activeSlider=key
                 } else {
                     sliderTouches.remove(key)
-                    if activeSlider==key {
-                        activeSlider=nil
-                        _ = finish()
-                    }
+                    if activeSlider==key {scheduleSliderCommit(key)}
                 }
             })
             .tint(ink).accessibilityLabel(MomentL10n.text(title))
@@ -283,7 +313,7 @@ struct EditorV3Inspector: View {
         }.frame(minHeight: 38)
             .onDisappear {
                 sliderTouches.remove(key)
-                if activeSlider==key {activeSlider=nil}
+                if activeSlider==key {_ = flushSlider()}
             }
     }
     private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -305,6 +335,7 @@ struct EditorV3Inspector: View {
                 ForEach(paletteColors.indices,id:\.self) { index in
                     let color=paletteColors[index]
                     Button {
+                        guard activeSlider==nil || flushSlider() else{return}
                         var next = layer
                         update(&next, color)
                         if next == layer || change(next) { remember(color) }
@@ -321,9 +352,10 @@ struct EditorV3Inspector: View {
                 }
                 if let colorPaper,layer.isText {
                     Button {
-                        guard finish() else{return}
+                        guard flushSlider() else{return}
                         do {
-                            paperColorImage=try colorPaper();paperColorMutation=update;paperColorOpen=true
+                            let image=try colorPaper()
+                            paperColorRequest=PaperColorRequest(image:image,baseline:layer,mutate:{value,rgb in update(&value,rgb)})
                         } catch {paperColorError=true}
                     } label: {
                         Image(systemName:"eyedropper").font(.system(size:20)).frame(width:44,height:44)
@@ -746,7 +778,10 @@ struct EditorV3Inspector: View {
             }
         }
         .onChange(of:comparingPhoto){_,active in comparePhoto(active)}
-        .onDisappear{comparePhoto(false)}
+        .onDisappear{
+            comparePhoto(false)
+            sliderCommitTask?.cancel();sliderCommitTask=nil;sliderCommitToken=nil
+        }
         .sheet(isPresented:$customContourOpen,onDismiss:{if !contourCommitted{discard()};contourCommitted=false}){
             JournalContourEditor(image:store.image(layer.sticker),initial:layer.photoContour,frameAspect:layer.logicalAspect,crop:layer.effectivePhotoCrop){contour in
                 var next=layer;next.photoContour=contour;next.photoShape = .original
@@ -795,14 +830,11 @@ struct EditorV3Inspector: View {
                 .presentationDetents([.height(270),.large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented:$paperColorOpen,onDismiss:{paperColorImage=nil;paperColorMutation=nil}) {
-            if let image=paperColorImage {
-                JournalPaperColorSampler(image:image,ink:ink) { rgb in
-                    guard let mutate=paperColorMutation else{return}
-                    var next=layer;mutate(&next,rgb)
-                    if change(next) {remember(rgb);paperColorOpen=false}
-                } cancel:{paperColorOpen=false}
-            }
+        .sheet(item:$paperColorRequest) { request in
+            JournalPaperColorSampler(image:request.image,ink:ink) { rgb in
+                var next=request.baseline;request.mutate(&next,rgb)
+                if change(next) {remember(rgb);paperColorRequest=nil}
+            } cancel:{paperColorRequest=nil}
         }
         .alert(MomentL10n.text("Unable to prepare paper colors"),isPresented:$paperColorError) {
             Button("OK",role:.cancel){}
@@ -1163,9 +1195,10 @@ private struct JournalPaperColorSampler:View {
                     .gesture(DragGesture(minimumDistance:0)
                         .onChanged{sample($0.location,size:size)}
                         .onEnded{sample($0.location,size:size)})
-                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .accessibilityElement(children:.ignore)
                     .accessibilityLabel(MomentL10n.text("Paper color sampling area"))
                     .accessibilityIdentifier("text-paper-color-sampling-area")
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             // Reserve the preview row before the first touch. Otherwise
             // sampling inserts a footer, resizes the paper under the finger,
