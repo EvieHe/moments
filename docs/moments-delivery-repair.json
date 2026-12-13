@@ -1180,8 +1180,8 @@
         ],
         "verification_source": "a6705e893c6a8b7303376437c4b6dd66edaf34ea",
         "verification_run": 49124569533,
-        "state": "in_progress",
-        "note": "Both compilers passed; original two UI cases still pending in this run.",
+        "state": "partially_verified",
+        "note": "Exact push finished cancelled overall after writing native results. Unit tests 425/426. One named UI test passed, paper sampling and mask restoration remain open. Startup crash holds release independently.",
         "jobs": [
           {
             "id": 151113410654,
@@ -1253,7 +1253,14 @@
             "note": "Case passed although this UI shard was not green."
           },
           "testTextPaperColorSamplingDoesNotShiftCanvas": {
-            "status": "awaiting_raw_result"
+            "job": 151119631016,
+            "status": "failed",
+            "line": 3243
+          },
+          "testTextMaskOnlyErasesTheFullStyledForegroundAndCanRestoreIt": {
+            "job": 151119631016,
+            "status": "failed",
+            "line": 107
           }
         }
       }
