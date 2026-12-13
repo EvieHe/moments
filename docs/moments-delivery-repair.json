@@ -1186,14 +1186,31 @@
     },
     {
       "id": "ci-49118577872-import-dialog-typecheck",
-      "status": "repair_committed_verification_pending",
+      "status": "verified_passed",
       "failed_source": "37778d5945c7adca16d2e84947964a229451dc62",
       "failed_run": 49118577872,
       "job": 151094612904,
       "observed": "PersonalRoot.swift:1376 SwiftUI type-check timeout; native and arm64 fail, UI and Release not executed.",
       "repair_source": "68389d549ab40f27c0213bb6eb4021d50a4858ba",
       "repair": "Extract photoDialogHost into concrete boundaries and orderedImportActions/orderedImportSummary; preserve current recovery choices.",
-      "next": "Wait for active import and editor agents' completed checkpoint; build the latest product once, then run the original text and import regressions. Do not count success from 49119256760."
+      "next": "Recheck in the latest cumulative build; track the separate DynamicStickerEditor timeout.",
+      "verification_source": "0f642797b480ef9e0a51434a80edd7e5a7a067f2",
+      "verification_run": 49121246996,
+      "evidence": {
+        "native_job": 151103003409,
+        "device_job": 151103003416,
+        "scope": "Specialized compile failure no longer occurs: simulator build succeeds, and arm64 advanced to a different compiler failure in DynamicStickerEditor. Not overall device verification."
+      }
+    },
+    {
+      "id": "ci-49121246996-arm64-manual-subject-typecheck",
+      "status": "repair_committed_verification_pending",
+      "failed_source": "0f642797b480ef9e0a51434a80edd7e5a7a067f2",
+      "failed_run": 49121246996,
+      "job": 151103003416,
+      "observed": "DynamicStickerEditor.swift:313 compiler type-check timeout on unsigned arm64.",
+      "repair_source": "51c9827262ef95d0e13e20eb759ab79c91ad00ce",
+      "next": "Resume latest only after active editors checkpoint; reuse exact new CI if present. No package pending device and Release prerequisites."
     }
   ],
   "audit": {
