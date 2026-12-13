@@ -1497,6 +1497,17 @@
       "request": null,
       "next": "Read exact latest product source full CI 49096624550; repair actual failures only. Retain crash-prevention hold until native, unsigned arm64 and Release cold-start succeed. If exact full CI succeeds request one first_green internal TestFlight; if safe but full non-green apply explicitly approved diagnostic policy only. Do not duplicate or reset queue. Verify archive/upload/Apple eligibility."
     },
+    "personal_preview_58_1": {
+      "build": "1.0.0 (58.1)",
+      "source": "a6705e893c6a8b7303376437c4b6dd66edaf34ea",
+      "run": 49135283337,
+      "ci_run": 49124569533,
+      "ci_state": "not full green",
+      "upload_at": "2026-12-13T17:02:41Z",
+      "apple_ready_at": "2026-12-13T17:25:54Z",
+      "status": "installable, real device acceptance pending",
+      "next": "Release monitoring complete; continue independent CI on latest integration. Does not contain the later historical feedback merge or mask repair."
+    },
     "active_personal_20261213": {
       "source": "dc0359cd19974d1ecdab7dee20eccecbff5033f7",
       "request": "d772696a47d4dde397ce195db75687afedf07fd2",
