@@ -958,6 +958,8 @@ struct PersonalRoot: View {
             resetTransform()
             resetReaderTurn()
             paperBackgroundImport=nil
+            if case .paper = previous {batchTask?.cancel()}
+            if case .photo = previous {batchTask?.cancel()}
             photoReadTask?.cancel();livePhotoImportTask?.cancel();livePhotoImportDay=nil;livePhotoReplacement=nil
             paperPreview = nil
             cancelPaperPair()
@@ -7984,6 +7986,8 @@ struct PersonalRoot: View {
         } else {
             guard store.canOpen(day),capture.route == .paper(day), commitEditorProposal(day), finishInline(day) else { return }
         }
+        let paperRevision:UInt64? = dailyDraftID==nil && libraryTarget==nil ? store.manifestRevision:nil
+        let batchEpoch=arrangementEpoch
         batchImportMessage = nil
         batchCompleted = 0
         batchTotal = count
@@ -8102,8 +8106,9 @@ struct PersonalRoot: View {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     return
                 }
+                guard arrangementEpoch==batchEpoch,paperRevision==store.manifestRevision else{throw PersonalStorageError.unavailable}
                 store.beginHistory()
-                let result = try await store.placeExtractedBatch(sources, day: day, workspace: workspace)
+                let result = try await store.placeExtractedBatch(sources, day: day, workspace: workspace,expectedRevision:paperRevision)
                 if sourceID != nil { capture.closePhoto() }
                 batchSelection = nil
                 batchImportMessage = nil
@@ -8120,7 +8125,14 @@ struct PersonalRoot: View {
             } catch is CancellationError {
                 reportBatchMessage("Import cancelled.")
             } catch {
-                reportBatchMessage("Could not add stickers. Try again.")
+                if dailyDraftID==nil,libraryTarget==nil,sourceID==nil,batchSelection==nil,
+                   capture.route == .paper(day),arrangementEpoch==batchEpoch,paperRevision==store.manifestRevision {
+                    show(MomentL10n.text("Could not add stickers. Try again."),retry:{
+                        guard capture.route == .paper(day),editing,arrangementEpoch==batchEpoch,
+                              paperRevision==store.manifestRevision else{return}
+                        startBatch(day:day,sourceID:nil,count:count,load:load)
+                    })
+                } else {reportBatchMessage("Could not add stickers. Try again.")}
             }
         }
     }
@@ -9133,7 +9145,7 @@ struct PersonalRoot: View {
             try store.finish(day)
             // Done can keep the same paper route in reading mode. Cancel imports
             // before ending history so a late result cannot mutate the saved page.
-            photoReadTask?.cancel();livePhotoImportTask?.cancel()
+            photoReadTask?.cancel();livePhotoImportTask?.cancel();batchTask?.cancel()
             invalidateArrangementImports()
             store.endHistory()
             withAnimation(JournalMotion.local(reduced: reduceMotion)) {
