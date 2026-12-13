@@ -27,6 +27,18 @@ final class JournalMediaTests: XCTestCase {
         }
     }
 
+    func testMovieConversionBudgetUsesDisplayedPixelsAndKeepsAllTiersBounded() throws {
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:70,height:65,displayScale:3),240)
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:100,height:90,displayScale:3),360)
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:170,height:100,displayScale:3),540)
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:300,height:150,displayScale:3),720)
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:.infinity,height:150,displayScale:3),360)
+        let source=CGRect(x:0,y:0,width:1920,height:1080)
+        XCTAssertEqual(try XCTUnwrap(PaperRasterMovieGeometry.scale(for:source,maxPixel:240)),0.125,accuracy:0.0001)
+        XCTAssertEqual(try XCTUnwrap(PaperRasterMovieGeometry.scale(for:source,maxPixel:720)),0.375,accuracy:0.0001)
+        XCTAssertNil(PaperRasterMovieGeometry.scale(for:source,maxPixel:10000))
+        XCTAssertEqual(PaperRasterMovieGeometry.scale(for:CGRect(x:0,y:0,width:80,height:100),maxPixel:240),1)
+    }
     func testMovieFrameRenderDoesNotUseStaticTrimForMovingSticker() throws {
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
         func frame(_ color:UIColor)->UIImage {
