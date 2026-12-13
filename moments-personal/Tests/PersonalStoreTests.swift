@@ -3643,13 +3643,20 @@ final class PersonalStoreTests: XCTestCase {
     }
 
     func testPageStyleTextPresetPreservesHierarchyAndLockedText() throws {
+        try assertPageStyleTextPresetPreservesHierarchyAndLockedText(explicit: false)
+        try assertPageStyleTextPresetPreservesHierarchyAndLockedText(explicit: true)
+    }
+
+    private func assertPageStyleTextPresetPreservesHierarchyAndLockedText(explicit: Bool) throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root),day=PersonalDay.today
         var first=try store.addText("Heading",day:day)
-        first.fontSize=22;first.bold=true;try store.update(first,day:day)
+        first.fontSize=22;first.bold=true;first.explicitTextLines=explicit ? true:nil
+        try store.update(first,day:day)
         var second=try store.addText("Body",day:day)
-        second.fontSize=14;second.italic=true;try store.update(second,day:day)
+        second.fontSize=14;second.italic=true;second.explicitTextLines=explicit ? true:nil
+        try store.update(second,day:day)
         var locked=try store.addText("Locked",day:day)
         locked.locked=true;try store.update(locked,day:day)
         let source=store.displayPage(day)
@@ -3661,13 +3668,19 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(a.noteSize-b.noteSize,first.noteSize-second.noteSize)
         XCTAssertEqual(a.bold,true);XCTAssertEqual(b.italic,true)
         XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id}),locked)
-        // The approved r6 resize contract anchors the top-left edge,
-        // rather than the center, when text geometry changes.
+        // Legacy boxes reflow from the top-left. Explicit-line text keeps its
+        // authored center and transform when styles/font metrics change (T04/A14).
         for after in [a,b] {
             let before=try XCTUnwrap(source.items.first(where:{$0.id==after.id}))
-            let old=before.logicalSize(),new=after.logicalSize()
-            XCTAssertEqual(after.at.x*340-new.width/2,before.at.x*340-old.width/2,accuracy:0.001)
-            XCTAssertEqual(after.at.y*340-new.height/2,before.at.y*340-old.height/2,accuracy:0.001)
+            XCTAssertEqual(after.angle,before.angle)
+            XCTAssertEqual(after.scale,before.scale)
+            if explicit {
+                XCTAssertEqual(after.at,before.at)
+            } else {
+                let old=before.logicalSize(),new=after.logicalSize()
+                XCTAssertEqual(after.at.x*340-new.width/2,before.at.x*340-old.width/2,accuracy:0.001)
+                XCTAssertEqual(after.at.y*340-new.height/2,before.at.y*340-old.height/2,accuracy:0.001)
+            }
         }
         XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id})?.at,locked.at)
     }
