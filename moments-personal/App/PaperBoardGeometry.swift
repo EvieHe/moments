@@ -83,6 +83,8 @@ final class PaperBoardScroll: NSObject, ObservableObject {
     private var pendingDelta = CGPoint.zero
     private var flushScheduled = false
     private var scrollGeneration = 0
+    private var textViewportSnapshot:(offset:CGPoint,size:CGSize)?
+    private var textViewportRestorePending=false
     private var heldVelocity = CGPoint.zero
     private var heldPanTask: Task<Void, Never>?
     var onHeldGrow: ((CGFloat, CGFloat) -> Void)?
@@ -141,6 +143,7 @@ final class PaperBoardScroll: NSObject, ObservableObject {
         scroll?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
         stopHeldPan()
         scroll = view
+        textViewportSnapshot=nil;textViewportRestorePending=false
         scrollGeneration += 1
         pendingDelta = .zero
         flushScheduled = false
@@ -162,6 +165,36 @@ final class PaperBoardScroll: NSObject, ObservableObject {
         lastGrowth = now
         onGrow?(dx, dy)
     }
+    /// Text input/inspectors temporarily reveal the edited object without
+    /// changing the user's saved canvas zoom or permanent scroll origin.
+    func beginTextViewport() {
+        guard let scroll,textViewportSnapshot==nil else{return}
+        textViewportSnapshot=(scroll.contentOffset,scroll.bounds.size)
+        textViewportRestorePending=false
+    }
+    func endTextViewport() {
+        guard textViewportSnapshot != nil else{return}
+        textViewportRestorePending=true
+        restoreTextViewportIfReady()
+    }
+    func restoreTextViewportIfReady() {
+        guard textViewportRestorePending,let snapshot=textViewportSnapshot,let scroll else{return}
+        guard abs(scroll.bounds.width-snapshot.size.width)<2 else {
+            clearTextViewport();return
+        }
+        guard scroll.bounds.height>=snapshot.size.height-2 else{return}
+        let inset=scroll.adjustedContentInset
+        let lowX = -inset.left,lowY = -inset.top
+        let highX=max(lowX,scroll.contentSize.width-scroll.bounds.width+inset.right)
+        let highY=max(lowY,scroll.contentSize.height-scroll.bounds.height+inset.bottom)
+        clearTextViewport()
+        scroll.setContentOffset(CGPoint(x:min(highX,max(lowX,snapshot.offset.x)),
+                                        y:min(highY,max(lowY,snapshot.offset.y))),animated:false)
+    }
+    func clearTextViewport() {
+        textViewportSnapshot=nil;textViewportRestorePending=false
+    }
+
     /// Reveal only the obscured part of the selected object; no layout edits.
     func reveal(rect: CGRect, within viewport: CGRect, animated: Bool = true) {
         guard let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating,
