@@ -2671,8 +2671,8 @@ final class PersonalStore: ObservableObject {
     }
 
     func calendarProposal(_ recipe:JournalCalendarRecipe,source:PersonalPage,autoFill:Bool,
-                          rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:],overflowIDs:Set<UUID>=[])throws->PersonalPage {
-        guard (source.calendarSheet != nil)==rebuilding,let paper=source.fixedBounds,
+                          rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:],overflowIDs:Set<UUID>=[],preservingEdits:Bool=false)throws->PersonalPage {
+        guard (!preservingEdits || (rebuilding && assignments.isEmpty && overflowIDs.isEmpty && source.calendarSheet?.kind==recipe.kind)),(source.calendarSheet != nil)==rebuilding,let paper=source.fixedBounds,
               let slots=recipe.slots(in:paper) else{throw PersonalStorageError.invalid}
         let keys=Set(slots.map(\.key))
         // Calendar dates label the cells; existing media follows its visual slot
@@ -2822,6 +2822,38 @@ final class PersonalStore: ObservableObject {
             page=try JournalFixedLayout.transformDraft(page,ids:Set(page.items.map(\.id)),
                 translation:CGSize(width:transform.dx,height:transform.dy),rotation:transform.rotation,scale:transform.scale ?? 1)
         }
+        if preservingEdits,let oldRecipe=source.calendarSheet,oldRecipe.kind==recipe.kind {
+            let oldHeaders=Dictionary(grouping:source.items.filter{$0.calendarHeaderRole != nil},by:{$0.calendarHeaderRole!})
+            let oldLabels=Dictionary(grouping:source.items.filter{$0.calendarLabelDate != nil},by:{$0.calendarLabelDate!})
+            let inverse=Dictionary(uniqueKeysWithValues:rebuiltSlotKeys.map{($0.value,$0.key)})
+            let oldMedia=Dictionary(grouping:source.retainedItems,by:\.id)
+            // Restore actual instance geometry after the recipe transform;
+            // edited layers already contain that transform, so never apply twice.
+            for i in page.items.indices {
+                let generated=page.items[i]
+                if let role=generated.calendarHeaderRole,let prior=oldHeaders[role]?.first {
+                    var retained=prior
+                    if role=="title",prior.content==oldRecipe.title {retained.content=recipe.title}
+                    if role=="subtitle",prior.content==oldRecipe.subtitle {retained.content=recipe.subtitle}
+                    page.items[i]=retained
+                } else if let date=generated.calendarLabelDate,let oldDate=inverse[date],let prior=oldLabels[oldDate]?.first {
+                    var retained=prior;retained.calendarLabelDate=date
+                    let oldText=previousSlots.first(where:{$0.key==oldDate})?.label
+                    if prior.content==oldText {retained.content=generated.content}
+                    page.items[i]=retained
+                } else if let date=generated.calendarSlotDate,let prior=oldMedia[generated.id]?.first,prior.calendarGeometryEdited==true {
+                    var retained=prior;retained.calendarSlotDate=date
+                    page.items[i]=retained
+                }
+            }
+            // Missing old headers/date labels are deliberate deletions. New
+            // dates beyond the prior period still receive their own labels.
+            page.items.removeAll{item in
+                if let role=item.calendarHeaderRole {return oldHeaders[role]==nil}
+                if let key=item.calendarLabelDate,let oldKey=inverse[key] {return oldLabels[oldKey]==nil}
+                return false
+            }
+        }
         // Keep existing artwork, ordering, group membership, and resource IDs.
         // Explicitly assigned items now occupy a visual slot.
         page.items.append(contentsOf:preserved)
@@ -2829,6 +2861,22 @@ final class PersonalStore: ObservableObject {
         if let representative=page.representative,!page.items.contains(where:{$0.id==representative}) {page.representative=nil}
         guard Set(page.retainedItems.map(\.id)).count==page.retainedItems.count,page.fitsPaper,page.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
         return page
+    }
+
+    func navigateCalendar(_ day:String,delta:Int)throws {
+        let source=displayPage(day)
+        guard var recipe=source.calendarSheet,let date=recipe.date else{throw PersonalStorageError.invalid}
+        let component:Calendar.Component=recipe.kind == .week ? .weekOfYear:recipe.kind == .year ? .year:.month
+        guard let next=recipe.calendar.date(byAdding:component,value:delta,to:date) else{throw PersonalStorageError.invalid}
+        let parts=recipe.calendar.dateComponents([.year,.month,.day],from:next)
+        guard let year=parts.year,let month=parts.month,let dayPart=parts.day else{throw PersonalStorageError.invalid}
+        recipe.year=year;recipe.month=month;recipe.day=dayPart
+        let result=try calendarProposal(recipe,source:source,autoFill:false,rebuilding:true,preservingEdits:true)
+        try write {value in
+            guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+            try Self.save(result,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
     }
 
     func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool,
@@ -3069,7 +3117,10 @@ final class PersonalStore: ObservableObject {
         let current=page.items.filter(\.hasMedia)
         return studioAvailableSlots(recipe,source:page).filter { index in
             let frame=recipe.slot(index).frame
-            return !current.contains {frame.contains(CGPoint(x:$0.at.x,y:$0.at.y*340/paper.height))}
+            return !current.contains { item in
+                if let slot=item.studioSlotIndex {return slot==index}
+                return item.directLayoutGroup==nil && frame.contains(CGPoint(x:item.at.x,y:item.at.y*340/paper.height))
+            }
         }
     }
 
@@ -4943,5 +4994,21 @@ extension PersonalPage {
             mapping[old]=new;items[i].directLayoutGroup=new
         }
         normalizeDirectLayoutGroups()
+    }
+}
+
+
+extension PersonalPage {
+    var editableTemplateMemberIDs:Set<UUID> {
+        Set(items.filter{item in
+            guard item.locked != true else{return false}
+            if calendarSheet != nil {
+                return item.calendarSlotDate != nil || item.calendarLabelDate != nil || item.calendarHeaderRole != nil
+            }
+            if studio != nil {
+                return item.studioSlotIndex != nil || item.isLamplightGrid || item.studioOrnament == true
+            }
+            return false
+        }.map(\.id))
     }
 }
