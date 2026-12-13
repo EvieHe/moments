@@ -231,6 +231,7 @@ enum PaperPairGeometry {
         let lower=moving.map{0.25/$0.displayScale}.max() ?? 1
         var upper=moving.map{2.5/$0.displayScale}.min() ?? 1
         let angle=ids.count==1 ? rotation(radians):0
+        if abs(factor-1)<0.000001,angle==0,abs(translation.width)<0.000001,abs(translation.height)<0.000001 {return source}
         // Rotation may change the bounding box. Determine legal scale at the
         // requested angle before applying the common scale and anchor.
         let rotated=moving.map{item -> PersonalLayer in
