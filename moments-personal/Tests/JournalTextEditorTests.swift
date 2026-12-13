@@ -123,6 +123,40 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertTrue(stroke.valid)
     }
 
+    func testBrushHistoryBudgetAndLongStrokeCorners() {
+        let tap=JournalTextMaskStroke(points:[LayerPoint(x:0,y:0)],radius:1,hardness:1,restore:false)
+        let many=Array(repeating:tap,count:JournalTextMaskStroke.maxStrokes-1)
+        XCTAssertTrue(JournalTextMaskStroke.validHistory(many))
+        XCTAssertTrue(JournalTextMaskStroke.canStart(many))
+        XCTAssertFalse(JournalTextMaskStroke.canStart(many+[tap]))
+        XCTAssertFalse(JournalTextMaskStroke.validHistory(many+[tap,tap]))
+        var stroke=JournalTextMaskStroke(points:[],radius:1,hardness:1,restore:false)
+        for i in 0..<5000 {
+            stroke.append(LayerPoint(x:Double(i),y:i==999 ? 100:0),force:true)
+        }
+        XCTAssertLessThanOrEqual(stroke.points.count,JournalTextMaskStroke.maxPoints)
+        XCTAssertEqual(stroke.points.first?.x,0)
+        XCTAssertEqual(stroke.points.last?.x,4999)
+        XCTAssertTrue(stroke.points.contains{$0.x==999 && $0.y==100})
+        XCTAssertTrue(stroke.valid)
+        var full=tap
+        full.points=Array(repeating:LayerPoint(x:0,y:0),count:JournalTextMaskStroke.maxPoints)
+        let history=Array(repeating:full,count:256)
+        XCTAssertTrue(JournalTextMaskStroke.validHistory(history))
+        XCTAssertFalse(JournalTextMaskStroke.canStart(history))
+        XCTAssertFalse(JournalTextMaskStroke.validHistory(history+[tap]))
+    }
+
+    func testBackgroundDoesNotBridgeDisjointTouchingRows() {
+        let path=JournalTextBackgroundGeometry.path(rectangles:[
+            CGRect(x:0,y:0,width:20,height:20),
+            CGRect(x:30,y:20,width:20,height:20)
+        ],radius:3,vertical:false)
+        XCTAssertTrue(path.contains(CGPoint(x:10,y:10)))
+        XCTAssertTrue(path.contains(CGPoint(x:40,y:30)))
+        XCTAssertFalse(path.contains(CGPoint(x:25,y:20)))
+    }
+
     func testBackgroundUnionRetainsSteppedOutlineAndSeparateRows() {
         let path=JournalTextBackgroundGeometry.path(rectangles:[
             CGRect(x:0,y:0,width:100,height:30),
@@ -157,6 +191,34 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertEqual(edited.textMask?.count,1)
         XCTAssertEqual(try JSONDecoder().decode(PersonalLayer.self,from:JSONEncoder().encode(edited)),edited)
         XCTAssertFalse(JournalTextMaskStroke(points:[],radius:1,hardness:1,restore:false).valid)
+    }
+
+    @MainActor func testExplicitOutlineDoesNotDependOnGlyphOpacity() throws {
+        var item=note("O")
+        item.fontSize=32
+        item.changeTextEffects {
+            $0.glyphOpacity=0
+            $0.stroke=2
+            $0.strokeEnabled=true
+            $0.strokeColor=JournalRGB(r:1,g:0,b:0)
+            $0.strokeOpacity=1
+        }
+        func alphaSum(_ value:PersonalLayer)throws->Int {
+            let renderer=ImageRenderer(content:JournalExplicitTextArt(layer:value,unit:1))
+            renderer.scale=1
+            let image=try XCTUnwrap(renderer.uiImage?.cgImage)
+            let width=image.width,height=image.height
+            var bytes=[UInt8](repeating:0,count:width*height*4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context=try XCTUnwrap(CGContext(data:buffer.baseAddress,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(image,in:CGRect(x:0,y:0,width:width,height:height))
+            }
+            return stride(from:3,to:bytes.count,by:4).reduce(0){$0+Int(bytes[$1])}
+        }
+        let outlined=try alphaSum(item)
+        XCTAssertGreaterThan(outlined,1000)
+        item.changeTextEffects{$0.strokeOpacity=0}
+        XCTAssertEqual(try alphaSum(item),0)
     }
 
     @MainActor func testCachedMaskHistoryMatchesVectorAndInvalidatesOnEdit() throws {
