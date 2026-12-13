@@ -6161,7 +6161,7 @@ struct PersonalRoot: View {
 
     @MainActor private func textColorPaper(_ day:String)throws->UIImage {
         guard capture.route == .paper(day),commitEditorProposal(day),finishInline(day) else{throw PersonalStorageError.invalid}
-        let page=store.displayPage(day)
+        var page=store.displayPage(day)
         let extent=page.boardExtent()
         let unit=min(520/max(1,extent.width),1024/max(1,extent.height))
         let board=PaperBoardGeometry(extent:extent,unit:unit)
@@ -6177,13 +6177,25 @@ struct PersonalRoot: View {
         for layer in page.items where layer.isSticker && layer.templateStickerTrim != nil {
             trimmed[layer.id]=try store.exportTrimmedSticker(layer,maximum:maximum)
         }
+        // Match the export pipeline: apply per-photo grades to a bounded
+        // raster first, then apply the whole-page grade to the composite.
+        for index in page.items.indices {
+            let item=page.items[index]
+            guard item.isPhoto,!item.isEmptyPhotoFrame,
+                  item.photoGrade?.nonNeutral != nil || item.photoFilter?.grade.nonNeutral != nil else{continue}
+            guard let source=images[item.sticker] else{throw PersonalStorageError.invalid}
+            let filtered=try JournalGradeRaster.apply(source,grade:item.photoFilter?.grade)
+            let graded=try JournalGradeRaster.apply(filtered,grade:item.photoGrade)
+            let key="paper-color-"+item.id.uuidString
+            images[key]=graded;page.items[index].sticker=key
+            page.items[index].photoGrade=nil;page.items[index].photoFilter=nil
+        }
         let content=JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmed,rasterGrade:true)
             .background {if let color=page.paperColor {color.color}else{PersonalPaper(theme:theme,finish:page.finish)}}
-            .journalGrade(page.pageGrade)
         let renderer=ImageRenderer(content:content)
         renderer.scale=1
         guard let image=renderer.uiImage else{throw PersonalStorageError.invalid}
-        return image
+        return try JournalGradeRaster.apply(image,grade:page.pageGrade)
     }
 
     private func textEraseOverlay(_ target:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
