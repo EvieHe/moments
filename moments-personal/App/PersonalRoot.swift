@@ -103,8 +103,6 @@ struct PersonalRoot: View {
     @AppStorage("moments.sticker.list.edge") private var listEdgeWidth=2.2
     @AppStorage("moments.sticker.list.shadow") private var listShadow=true
     @AppStorage("moments.sticker.list.backdrop") private var listBackdrop=StickerListBackdrop.clear.rawValue
-    @AppStorage("moments.daily.banner.time") private var dailyBannerTime = true
-    @AppStorage("moments.daily.banner.place") private var dailyBannerPlace = true
     @AppStorage("moments.daily.collection.time") private var dailyCollectionTime = true
     @AppStorage("moments.daily.collection.place") private var dailyCollectionPlace = true
     @State private var libraryImportTarget:LibraryImportTarget?
@@ -2277,16 +2275,10 @@ struct PersonalRoot: View {
         let records = store.dailyRecords(dailyDay)
         return VStack(spacing: 2) {
             DailyHomeRibbon(day: dailyDay, store: store, records: records, enterAtEnd: dailyRibbonTailDay == dailyDay,
-                            showTime: dailyBannerTime, showPlace: dailyBannerPlace, ink: browseInk,
+                            showTime: false, showPlace: false, ink: browseInk,
                             openCollection: openDailyCollection, add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon)
                 .id(dailyDay)
             HStack(spacing: 8) {
-                // Keep the existing journal entry even though the strip no longer
-                // repeats the selected date or highlights a date/count button.
-                Button { open(dailyDay) } label: {
-                    Text(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal" : "New journal"))
-                        .font(.caption2).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("daily-open-journal")
                 Spacer()
                 Button(action: openDailyCollection) {
                     Image(systemName: "square.grid.2x2").frame(width: 44, height: 44).contentShape(Rectangle())
@@ -2295,15 +2287,17 @@ struct PersonalRoot: View {
                     .accessibilityValue(Text(String(records.count)))
                     .accessibilityIdentifier("daily-open-collection")
                 Menu {
+                    Button { open(dailyDay) } label: {
+                        Label(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal" : "New journal"),systemImage:"book")
+                    }.accessibilityIdentifier("daily-open-journal")
+                    Divider()
                     Button { stepHomeRibbon(-1) } label: {
                         Label(MomentL10n.text("Previous day"), systemImage: "chevron.left")
                     }
                     Button { stepHomeRibbon(1) } label: {
                         Label(MomentL10n.text("Next day"), systemImage: "chevron.right")
                     }.disabled(dailyDay >= PersonalDay.today)
-                    Divider()
-                    Toggle(MomentL10n.text("Time stamp"), isOn: $dailyBannerTime)
-                    Toggle(MomentL10n.text("Place stamp"), isOn: $dailyBannerPlace)
+
                 } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                 .accessibilityLabel(MomentL10n.text("Daily sticker options")).accessibilityIdentifier("daily-banner-options")
             }.foregroundStyle(browseInk.opacity(0.76))
