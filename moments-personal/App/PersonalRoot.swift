@@ -5407,7 +5407,16 @@ struct PersonalRoot: View {
     private func paperReveal(_ layer:PersonalLayer,day:String)->JournalRevealPhase {
         guard capture.route == .paper(day),capture.held == nil,!paperPinching,
               !paperTouches.blocked,selection == nil,!typing,!layer.isDecoration else { return .immediate }
-        return editing && (editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) && revealReplay != nil ? .arrival:.reveal
+        if editing {
+            if (editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio),revealReplay != nil {
+                return .arrival
+            }
+            // Returning from a draft remounts the interactive layer. Do not
+            // conceal it until an entrance animation starts: the very first
+            // tap after editing must resolve against the saved paper.
+            return .immediate
+        }
+        return .reveal
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
@@ -5621,23 +5630,37 @@ struct PersonalRoot: View {
         let positioned = AnyView(artwork.scaleEffect(objectScale * landing)
             .rotationEffect(.degrees(angle))
             .position(x: center.x + translation.width, y: center.y + translation.height))
-        let tapped = AnyView(positioned.gesture(TapGesture(count:2).onEnded {
-                guard !paperTouches.blocked,!paperPinching else { return }
-                if layer.isText {
-                    if editing {beginInline(layer,day:day)}
-                }
-                else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
-                else if layer.isPhoto && editing {beginEditorCrop(layer,day:day,keepingFrame:true)}
-                else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
-            },including:layer.isText || layer.isPhoto || !editing ? .all:.none)
-            .onTapGesture {
-                guard !paperTouches.blocked,!paperPinching else { return }
-                if editing && commitEditorProposal(day) && finishInline(day) {
-                    guard transformOwner==nil,!objectGestureActive,!objectHandleActive else{return}
-                    selectDirectObject(layer.id,day:day)
-                    if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
+        let handleDoubleTap = {
+            guard !paperTouches.blocked,!paperPinching else { return }
+            if layer.isText {
+                if editing {beginInline(layer,day:day)}
+            }
+            else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
+            else if layer.isPhoto && editing {beginEditorCrop(layer,day:day,keepingFrame:true)}
+            else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
+        }
+        let handleSingleTap = {
+            guard editing,!paperTouches.blocked,!paperPinching,
+                  transformOwner==nil,!objectGestureActive,!objectHandleActive else{return}
+            selectDirectObject(layer.id,day:day)
+            if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
+        }
+        let tapTarget: AnyView
+        if layer.isText || layer.isPhoto || !editing {
+            // Decide single vs. double tap in one recognizer. A completed
+            // single tap must reach the same selection toggle each time; a
+            // double tap crops/edits without also changing selection.
+            let tap=TapGesture(count:2).exclusively(before:TapGesture()).onEnded { value in
+                switch value {
+                case .first:handleDoubleTap()
+                case .second:handleSingleTap()
                 }
             }
+            tapTarget=AnyView(positioned.gesture(tap))
+        } else {
+            tapTarget=AnyView(positioned.onTapGesture(perform:handleSingleTap))
+        }
+        let tapped=AnyView(tapTarget
             .onLongPressGesture(minimumDuration:0.4) {
                 guard editing,layer.isPrimary,selection != layer.id,!(layer.content ?? "").isEmpty,
                       inlineText==nil,!typing,!paperTouches.blocked,!paperPinching,!objectGestureActive,
