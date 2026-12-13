@@ -2028,6 +2028,7 @@ final class PersonalStore: ObservableObject {
         try write {value in
             let current=Self.openPage(day,in:value)
             guard current==expected else{throw PersonalStorageError.invalid}
+            guard ids.isDisjoint(with:current.editableTemplateMemberIDs) else{throw PersonalStorageError.invalid}
             let next=try JournalDirectLayout.reflow(current,ids:ids,choice:choice)
             try Self.save(next,day:day,in:&value)
             try Self.validateNotebook(value)
