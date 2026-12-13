@@ -142,10 +142,10 @@ struct JournalNewPageImportFlow:View {
                 if busy {cancelLoad();return}
                 if step>0 {step-=1} else {close()}
             } label:{Image(systemName:step>0 ? "chevron.left":"xmark").frame(width:44,height:44)}
-            .accessibilityLabel(step>0 ? "Back":"Cancel")
+            .accessibilityLabel(MomentL10n.text(step>0 ? "Back":"Cancel"))
             .accessibilityIdentifier(step>0 ? "import-back":"import-cancel")
             Spacer()
-            Text(step==0 ? "Select photos":step==1 ? "Choose notebook":"New notebook")
+            Text(MomentL10n.text(step==0 ? "Select photos":step==1 ? "Choose notebook":"New notebook"))
                 .font(.headline).lineLimit(1)
             Spacer()
             if step==0 {
@@ -182,7 +182,7 @@ struct JournalNewPageImportFlow:View {
             HStack {
                 Text("\(count) / \(limit)").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
-                Button(requiresNotebook ? "Next":"Add") {
+                Button(MomentL10n.text(requiresNotebook ? "Next":"Add")) {
                     if requiresNotebook {step=1} else {select(.diary,new:nil)}
                 }
                     .buttonStyle(.borderedProminent)
@@ -209,7 +209,7 @@ struct JournalNewPageImportFlow:View {
                 Button {name="";ratio = .portrait;finish=store.notebook.defaultFinish ?? .fine;step=2} label:{
                     Label("New notebook",systemImage:"plus").frame(minHeight:44)
                 }.accessibilityIdentifier("import-new-book")
-            } header:{Text("\(count) selected")}
+            } header:{Text(MomentL10n.format("%lld selected",Int64(count)))}
         }.listStyle(.insetGrouped)
     }
     @ViewBuilder private func notebookIcon(_ ref:NotebookRef)->some View {
@@ -243,7 +243,7 @@ struct JournalNewPageImportFlow:View {
             Color.black.opacity(0.12).ignoresSafeArea()
             VStack(spacing:12) {
                 ProgressView(value:Double(progress),total:Double(max(1,count)))
-                Text("Importing \(progress) / \(count)").font(.subheadline)
+                Text(MomentL10n.format("Importing %lld / %lld",Int64(progress),Int64(count))).font(.subheadline)
                 Button("Cancel",role:.cancel,action:cancelLoad)
             }.padding(24).frame(maxWidth:280)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:18))
@@ -252,7 +252,7 @@ struct JournalNewPageImportFlow:View {
     private func openCamera() {
         guard !permission,!camera,count<limit else{return}
         guard AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back) != nil else {
-            loadError=false;errorMessage="Camera unavailable. Choose a photo instead.";return
+            loadError=false;errorMessage=MomentL10n.text("Camera unavailable. Choose a photo from your library.");return
         }
         permission=true
         let epoch=token
@@ -261,14 +261,14 @@ struct JournalNewPageImportFlow:View {
             guard token==epoch,!finished else{return}
             permission=false
             if allowed,count<limit {camera=true}
-            else if allowed {loadError=false;errorMessage="Selection is full."}
-            else {loadError=false;errorMessage="Camera access is off. Choose a photo instead."}
+            else if allowed {loadError=false;errorMessage=MomentL10n.text("Selection is full.")}
+            else {loadError=false;errorMessage=MomentL10n.text("Camera access is off. Choose a photo instead.")}
         }
     }
     private func acceptShot(_ shot:JournalCameraResult) {
         camera=false
-        guard count<limit else{loadError=false;errorMessage="Selection is full.";return}
-        guard photosOnly || mixed || shot.movie != nil else {loadError=false;errorMessage="Turn on Live Photo to add a moving photo.";return}
+        guard count<limit else{loadError=false;errorMessage=MomentL10n.text("Selection is full.");return}
+        guard photosOnly || mixed || shot.movie != nil else {loadError=false;errorMessage=MomentL10n.text("Turn on Live Photo to add a moving photo.");return}
         do {
             let bytes:Data
             if shot.movie==nil {bytes=try shot.aspect.staticData(shot.still)} else {bytes=shot.still}
@@ -306,7 +306,7 @@ struct JournalNewPageImportFlow:View {
             guard token==epoch,!Task.isCancelled else{return}
             ordered=loaded;missing=failures;task=nil
             if failures.isEmpty {commitLoaded()}
-            else {loadError=true;errorMessage="\(failures.count) of \(frozen.count+photos.count) items could not be loaded."}
+            else {loadError=true;errorMessage=MomentL10n.format("%lld of %lld items could not be loaded.",Int64(failures.count),Int64(frozen.count+photos.count))}
         }
     }
     private func cancelLoad() {
