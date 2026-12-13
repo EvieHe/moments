@@ -96,6 +96,8 @@ CI 失败后依据真实日志集中修复、必要时补齐相关业务，按�
 
 ## 5. 内部发布约束
 
+**54.1 重复真机栈溢出后的稳定性硬门禁（覆盖旧的诊断包不等待 Release 规则）：** 已知失败构建不得重发；最新诊断候选必须先有精确同源 `Native build (once)`、`Device SDK build (unsigned arm64)`（含实际设备二进制栈帧审计）及 `Release cold-start smoke`（含排版、重入、单选和多选编辑路径及模拟器测试栈预算）三个实际成功 Job，发布 preflight 强制核验；全量其他 Job 仍独立运行。门禁失败就按原日志修复，禁止绕过、修改断言使其虚绿或提前要求负责人安装。静态栈帧和模拟器通过不代表真机零崩溃；保持故障开启至真实设备复验。所有 Agent 优先处理 `tf-54.1-editor-stack-root`，以故障台账最新候选及 Run 为准，仅保留一个最新发布请求，不重复排队。
+
 **33.1 启动恢复交接（2026-12-12 14:42 CST）：** 用户已另外派 Agent 负责修复启动；Dot 督促 CI 和交付，常规定时 Loop 不重复领启动 P0、不继续发 33.1。实机已经推翻该包的增强模拟器结果，必须区分；可并行做独立 CI 和批准的产品改动。
 
 任何 Agent 均可领取并实际完成当次内部发布，**直接使用当前唯一产品分支**的固定签名 workflow、通知脚本及累计请求文件。在冻结候选后，在同一分支追加仅含发布元数据的请求提交，按 expected HEAD 非 force 更新；冻结 SHA 必须是请求提交的祖先，App/、Tests/、UITests/、project.yml、design-assets 等产品树与冻结候选完全一致。若并发业务变动则重新核对冻结候选，不发布不完整或未批准代码。追加 MOMENTS_RELEASE_V1 JSON（batch,source,ci_state,ci_run,stage,modules），个人诊断包使用 stage=repair-diagnostic 和真实的 pending / failed / not_run；不等待 Release 冷启动；它独立在 CI 中执行。全量通过才设置 ci_state=passed、stage=first_green，ci_run 使用实际同源码通过的完整门禁 Run；沿用 [testflight:internal-diagnostic] 作为内部工作流路由标记，禁止外部标签。modules 必须随候选冻结，按实际上一可测试版本→本次源码差异及验收文档归类（通常3–6个模块，最多8个）；每项 {name,change,check}，分别用短句写模块名、实际用户可见改动、真机操作及预期结果。没有产品变更则明确仅修复/复测，不罗列旧功能；未实现事项不列为已更新，未验证如实标注。只需用户验收本次变化及必要回归。保留同分支发布通知脚本，随请求核对清单与源 SHA。按批次+源SHA+发布阶段去重；不重复排队/运行/成功的上传。历史非绿诊断包不抵扣首次绿包；同源码成功绿包不重复；这不是每个中间修复都发包。
