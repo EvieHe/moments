@@ -22,3 +22,5 @@
 2026-12-13 05:48 CST — refresh newly submitted private TestFlight feedback and current internal build status on owner request; no new build or distribution change.
 2026-12-13 06:17 CST — verify internal installation eligibility for uploaded 51.1 (Actions 49030743895); status check only, no rebuild or distribution change.
 2026-12-13 07:18 CST — recheck Apple installation eligibility for uploaded 51.1; status only, no rebuild or distribution change.
+
+2026-12-13 12:05 CST — urgent owner import crash report; refresh current private TestFlight diagnostics for exact internal build; no rebuild or distribution change.
