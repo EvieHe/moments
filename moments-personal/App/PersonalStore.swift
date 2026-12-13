@@ -2335,17 +2335,12 @@ final class PersonalStore: ObservableObject {
             let sticker:JournalLayoutPreparedSticker
             switch item {
             case .photo(let asset):
-                guard asset.still.count<=40_000_000,let display=Self.previewImage(asset.still),display.size.height>0 else{throw PersonalStorageError.invalid}
-                let key=Self.digest(asset.still)
-                var layer=PersonalLayer(sticker:key,at:.center,kind:.photo)
-                layer.photoAspect=Double(display.size.width/display.size.height);stills[key]=asset.still
-                if let movie=asset.movie {
-                    guard PaperBackgroundAsset.validMovie(movie) else{throw PersonalStorageError.invalid}
-                    let movieKey=Self.digest(movie);movies[movieKey]=movie;layer.photoMovie=movieKey
-                    if let cameraAspect=asset.cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
-                        layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
-                    }
-                }
+                // Original fallback uses the same lossless source geometry and
+                // camera framing as a regular import, including still captures.
+                let (photoStills,photoMovies,photoLayers)=try prepareImportedMedia([asset])
+                guard let layer=photoLayers.first else{throw PersonalStorageError.invalid}
+                stills.merge(photoStills){_,new in new}
+                movies.merge(photoMovies){_,new in new}
                 incoming.append(layer);continue
             case .sticker(let extracted):sticker=extracted
             }
@@ -2907,12 +2902,12 @@ final class PersonalStore: ObservableObject {
             var layer=PersonalLayer(sticker:key,at:.center,kind:.photo)
             layer.photoAspect=Double(display.size.width/display.size.height)
             stills[key]=asset.still;previews[key]=display
+            if let cameraAspect=asset.cameraAspect ?? cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
+                layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+            }
             if let movie=asset.movie {
                 guard PaperBackgroundAsset.validMovie(movie) else {throw PersonalStorageError.invalid}
                 let movieKey=Self.digest(movie)
-                if let cameraAspect=asset.cameraAspect ?? cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
-                    layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
-                }
                 movies[movieKey]=movie;layer.photoMovie=movieKey
             }
             made.append(layer)
