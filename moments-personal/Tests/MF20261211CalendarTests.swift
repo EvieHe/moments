@@ -473,3 +473,43 @@ final class MF20261211CalendarTests:XCTestCase {
 
 
 }
+
+
+extension MF20261211CalendarTests {
+    func testPeriodNavigationRetainsEditedMediaAndDeletedHeader() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Direct editing",finish:.fine)
+        let date=try XCTUnwrap(Calendar(identifier:.gregorian).date(from:DateComponents(year:2026,month:5,day:15)))
+        let recipe=JournalCalendarRecipe(kind:.quiet,date:date)
+        try store.applyCalendarRecipe(recipe,source:store.displayPage(day),day:day,autoFill:false)
+        let slot=try XCTUnwrap(store.displayPage(day).items.first{$0.calendarSlotDate != nil})
+        let image=UIGraphicsImageRenderer(size:CGSize(width:120,height:100)).image {ctx in
+            UIColor.blue.setFill();ctx.cgContext.fill(CGRect(x:0,y:0,width:120,height:100))
+        }
+        try store.replacePhoto(try XCTUnwrap(image.pngData()),objectID:slot.id,day:day)
+        let baseline=store.displayPage(day)
+        let original=try XCTUnwrap(baseline.items.first{$0.id==slot.id})
+        let revised=try PaperPairGeometry.transformed(baseline,ids:[slot.id],anchor:CGPoint(x:original.at.x*340,y:original.at.y*340),factor:0.75,rotation:0.1,translation:.zero)
+        try store.applySelectionTransform(revised,source:baseline,ids:[slot.id],day:day)
+        let title=try XCTUnwrap(store.displayPage(day).items.first{$0.calendarHeaderRole=="title"})
+        try store.remove(title.id,day:day)
+        let before=store.displayPage(day)
+        let authored=try XCTUnwrap(before.items.first{$0.id==slot.id})
+        XCTAssertEqual(authored.calendarGeometryEdited,true)
+        store.beginHistory()
+        try store.navigateCalendar(day,delta:1)
+        let next=store.displayPage(day)
+        let retained=try XCTUnwrap(next.items.first{$0.id==slot.id})
+        XCTAssertEqual(retained.at,authored.at)
+        XCTAssertEqual(retained.scale,authored.scale)
+        XCTAssertEqual(retained.angle,authored.angle)
+        XCTAssertEqual(retained.crop,authored.crop)
+        XCTAssertEqual(retained.sticker,authored.sticker)
+        XCTAssertFalse(next.items.contains{$0.calendarHeaderRole=="title"})
+        XCTAssertNotEqual(next.calendarSheet,before.calendarSheet)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),before)
+    }
+}
