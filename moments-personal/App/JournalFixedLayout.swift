@@ -604,7 +604,7 @@ enum JournalDirectLayout {
             return zip(items,slots).reduce(0.0){sum,pair in
                 let (item,slot)=pair
                 let size=item.logicalSize()
-                let aspect=Double(size.width/max(0.01,size.height))
+                let aspect=item.isPhoto ? item.logicalAspect:Double(size.width/max(0.01,size.height))
                 return sum+abs(log(max(0.01,aspect)/Double(slot.width/slot.height)))
             } + (choice.pattern == .balanced ? 0 : 0.12)
         }
@@ -774,15 +774,28 @@ struct JournalDirectLayoutLibrary:View {
         let active=ratioFilter=="all" ? ratios : ratios.filter{$0.0==ratioFilter}
         var seen=Set<String>()
         return active.flatMap{JournalDirectLayout.ranked(members,in:paper,ratio:$0.1)}
-            .compactMap { choice in
+            .compactMap { choice -> Preview? in
                 guard seen.insert(choice.id).inserted,
                       let result=try? JournalDirectLayout.reflow(page,ids:Set(members.map(\.id)),choice:choice) else{return nil}
                 let frames=result.items.filter{ids.contains($0.id)}.map{PaperBoardGeometry.occupied([$0])}
                 return Preview(choice:choice,rectangles:frames)
             }
     }
+    private func thumbnail(_ preview:Preview,selected:Bool)->some View {
+        Canvas {context,size in
+            let bounds=preview.rectangles.reduce(CGRect.null){$0.union($1)}
+            if bounds.width>0,bounds.height>0 {
+                let b=JournalDirectLayout.fit(Double(bounds.width/bounds.height),in:CGRect(origin:.zero,size:size).insetBy(dx:3,dy:3))
+                let scale=b.width/bounds.width
+                for frame in preview.rectangles {
+                    let slot=CGRect(x:b.minX+(frame.minX-bounds.minX)*scale,y:b.minY+(frame.minY-bounds.minY)*scale,width:frame.width*scale,height:frame.height*scale)
+                    context.stroke(Path(roundedRect:slot,cornerRadius:2),with:.color(.primary.opacity(selected ? 0.95:0.5)),lineWidth:selected ? 1.6:1)
+                }
+            }
+        }.frame(height:48)
+    }
     var body:some View {
-        let options=options
+        let options=self.options
         return VStack(alignment:.leading,spacing:8) {
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:8) {
@@ -808,17 +821,7 @@ struct JournalDirectLayoutLibrary:View {
                             let selected=members.allSatisfy{$0.directLayoutChoice==option.id}
                             Button {choose(option)} label:{
                                 VStack(spacing:3) {
-                                    Canvas {context,size in
-                                        let bounds=preview.rectangles.reduce(CGRect.null){$0.union($1)}
-                                        if bounds.width>0,bounds.height>0 {
-                                            let b=JournalDirectLayout.fit(Double(bounds.width/bounds.height),in:CGRect(origin:.zero,size:size).insetBy(dx:3,dy:3))
-                                            let scale=b.width/bounds.width
-                                            for frame in preview.rectangles {
-                                                let slot=CGRect(x:b.minX+(frame.minX-bounds.minX)*scale,y:b.minY+(frame.minY-bounds.minY)*scale,width:frame.width*scale,height:frame.height*scale)
-                                                context.stroke(Path(roundedRect:slot,cornerRadius:2),with:.color(.primary.opacity(selected ? 0.95:0.5)),lineWidth:selected ? 1.6:1)
-                                            }
-                                        }
-                                    }.frame(height:48)
+                                    thumbnail(preview,selected:selected)
                                     Text(option.pattern.title).font(.system(size:10)).lineLimit(1)
                                 }.frame(maxWidth:.infinity).padding(4)
                                 .background(selected ? Color.primary.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:8))
