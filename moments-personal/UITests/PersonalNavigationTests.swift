@@ -2857,8 +2857,18 @@ final class PersonalNavigationTests: XCTestCase {
         slider.adjust(toNormalizedSliderPosition:0.75)
         let changedValue=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value != %@",original ?? "0.00"),object:slider)
         XCTAssertEqual(XCTWaiter.wait(for:[changedValue],timeout:5),.completed)
+        var mostRecent: String?
+        var since = ProcessInfo.processInfo.systemUptime
+        let settled = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            guard let sample=slider.value as? String,sample != original,Double(sample)?.isFinite==true else{return false}
+            let now=ProcessInfo.processInfo.systemUptime
+            if sample != mostRecent {mostRecent=sample;since=now;return false}
+            return now-since>=0.35
+        },object:slider)
+        XCTAssertEqual(XCTWaiter.wait(for:[settled],timeout:5),.completed,"Brightness must settle at a non-default value after release")
         let changed=slider.value as? String
         XCTAssertNotEqual(changed,original)
+        XCTAssertEqual(changed,mostRecent,"Brightness must still equal the value settled after release")
         XCTAssertEqual(paper.frame.width,secondaryWidth,accuracy:1)
         app.buttons["Close Style"].tap()
         // XCUI can snapshot the paper while the drawer close animation is still
@@ -2869,10 +2879,23 @@ final class PersonalNavigationTests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [restoredPaperWidth], timeout: 5), .completed)
         XCTAssertEqual(paper.frame.width,width,accuracy:1)
+        func checkBrightness(_ expected:String?,phase:String) {
+            app.buttons["editor-page-style"].tap()
+            let adjustments=app.buttons["page-style-Adjust"]
+            XCTAssertTrue(adjustments.waitForExistence(timeout:5),phase)
+            adjustments.tap()
+            let current=app.sliders["Brightness"]
+            XCTAssertTrue(current.waitForExistence(timeout:5),phase)
+            XCTAssertEqual(current.value as? String,expected,phase)
+            app.buttons["Close Style"].tap()
+        }
+        checkBrightness(changed,phase:"Close must preserve the exact final brightness")
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         app.buttons["Undo edit"].tap()
+        checkBrightness(original,phase:"One undo must restore the original brightness")
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
         app.buttons["Redo edit"].tap()
+        checkBrightness(changed,phase:"Redo must restore the exact final brightness")
         app.buttons["journal-done"].tap()
         app.terminate()
         let reopened=self.app(run:run)
