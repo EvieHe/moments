@@ -6714,7 +6714,7 @@ struct PersonalRoot: View {
             } else if section == .pageStyle,let draft=pageStyleDraft {
                 EditorV3Panel(title:paperStyleOnly ? "Paper":"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
                     PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},
-                        art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
+                        art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{_ = commitEditorProposal(day)},
                         saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{kind in beginPaperBackgroundImport(day,kind:kind)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)},paperOnly:paperStyleOnly,advance:{chooseStudioTool(paperStyleOnly ? .layout : .motion,day:day)})
                 }
             } else if section == .pageMotion {
@@ -7464,7 +7464,7 @@ struct PersonalRoot: View {
         return VStack(spacing:5) {
             if let draft=pageStyleDraft {
                 EditorV3Panel(title:"Style",surface:surface,close:{_ = commitEditorProposal(day)},compactContent:true) {
-                    PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{cancelPageStyle()},
+                    PageStylePanel(draft:draft,ink:theme.ink,update:{pageStyleDraft=$0},art:{openPageStyleArt(day)},apply:{applyPageStyle(day)},cancel:{_ = commitEditorProposal(day)},
                                 saving:pageStyleSaveTask != nil,progress:pageStyleProgress,backgroundStore:store,importBackground:{kind in beginPaperBackgroundImport(day,kind:kind)},compareGrade:{comparingPageGrade=$0},comparePhotos:{comparingBatchPhotoGrade=$0},failure:pageStyleFailure,discard:{discardPageStyle(day)})
                 }
             }
