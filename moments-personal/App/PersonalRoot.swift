@@ -6121,25 +6121,96 @@ struct PersonalRoot: View {
         } catch {show(error.localizedDescription)}
     }
 
-    private func photoMoreMenu(_ layer:PersonalLayer,day:String,page:PersonalPage)->some View {
-        Menu {
-            if layer.locked != true {
-                Button {beginLivePhotoImport(replacing:layer.id)} label:{Label(MomentL10n.text("Replace with Live Photo"),systemImage:"livephoto")}
-                    .accessibilityIdentifier("editor-replace-live-photo")
-                editorSectionButton(.adjust,icon:"sun.max",label:"Adjust",day:day)
-                Button {rotateSelectedObject(layer,day:day)} label:{Label(studioText("旋转","Rotate"),systemImage:"rotate.right")}
-                Button {stickerTarget=StickerTarget(day:day,item:layer)} label:{Label(studioText("替换贴纸","Replace with sticker"),systemImage:"seal")}
-                if layer.directLayoutGroup==nil {
-                    Button {requestAutoLayout(day)} label:{Label(MomentL10n.text("Layout"),systemImage:"rectangle.3.group")}
-                        .accessibilityIdentifier("editor-layout-selected")
+    // Construct menu rows from small values and deferred commands. Never
+    // expand PersonalRoot's editor builders inside SwiftUI Menu.init.
+    private struct PaperMenuCommand:Identifiable {
+        var id:String
+        var title:String
+        var icon:String? = nil
+        var destructive:Bool = false
+        var disabled:Bool = false
+        var action:()->Void
+    }
+    private struct PaperCommandMenu<Trigger:View>:View {
+        let commands:[PaperMenuCommand]
+        let trigger:Trigger
+        var body:some View {
+            Menu {
+                ForEach(commands) { command in
+                    Button(role:command.destructive ? .destructive:nil,action:command.action) {
+                        if let icon=command.icon {Label(command.title,systemImage:icon)}
+                        else {Text(command.title)}
+                    }.disabled(command.disabled).accessibilityIdentifier(command.id)
                 }
-                Button {enterPaperMulti(day)} label:{Label(studioText("多选","Multi-select"),systemImage:"checkmark.circle")}
+            } label:{trigger}
+        }
+    }
+
+    @inline(never)
+    private func photoMoreMenu(_ layer:PersonalLayer,day:String,page:PersonalPage)->AnyView {
+        let commands=photoMenuCommands(layer,day:day,page:page)
+        let glyph=EditorV3DockGlyph(icon:"ellipsis",title:studioText("更多","More"),active:false,ink:theme.ink).frame(width:58,height:48)
+        return AnyView(PaperCommandMenu(commands:commands,trigger:glyph)
+            .accessibilityLabel(studioText("更多编辑操作","More editing tools"))
+            .accessibilityIdentifier("editor-photo-more"))
+    }
+
+    @inline(never)
+    private func photoMenuCommands(_ layer:PersonalLayer,day:String,page:PersonalPage)->[PaperMenuCommand] {
+        var rows:[PaperMenuCommand]=[]
+        func section(_ section:EditorV3Section) {
+            if editorSession.editorInspector==section {closeEditorInspector(day)}
+            else if commitEditorProposal(day) {
+                let opening=editorSession.editorInspector==nil
+                editorSession.editorInspector=section
+                if opening {editorSession.inspectorReveal=UUID()}
             }
-            editorDirectActions(layer,day:day,page:page)
-        } label:{
-            EditorV3DockGlyph(icon:"ellipsis",title:studioText("更多","More"),active:false,ink:theme.ink).frame(width:58,height:48)
-        }.accessibilityLabel(studioText("更多编辑操作","More editing tools"))
-            .accessibilityIdentifier("editor-photo-more")
+        }
+        if layer.locked != true {
+            rows.append(.init(id:"editor-replace-live-photo",title:MomentL10n.text("Replace with Live Photo"),icon:"livephoto",action:{beginLivePhotoImport(replacing:layer.id)}))
+            rows.append(.init(id:"editor-tool-adjust",title:MomentL10n.text("Adjust"),icon:"sun.max",action:{section(.adjust)}))
+            rows.append(.init(id:"photo-rotate",title:studioText("旋转","Rotate"),icon:"rotate.right",action:{rotateSelectedObject(layer,day:day)}))
+            rows.append(.init(id:"photo-replace-sticker",title:studioText("替换贴纸","Replace with sticker"),icon:"seal",action:{stickerTarget=StickerTarget(day:day,item:layer)}))
+            if layer.directLayoutGroup==nil {
+                rows.append(.init(id:"editor-layout-selected",title:MomentL10n.text("Layout"),icon:"rectangle.3.group",action:{requestAutoLayout(day)}))
+            }
+            rows.append(.init(id:"photo-multi-select",title:studioText("多选","Multi-select"),icon:"checkmark.circle",action:{enterPaperMulti(day)}))
+        }
+        rows.append(.init(id:"editor-tool-layers",title:MomentL10n.text("Arrange"),icon:"square.3.layers.3d",action:{section(.layers)}))
+        rows.append(.init(id:"photo-duplicate",title:MomentL10n.text("Duplicate"),icon:"plus.square.on.square",action:{
+            perform {
+                let copy=try store.duplicateLayer(layer,day:day);selection=copy.id
+                show(MomentL10n.text("Duplicated."),undo:{try store.remove(copy.id,day:day)})
+            }
+        }))
+        if layer.locked != true {
+            rows.append(.init(id:"photo-lock",title:MomentL10n.text("Lock"),icon:"lock",action:{
+                var next=layer;next.locked=true;_=commitEditorStyle(next,day:day)
+            }))
+            rows.append(.init(id:"photo-precision",title:MomentL10n.text("Precise transform and advanced style"),icon:"slider.horizontal.3",action:{
+                editorSession.editorInspector=nil;objectStyleDetent = .large;objectStyle=true
+            }))
+        }
+        if let source=layer.sticker as String? {
+            rows.append(.init(id:"photo-original",title:MomentL10n.text("Open original photo"),icon:"photo",action:{
+                if let data=store.bytes(source) {openPhoto(data,day:day)}
+            }))
+        }
+        rows.append(.init(id:"photo-move",title:MomentL10n.text("Move to another page"),icon:"arrow.right",action:{
+            transferMoving=true;transferDate = .now;transferBookPage=nil;transferOpen=true
+        }))
+        rows.append(.init(id:"photo-copy-day",title:MomentL10n.text("Copy to another page"),icon:"calendar.badge.plus",action:{
+            transferMoving=false;transferDate = .now;transferBookPage=nil;transferOpen=true
+        }))
+        rows.append(.init(id:"photo-deselect",title:MomentL10n.text("Deselect"),icon:"xmark.circle",action:{selection=nil;editorSession.editorInspector=nil}))
+        rows.append(.init(id:"photo-delete",title:MomentL10n.text("Remove placement"),icon:"trash",destructive:true,action:{
+            let index=page.items.firstIndex(where:{$0.id==layer.id}) ?? 0
+            perform {
+                try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil
+                show(MomentL10n.text("Removed."),undo:store.historyActive ? nil:{try store.restoreRemovedLayer(layer,day:day,index:index)})
+            }
+        }))
+        return rows
     }
 
     private func rotateSelectedObject(_ layer:PersonalLayer,day:String) {
@@ -6572,14 +6643,7 @@ struct PersonalRoot: View {
                     paperMultiOrder=current==ids ? []:eligible.map(\.id)
                 }.frame(minHeight:44).accessibilityIdentifier("paper-multi-all").disabled(ids.isEmpty)
                 if eligible.contains(where:{ $0.isDecoration }) {
-                    Menu {
-                        Button(MomentL10n.text("Select decorations")) {
-                            guard commitEditorProposal(day) else{return}
-                            let decorations=eligible.filter{$0.isDecoration}.map(\.id)
-                            paperMultiSelection=Set(decorations);paperMultiOrder=decorations
-                        }
-                    } label:{Image(systemName:"square.stack").frame(minWidth:44,minHeight:44)}
-                        .accessibilityLabel(MomentL10n.text("Selection options"))
+                    multiDecorationMenu(day,eligible:eligible)
                 }
                 Spacer()
                 editorDockButton("paintbrush","Style","Style") {
@@ -6589,35 +6653,51 @@ struct PersonalRoot: View {
                     guard !stickers.isEmpty,pageStyleDraft==nil else {return}
                     canvasArtRequest=CanvasStickerArtRequest(day:day,source:store.displayPage(day),initial:stickers)
                 }.disabled(stickers.isEmpty || pageStyleDraft != nil).accessibilityIdentifier("paper-multi-art")
-                Menu {
-                    Button("Layout selected") {
-                        guard commitEditorProposal(day),!current.isEmpty else{return}
-                        editorSession.editorInspector = .pageLayout
-                    }.disabled(!eligible.contains{$0.hasMedia && current.contains($0.id)})
-                    ForEach(JournalFixedLayout.BatchArrangement.allCases,id:\.self) { action in
-                        Button(MomentL10n.text(action.rawValue)) {
-                            guard commitEditorProposal(day) else{return}
-                            perform {
-                                let source=store.displayPage(day)
-                                let proposal=try JournalFixedLayout.arrangeSelection(source,ids:current,action:action)
-                                try store.applyAutoLayout(proposal,source:source,day:day)
-                            }
-                        }.disabled(current.count<action.minimumCount ||
-                            ((action == .sameWidth || action == .sameHeight) && eligible.contains{$0.isText && current.contains($0.id)}))
-                    }
-                } label: {
-                    VStack(spacing:3) {
-                        Image(systemName:"align.horizontal.center").font(.system(size:17))
-                        Text(MomentL10n.text("Arrange")).font(.system(size:10))
-                    }.frame(minWidth:44,minHeight:44)
-                }.disabled(current.isEmpty || pageStyleDraft != nil)
-                    .accessibilityIdentifier("paper-multi-arrange")
+                multiArrangeMenu(day,eligible:eligible,current:current)
                 Spacer()
                 Button(MomentL10n.text("Cancel")) {exitPaperMulti(day)}
                     .frame(minHeight:44)
             }.padding(.horizontal,12)
         }.padding(6).background{surface.chrome(corner:24)}
             .foregroundStyle(theme.ink)
+    }
+
+    @inline(never)
+    private func multiDecorationMenu(_ day:String,eligible:[PersonalLayer])->AnyView {
+        let command=PaperMenuCommand(id:"paper-multi-decorations",title:MomentL10n.text("Select decorations"),action:{
+            guard commitEditorProposal(day) else{return}
+            let decorations=eligible.filter{$0.isDecoration}.map(\.id)
+            paperMultiSelection=Set(decorations);paperMultiOrder=decorations
+        })
+        return AnyView(PaperCommandMenu(commands:[command],trigger:Image(systemName:"square.stack").frame(minWidth:44,minHeight:44))
+            .accessibilityLabel(MomentL10n.text("Selection options")))
+    }
+
+    @inline(never)
+    private func multiArrangeMenu(_ day:String,eligible:[PersonalLayer],current:Set<UUID>)->AnyView {
+        var commands:[PaperMenuCommand]=[.init(id:"paper-multi-layout",title:"Layout selected",disabled:!eligible.contains{$0.hasMedia && current.contains($0.id)},action:{
+            guard commitEditorProposal(day),!current.isEmpty else{return}
+            editorSession.editorInspector = .pageLayout
+        })]
+        for action in JournalFixedLayout.BatchArrangement.allCases {
+            let disabled=current.count<action.minimumCount ||
+                ((action == .sameWidth || action == .sameHeight) && eligible.contains{$0.isText && current.contains($0.id)})
+            commands.append(.init(id:"paper-multi-"+action.rawValue,title:MomentL10n.text(action.rawValue),disabled:disabled,action:{
+                guard commitEditorProposal(day) else{return}
+                perform {
+                    let source=store.displayPage(day)
+                    let proposal=try JournalFixedLayout.arrangeSelection(source,ids:current,action:action)
+                    try store.applyAutoLayout(proposal,source:source,day:day)
+                }
+            }))
+        }
+        let trigger=VStack(spacing:3) {
+            Image(systemName:"align.horizontal.center").font(.system(size:17))
+            Text(MomentL10n.text("Arrange")).font(.system(size:10))
+        }.frame(minWidth:44,minHeight:44)
+        return AnyView(PaperCommandMenu(commands:commands,trigger:trigger)
+            .disabled(current.isEmpty || pageStyleDraft != nil)
+            .accessibilityIdentifier("paper-multi-arrange"))
     }
 
     private func beginPageStyle(_ day:String,selected:Set<UUID>,paperOnly:Bool=false) {
@@ -7345,17 +7425,16 @@ struct PersonalRoot: View {
         }
     }
 
-    private func layoutSourceMenu(_ day:String)->some View {
-        Menu {
-            Button(MomentL10n.text("Photo library")) {calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
-            Button(MomentL10n.text("Live Photos")) {calendarSlotImportTarget=nil;beginLivePhotoImport(layoutDraftOnly:true)}
-            Button(MomentL10n.text("Take photo")) {calendarSlotImportTarget=nil;beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
-            Button(MomentL10n.text("Choose from stickers")) {
-                calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
-            }
-        } label:{
-            Label(MomentL10n.text("Choose media"),systemImage:"photo.on.rectangle").font(.caption).frame(minHeight:44)
-        }.accessibilityIdentifier("layout-choose-media")
+    @inline(never)
+    private func layoutSourceMenu(_ day:String)->AnyView {
+        let commands:[PaperMenuCommand]=[
+            .init(id:"layout-source-photos",title:MomentL10n.text("Photo library"),action:{calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
+            .init(id:"layout-source-live",title:MomentL10n.text("Live Photos"),action:{calendarSlotImportTarget=nil;beginLivePhotoImport(layoutDraftOnly:true)}),
+            .init(id:"layout-source-camera",title:MomentL10n.text("Take photo"),action:{calendarSlotImportTarget=nil;beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}),
+            .init(id:"layout-source-stickers",title:MomentL10n.text("Choose from stickers"),action:{calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true})
+        ]
+        return AnyView(PaperCommandMenu(commands:commands,trigger:Label(MomentL10n.text("Choose media"),systemImage:"photo.on.rectangle").font(.caption).frame(minHeight:44))
+            .accessibilityIdentifier("layout-choose-media"))
     }
 
     private func updateStagedLayout(_ staged:PersonalStore.StagedLayoutMedia,day:String) throws {
