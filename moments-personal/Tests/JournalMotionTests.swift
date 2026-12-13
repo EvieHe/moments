@@ -14,6 +14,8 @@ final class JournalMotionTests: XCTestCase {
         old.order = .reading
         let reopened = try JSONDecoder().decode(JournalPageRevealRecipe.self,from:JSONEncoder().encode(old))
         XCTAssertEqual(reopened.rank(left,in:page),0)
+        XCTAssertEqual(reopened.ranks(in:page)[left.id],0)
+        XCTAssertEqual(reopened.ranks(in:page)[right.id],1)
     }
 
     func testCascadeDoesNotCollapseAfterTenOfThirtyItems() {
