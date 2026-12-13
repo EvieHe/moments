@@ -3725,7 +3725,9 @@ struct PersonalRoot: View {
             let keepText=next != nil && textInspectorOpen && page.items.contains{$0.id==next && $0.isText}
             if previous != next {
                 if keepText,let target=store.displayPage(day).items.first(where:{$0.id==next}) {
-                    textEditCheckpoint=store.textSessionCheckpoint(target.id,day:day)
+                    if textEditCheckpoint?.id != target.id || textEditCheckpoint?.day != day {
+                        textEditCheckpoint=store.textSessionCheckpoint(target.id,day:day)
+                    }
                     if editorSession.editorInspector == .textErase {editorSession.editorInspector = .style}
                 } else if inlineText == nil {textEditCheckpoint=nil}
             }
@@ -4870,7 +4872,7 @@ struct PersonalRoot: View {
                     // Keep the TextField at a stable structural identity when
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
-                    if !typing && page.items.contains(where: \.isPrimary) {
+                    if !typing && inlineText?.id != primary.id && page.items.contains(where: \.isPrimary) {
                         paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
@@ -4921,7 +4923,7 @@ struct PersonalRoot: View {
                 if editing,let layer=page.items.first(where:{$0.id==inlineText?.id}) {
                     inlineField(layer,day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_994)
                 }
-                if editing,capture.held==nil,
+                if editing,capture.held==nil,inlineText == nil,
                    page.items.isEmpty || (typing && page.items.contains(where:\.isPrimary)) {
                     primaryField(page.items.first(where:\.isPrimary) ?? emptyNote(),day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_994)
                 }
@@ -5061,7 +5063,7 @@ struct PersonalRoot: View {
     }
 
     private func beginInline(_ layer: PersonalLayer, day: String) {
-        guard layer.isText, !layer.isPrimary, layer.locked != true, commitEditorProposal(day), finishInline(day) else { return }
+        guard layer.isText, layer.locked != true, commitEditorProposal(day), finishInline(day) else { return }
         typing = false
         editorSession.editorInspector=nil
         resetTransform()
@@ -5112,8 +5114,13 @@ struct PersonalRoot: View {
                 else {show(studioText("已保留原文字","Original text kept"))}
             } else {
                 let updated=inlineTextPreview(original,text:inlineDraft,day:day)
-                try store.editIndependentText(updated, day: day, index: inlineIndex)
-                if empty {selection=nil}
+                if updated.isPrimary {
+                    // The existing primary object uses the same cancellable input
+                    // draft as every other title, but keeps its stable identity.
+                    try store.update(updated,day:day,expected:original)
+                } else {
+                    try store.editIndependentText(updated, day: day, index: inlineIndex)
+                }
             }
             store.closeDraftGroup()
             inlineFocused = false
@@ -5153,44 +5160,11 @@ struct PersonalRoot: View {
     }
 
     private func inputTextChrome(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry) -> some View {
-        GeometryReader { geo in
-            RoundedRectangle(cornerRadius:2)
-                .strokeBorder(theme.ink.opacity(0.72),style:StrokeStyle(lineWidth:0.85,dash:[4,3]))
-                .allowsHitTesting(false)
-            if layer.explicitTextLines != true && !(layer.content ?? "").isEmpty && layer.locked != true {
-                ForEach([0,1],id:\.self) { side in
-                    Rectangle().fill(.clear).contentShape(Rectangle())
-                        .frame(width:16,height:geo.size.height)
-                        .position(x:side == 0 ? -8 : geo.size.width+8,y:geo.size.height/2)
-                        .highPriorityGesture(DragGesture(minimumDistance:5,coordinateSpace:.named("personalCapture"))
-                            .updating($objectGestureActive) { _,state,transaction in state=true; transaction.animation=nil }
-                            .onChanged { value in
-                                guard !paperTouches.blocked,!paperPinching,capture.held == nil, editorSession.cropOriginal == nil,
-                                      editorSession.inspectorProposal == nil,
-                                      transformOwner == nil || transformOwner == layer.id else { return }
-                                transformOwner=layer.id; move=value.translation
-                            }
-                            .onEnded { _ in
-                                guard !paperTouches.blocked,!paperPinching,transformOwner == layer.id else { return }
-                                let translation=move
-                                resetTransform()
-                                guard commitEditorProposal(day),finishInline(day) else { return }
-                                perform {
-                                    try store.finish(day)
-                                    guard var latest=store.displayPage(day).items.first(where:{$0.id == layer.id}) else { return }
-                                    let old=latest, center=board.local(latest.at)
-                                    latest.at=board.logical(CGPoint(x:center.x+translation.width,y:center.y+translation.height))
-                                    if changeSticker(latest,previous:old,day:day) { typing=false; selection=layer.id }
-                                }
-                            })
-                        .accessibilityHidden(true)
-                }
-            }
-        }.onChange(of:objectGestureActive) { before,active in
-            if before && !active && transformOwner == layer.id {
-                Task { @MainActor in await Task.yield(); if !objectGestureActive && transformOwner == layer.id { resetTransform() } }
-            }
-        }
+        // Keyboard editing is for text input only; paper gestures resume
+        // when the user returns to the specialist. No hidden side handles.
+        RoundedRectangle(cornerRadius:2)
+            .strokeBorder(theme.ink.opacity(0.72),style:StrokeStyle(lineWidth:0.85,dash:[4,3]))
+            .allowsHitTesting(false)
     }
 
     private func pageRevealControls(_ day:String,page:PersonalPage)->some View {
@@ -5433,8 +5407,7 @@ struct PersonalRoot: View {
         let tapped = AnyView(positioned.gesture(TapGesture(count:2).onEnded {
                 guard !paperTouches.blocked,!paperPinching else { return }
                 if layer.isText {
-                    if editing && layer.isPrimary && layer.locked != true && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
-                    else if editing { beginInline(layer, day: day) }
+                    if editing {beginInline(layer,day:day)}
                 }
                 else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
@@ -5479,8 +5452,7 @@ struct PersonalRoot: View {
             }
             .accessibilityAction(named: Text("Edit text on paper")) {
                 if editing && layer.isText && layer.locked != true {
-                    if layer.isPrimary && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
-                    else if !layer.isPrimary { beginInline(layer, day: day) }
+                    beginInline(layer,day:day)
                 }
             }
     }
@@ -5617,7 +5589,14 @@ struct PersonalRoot: View {
                     }.position(x:handleSize.width+xPad,y:-yPad)
                     textActionHandle("plus.square.on.square",label:"Duplicate") {
                         guard commitEditorProposal(day),finishInline(day) else{return}
-                        perform {selection=try store.duplicateLayer(layer,day:day).id}
+                        perform {
+                            guard let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
+                            let copy=try store.duplicateLayer(current,day:day)
+                            if let checkpoint=textEditCheckpoint,checkpoint.id==current.id,checkpoint.day==day {
+                                textEditCheckpoint=checkpoint.followingDuplicate(copy.id)
+                            }
+                            selection=copy.id
+                        }
                     }.position(x:-xPad,y:handleSize.height+yPad)
                     textTransformHandle(layer,day:day,anchor:anchor)
                         .position(x:handleSize.width+xPad,y:handleSize.height+yPad)
@@ -6111,7 +6090,7 @@ struct PersonalRoot: View {
     }
 
     private var textInspectorOpen:Bool {
-        editorSession.editorInspector.map{[EditorV3Section.style,.font,.textPreset,.textErase,.layout,.color].contains($0)} == true
+        editorSession.editorInspector.map{[EditorV3Section.style,.font,.textPreset,.textErase].contains($0)} == true
     }
 
     @ViewBuilder private func textDock(_ layer:PersonalLayer,day:String,isTyping:Bool)->some View {
@@ -6123,8 +6102,7 @@ struct PersonalRoot: View {
                 // Keep the inspector and failed preview visible until its save
                 // succeeds; entering input must never silently lose a style.
                 guard commitEditorProposal(day),finishInline(day) else{return}
-                if layer.isPrimary {editorSession.editorInspector=nil;selection=layer.id;typing=true}
-                else if let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) {beginInline(current,day:day)}
+                if let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) {beginInline(current,day:day)}
             }
             editorSectionButton(.textPreset,icon:"square.grid.2x2",label:studioText("预设","Presets"),day:day)
             if editorSession.editorInspector == .textErase {
