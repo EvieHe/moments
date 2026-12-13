@@ -593,6 +593,9 @@ enum JournalDirectLayout {
     }
     static func recommended(_ items:[PersonalLayer],in paper:CGRect)->Choice? {
         let ratio=Double(paper.width/paper.height)
+        return ranked(items,in:paper,ratio:ratio).first
+    }
+    static func ranked(_ items:[PersonalLayer],in paper:CGRect,ratio:Double)->[Choice] {
         let options=candidates(count:items.count,ratio:ratio,in:paper)
         // Prefer low crop cost, with a small bias toward balanced grids.
         func cost(_ choice:Choice)->Double {
@@ -605,10 +608,10 @@ enum JournalDirectLayout {
                 return sum+abs(log(max(0.01,aspect)/Double(slot.width/slot.height)))
             } + (choice.pattern == .balanced ? 0 : 0.12)
         }
-        return options.enumerated().min { a,b in
+        return options.enumerated().sorted { a,b in
             let ac=cost(a.element),bc=cost(b.element)
             return abs(ac-bc)<0.000001 ? a.offset<b.offset : ac<bc
-        }?.element
+        }.map(\.element)
     }
     static func arranged(_ incoming:[PersonalLayer],choice:Choice,in rect:CGRect,group:UUID,initial:Bool)throws->[PersonalLayer] {
         let frames=choice.frames(count:incoming.count,in:rect,gap:gap(for:rect,count:incoming.count))
@@ -673,7 +676,8 @@ enum JournalDirectLayout {
     static func initial(_ incoming:[PersonalLayer],on page:PersonalPage)throws->[PersonalLayer] {
         guard incoming.count>=2 else{return try page.centeredMediaBatch(incoming)}
         let paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
-        guard let choice=recommended(incoming,in:paper) else{throw PersonalStorageError.paperOverflow}
+        let options=ranked(incoming,in:paper,ratio:Double(paper.width/paper.height))
+        guard !options.isEmpty else{throw PersonalStorageError.paperOverflow}
         let safe=paper.insetBy(dx:11.9,dy:11.9)
         let obstacles=page.items.map{PaperBoardGeometry.occupied([$0])}.filter{!$0.isNull}
         let group=UUID()
@@ -684,9 +688,11 @@ enum JournalDirectLayout {
             for y in [0.5,0,1,0.25,0.75] {
                 for x in [0.5,0,1,0.25,0.75] {
                     let area=CGRect(x:safe.minX+(safe.width-w)*CGFloat(x),y:safe.minY+(safe.height-h)*CGFloat(y),width:w,height:h)
-                    let rect=fit(choice.ratio,in:area)
-                    guard !obstacles.contains(where:{$0.intersects(rect)}) else{continue}
-                    if let result=try? arranged(incoming,choice:choice,in:rect,group:group,initial:true) {return result}
+                    for choice in options {
+                        let rect=fit(choice.ratio,in:area)
+                        guard !obstacles.contains(where:{$0.intersects(rect)}) else{continue}
+                        if let result=try? arranged(incoming,choice:choice,in:rect,group:group,initial:true) {return result}
+                    }
                 }
             }
         }
@@ -751,14 +757,25 @@ struct JournalDirectLayoutLibrary:View {
         ("2:3",2.0/3),("4:5",0.8),("3:2",1.5),("16:9",16.0/9),("9:16",9.0/16)]}
     private var paper:CGRect {page.fixedBounds ?? page.boardExtent()}
     private var members:[PersonalLayer] {page.items.filter{ids.contains($0.id) && $0.locked != true && $0.hasMedia}}
-    private var options:[JournalDirectLayout.Choice] {
+    private struct Preview:Identifiable {
+        let choice:JournalDirectLayout.Choice
+        let rectangles:[CGRect]
+        var id:String {choice.id}
+    }
+    private var options:[Preview] {
         let active=ratioFilter=="all" ? ratios : ratios.filter{$0.0==ratioFilter}
         var seen=Set<String>()
-        return active.flatMap{JournalDirectLayout.candidates(count:members.count,ratio:$0.1,in:paper)}
-            .filter{seen.insert($0.id).inserted}
+        return active.flatMap{JournalDirectLayout.ranked(members,in:paper,ratio:$0.1)}
+            .compactMap { choice in
+                guard seen.insert(choice.id).inserted,
+                      let result=try? JournalDirectLayout.reflow(page,ids:Set(members.map(\.id)),choice:choice) else{return nil}
+                let frames=result.items.filter{ids.contains($0.id)}.map{PaperBoardGeometry.occupied([$0])}
+                return Preview(choice:choice,rectangles:frames)
+            }
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:8) {
+        let options=options
+        return VStack(alignment:.leading,spacing:8) {
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:8) {
                     ForEach(["all"]+ratios.map{$0.0},id:\.self) { key in
@@ -778,17 +795,20 @@ struct JournalDirectLayoutLibrary:View {
             } else {
                 ScrollView {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:4),spacing:8) {
-                        ForEach(Array(options.prefix(expanded ? options.count:8))) { option in
+                        ForEach(Array(options.prefix(expanded ? options.count:8))) { preview in
+                            let option=preview.choice
                             let selected=members.allSatisfy{$0.directLayoutChoice==option.id}
                             Button {choose(option)} label:{
                                 VStack(spacing:3) {
                                     Canvas {context,size in
-                                        let b=JournalDirectLayout.fit(option.ratio,in:CGRect(origin:.zero,size:size).insetBy(dx:3,dy:3))
-                                        let logical=JournalDirectLayout.fit(option.ratio,in:paper.insetBy(dx:11.9,dy:11.9))
-                                        let gap=JournalDirectLayout.gap(for:logical,count:members.count)*b.width/max(1,logical.width)
-                                        let slots=option.frames(count:members.count,in:b,gap:gap)
-                                        for slot in slots {
-                                            context.stroke(Path(roundedRect:slot,cornerRadius:2),with:.color(.primary.opacity(selected ? 0.95:0.5)),lineWidth:selected ? 1.6:1)
+                                        let bounds=preview.rectangles.reduce(CGRect.null){$0.union($1)}
+                                        if bounds.width>0,bounds.height>0 {
+                                            let b=JournalDirectLayout.fit(Double(bounds.width/bounds.height),in:CGRect(origin:.zero,size:size).insetBy(dx:3,dy:3))
+                                            let scale=b.width/bounds.width
+                                            for frame in preview.rectangles {
+                                                let slot=CGRect(x:b.minX+(frame.minX-bounds.minX)*scale,y:b.minY+(frame.minY-bounds.minY)*scale,width:frame.width*scale,height:frame.height*scale)
+                                                context.stroke(Path(roundedRect:slot,cornerRadius:2),with:.color(.primary.opacity(selected ? 0.95:0.5)),lineWidth:selected ? 1.6:1)
+                                            }
                                         }
                                     }.frame(height:48)
                                     Text(option.pattern.title).font(.system(size:10)).lineLimit(1)
@@ -835,10 +855,9 @@ extension JournalDirectLayout {
     static func usablePaper(_ page:PersonalPage)->CGRect {page.fixedBounds ?? page.boardExtent()}
     static func sizeFraction(_ page:PersonalPage,ids:Set<UUID>)->Double {
         let bounds=groupBounds(page,ids:ids),paper=usablePaper(page)
-        let margin=page.items.first(where:{ids.contains($0.id)})?.directLayoutMargin ?? 11.9
-        let safe=paper.insetBy(dx:CGFloat(margin),dy:CGFloat(margin))
         guard !bounds.isNull,bounds.width>0,bounds.height>0 else{return 1}
-        return Double(max(bounds.width/max(1,safe.width),bounds.height/max(1,safe.height)))
+        // Size describes the physical paper budget; margin is a reflow parameter.
+        return Double(max(bounds.width/max(1,paper.width),bounds.height/max(1,paper.height)))
     }
     // The scale and translation operate on the actual current geometry,
     // never rerun a recipe. Anchor is a fixed logical paper point.
@@ -848,6 +867,9 @@ extension JournalDirectLayout {
               translation.width.isFinite,translation.height.isFinite else{throw PersonalStorageError.invalid}
         let box=PaperBoardGeometry.occupied(moving),paper=usablePaper(page)
         guard box.width>0,box.height>0 else{throw PersonalStorageError.invalid}
+        if page.fixedBounds != nil {
+            return try PaperPairGeometry.transformed(page,ids:ids,anchor:anchor ?? CGPoint(x:box.midX,y:box.midY),factor:requested,rotation:0,translation:translation)
+        }
         let lower=max(0.25,moving.map{0.25/$0.displayScale}.max() ?? 1)
         let upper=min(2.5,moving.map{2.5/$0.displayScale}.min() ?? 1,Double(paper.width/box.width),Double(paper.height/box.height))
         guard lower<=upper+0.000001 else{throw PersonalStorageError.paperOverflow}
