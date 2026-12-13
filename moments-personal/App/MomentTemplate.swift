@@ -145,10 +145,11 @@ struct MomentTemplate: Codable, Equatable {
             result.photoFrameWidth = width
             result.photoFrameHeight = height
             result.photoRatioLocked = true
-            let prior=spec.crop.map {CGRect(x:$0.x,y:$0.y,width:$0.width,height:$0.height)} ?? item.effectivePhotoCrop
-            if let crop = EditorV3Geometry.presetWindow(prior,sourceAspect:item.photoAspect ?? 1,targetAspect:width/height) {
-                result.crop = PhotoCrop(x:crop.minX,y:crop.minY,width:crop.width,height:crop.height)
-            }
+            // Keep the authored source-space crop, not the previous slot's
+            // derived viewport. effectivePhotoCrop adapts it to the current
+            // frame when rendered. Baking the derived window here makes
+            // A -> B -> A progressively crop away original content.
+            result.crop = item.crop ?? spec.crop
         } else {
             let size = result.logicalSize()
             let factor = min(w/size.width,h/size.height)
