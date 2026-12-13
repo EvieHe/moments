@@ -4256,41 +4256,84 @@ struct PersonalRoot: View {
         }.padding(.horizontal,8)
     }
 
-    private func directGroupDock(_ day:String)->some View {
-        HStack(spacing:2) {
-            ForEach(DirectGroupTool.allCases.filter{$0 != .shape},id:\.self) {tool in
-                Button {
-                    guard flushDirectParameter(day) else{return}
-                    clearDirectGroupInteraction();directLayoutTool=tool
-                } label:{
-                    EditorV3DockGlyph(icon:tool.icon,title:tool.title,active:directLayoutTool==tool,ink:theme.ink).frame(width:58,height:48)
-                }.buttonStyle(.plain).accessibilityLabel(tool.title)
-                    .accessibilityIdentifier("direct-group-tool-"+tool.rawValue)
+    // 52.1 physical-device crash: opening the layout dock exhausted the
+    // main thread's stack inside Menu.init. Build this leaf from small
+    // values and callbacks; do not evaluate PersonalRoot inside builders.
+    @inline(never)
+    private func directGroupDock(_ day:String)->AnyView {
+        let group=activeDirectGroup
+        let canDelete=group.map { id in
+            !store.displayPage(day).items.contains{$0.directLayoutGroup==id && $0.locked == true}
+        } ?? false
+        return AnyView(DirectGroupDockSurface(
+            tool:directLayoutTool,ink:theme.ink,canDelete:canDelete,
+            deleteConfirm:$directGroupDeleteConfirm,
+            choose:{ tool in
+                guard flushDirectParameter(day) else{return}
+                clearDirectGroupInteraction()
+                directLayoutTool=tool
+            },
+            deselect:{closeEditorInspector(day)},
+            remove:{removeSelectedDirectGroup(day)}))
+    }
+
+    @inline(never)
+    private func removeSelectedDirectGroup(_ day:String) {
+        guard let group=activeDirectGroup else{return}
+        let source=store.displayPage(day)
+        guard !source.items.contains(where:{$0.directLayoutGroup==group && $0.locked == true}) else{return}
+        var next=source
+        next.items.removeAll{$0.directLayoutGroup==group}
+        commitDirectSave(day,source:source,preview:next,action:{
+            try store.removeDirectLayoutGroup(group,day:day,expected:source)
+        },success:{closeEditorInspector(day)})
+    }
+
+    private struct DirectGroupDockSurface:View {
+        let tool:DirectGroupTool
+        let ink:Color
+        let canDelete:Bool
+        @Binding var deleteConfirm:Bool
+        let choose:(DirectGroupTool)->Void
+        let deselect:()->Void
+        let remove:()->Void
+
+        var body:some View {
+            HStack(spacing:2) {
+                ForEach(DirectGroupTool.allCases.filter{$0 != .shape},id:\.self) { item in
+                    Button {choose(item)} label:{
+                        EditorV3DockGlyph(icon:item.icon,title:item.title,active:tool==item,ink:ink)
+                            .frame(width:58,height:48)
+                    }.buttonStyle(.plain).accessibilityLabel(item.title)
+                        .accessibilityIdentifier("direct-group-tool-"+item.rawValue)
+                }
+                more
+                Button(action:deselect) {
+                    EditorV3DockGlyph(icon:"xmark.circle",title:"Deselect",active:false,ink:ink)
+                        .frame(width:58,height:48).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Deselect"))
             }
+            .confirmationDialog(studioText("删除整个排版？","Delete the entire layout?"),isPresented:$deleteConfirm,titleVisibility:.visible) {
+                Button(studioText("删除","Delete"),role:.destructive,action:remove)
+                Button(studioText("取消","Cancel"),role:.cancel){}
+            } message:{
+                Text(studioText("将删除纸面上的这一组素材，原始收藏不会被删除。可撤销。","Removes this group from the paper, not your collected originals. You can undo."))
+            }
+        }
+
+        private var more:some View {
             Menu {
-                Button {guard flushDirectParameter(day) else{return};clearDirectGroupInteraction();directLayoutTool = .shape} label:{
+                Button {choose(.shape)} label:{
                     Label(studioText("形状","Shape"),systemImage:"square.on.circle")
                 }
-                Button(role:.destructive){directGroupDeleteConfirm=true} label:{
+                Button(role:.destructive){deleteConfirm=true} label:{
                     Label(studioText("删除整组","Delete layout"),systemImage:"trash")
-                }.disabled(activeDirectGroup.map{group in store.displayPage(day).items.contains{$0.directLayoutGroup==group && $0.locked == true}} ?? true)
+                }.disabled(!canDelete)
             } label:{
-                EditorV3DockGlyph(icon:"ellipsis",title:studioText("更多","More"),active:directLayoutTool == .shape,ink:theme.ink).frame(width:58,height:48)
+                EditorV3DockGlyph(icon:"ellipsis",title:studioText("更多","More"),active:tool == .shape,ink:ink)
+                    .frame(width:58,height:48)
             }.accessibilityIdentifier("direct-group-more")
-            editorDockButton("xmark.circle","Deselect","Deselect") {closeEditorInspector(day)}
         }
-        .confirmationDialog(studioText("删除整个排版？","Delete the entire layout?"),isPresented:$directGroupDeleteConfirm,titleVisibility:.visible) {
-            Button(studioText("删除","Delete"),role:.destructive) {
-                guard let group=activeDirectGroup else{return}
-                let source=store.displayPage(day)
-                var next=source
-                next.items.removeAll{$0.directLayoutGroup==group}
-                commitDirectSave(day,source:source,preview:next,action:{
-                    try store.removeDirectLayoutGroup(group,day:day,expected:source)
-                },success:{closeEditorInspector(day)})
-            }
-            Button(studioText("取消","Cancel"),role:.cancel){}
-        } message:{Text(studioText("将删除纸面上的这一组素材，原始收藏不会被删除。可撤销。","Removes this group from the paper, not your collected originals. You can undo."))}
     }
 
     private func requestAutoLayout(_ day: String,tab:JournalCompositionTab = .layouts) {
