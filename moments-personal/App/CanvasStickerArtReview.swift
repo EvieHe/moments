@@ -85,6 +85,8 @@ struct CanvasStickerArtReview:View {
     @State private var failure:String?
     @State private var attempt=0
     @State private var saveTask:Task<Void,Never>?
+    @State private var previewEpoch:UUID?
+    @State private var previewTask:Task<Void,Never>?
     @State private var zoom:CGFloat=1
     init(request:CanvasStickerArtRequest,store:PersonalStore,theme:PaperTheme,applyTitle:String="Apply",
          configure:((CanvasStickerArtDraft)->Void)?=nil,
@@ -206,14 +208,31 @@ struct CanvasStickerArtReview:View {
         .foregroundStyle(theme.ink).padding(.vertical,12)
         .background(Color(red:0.997,green:0.991,blue:0.979).ignoresSafeArea())
         .interactiveDismissDisabled(saving)
-        .task(id:revision) {await refresh()}
-        .onDisappear {saveTask?.cancel()}
+        .task(id:revision) {
+            previewTask?.cancel()
+            let task=Task {await refresh()};previewTask=task
+            await withTaskCancellationHandler(operation:{await task.value},onCancel:{task.cancel()})
+        }
+        .task(id:busy ? revision+"|"+String(done):"idle") {
+            guard busy,let epoch=previewEpoch else{return}
+            do {try await Task.sleep(for:.seconds(25))} catch {return}
+            guard !Task.isCancelled,busy,previewEpoch==epoch else{return}
+            previewEpoch=nil;previewTask?.cancel();previewTask=nil;busy=false;readyRevision=nil
+            failure=MomentL10n.text("Unable to render this sticker. Try again.")
+        }
+        .task(id:saving ? "save|"+String(done):"idle-save") {
+            guard saving else{return}
+            do {try await Task.sleep(for:.seconds(60))} catch {return}
+            guard !Task.isCancelled,saving else{return}
+            failure=MomentL10n.text("Unable to save art sticker. Try again.");saveTask?.cancel()
+        }
+        .onDisappear {previewEpoch=nil;previewTask?.cancel();previewTask=nil;saveTask?.cancel()}
     }
     private func invalidate() {readyRevision=nil;failure=nil}
     private func refresh() async {
         guard !Task.isCancelled else {return}
-        let token=revision,ids=selected,current=recipe
-        readyRevision=nil;failure=nil;busy=true;done=0
+        let token=revision,ids=selected,current=recipe,epoch=UUID()
+        previewEpoch=epoch;readyRevision=nil;failure=nil;busy=true;done=0
         let sources=Set(eligible.filter{ids.contains($0.id)}.map{$0.artInput(for:current)}).sorted()
         total=sources.count
         do {
@@ -222,10 +241,11 @@ struct CanvasStickerArtReview:View {
             var page=request.source
             for key in sources {
                 try Task.checkCancellation()
+                guard previewEpoch==epoch,token==revision else{return}
                 if let current {
                     let out=try await store.renderStickerArt(origin:key,recipe:current,maxEdge:StickerArtRenderer.previewEdge)
                     try Task.checkCancellation()
-                    guard token==revision,let image=UIImage(data:out) else {throw PersonalStorageError.invalid}
+                    guard previewEpoch==epoch,token==revision,let image=UIImage(data:out) else {throw PersonalStorageError.invalid}
                     let digest=PersonalStore.digest(out)
                     variants[key]=digest;bitmaps[digest]=image
                 } else {
@@ -233,7 +253,7 @@ struct CanvasStickerArtReview:View {
                     variants[key]=key
                 }
                 try Task.checkCancellation()
-                guard token==revision,let replacement=variants[key] else {return}
+                guard previewEpoch==epoch,token==revision,let replacement=variants[key] else {return}
                 for i in request.source.items.indices where ids.contains(request.source.items[i].id) &&
                     request.source.items[i].artInput(for:current)==key {
                     page.items[i].sticker=replacement
@@ -241,7 +261,7 @@ struct CanvasStickerArtReview:View {
                 done+=1
             }
             try Task.checkCancellation()
-            guard token==revision else {return}
+            guard previewEpoch==epoch,token==revision else {return}
             // Publish the matching preview and readiness together, without animating
             // the complete canvas/accessibility hierarchy during rapid recipe changes.
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
@@ -250,7 +270,7 @@ struct CanvasStickerArtReview:View {
             }
         } catch {
             // A cancelled appearance task must never overwrite a newer preview's state.
-            guard !Task.isCancelled,token==revision else {return}
+            guard previewEpoch==epoch,token==revision else {return}
             busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")
         }
     }

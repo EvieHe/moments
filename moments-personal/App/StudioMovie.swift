@@ -19,8 +19,17 @@ struct StudioSample:ViewModifier {
             content.opacity(t)
                 .scaleEffect(recipe.scale+(1-recipe.scale)*t)
                 .offset(y:recipe.lift*(1-t))
-                .mask {Rectangle().scaleEffect(x:1,y:recipe.coastalWipe == true ? t:1,anchor:.top)}
+                .modifier(StudioSampleWipe(active:recipe.coastalWipe == true && t<1,progress:t))
         } else {content}
+    }
+}
+
+private struct StudioSampleWipe:ViewModifier {
+    let active:Bool
+    let progress:Double
+    @ViewBuilder func body(content:Content)->some View {
+        if active {content.mask {Rectangle().scaleEffect(x:1,y:progress,anchor:.top)}}
+        else {content}
     }
 }
 
@@ -28,8 +37,11 @@ struct StudioSample:ViewModifier {
 /// Sample movie time, sticker frames and reveal time from one monotonic clock.
 @MainActor
 enum StudioMovie {
-    static func renderFrame(page:PersonalPage,theme:PaperTheme,images:[String:UIImage],trim:[UUID:UIImage],
-                            samples:[String:UIImage],time:Double,frameData:(String)->Data?)throws->UIImage {
+    /// Shared by export and the paper eyedropper. Substitution is local to
+    /// this frame; never change the stored page or another layer's poster.
+    static func sampledInputs(page:PersonalPage,images:[String:UIImage],trim:[UUID:UIImage],
+                              samples:[String:UIImage],time:Double,frameData:(String)->Data?)
+        throws -> (page:PersonalPage,images:[String:UIImage],trim:[UUID:UIImage]) {
         var rendered=page,media=images,frameTrim=trim
         if let bg=page.paperBackground,let key=bg.movie {
             guard let sample=samples[key] else{throw PersonalStorageError.invalid}
@@ -54,7 +66,59 @@ enum StudioMovie {
             // The normalized layer trim is applied to each sample exactly once.
             frameTrim.removeValue(forKey:item.id)
         }
-        return try JournalExport.render(day:"",page:rendered,theme:theme,images:media,trimmedImages:frameTrim,sampleTime:time)
+        return (rendered,media,frameTrim)
+    }
+
+    static func renderFrame(page:PersonalPage,theme:PaperTheme,images:[String:UIImage],trim:[UUID:UIImage],
+                            samples:[String:UIImage],time:Double,frameData:(String)->Data?)throws->UIImage {
+        let frame=try sampledInputs(page:page,images:images,trim:trim,samples:samples,time:time,frameData:frameData)
+        return try JournalExport.render(day:"",page:frame.page,theme:theme,images:frame.images,trimmedImages:frame.trim,sampleTime:time)
+    }
+
+    static func previewDuration(page:PersonalPage,store:PersonalStore) async throws -> Double {
+        var duration:Double=0
+        var keys=Set<String>()
+        if let key=page.paperBackground?.movie {keys.insert(key)}
+        for layer in page.items where layer.motionPaused != true {
+            if let movie=layer.photoMovie {keys.insert(movie)}
+            else if let sequence=layer.dynamicSticker,sequence.valid {
+                duration=max(duration,Double(sequence.frames.count)/Double(sequence.fps))
+            }
+        }
+        for key in keys.sorted() {
+            try Task.checkCancellation()
+            guard let url=store.paperMovieURL(key) else {throw PersonalStorageError.unavailable}
+            let length=try await AVURLAsset(url:url).load(.duration).seconds
+            guard length.isFinite,length>0 else{throw PersonalStorageError.invalid}
+            duration=max(duration,length)
+        }
+        guard duration.isFinite,duration>0 else{throw PersonalStorageError.invalid}
+        return duration
+    }
+
+    static func previewMovieSamples(page:PersonalPage,store:PersonalStore,time:Double) async throws -> [String:UIImage] {
+        guard time.isFinite,time>=0 else {throw PersonalStorageError.invalid}
+        var keys=Set(page.items.filter{$0.motionPaused != true}.compactMap(\.photoMovie))
+        if let key=page.paperBackground?.movie {keys.insert(key)}
+        let side=min(640,max(128,Int(sqrt(2_000_000.0/Double(max(1,keys.count))))))
+        var samples:[String:UIImage]=[:]
+        for key in keys.sorted() {
+            try Task.checkCancellation()
+            guard let url=store.paperMovieURL(key) else {throw PersonalStorageError.unavailable}
+            let asset=AVURLAsset(url:url)
+            let length=try await asset.load(.duration).seconds
+            guard length.isFinite,length>0 else {throw PersonalStorageError.invalid}
+            let generator=AVAssetImageGenerator(asset:asset)
+            generator.appliesPreferredTrackTransform=true
+            generator.maximumSize=CGSize(width:side,height:side)
+            generator.requestedTimeToleranceBefore=CMTime(value:1,timescale:24)
+            generator.requestedTimeToleranceAfter=generator.requestedTimeToleranceBefore
+            let moment=CMTime(seconds:time.truncatingRemainder(dividingBy:length),preferredTimescale:600)
+            let sample=try await generator.image(at:moment)
+            try Task.checkCancellation()
+            samples[key]=UIImage(cgImage:sample.image)
+        }
+        return samples
     }
 
     static func export(page:PersonalPage, store:PersonalStore, theme:PaperTheme,

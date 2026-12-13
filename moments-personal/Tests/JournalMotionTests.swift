@@ -14,6 +14,8 @@ final class JournalMotionTests: XCTestCase {
         old.order = .reading
         let reopened = try JSONDecoder().decode(JournalPageRevealRecipe.self,from:JSONEncoder().encode(old))
         XCTAssertEqual(reopened.rank(left,in:page),0)
+        XCTAssertEqual(reopened.ranks(in:page)[left.id],0)
+        XCTAssertEqual(reopened.ranks(in:page)[right.id],1)
     }
 
     func testCascadeDoesNotCollapseAfterTenOfThirtyItems() {
@@ -21,8 +23,9 @@ final class JournalMotionTests: XCTestCase {
         for speed in JournalPageRevealRecipe.Speed.allCases {
             recipe.speed = speed
             let times=(0..<30).map { recipe.delay($0) }
-            XCTAssertTrue(zip(times,times.dropFirst()).allSatisfy { $0.0 < $0.1 })
+            XCTAssertTrue(zip(times,times.dropFirst()).allSatisfy { $0.1-$0.0 >= 1.0/60.0 })
             XCTAssertLessThan(recipe.delay(999),1.0)
+            XCTAssertTrue(times.allSatisfy(\.isFinite))
         }
         recipe.effect = .together
         XCTAssertEqual(recipe.delay(29),0)
@@ -164,6 +167,16 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertTrue(DailyPageWindow.needsRefresh(end,day:today,today:"2026-12-10"))
     }
 
+    func testDailyFlightRejectsInvalidSourceAndNeverProducesNonfiniteDestination() {
+        let source=CGRect(x:20,y:40,width:200,height:300)
+        XCTAssertTrue(DailyFlightGeometry.validSource(CGRect(x:0.2,y:0.1,width:0.5,height:0.6),in:source))
+        XCTAssertFalse(DailyFlightGeometry.validSource(CGRect(x:0.8,y:0.1,width:0.5,height:0.6),in:source))
+        XCTAssertFalse(DailyFlightGeometry.validSource(CGRect(x:0,y:0,width:1,height:1),in:.zero))
+        XCTAssertEqual(DailyFlightGeometry.fit(CGSize(width:CGFloat.infinity,height:40),in:source),.zero)
+        XCTAssertEqual(DailyFlightGeometry.fit(CGSize(width:100,height:100),in:source),CGRect(x:20,y:90,width:200,height:200))
+        XCTAssertEqual(DailyFlightGeometry.artworkFrame(source),source.insetBy(dx:StickerGridMetrics.artworkInset,dy:StickerGridMetrics.artworkInset))
+        XCTAssertEqual(DailyFlightGeometry.artworkFrame(.zero),.zero)
+    }
     func testDailyFlightTargetsExcludeOffscreenPartialAndInvalidGeometry() {
         let visible=UUID(),partial=UUID(),outside=UUID(),invalid=UUID(),missing=UUID()
         let viewport=CGRect(x:0,y:100,width:320,height:500)
@@ -192,6 +205,24 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:510),frames:frames,viewport:viewport))
         XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:380),frames:[offscreen:frames[offscreen]!,invalid:.zero],viewport:viewport))
         XCTAssertNil(DailyGridFocus.target(point:CGPoint(x:240,y:380),frames:frames,viewport:.zero))
+    }
+
+    func testRevealEpochRestartsOnlyOnNewArrivalOrReplay() {
+        var epoch=JournalRevealEpoch()
+        let a=UUID(),b=UUID()
+        XCTAssertFalse(epoch.advance(phase:.reveal,replay:nil))
+        XCTAssertFalse(epoch.advance(phase:.reveal,replay:nil))
+        XCTAssertTrue(epoch.advance(phase:.arrival,replay:a))
+        XCTAssertFalse(epoch.advance(phase:.arrival,replay:a))
+        XCTAssertFalse(epoch.advance(phase:.immediate,replay:a))
+        XCTAssertFalse(epoch.advance(phase:.arrival,replay:a))
+        XCTAssertTrue(epoch.advance(phase:.arrival,replay:b))
+        XCTAssertFalse(epoch.advance(phase:.immediate,replay:nil))
+        XCTAssertFalse(epoch.advance(phase:.reveal,replay:nil))
+        XCTAssertTrue(epoch.advance(phase:.arrival,replay:nil))
+        XCTAssertFalse(epoch.advance(phase:.arrival,replay:nil))
+        XCTAssertFalse(epoch.advance(phase:.concealed,replay:nil))
+        XCTAssertTrue(epoch.advance(phase:.arrival,replay:nil))
     }
 
     func testReduceMotionDisablesCustomTransitions() {

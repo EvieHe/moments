@@ -2,6 +2,18 @@ import XCTest
 @testable import MomentsPersonal
 
 final class WorkspaceGeometryTests: XCTestCase {
+    func testSmallRotatedMediaHandlesKeepSeparateTouchTargets() {
+        let center=CGPoint(x:170,y:200)
+        for angle in [0.0,45,90,137] {
+            let points=PaperBoardGeometry.mediaHandleCenters(center:center,size:CGSize(width:8,height:11),angle:angle)
+            XCTAssertEqual(points.count,4)
+            for i in points.indices {for j in points.indices where j>i {
+                XCTAssertGreaterThanOrEqual(hypot(points[i].x-points[j].x,points[i].y-points[j].y),87.99)
+            }}
+            XCTAssertEqual((points[0].x+points[3].x)/2,center.x,accuracy:0.0001)
+            XCTAssertEqual((points[0].y+points[3].y)/2,center.y,accuracy:0.0001)
+        }
+    }
     func testOppositeCornerAnchoredAtEveryRotation() {
         let center = CGPoint(x:170,y:210), size = CGSize(width:80,height:60)
         for angle in [0.0,45.0,90.0,137.0] {

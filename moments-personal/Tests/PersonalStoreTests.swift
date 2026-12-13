@@ -308,8 +308,20 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(restored.displayPage(day),clipped)
         XCTAssertEqual(restored.bytes(p.sticker),store.bytes(p.sticker))
         XCTAssertEqual(restored.bytes(t.sticker),store.bytes(t.sticker))
-        var lost=t;lost.at.x = -0.6
-        XCTAssertThrowsError(try store.update(lost,day:day,expected:t))
+        // Free media may be fully outside the paper but remain recoverable.
+        let persisted=try XCTUnwrap(clipped.items.first(where:{$0.id==t.id}))
+        var outside=persisted;outside.at.x = -0.6
+        try store.update(outside,day:day,expected:persisted)
+        let hidden=store.displayPage(day)
+        let retained=try XCTUnwrap(hidden.items.first(where:{$0.id==t.id}))
+        XCTAssertTrue(retained.permitsAuthoredMediaOverflow)
+        XCTAssertEqual(retained.at,outside.at)
+        XCTAssertTrue(hidden.authoredClippedItems.contains(where:{$0.id==t.id}))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),hidden)
+        var lost=retained;lost.at.x = -100
+        XCTAssertThrowsError(try store.update(lost,day:day,expected:retained))
+        XCTAssertEqual(store.displayPage(day),hidden)
+        try store.undoEdit()
         XCTAssertEqual(store.displayPage(day),clipped)
         try store.undoEdit()
         XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==t.id}),stickerOriginal)
@@ -636,6 +648,22 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNil(store.bytes(PersonalStore.digest(movie)))
         let ordinary=try store.stageLayoutPhotos([pair],day:day)
         XCTAssertNil(ordinary.source.items.last?.crop)
+    }
+
+    func testDraftCameraStillUsesChosenAspectWithoutWritingOriginal() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let still=try png(.blue)
+        let pair=PickedPaperBackground(still:still,movie:nil)
+        let staged=try store.stageLayoutPhotos([pair],day:day,cameraAspect:.wide)
+        let layer=try XCTUnwrap(staged.source.items.last)
+        let window=try XCTUnwrap(JournalCameraAspect.wide.window(source:try XCTUnwrap(layer.photoAspect)))
+        XCTAssertEqual(layer.crop,PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height))
+        XCTAssertEqual(layer.sticker,PersonalStore.digest(still))
+        XCTAssertNil(layer.photoMovie)
+        XCTAssertNil(store.bytes(layer.sticker))
+        XCTAssertNil(try store.stageLayoutPhotos([pair],day:day).source.items.last?.crop)
     }
 
     func testOrderedDraftImportRetainsOriginalSelectionAfterFirstItemRetry() throws {
@@ -1303,6 +1331,38 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(PaperBackgroundAsset.validMovie(Data(repeating:0,count:40)))
     }
 
+    func testBackgroundFramingFailedSaveRetainsSourceAndRetriesOnce() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let asset=try store.importPaperBackground(PickedPaperBackground(still:png(.orange),movie:nil),day:day)
+        let source=store.displayPage(day)
+        store.beginHistory()
+        let target=PaperBackgroundFraming(zoom:2,x:0.3,y:-0.4)
+        var draft=PageStyleDraft(source:source,selected:[])
+        draft.frameBackground(target)
+        let manifest=root.appendingPathComponent("Notebook.json"),saved=root.appendingPathComponent("Notebook.saved")
+        let fm=FileManager.default
+        try fm.moveItem(at:manifest,to:saved)
+        try fm.createDirectory(at:manifest,withIntermediateDirectories:false)
+        try Data([1]).write(to:manifest.appendingPathComponent("block-write"))
+        let revision=store.manifestRevision
+        XCTAssertThrowsError(try store.applyPageStyle(draft,day:day))
+        XCTAssertEqual(store.manifestRevision,revision)
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(draft.page.backgroundFraming,target)
+        XCTAssertFalse(store.canUndoEdit)
+        try fm.removeItem(at:manifest);try fm.moveItem(at:saved,to:manifest)
+        try store.applyPageStyle(draft,day:day)
+        XCTAssertEqual(store.displayPage(day).paperBackground,asset)
+        XCTAssertEqual(store.displayPage(day).backgroundFraming,target)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertFalse(store.canUndoEdit)
+        try store.redoEdit()
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day).backgroundFraming,target)
+    }
+
     func testBackgroundAndLiveReplacementRejectCorruptMediaWithoutChangingPage() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
@@ -1418,6 +1478,15 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(PaperBackgroundAsset.validMovie(movie))
         let still=try png(.brown),frames=[try png(.red),try png(.blue)]
         let result=DynamicStickerResult(frames:frames,still:still,movie:movie,fps:2)
+        let movieKey=PersonalStore.digest(movie)
+        let occupied=root.appendingPathComponent("Media").appendingPathComponent(movieKey)
+        try Data([1,2,3]).write(to:occupied)
+        let before=store.notebook
+        XCTAssertThrowsError(try store.keepDynamicStickers([result,result],day:day))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertEqual(store.bytes(movieKey),Data([1,2,3]))
+        XCTAssertNil(store.bytes(PersonalStore.digest(frames[0])))
+        try FileManager.default.removeItem(at:occupied)
         let added=try store.keepDynamicStickers([result,result],day:day)
         XCTAssertEqual(added.count,2,"An explicit duplicate import creates two placements")
         XCTAssertEqual(store.displayPage(day).items.filter{$0.dynamicSticker != nil}.count,2)
@@ -1479,6 +1548,24 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day).items,baseline.items)
         try store.redoEdit()
         XCTAssertEqual(store.displayPage(day),committed)
+    }
+
+    func testInvalidOriginalFallbackDoesNotWritePartialMixedBatch() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),baseline=store.displayPage(day)
+        let original=try png(.green),cutout=try png(.red)
+        let input:[JournalLayoutPreparedMedia]=[
+            .sticker(.still(original:original,cutout:cutout)),
+            .photo(.init(still:Data([0,1,2]),movie:nil))
+        ]
+        store.beginHistory()
+        XCTAssertThrowsError(try store.commitImportedLayoutMedia(input,day:day,group:nil,expected:baseline))
+        XCTAssertEqual(store.displayPage(day),baseline)
+        XCTAssertNil(store.bytes(PersonalStore.digest(cutout)))
+        XCTAssertNil(store.bytes(PersonalStore.digest(original)))
+        XCTAssertFalse(store.canUndoEdit)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),baseline)
     }
 
     func testInvalidExtractedBatchDoesNotWritePartialPage() throws {
@@ -2657,6 +2744,40 @@ final class PersonalStoreTests: XCTestCase {
                                                          day: day, point: LayerPoint(x: 1001, y: 0)))
     }
 
+    func testCorruptPlacementMediaNeverCommitsAndCanRetrySameID() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),fm=FileManager.default
+        let data=try png(.red),original=try png(.brown)
+        let key=PersonalStore.digest(data),originalKey=PersonalStore.digest(original)
+        let media=root.appendingPathComponent("Media")
+        let target=media.appendingPathComponent(key),source=media.appendingPathComponent(originalKey)
+        let corrupt=try png(.blue),id=UUID()
+        try corrupt.write(to:target)
+        let before=store.notebook
+        XCTAssertThrowsError(try store.place(data,original:original,day:day,at:.center))
+        XCTAssertThrowsError(try store.preparePending(id:id,data:data,original:original,key:nil,day:day,point:.center))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertNil(store.pendingPlacement)
+        XCTAssertEqual(try Data(contentsOf:target),corrupt)
+        try fm.removeItem(at:target)
+        let pending=try store.preparePending(id:id,data:data,original:original,key:nil,day:day,point:.center)
+        try corrupt.write(to:source,options:.atomic)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.pendingPlacement,pending)
+        XCTAssertThrowsError(try reopened.commitPending(pending))
+        XCTAssertEqual(reopened.notebook,before)
+        XCTAssertEqual(reopened.pendingPlacement,pending)
+        try original.write(to:source,options:.atomic)
+        let receipt=try reopened.commitPending(pending)
+        XCTAssertEqual(receipt.layer.id,id)
+        XCTAssertNil(reopened.pendingPlacement)
+        try corrupt.write(to:target,options:.atomic)
+        let saved=reopened.notebook
+        XCTAssertThrowsError(try reopened.reuse(key,day:day,at:.center))
+        XCTAssertEqual(reopened.notebook,saved)
+    }
+
     func testPendingPlacementSurvivesProcessRestartAndCommitsOnce() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -3148,6 +3269,15 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(proposed.items.first(where: { $0.id == locked.id }), locked)
         XCTAssertTrue(proposed.fitsPaper)
         XCTAssertEqual(store.displayPage(day), source, "Preview must not mutate storage")
+        var tampered=proposed
+        tampered.elementStyleDefaults = source.elementStyleDefaults == nil ? [:] : nil
+        XCTAssertThrowsError(try store.applyAutoLayout(tampered,source:source,day:day))
+        tampered=proposed;tampered.lamplightGridManaged = !(source.lamplightGridManaged ?? false)
+        XCTAssertThrowsError(try store.applyAutoLayout(tampered,source:source,day:day))
+        tampered=proposed;tampered.layoutApplied = !(source.layoutApplied ?? false)
+        XCTAssertThrowsError(try store.applyAutoLayout(tampered,source:source,day:day))
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),source)
         try store.applyAutoLayout(proposed, source: source, day: day)
         XCTAssertEqual(store.displayPage(day), proposed)
         XCTAssertEqual(PersonalStore(root: root).displayPage(day), proposed)

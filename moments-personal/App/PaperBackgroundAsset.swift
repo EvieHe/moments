@@ -23,14 +23,15 @@ struct PaperBackgroundFraming: Codable, Equatable {
         return CGSize(width:x*(zoom-1)*size.width/2,height:y*(zoom-1)*size.height/2)
     }
     func adjusted(in size:CGSize,delta:CGSize,magnification:Double,anchor:UnitPoint = .center)->Self {
-        guard valid,size.width>0,size.height>0,magnification.isFinite,magnification>0,delta.width.isFinite,delta.height.isFinite else{return self}
+        guard valid,size.width.isFinite,size.height.isFinite,size.width>0,size.height>0,magnification.isFinite,magnification>0,delta.width.isFinite,delta.height.isFinite,anchor.x.isFinite,anchor.y.isFinite else{return self}
         let next=min(4,max(1,zoom*magnification))
         let old=offset(in:size)
         let ratio=next/zoom
         let dx=old.width*ratio+(0.5-anchor.x)*size.width*(ratio-1)+delta.width
         let dy=old.height*ratio+(0.5-anchor.y)*size.height*(ratio-1)+delta.height
         let mx=(next-1)*size.width/2,my=(next-1)*size.height/2
-        return Self(zoom:next,x:mx>0 ? min(1,max(-1,dx/mx)):0,y:my>0 ? min(1,max(-1,dy/my)):0)
+        let result=Self(zoom:next,x:mx>0 ? min(1,max(-1,dx/mx)):0,y:my>0 ? min(1,max(-1,dy/my)):0)
+        return result.valid ? result:self
     }
 }
 
@@ -145,9 +146,59 @@ struct PaperBackgroundImportRequest: Identifiable, Equatable {
     let kind: PaperBackgroundImportKind
 }
 
+// A structured task group waits for its slowest child even after cancel.
+// Provider callbacks may never finish. Resolve the UI operation exactly
+// once, cancel the losing task, and ignore late results without saving.
+@MainActor
+enum JournalImportDeadline {
+    enum Failure: LocalizedError {
+        case timedOut
+        var errorDescription: String? {
+            NSLocalizedString("Media loading timed out. Please retry.", comment: "")
+        }
+    }
+    @MainActor private final class Gate<Value: Sendable> {
+        var continuation: CheckedContinuation<Value, Error>?
+        var operation: Task<Void, Never>?
+        var timer: Task<Void, Never>?
+        func finish(_ result: Result<Value, Error>) {
+            guard let continuation else { return }
+            self.continuation=nil
+            operation?.cancel();operation=nil
+            timer?.cancel();timer=nil
+            continuation.resume(with:result)
+        }
+    }
+    static func run<Value: Sendable>(seconds: Double = 90,
+                     _ operation: @escaping @MainActor () async throws -> Value) async throws -> Value {
+        let gate=Gate<Value>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                gate.continuation=continuation
+                guard !Task.isCancelled else {gate.finish(.failure(CancellationError()));return}
+                gate.operation=Task { @MainActor in
+                    do {gate.finish(.success(try await operation()))}
+                    catch {gate.finish(.failure(error))}
+                }
+                gate.timer=Task { @MainActor in
+                    do {try await Task.sleep(for:.seconds(seconds))}
+                    catch {return}
+                    gate.finish(.failure(Failure.timedOut))
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in gate.finish(.failure(CancellationError())) }
+        }
+    }
+}
+
 @MainActor
 enum PaperBackgroundLoader {
     static func load(_ provider:NSItemProvider, kind:PaperBackgroundImportKind = .automatic) async throws -> PickedPaperBackground {
+        try await JournalImportDeadline.run {try await loadUnbounded(provider,kind:kind)}
+    }
+    private static func loadUnbounded(_ provider:NSItemProvider,kind:PaperBackgroundImportKind) async throws -> PickedPaperBackground {
+        try Task.checkCancellation()
         if kind != .photo, provider.canLoadObject(ofClass:PHLivePhoto.self) {
             let live:PHLivePhoto=try await withCheckedThrowingContinuation { continuation in
                 provider.loadObject(ofClass:PHLivePhoto.self) { item,error in
@@ -155,6 +206,7 @@ enum PaperBackgroundLoader {
                     else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
                 }
             }
+            try Task.checkCancellation()
             let resources=PHAssetResource.assetResources(for:live)
             guard let photo=resources.first(where:{$0.type == .photo || $0.type == .fullSizePhoto}),
                   let movie=resources.first(where:{$0.type == .pairedVideo || $0.type == .fullSizePairedVideo}) else {throw PersonalStorageError.invalid}
@@ -164,7 +216,9 @@ enum PaperBackgroundLoader {
             let photoURL=directory.appendingPathComponent("still")
             let movieURL=directory.appendingPathComponent("motion.mov")
             try await write(photo,to:photoURL)
+            try Task.checkCancellation()
             try await write(movie,to:movieURL)
+            try Task.checkCancellation()
             let (still,motion,validStill,validMotion)=try await Task.detached(priority:.userInitiated) {
                 let still=try Self.bounded(photoURL),motion=try Self.bounded(movieURL)
                 return (still,motion,PaperBackgroundAsset.validImage(still),PaperBackgroundAsset.validMovie(motion))
@@ -184,19 +238,24 @@ enum PaperBackgroundLoader {
                 else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
             }
         }
+        try Task.checkCancellation()
         guard still.count<=40_000_000 else{throw PersonalStorageError.invalid}
         let valid=await Task.detached(priority:.userInitiated){PaperBackgroundAsset.validImage(still)}.value
         guard valid else{throw PersonalStorageError.invalid}
         return PickedPaperBackground(still:still,movie:nil)
     }
     static func loadForeground(_ provider:NSItemProvider,mixed:Bool) async throws -> PickedPaperBackground {
-        if !mixed {return try await load(provider,kind:.live)}
-        if provider.canLoadObject(ofClass:PHLivePhoto.self) {return try await load(provider,kind:.live)}
+        try await JournalImportDeadline.run {try await loadForegroundUnbounded(provider,mixed:mixed)}
+    }
+    private static func loadForegroundUnbounded(_ provider:NSItemProvider,mixed:Bool) async throws -> PickedPaperBackground {
+        try Task.checkCancellation()
+        if !mixed {return try await loadUnbounded(provider,kind:.live)}
+        if provider.canLoadObject(ofClass:PHLivePhoto.self) {return try await loadUnbounded(provider,kind:.live)}
         if provider.hasItemConformingToTypeIdentifier(UTType.livePhoto.identifier) {throw PersonalStorageError.invalid}
         if let type=provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.movie)==true}) {
             return try await loadVideo(provider,type:type)
         }
-        return try await load(provider,kind:.photo)
+        return try await loadUnbounded(provider,kind:.photo)
     }
 
     private static func loadVideo(_ provider:NSItemProvider,type:String) async throws -> PickedPaperBackground {
@@ -267,6 +326,73 @@ struct PaperBackgroundPicker:UIViewControllerRepresentable {
     }
 }
 
+/// Shared physical-touch ownership for both a new background preview and
+/// an existing paper. A second finger discards the tentative single-finger
+/// pan, and lifting one finger never restarts that pan.
+@MainActor
+struct PaperBackgroundFramingInput:View {
+    let size:CGSize
+    let base:PaperBackgroundFraming
+    let preview:(PaperBackgroundFraming?)->Void
+    let commit:(PaperBackgroundFraming)->Void
+
+    private struct Pair {
+        let base:PaperBackgroundFraming
+        let size:CGSize
+        let anchor:UnitPoint
+    }
+    @State private var gate=InteractionTouchGate()
+    @State private var singleBase:PaperBackgroundFraming?
+    @State private var pair:Pair?
+    @GestureState private var dragging=false
+
+    var body:some View {
+        Color.clear.contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance:3)
+                .updating($dragging){_,state,_ in state=true}
+                .onChanged{value in
+                    guard !gate.blocked,let start=singleBase,start==base else{return}
+                    preview(start.adjusted(in:size,delta:value.translation,magnification:1))
+                }
+                .onEnded{value in
+                    guard !gate.blocked,let start=singleBase,start==base else{return}
+                    singleBase=nil
+                    let result=start.adjusted(in:size,delta:value.translation,magnification:1)
+                    preview(nil)
+                    if result != start {commit(result)}
+                })
+            .background {
+                InteractionTouchProbe(gate:gate,pairStartsInBounds:true,first:{
+                    singleBase=base;pair=nil;preview(nil)
+                },begin:{center in
+                    singleBase=nil
+                    guard size.width>0,size.height>0 else{return}
+                    let anchor=UnitPoint(x:min(1,max(0,center.x/size.width)),
+                                         y:min(1,max(0,center.y/size.height)))
+                    pair=Pair(base:base,size:size,anchor:anchor)
+                    preview(base)
+                },changed:{scale,delta in
+                    guard let session=pair,session.base==base,session.size==size else{return}
+                    preview(session.base.adjusted(in:session.size,delta:delta,
+                        magnification:Double(scale),anchor:session.anchor))
+                },ended:{scale,delta,cancelled in
+                    let session=pair
+                    pair=nil;singleBase=nil;preview(nil)
+                    guard !cancelled,let session,session.base==base,session.size==size else{return}
+                    let result=session.base.adjusted(in:session.size,delta:delta,
+                        magnification:Double(scale),anchor:session.anchor)
+                    if result != session.base {commit(result)}
+                })
+            }
+            .onChange(of:dragging){_,active in
+                if !active && pair==nil {preview(nil)}
+            }
+            .onChange(of:base){_,_ in singleBase=nil;pair=nil;preview(nil)}
+            .onChange(of:size){_,_ in singleBase=nil;pair=nil;preview(nil)}
+            .onDisappear{singleBase=nil;pair=nil;preview(nil)}
+    }
+}
+
 /// Selection and framing share the same sheet. Neither the media nor the page
 /// is changed while the picker, loading state, or framing preview is open.
 @MainActor
@@ -284,15 +410,41 @@ struct PaperBackgroundImportFlow: View {
     }
     @State private var phase: Phase = .picker
     @State private var framing = PaperBackgroundFraming.initial
-    @GestureState private var transientFraming: PaperBackgroundFraming? = nil
+    @State private var transientFraming: PaperBackgroundFraming? = nil
     @State private var saveFailed = false
+    @State private var camera = false
+    @State private var requestingCamera = false
+    @State private var cameraError: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        content
+            .fullScreenCover(isPresented:$camera) {
+                JournalCaptureCamera(allowLive:kind != .photo,onGallery:{camera=false},onCancel:{camera=false},onPhoto:useCapture)
+            }
+            .alert(studioText("相机不可用","Camera unavailable"),isPresented:Binding(
+                get:{cameraError != nil},set:{if !$0 {cameraError=nil}})) {
+                    Button(MomentL10n.text("OK")){cameraError=nil}
+                } message:{Text(cameraError ?? "")}
+    }
+
+    @ViewBuilder private var content:some View {
         switch phase {
         case .picker:
-            PaperBackgroundPicker(kind:kind) { provider in
-                if let provider { phase = .loading(provider) }
-                else { close() }
+            VStack(spacing:0) {
+                HStack {
+                    Text(MomentL10n.text(kind.title)).font(.headline)
+                    Spacer(minLength:8)
+                    Button(action:requestCamera) {
+                        Image(systemName:"camera").frame(width:44,height:44)
+                    }.disabled(requestingCamera)
+                        .accessibilityLabel(MomentL10n.text("Camera"))
+                        .accessibilityIdentifier("paper-background-camera")
+                }.padding(.horizontal,16)
+                PaperBackgroundPicker(kind:kind) { provider in
+                    if let provider { phase = .loading(provider) }
+                    else { close() }
+                }
             }
         case .loading(let provider):
             NavigationStack {
@@ -334,7 +486,7 @@ struct PaperBackgroundImportFlow: View {
                         .aspectRatio(aspect, contentMode: .fit)
                     Text("Drag to move. Pinch to zoom.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Button("Reset framing") { framing = .initial }
+                    Button("Reset framing") { transientFraming=nil;framing = .initial;saveFailed=false }
                     if saveFailed {
                         Text("Could not save background").font(.caption).foregroundStyle(.secondary)
                     }
@@ -349,10 +501,38 @@ struct PaperBackgroundImportFlow: View {
                             do { try save(picked, framing); close() }
                             catch { saveFailed = true }
                         }.accessibilityIdentifier("save-imported-background")
+                            .disabled(transientFraming != nil)
                     }
                 }
             }
         }
+    }
+
+    private func requestCamera() {
+        guard !requestingCamera,!camera else{return}
+        guard AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back) != nil else {
+            cameraError=MomentL10n.text("Camera unavailable. Choose a photo from your library.")
+            return
+        }
+        requestingCamera=true
+        Task { @MainActor in
+            let allowed=await AVCaptureDevice.requestAccess(for:.video)
+            requestingCamera=false
+            guard scenePhase == .active,case .picker=phase else{return}
+            if allowed {camera=true}
+            else {cameraError=MomentL10n.text("Camera access is off. Choose a photo instead.")}
+        }
+    }
+
+    private func useCapture(_ shot:JournalCameraResult) {
+        camera=false
+        guard kind != .live || shot.movie != nil else {
+            cameraError=studioText("请开启实况照片来拍摄动态背景。","Turn on Live Photo to capture a moving background.")
+            return
+        }
+        guard let image=PersonalStore.previewImage(shot.still) else{phase = .failure;return}
+        framing = .initial;transientFraming=nil;saveFailed=false
+        phase = .preview(PickedPaperBackground(still:shot.still,movie:shot.movie),image)
     }
 
     private func preview(_ image: UIImage) -> some View {
@@ -362,20 +542,10 @@ struct PaperBackgroundImportFlow: View {
                 .frame(width: geo.size.width, height: geo.size.height).clipped()
                 .scaleEffect(current.zoom).offset(current.offset(in: geo.size))
                 .frame(width: geo.size.width, height: geo.size.height).clipped()
-                .contentShape(Rectangle())
-                .gesture(DragGesture().simultaneously(with: MagnifyGesture())
-                    .updating($transientFraming) { value, state, _ in
-                        state = framing.adjusted(in: geo.size,
-                            delta: value.first?.translation ?? .zero,
-                            magnification: Double(value.second?.magnification ?? 1),
-                            anchor: value.second?.startAnchor ?? .center)
-                    }
-                    .onEnded { value in
-                        framing = framing.adjusted(in: geo.size,
-                            delta: value.first?.translation ?? .zero,
-                            magnification: Double(value.second?.magnification ?? 1),
-                            anchor: value.second?.startAnchor ?? .center)
-                    })
+                .overlay {
+                    PaperBackgroundFramingInput(size:geo.size,base:framing,
+                        preview:{transientFraming=$0},commit:{framing=$0;saveFailed=false})
+                }
                 .accessibilityIdentifier("background-framing-preview")
         }
     }
@@ -421,14 +591,18 @@ struct PaperBackgroundSurface:View {
     var framing:PaperBackgroundFraming = .initial
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.displayScale) private var displayScale
     var body:some View {
         GeometryReader { geo in
+            let size=geo.size
+            let zoom=framing.valid ? framing.zoom:1
+            let maxPixel=PaperRasterMovieGeometry.previewMaxPixel(width:size.width*zoom,height:size.height*zoom,displayScale:displayScale)
             ZStack {
                 if let image {
-                    Image(uiImage:image).resizable().scaledToFill()
+                    still(image,in:size)
                 } else if let store {
                     JournalThumbnail(store:store,key:asset.still,tier:.detail,showProgress:false) { image in
-                        Image(uiImage:image).resizable().scaledToFill()
+                        still(image,in:size)
                     }
                 }
                 if play,scenePhase == .active,!reduced,let movie=asset.movie,
@@ -436,13 +610,20 @@ struct PaperBackgroundSurface:View {
                     // A UIKit player layer produces the system's yellow
                     // placeholder when a parent canvas is composited. Every
                     // surface uses real SwiftUI pixels, graded or ungraded.
-                    PaperRasterMovie(url:url).id(movie)
+                    PaperRasterMovie(url:url,maxPixel:maxPixel)
+                        .frame(width:size.width,height:size.height).clipped().id(movie)
                 }
-            }.frame(width:geo.size.width,height:geo.size.height).clipped()
-                .scaleEffect(framing.valid ? framing.zoom:1)
-                .offset(framing.offset(in:geo.size))
-                .frame(width:geo.size.width,height:geo.size.height).clipped()
+            }
+            .frame(width:size.width,height:size.height)
+            .scaleEffect(zoom)
+            .offset(framing.offset(in:size))
+            .frame(width:size.width,height:size.height).clipped()
         }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func still(_ image:UIImage,in size:CGSize)->some View {
+        Image(uiImage:image).resizable().scaledToFill()
+            .frame(width:size.width,height:size.height).clipped()
     }
 }
 
@@ -450,16 +631,20 @@ struct PaperBackgroundSurface:View {
 @MainActor
 struct PaperRasterMovie:View {
     let url:URL
+    var maxPixel:Int = 720
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var frame:UIImage?
     @State private var session:UUID?
+    @Environment(\.journalMotionLoad) private var motionLoad
     private struct Playback:Equatable {
         let url:URL
         let active:Bool
+        let maxPixel:Int
+        let fps:Int
     }
     var body:some View {
-        let playback=Playback(url:url,active:scenePhase == .active && !reduced)
+        let playback=Playback(url:url,active:scenePhase == .active && !reduced,maxPixel:maxPixel,fps:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24))
         Group {
             if playback.active,let frame {Image(uiImage:frame).resizable().scaledToFill()}
             else {Color.clear}
@@ -475,6 +660,8 @@ struct PaperRasterMovie:View {
             if session==token {session=nil;frame=nil}
         }
         guard playback.active else{return}
+        let span=JournalTrace.begin("LivePaperPlayback")
+        defer {JournalTrace.end(span)}
         let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
         defer {try? FileManager.default.removeItem(at:temp)}
         do {
@@ -504,7 +691,7 @@ struct PaperRasterMovie:View {
             defer {loop.cancel();player.pause();item.remove(output);player.replaceCurrentItem(with:nil)}
             player.play()
             let clock=ContinuousClock()
-            let tick=Duration.nanoseconds(41_666_667)
+            let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.fps))
             while !Task.isCancelled,session==token,item.status != .failed {
                 let deadline=clock.now+tick
                 // Pull only newly available frames from the sequential decoder,
@@ -512,13 +699,16 @@ struct PaperRasterMovie:View {
                 let time=output.itemTime(forHostTime:ProcessInfo.processInfo.systemUptime)
                 if time.isValid, output.hasNewPixelBuffer(forItemTime:time),
                    let pixels=output.copyPixelBuffer(forItemTime:time,itemTimeForDisplay:nil),
-                   let image=await PaperRasterFrameRenderer.shared.render(.init(buffer:pixels),transform:transform) {
+                   let image=await PaperRasterFrameRenderer.shared.render(.init(buffer:pixels),transform:transform,maxPixel:playback.maxPixel) {
                     try Task.checkCancellation()
-                    if session==token {frame=UIImage(cgImage:image)}
+                    if session==token {
+                        if frame==nil {JournalTrace.event("LivePaperFirstFrame")}
+                        frame=UIImage(cgImage:image)
+                    }
                 }
                 // Conversion time is part of the frame interval; don't add a
                 // second full sleep after rendering, or queue missed frames.
-                let next=max(deadline,clock.now + .milliseconds(2))
+                let next=max(deadline,clock.now + tick/2)
                 try await clock.sleep(until:next)
             }
         } catch {
@@ -542,10 +732,17 @@ enum PaperRasterMovieGeometry {
                           tx:transform.tx,ty:-transform.ty)
     }
 
-    static func scale(for extent:CGRect)->CGFloat? {
+    // Quantized display-sized conversion budgets avoid restarting a movie on
+    // every small zoom/layout change. Playback remains enabled for every item.
+    static func previewMaxPixel(width:CGFloat,height:CGFloat,displayScale:CGFloat)->Int {
+        let edge=max(width,height)*displayScale
+        guard edge.isFinite,edge>0 else{return 360}
+        return [240,360,540,720].first{CGFloat($0)>=edge} ?? 720
+    }
+    static func scale(for extent:CGRect,maxPixel:Int=720)->CGFloat? {
         let edge=max(extent.width,extent.height)
-        guard extent.width>0,extent.height>0,edge.isFinite else{return nil}
-        return min(1,720/edge)
+        guard extent.width>0,extent.height>0,edge.isFinite,(240...720).contains(maxPixel) else{return nil}
+        return min(1,CGFloat(maxPixel)/edge)
     }
 }
 
@@ -553,11 +750,11 @@ private actor PaperRasterFrameRenderer {
     static let shared=PaperRasterFrameRenderer()
     private let context=CIContext(options:[.cacheIntermediates:false])
 
-    func render(_ pixels:PaperVideoBuffer,transform:CGAffineTransform)->CGImage? {
+    func render(_ pixels:PaperVideoBuffer,transform:CGAffineTransform,maxPixel:Int)->CGImage? {
         guard !Task.isCancelled else{return nil}
         let oriented=CIImage(cvPixelBuffer:pixels.buffer)
             .transformed(by:PaperRasterMovieGeometry.coreImageTrackTransform(transform))
-        guard let factor=PaperRasterMovieGeometry.scale(for:oriented.extent) else{return nil}
+        guard let factor=PaperRasterMovieGeometry.scale(for:oriented.extent,maxPixel:maxPixel) else{return nil}
         let normalized=oriented
             .transformed(by:CGAffineTransform(translationX:-oriented.extent.minX,y:-oriented.extent.minY))
             .transformed(by:CGAffineTransform(scaleX:factor,y:factor))

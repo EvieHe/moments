@@ -16,6 +16,148 @@ final class EditorR6Tests:XCTestCase {
         XCTAssertTrue(MomentsSchema.acceptsWork(4,minimumReader:4,extendedPage:true,editor:true))
         XCTAssertEqual(MomentsSchema.backupVersion(capture:false,composition:false,v31:false),2)
     }
+    func testAuthoredMediaOverflowPreservesGeometryAndStrictLayout() throws {
+        var source=PersonalPage();source.paperRatio = .portrait
+        let paper=try XCTUnwrap(source.fixedBounds)
+        var photo=PersonalLayer(sticker:String(repeating:"a",count:64),at:LayerPoint(x:0.5,y:0.5),kind:.photo)
+        photo.photoFrameWidth=100;photo.photoFrameHeight=60
+        source.items=[photo]
+        XCTAssertTrue(source.fitsPaper)
+        let anchor=CGPoint(x:photo.at.x*340,y:photo.at.y*340)
+        let offset=CGSize(width:paper.maxX-anchor.x+12,height:0)
+        let free=try PaperPairGeometry.transformed(source,ids:[photo.id],anchor:anchor,factor:1,rotation:Double.pi/4,translation:offset,allowIndividualOverflow:true)
+        let result=try XCTUnwrap(free.items.first)
+        XCTAssertEqual(result.at.x,(paper.maxX+12)/340,accuracy:0.001)
+        XCTAssertEqual(result.angle,42,accuracy:0.001) // Existing 3° rotation dead zone.
+        XCTAssertEqual(result.displayScale,photo.displayScale)
+        XCTAssertTrue(result.permitsAuthoredMediaOverflow);XCTAssertTrue(free.fitsPaper)
+        XCTAssertEqual(try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(free)),free)
+        var unapproved=free;unapproved.items[0].authoredPaperOverflow=nil
+        XCTAssertFalse(unapproved.fitsPaper)
+        XCTAssertFalse(free.containsNewLayoutGeometry(from:source))
+        XCTAssertTrue(free.containsNewLayoutGeometry(from:free))
+        XCTAssertEqual(free.authoredClippedItems.map(\.id),[photo.id])
+        let strict=try PaperPairGeometry.transformed(source,ids:[photo.id],anchor:anchor,factor:1,rotation:Double.pi/4,translation:offset)
+        XCTAssertTrue(paper.insetBy(dx:-0.01,dy:-0.01).contains(PaperBoardGeometry.occupied(strict.items)))
+        XCTAssertNotEqual(strict.items[0].at,result.at)
+        var corrupt=free;corrupt.items[0].at.x=999
+        XCTAssertFalse(corrupt.fitsPaper)
+    }
+    func testGroupTransformCannotReuseIndividualOverflowPermission() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        for color in [UIColor.red,UIColor.blue] {
+            let image=UIGraphicsImageRenderer(size:CGSize(width:80,height:80)).image { context in
+                color.setFill();context.fill(CGRect(x:0,y:0,width:80,height:80))
+            }
+            try store.keepPhoto(try XCTUnwrap(image.pngData()),day:day)
+        }
+        let page=store.displayPage(day),paper=try XCTUnwrap(page.fixedBounds)
+        let photos=page.items.filter(\.isPhoto)
+        XCTAssertEqual(photos.count,2)
+        guard photos.count==2 else{return}
+        for (index,original) in photos.enumerated() {
+            var photo=original
+            photo.photoFrameWidth=60;photo.photoFrameHeight=60;photo.scale=1;photo.angle=0
+            photo.at=LayerPoint(x:(paper.maxX+(index==0 ? -70:20))/340,y:index==0 ? 0.4:0.6)
+            try store.update(photo,day:day,expected:original)
+        }
+        let source=store.displayPage(day),ids=Set(photos.map(\.id))
+        let outside=try XCTUnwrap(source.items.firstIndex(where:{$0.id==photos[1].id}))
+        XCTAssertTrue(source.items[outside].permitsAuthoredMediaOverflow)
+        store.beginHistory()
+        let priorUndo=store.canUndoEdit
+        var invalid=source
+        invalid.items[outside].at.x += 12/340
+        XCTAssertTrue(invalid.fitsPaper,"Individual overflow is valid in a saved free edit")
+        XCTAssertThrowsError(try store.applySelectionTransform(invalid,source:source,ids:ids,day:day))
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(store.canUndoEdit,priorUndo)
+        let recovered=try PaperPairGeometry.transformed(source,ids:ids,anchor:.zero,factor:1,rotation:0,
+            translation:CGSize(width:-100,height:0),allowIndependentClipping:false)
+        XCTAssertTrue(JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied(recovered.items.filter{ids.contains($0.id)})))
+        XCTAssertTrue(recovered.items.filter{ids.contains($0.id)}.allSatisfy{$0.authoredPaperOverflow==nil})
+        try store.applySelectionTransform(recovered,source:source,ids:ids,day:day)
+        XCTAssertEqual(store.displayPage(day),recovered)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),recovered)
+    }
+    func testAuthoredDecorOverflowUndoReopenBackupAndRecover() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let restoreRoot=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:restoreRoot)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let asset=try XCTUnwrap(VectorKitBundle.supplementalAssets.first)
+        let initial=try store.addDecoration(VectorKitBundle.decoration(asset,day:day),day:day)
+        let paper=try XCTUnwrap(store.displayPage(day).fixedBounds)
+        store.beginHistory()
+        var outside=initial;outside.at.x=(paper.maxX+30)/340;outside.angle=37
+        outside=PaperBoardGeometry.authoredPlacement(outside,in:paper)
+        try store.update(outside,day:day,expected:initial)
+        XCTAssertEqual(store.displayPage(day).items.first{$0.id==initial.id},outside)
+        try store.undoEdit();XCTAssertEqual(store.displayPage(day).items.first{$0.id==initial.id},initial)
+        try store.redoEdit();XCTAssertEqual(store.displayPage(day).items.first{$0.id==initial.id},outside)
+        let cold=PersonalStore(root:root)
+        XCTAssertEqual(cold.displayPage(day).items.first{$0.id==initial.id},outside)
+        let restored=PersonalStore(root:restoreRoot);try restored.restore(cold.backup())
+        XCTAssertEqual(restored.displayPage(day).items.first{$0.id==initial.id},outside)
+        var returned=outside;returned.at=initial.at;returned.angle=initial.angle
+        returned=PaperBoardGeometry.authoredPlacement(returned,in:paper)
+        try restored.update(returned,day:day,expected:outside)
+        XCTAssertEqual(restored.displayPage(day).items.first{$0.id==initial.id},initial)
+    }
+    func testPaperEdgeFrameStyleSharesGeometryBetweenDirectAndBatchEdits() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let fixture=UIGraphicsImageRenderer(size:CGSize(width:80,height:100)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x:0,y:0,width:80,height:100))
+        }
+        try store.keepPhoto(try XCTUnwrap(fixture.pngData()),day:day)
+        let page=store.displayPage(day)
+        let paper=try XCTUnwrap(page.fixedBounds)
+        var photo=try XCTUnwrap(page.items.first(where: \.isPhoto))
+        photo.photoFrameWidth=100;photo.photoFrameHeight=80
+        photo.photoFrame = .original
+        // Import scales the source to its initial fit. Start upright at a
+        // known scale so the original frame is 1 pt inside and Polaroid crosses 4 pt.
+        photo.scale=1;photo.angle=0
+        photo.at=LayerPoint(x:(paper.maxX-51)/340,y:0.5)
+        try store.update(photo,day:day)
+        let source=store.displayPage(day)
+        let before=try XCTUnwrap(source.items.first(where: \.isPhoto))
+        XCTAssertNil(before.authoredPaperOverflow)
+        store.beginHistory()
+        var framed=before
+        framed.photoFrame = .polaroid
+        XCTAssertEqual(PaperBoardGeometry.occupied([before]).maxX,paper.maxX-1,accuracy:0.01)
+        XCTAssertEqual(PaperBoardGeometry.occupied([framed]).maxX,paper.maxX+4,accuracy:0.01)
+        try store.update(framed,day:day,expected:before)
+        let direct=store.displayPage(day)
+        XCTAssertTrue(try XCTUnwrap(direct.items.first(where: \.isPhoto)).permitsAuthoredMediaOverflow)
+        XCTAssertEqual(direct.authoredClippedItems.map(\.id),[before.id])
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+
+        var draft=PageStyleDraft(source:source,selected:[before.id])
+        draft.edit(.photos){$0.photoFrame = .polaroid}
+        XCTAssertEqual(draft.page,direct)
+        XCTAssertFalse(draft.page.containsNewLayoutGeometry(from:source))
+        try store.applyPageStyle(draft,day:day)
+        XCTAssertEqual(store.displayPage(day),direct)
+        XCTAssertThrowsError(try store.applyPageStyle(draft,day:day))
+
+        var clear=PageStyleDraft(source:direct,selected:[])
+        clear.edit(.photos){$0.photoFrame = .original}
+        try store.applyPageStyle(clear,day:day)
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),source)
+    }
+
     func testPageGradeRoundTripAndResetDoNotChangeLayer() throws {
         var page=PersonalPage()
         let original=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)

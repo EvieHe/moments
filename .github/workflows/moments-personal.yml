@@ -1,7 +1,7 @@
 name: Moments Personal iOS
 on:
   push:
-    branches: ['feat/moments-personal', 'feat/notebooks-architecture', 'feat/vector-template-kit-v1', 'feat/vector-kit-native-components', 'feat/vector-kit-visual-polish', 'feat/sticker-library-batch', 'feat/object-atlas-layout', 'integration/ios-v1', 'release/ios-testflight', 'feat/sticker-art-rendering', 'feat/art-studio-v6-delivery', 'feat/template-composition-v3']
+    branches: ['feat/moments-personal', 'feat/notebooks-architecture', 'feat/vector-template-kit-v1', 'feat/vector-kit-native-components', 'feat/vector-kit-visual-polish', 'feat/sticker-library-batch', 'feat/object-atlas-layout', 'integration/ios-v1', 'feat/sticker-art-rendering', 'feat/art-studio-v6-delivery', 'feat/template-composition-v3']
     paths:
       - 'moments-personal/**'
       - '!moments-personal/docs/**'
@@ -34,15 +34,15 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  # Use independent latest-only queues for development and frozen personal releases.
-  # A development push must never cancel the release candidate's boot checks.
-  group: moments-personal-${{ github.ref }}-v2-${{ (github.ref == 'refs/heads/integration/ios-v1' || github.ref == 'refs/heads/release/ios-testflight') && 'latest' || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration') }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/integration/ios-v1' || github.ref == 'refs/heads/release/ios-testflight' || (!((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full'))) }}
+  # Latest-only across all CI modes on the sole product branch.
+  # Keep PR gates and legacy branches isolated.
+  group: moments-personal-${{ github.ref }}-v2-${{ github.ref == 'refs/heads/integration/ios-v1' && 'latest' || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration') }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/integration/ios-v1' || (!((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full'))) }}
 
 jobs:
   latest-source:
     name: Supersede obsolete CI and prioritize TestFlight
-    if: (github.ref == 'refs/heads/integration/ios-v1' || github.ref == 'refs/heads/release/ios-testflight') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/integration/ios-v1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -54,7 +54,7 @@ jobs:
         with:
           script: |
             const repo = context.repo;
-            const branch = context.ref.replace(/^refs\/heads\//, '');
+            const branch = 'integration/ios-v1';
             const active = new Set(['queued', 'in_progress', 'pending', 'waiting', 'requested']);
             const {data: current} = await github.rest.actions.getWorkflowRun({...repo, run_id: context.runId});
             // Include runs from the retired per-mode concurrency groups.
@@ -81,7 +81,7 @@ jobs:
             const deadline = Date.now() + 9 * 60 * 1000;
             while (true) {
               const {data} = await github.rest.actions.listWorkflowRuns({
-                ...repo, workflow_id: 'moments-testflight.yml', branch, per_page: 20
+                ...repo, workflow_id: 'moments-testflight.yml', branch: 'release/ios-testflight', per_page: 20
               });
               const outstanding = data.workflow_runs.filter(run => active.has(run.status));
               if (!outstanding.length) {
@@ -557,9 +557,8 @@ jobs:
 
   release-startup:
     name: Release cold-start smoke
-    # This job builds its own optimized binary; do not wait for the Debug build.
-    needs: latest-source
-    if: ${{ !cancelled() && needs.latest-source.result == 'success' && github.ref == 'refs/heads/release/ios-testflight' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'repair'))) }}
+    needs: build
+    if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'repair')
     runs-on: macos-15
     # Cold caches must leave time for the three real launch assertions after Swift optimization.
     timeout-minutes: 40

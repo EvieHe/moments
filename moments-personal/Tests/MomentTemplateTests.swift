@@ -44,6 +44,52 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertTrue(placed.fitsPaper)
         XCTAssertThrowsError(try MomentTemplate(.coast).apply(to:page(2)))
     }
+    @MainActor
+    func testTemplateCapacityRoundTripPreservesAuthoredCropAndMediaIdentity() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let colors:[UIColor]=[.red,.blue,.green,.orange]
+        let originals=try colors.map { color in
+            try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image {ctx in
+                color.setFill();ctx.fill(CGRect(x:0,y:0,width:120,height:80))
+            }.pngData())
+        }
+        _=try store.keepPhotos(originals,day:day)
+        let large=MomentTemplate(.summer),small=MomentTemplate(.coast)
+        try store.applyStudio(large,day:day)
+        for original in store.displayPage(day).items.filter(\.isPhoto) {
+            var edited=original
+            edited.crop=PhotoCrop(x:0.12,y:0.16,width:0.65,height:0.68)
+            try store.update(edited,day:day,expected:original)
+        }
+        let before=store.displayPage(day),ids=Set(before.items.filter(\.isPhoto).map(\.id))
+        XCTAssertEqual(ids.count,4)
+        let preview=try store.studioProposal(small,source:before)
+        XCTAssertEqual(preview.offPaperMedia.count,3)
+        XCTAssertEqual(store.displayPage(day),before,"Preview is zero-write")
+        try store.applyStudio(small,day:day,expected:before)
+        let reduced=store.displayPage(day)
+        XCTAssertEqual(Set(reduced.retainedItems.filter(\.isPhoto).map(\.id)),ids)
+        for hidden in reduced.offPaperMedia {
+            XCTAssertEqual(hidden,before.items.first(where:{$0.id==hidden.id}))
+        }
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day),reduced)
+        try reopened.applyStudio(large,day:day,expected:reduced)
+        let restored=reopened.displayPage(day)
+        XCTAssertTrue(restored.offPaperMedia.isEmpty)
+        XCTAssertEqual(Set(restored.items.filter(\.isPhoto).map(\.id)),ids)
+        for original in before.items.filter(\.isPhoto) {
+            let actual=try XCTUnwrap(restored.items.first(where:{$0.id==original.id}))
+            XCTAssertEqual(actual.crop,original.crop)
+            XCTAssertEqual(actual.sticker,original.sticker)
+            XCTAssertEqual(actual.effectivePhotoCrop,original.effectivePhotoCrop)
+            XCTAssertEqual(reopened.bytes(actual.sticker),store.bytes(original.sticker))
+        }
+    }
+
     func testPortableRecipeDoesNotExportMedia() throws {
         var source=try MomentTemplate(.summer).apply(to:page(4))
         source.revealRecipe?.speed = .slow
@@ -559,10 +605,26 @@ extension MomentTemplateTests {
         let ids=Set(source.items.map(\.id))
         let round=try JournalDirectLayout.styled(source,ids:ids,parameter:.shape,value:2)
         let natural=try JournalDirectLayout.styled(round,ids:ids,parameter:.shape,value:0)
-        for item in natural.items {
-            XCTAssertEqual(item.photoContentWidth/item.photoContentHeight,item.photoAspect ?? 1,accuracy:0.001)
+        // Returning to the rectangle in fixed Cover mode must restore its slot,
+        // not switch the group to free layout or contain by changing shape.
+        XCTAssertTrue(source.items.contains { abs($0.photoContentWidth/$0.photoContentHeight-($0.photoAspect ?? 1))>0.001 })
+        XCTAssertEqual(natural.items.map(\.id),source.items.map(\.id))
+        XCTAssertEqual(natural.items.map(\.at),source.items.map(\.at))
+        for (before,after) in zip(source.items,natural.items) {
+            XCTAssertEqual(after.logicalSize().width,before.logicalSize().width,accuracy:0.001)
+            XCTAssertEqual(after.logicalSize().height,before.logicalSize().height,accuracy:0.001)
         }
         XCTAssertEqual(natural.items.map(\.crop),source.items.map(\.crop))
+        let contained=try JournalDirectLayout.settingContain(source,ids:ids,contain:true,groupDefault:true)
+        let containedRound=try JournalDirectLayout.styled(contained,ids:ids,parameter:.shape,value:2)
+        let containedRectangle=try JournalDirectLayout.styled(containedRound,ids:ids,parameter:.shape,value:0)
+        for (before,after) in zip(contained.items,containedRectangle.items) {
+            XCTAssertEqual(after.photoContentWidth/after.photoContentHeight,after.photoAspect ?? 1,accuracy:0.001)
+            XCTAssertEqual(after.logicalSize().width,before.logicalSize().width,accuracy:0.001)
+            XCTAssertEqual(after.logicalSize().height,before.logicalSize().height,accuracy:0.001)
+            XCTAssertEqual(after.crop,before.crop)
+            XCTAssertEqual(after.id,before.id)
+        }
         // Avoid fixed-paper clipping of rotated frames in this fixture.
         source=try JournalDirectLayout.transformGroup(source,ids:ids,factor:0.6)
         source.items[1].angle=20

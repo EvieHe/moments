@@ -25,6 +25,8 @@ struct EditorV3Session {
     var cropOriginal: PersonalLayer?
     var cropDay:String?
     var cropDraft: PersonalLayer?
+    var cropInitialDraft:PersonalLayer?
+    var cropKeepsFrame=false
     var cropGestureStart: PersonalLayer?
     var cropDisplayWindow: PhotoCrop?
     var cropGestureWindow: PhotoCrop?
@@ -34,6 +36,8 @@ struct EditorV3Session {
         cropOriginal = nil
         cropDay=nil
         cropDraft = nil
+        cropInitialDraft=nil
+        cropKeepsFrame=false
         cropGestureStart = nil
         cropDisplayWindow = nil
         cropGestureWindow = nil
@@ -192,6 +196,12 @@ struct EditorV3Panel<Content: View>: View {
     }
 }
 
+struct JournalPaperColorSource {
+    let still:UIImage
+    var motion:(@MainActor (Double) async throws -> UIImage)?=nil
+    var motionDuration:(@MainActor () async throws -> Double)?=nil
+}
+
 @MainActor
 struct EditorV3Inspector: View {
     let section: EditorV3Section
@@ -205,10 +215,14 @@ struct EditorV3Inspector: View {
     var comparePhoto:(Bool)->Void={_ in}
     var componentText:Binding<String>?=nil
     var openTextErase:()->Void={}
-    var colorPaper:(() throws -> UIImage)?=nil
-    @State private var paperColorImage:UIImage?
-    @State private var paperColorMutation:((inout PersonalLayer,JournalRGB)->Void)?
-    @State private var paperColorOpen=false
+    var colorPaper:(() throws -> JournalPaperColorSource)?=nil
+    private struct PaperColorRequest:Identifiable {
+        let id=UUID()
+        let source:JournalPaperColorSource
+        let baseline:PersonalLayer
+        let mutate:(inout PersonalLayer,JournalRGB)->Void
+    }
+    @State private var paperColorRequest:PaperColorRequest?
     @State private var paperColorError=false
     @GestureState private var comparingPhoto=false
     @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
@@ -228,6 +242,8 @@ struct EditorV3Inspector: View {
     @AppStorage("moments.editor.favorite-fonts") private var favoriteFontData = Data()
     @State private var activeSlider: String?
     @State private var sliderTouches: Set<String> = []
+    @State private var sliderCommitTask:Task<Void,Never>?
+    @State private var sliderCommitToken:UUID?
     @State private var pendingShape: JournalPhotoShape?
     @State private var customContourOpen=false
     @State private var contourCommitted=false
@@ -244,7 +260,27 @@ struct EditorV3Inspector: View {
         recentColorData=JournalColorPalette.remember(color,in:recentColorData)
     }
 
+    /// SwiftUI sliders can deliver a final value after the tracking-ended
+    /// callback, and accessibility adjustments may not start tracking at all.
+    /// Stage every value and finalize once after the final callback, never
+    /// create an undo record per tick.
+    @discardableResult private func flushSlider()->Bool {
+        sliderCommitTask?.cancel();sliderCommitTask=nil;sliderCommitToken=nil
+        activeSlider=nil
+        return finish()
+    }
+    private func scheduleSliderCommit(_ key:String) {
+        sliderCommitTask?.cancel()
+        let token=UUID();sliderCommitToken=token
+        sliderCommitTask=Task { @MainActor in
+            try? await Task.sleep(nanoseconds:120_000_000)
+            guard !Task.isCancelled,sliderCommitToken==token,activeSlider==key,
+                  !sliderTouches.contains(key) else{return}
+            _ = flushSlider()
+        }
+    }
     private func set(_ update: (inout PersonalLayer) -> Void) {
+        guard activeSlider==nil || flushSlider() else{return}
         var next = layer; update(&next); _ = change(next)
     }
     private func knob(_ title: String, value: Double, range: ClosedRange<Double>, step: Double = 0.01,
@@ -254,20 +290,24 @@ struct EditorV3Inspector: View {
         return HStack(spacing: 8) {
             Text(MomentL10n.text(title)).font(.caption).frame(minWidth: 55, alignment: .leading)
             Slider(value: Binding(get: { value }, set: { v in
-                guard !sliderTouches.contains(key) || activeSlider==key else{return}
-                guard activeSlider==nil || activeSlider==key else{return}
-                var next = layer; setValue(&next, v)
-                if activeSlider==key { preview(next) } else { _ = change(next) }
+                if let previous=activeSlider,previous != key {
+                    guard !sliderTouches.contains(previous),flushSlider() else{return}
+                }
+                // A setter without a touch begin is an accessibility/keyboard
+                // adjustment. It uses the same transient draft.
+                activeSlider=key
+                var next=layer;setValue(&next,v);preview(next)
+                if !sliderTouches.contains(key) {scheduleSliderCommit(key)}
             }), in: range, step: step, onEditingChanged: { active in
                 if active {
-                    sliderTouches.insert(key)
-                    if activeSlider==nil {activeSlider=key}
+                    if let previous=activeSlider,previous != key {
+                        guard !sliderTouches.contains(previous),flushSlider() else{return}
+                    }
+                    sliderCommitTask?.cancel();sliderCommitTask=nil;sliderCommitToken=nil
+                    sliderTouches.insert(key);activeSlider=key
                 } else {
                     sliderTouches.remove(key)
-                    if activeSlider==key {
-                        activeSlider=nil
-                        _ = finish()
-                    }
+                    if activeSlider==key {scheduleSliderCommit(key)}
                 }
             })
             .tint(ink).accessibilityLabel(MomentL10n.text(title))
@@ -279,7 +319,7 @@ struct EditorV3Inspector: View {
         }.frame(minHeight: 38)
             .onDisappear {
                 sliderTouches.remove(key)
-                if activeSlider==key {activeSlider=nil}
+                if activeSlider==key {_ = flushSlider()}
             }
     }
     private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -298,9 +338,12 @@ struct EditorV3Inspector: View {
                     Button { set { value in update(&value,nil) } } label: { Image(systemName:"nosign").frame(width:44,height:44).background(selected == nil ? ink.opacity(0.12):.clear,in:Circle()) }
                         .buttonStyle(.plain).accessibilityLabel("None").accessibilityAddTraits(selected == nil ? .isSelected:[])
                 }
+                // Text color tools stay reachable without scrolling past recent colors.
+                if layer.isText {swatchTools(selected:selected,update:update)}
                 ForEach(paletteColors.indices,id:\.self) { index in
                     let color=paletteColors[index]
                     Button {
+                        guard activeSlider==nil || flushSlider() else{return}
                         var next = layer
                         update(&next, color)
                         if next == layer || change(next) { remember(color) }
@@ -312,23 +355,28 @@ struct EditorV3Inspector: View {
                     }.buttonStyle(.plain).accessibilityLabel("Color \(index+1)")
                         .accessibilityAddTraits(selected == color ? .isSelected : [])
                 }
-                editorColorButton("Custom color",selected:selected ?? JournalRGB(color:ink) ?? JournalRGB(r:0.18,g:0.17,b:0.16)) { value,rgb in
-                    update(&value,rgb)
-                }
-                if let colorPaper,layer.isText {
-                    Button {
-                        guard finish() else{return}
-                        do {
-                            paperColorImage=try colorPaper();paperColorMutation=update;paperColorOpen=true
-                        } catch {paperColorError=true}
-                    } label: {
-                        Image(systemName:"eyedropper").font(.system(size:20)).frame(width:44,height:44)
-                    }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Pick color from paper"))
-                        .accessibilityIdentifier("text-paper-color-picker")
-                }
+                if !layer.isText {swatchTools(selected:selected,update:update)}
             }
         }.scrollIndicators(.hidden)
             .accessibilityIdentifier(layer.isText ? "text-paper-color-swatches":"editor-color-swatches")
+    }
+    @ViewBuilder private func swatchTools(selected:JournalRGB?,
+                                          update:@escaping (inout PersonalLayer,JournalRGB?) -> Void) -> some View {
+        editorColorButton("Custom color",selected:selected ?? JournalRGB(color:ink) ?? JournalRGB(r:0.18,g:0.17,b:0.16)) { value,rgb in
+            update(&value,rgb)
+        }
+        if let colorPaper,layer.isText {
+            Button {
+                guard flushSlider() else{return}
+                do {
+                    let source=try colorPaper()
+                    paperColorRequest=PaperColorRequest(source:source,baseline:layer,mutate:{value,rgb in update(&value,rgb)})
+                } catch {paperColorError=true}
+            } label: {
+                Image(systemName:"eyedropper").font(.system(size:20)).frame(width:44,height:44)
+            }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Pick color from paper"))
+                .accessibilityIdentifier("text-paper-color-picker")
+        }
     }
     private func editorColorButton(_ title:String,selected:JournalRGB,
                                    update:@escaping (inout PersonalLayer,JournalRGB) -> Void) -> some View {
@@ -742,7 +790,10 @@ struct EditorV3Inspector: View {
             }
         }
         .onChange(of:comparingPhoto){_,active in comparePhoto(active)}
-        .onDisappear{comparePhoto(false)}
+        .onDisappear{
+            comparePhoto(false)
+            sliderCommitTask?.cancel();sliderCommitTask=nil;sliderCommitToken=nil
+        }
         .sheet(isPresented:$customContourOpen,onDismiss:{if !contourCommitted{discard()};contourCommitted=false}){
             JournalContourEditor(image:store.image(layer.sticker),initial:layer.photoContour,frameAspect:layer.logicalAspect,crop:layer.effectivePhotoCrop){contour in
                 var next=layer;next.photoContour=contour;next.photoShape = .original
@@ -791,14 +842,11 @@ struct EditorV3Inspector: View {
                 .presentationDetents([.height(270),.large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented:$paperColorOpen,onDismiss:{paperColorImage=nil;paperColorMutation=nil}) {
-            if let image=paperColorImage {
-                JournalPaperColorSampler(image:image,ink:ink) { rgb in
-                    guard let mutate=paperColorMutation else{return}
-                    var next=layer;mutate(&next,rgb)
-                    if change(next) {remember(rgb);paperColorOpen=false}
-                } cancel:{paperColorOpen=false}
-            }
+        .sheet(item:$paperColorRequest) { request in
+            JournalPaperColorSampler(source:request.source,ink:ink) { rgb in
+                var next=request.baseline;request.mutate(&next,rgb)
+                if change(next) {remember(rgb);paperColorRequest=nil}
+            } cancel:{paperColorRequest=nil}
         }
         .alert(MomentL10n.text("Unable to prepare paper colors"),isPresented:$paperColorError) {
             Button("OK",role:.cancel){}
@@ -1103,16 +1151,27 @@ struct EditorInkTabs<Value: Hashable>: View {
 
 /// A transient, clean snapshot of the real paper. No editing controls or
 /// screen/system UI can be sampled, and cancel never changes the layer.
+@MainActor
 private struct JournalPaperColorSampler:View {
-    let image:UIImage
+    let source:JournalPaperColorSource
     let ink:Color
     let apply:(JournalRGB)->Void
     let cancel:()->Void
     @State private var point:CGPoint?
     @State private var selected:JournalRGB?
+    @State private var motionFrame:UIImage?
+    @State private var time:Double=0
+    @State private var motionEnabled=false
+    @State private var renderedTime:Double?
+    @State private var motionFailed=false
+    @State private var duration:Double?
+    private var lastTime:Double {max(0.001,(duration ?? 0.001)-1.0/600)}
+
+    private var image:UIImage {motionEnabled ? (motionFrame ?? source.still):source.still}
+    private var ready:Bool {!motionEnabled || (renderedTime == time && !motionFailed)}
 
     private func sample(_ location:CGPoint,size:CGSize) {
-        guard let cg=image.cgImage,size.width>0,size.height>0 else{return}
+        guard ready,let cg=image.cgImage,size.width>0,size.height>0 else{return}
         let x=min(1,max(0,location.x/size.width)),y=min(1,max(0,location.y/size.height))
         point=CGPoint(x:x,y:y)
         let px=min(cg.width-1,Int(x*CGFloat(cg.width)))
@@ -1137,8 +1196,8 @@ private struct JournalPaperColorSampler:View {
                 Spacer()
                 Text(MomentL10n.text("Pick color from paper")).font(.headline)
                 Spacer()
-                Button(MomentL10n.text("Done")){if let selected {apply(selected)}}
-                    .disabled(selected==nil).frame(minHeight:44)
+                Button(MomentL10n.text("Done")){if ready,let selected {apply(selected)}}
+                    .disabled(selected==nil || !ready).frame(minHeight:44)
                     .accessibilityIdentifier("text-paper-color-apply")
             }
             Text(MomentL10n.text("Touch or drag on the paper to choose a color")).font(.caption).foregroundStyle(.secondary)
@@ -1159,9 +1218,34 @@ private struct JournalPaperColorSampler:View {
                     .gesture(DragGesture(minimumDistance:0)
                         .onChanged{sample($0.location,size:size)}
                         .onEnded{sample($0.location,size:size)})
-                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .accessibilityElement(children:.ignore)
                     .accessibilityLabel(MomentL10n.text("Paper color sampling area"))
                     .accessibilityIdentifier("text-paper-color-sampling-area")
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
+            if source.motion != nil {
+                HStack(spacing:12) {
+                    Button {
+                        motionEnabled.toggle()
+                        point=nil;selected=nil;renderedTime=nil;motionFailed=false
+                    } label: {
+                        Image(systemName:motionEnabled ? "photo":"play.rectangle")
+                            .frame(width:44,height:44)
+                    }
+                    .accessibilityLabel(MomentL10n.text(motionEnabled ? "Still image":"Motion preview"))
+                    Slider(value:Binding(get:{time},set:{value in
+                        time=value;point=nil;selected=nil;renderedTime=nil;motionFailed=false
+                    }),in:0...lastTime,step:min(lastTime,1.0/24))
+                    .disabled(!motionEnabled || duration==nil)
+                    .accessibilityLabel(MomentL10n.text("Motion preview"))
+                    if motionEnabled && !ready {
+                        if motionFailed {
+                            Button {renderedTime=nil;motionFailed=false;motionEnabled=false} label:{
+                                Image(systemName:"exclamationmark.circle").frame(width:44,height:44)
+                            }.accessibilityLabel(MomentL10n.text("Unable to prepare paper colors"))
+                        } else {ProgressView().frame(width:44,height:44)}
+                    } else {Text(String(format:"%.1fs",time)).font(.caption.monospacedDigit()).frame(width:44)}
+                }.frame(height:44)
             }
             // Reserve the preview row before the first touch. Otherwise
             // sampling inserts a footer, resizes the paper under the finger,
@@ -1178,5 +1262,32 @@ private struct JournalPaperColorSampler:View {
             }.frame(height:44)
                 .accessibilityElement(children:.combine)
         }.padding(16).tint(ink)
+            .task(id:motionEnabled) {
+                guard motionEnabled,duration==nil,let length=source.motionDuration else{return}
+                do {
+                    let value=try await length()
+                    try Task.checkCancellation()
+                    guard motionEnabled else{return}
+                    duration=value
+                    time=min(time,lastTime)
+                } catch {
+                    guard !Task.isCancelled,motionEnabled else{return}
+                    motionFailed=true
+                }
+            }
+            .task(id:motionEnabled && duration != nil ? time : -1) {
+                guard motionEnabled,duration != nil,let motion=source.motion else{return}
+                let requested=time
+                do {
+                    try await Task.sleep(nanoseconds:120_000_000)
+                    let next=try await motion(requested)
+                    try Task.checkCancellation()
+                    guard motionEnabled,time==requested else{return}
+                    motionFrame=next;renderedTime=requested;motionFailed=false
+                } catch {
+                    guard !Task.isCancelled,motionEnabled,time==requested else{return}
+                    motionFailed=true
+                }
+            }
     }
 }

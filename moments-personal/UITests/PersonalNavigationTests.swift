@@ -40,7 +40,9 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     private func openSelectedDailyJournal(_ app:XCUIApplication) {
         XCTAssertFalse(app.buttons["journal-done"].exists,"Selecting a date must not open or create a journal")
-        revealDailyAction(app,"daily-open-journal")
+        revealDailyAction(app,"daily-banner-options")
+        let action=app.buttons["daily-open-journal"]
+        XCTAssertTrue(action.waitForExistence(timeout:5));XCTAssertTrue(action.isHittable);action.tap()
     }
 
     // Text-only creation uses the explicit journal action, not global +.
@@ -94,18 +96,27 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(create.waitForExistence(timeout:5))
         for _ in 0..<2 {
             create.tap()
-            let cancel=app.buttons["import-cancel"]
-            XCTAssertTrue(cancel.waitForExistence(timeout:10),"Global + must present the embedded system photo picker")
+            let photos=app.buttons["creation-album"]
+            XCTAssertTrue(photos.waitForExistence(timeout:10),"Global + opens the creation sheet")
+            XCTAssertTrue(app.buttons["creation-camera"].exists)
+            XCTAssertTrue(app.buttons["creation-journal"].exists)
+            XCTAssertTrue(app.buttons["creation-make-sticker"].exists)
+            photos.tap()
+            let back=app.buttons["import-back"]
+            XCTAssertTrue(back.waitForExistence(timeout:8))
             let camera=app.buttons["import-camera"]
             XCTAssertTrue(camera.exists)
             XCTAssertGreaterThanOrEqual(camera.frame.width,44)
             XCTAssertGreaterThanOrEqual(camera.frame.height,44)
             XCTAssertTrue(app.staticTexts["import-selected-count"].exists)
-            XCTAssertFalse(app.buttons["import-next"].isEnabled)
-            XCTAssertFalse(app.buttons["global-camera-gallery"].exists)
-            XCTAssertFalse(app.buttons["create-journal"].exists)
-            XCTAssertFalse(app.buttons["create-stickers"].exists)
-            cancel.tap()
+            for action in ["free","collage","template","collect","extract"] {
+                let button=app.buttons["creation-use-"+action]
+                XCTAssertTrue(button.exists)
+                XCTAssertFalse(button.isEnabled)
+            }
+            XCTAssertFalse(app.buttons["import-next"].exists)
+            back.tap()
+            app.buttons["import-cancel"].tap()
             XCTAssertTrue(create.waitForExistence(timeout:5))
             XCTAssertFalse(app.buttons["journal-done"].exists)
         }
@@ -237,8 +248,9 @@ final class PersonalNavigationTests: XCTestCase {
         let plus=app.buttons["write-today"]
         XCTAssertTrue(plus.waitForExistence(timeout:5))
         plus.tap()
-        let cancel=app.buttons["import-cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout:10))
+        let album=app.buttons["creation-album"]
+        XCTAssertTrue(album.waitForExistence(timeout:10));album.tap()
+        XCTAssertTrue(app.buttons["import-back"].waitForExistence(timeout:8))
         XCTAssertTrue(app.buttons["import-camera"].exists)
         // iOS 26 exposes remote photo tiles as Image nodes with valid frames
         // but no AX activation point. Select the actual visible tile by its
@@ -262,15 +274,15 @@ final class PersonalNavigationTests: XCTestCase {
         } else {
             app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()
         }
-        let add=app.buttons["import-next"]
+        let add=app.buttons["creation-use-free"]
         let selected=NSPredicate { _,_ in add.exists && add.isEnabled }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:selected,object:nil)],timeout:8),.completed,"Confirm actual picker selection: "+app.debugDescription)
         XCTAssertGreaterThanOrEqual(add.frame.height,44)
         XCTAssertTrue(app.staticTexts["import-selected-count"].exists)
         captureScreenshot(app,name:"Import-native-selection")
-        add.tap()
+        app.buttons["creation-target"].tap()
         let diary=app.buttons["import-book-diary"]
-        XCTAssertTrue(diary.waitForExistence(timeout:8),"Selecting media must ask for a notebook before any page is written")
+        XCTAssertTrue(diary.waitForExistence(timeout:8),"The optional target control must show Diary")
         XCTAssertGreaterThanOrEqual(diary.frame.height,44)
         XCTAssertTrue(app.buttons["import-new-book"].exists)
         captureScreenshot(app,name:"Import-notebook-destination")
@@ -283,9 +295,9 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["import-back"].tap()
         XCTAssertTrue(add.waitForExistence(timeout:5))
         XCTAssertTrue(add.isEnabled,"Returning from notebook selection must retain the selection")
+        XCTAssertFalse(diary.exists)
         add.tap()
-        XCTAssertTrue(diary.waitForExistence(timeout:5));diary.tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:20),"Diary selection must create and open a new independent paper")
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:20),"Free creation opens an independent Diary page directly")
         XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,1)
         XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,0)
         // The old test name is retained for the CI inventory; the approved
@@ -396,7 +408,8 @@ final class PersonalNavigationTests: XCTestCase {
         }
         XCTAssertEqual(seen,Set(recordIDs.map{"daily-ribbon-record-"+$0}))
         XCTAssertTrue(strip.exists,"Same-day scroll must not leave the selected date")
-        XCTAssertTrue(app.buttons["daily-open-journal"].exists)
+        XCTAssertFalse(app.buttons["daily-open-journal"].exists,"No persistent journal button below the ribbon")
+        XCTAssertTrue(app.buttons["daily-banner-options"].exists)
 
         let dayFormatter=DateFormatter()
         dayFormatter.calendar=Calendar(identifier:.gregorian)
@@ -672,9 +685,12 @@ final class PersonalNavigationTests: XCTestCase {
         let plus=app.buttons["library-import-photos"]
         XCTAssertTrue(plus.waitForExistence(timeout:5));plus.tap()
         // Real system PhotosPicker surface, not an injected test import.
-        let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout:8),"System photo picker must present")
-        cancel.tap()
+        let source=app.buttons["creation-album"]
+        XCTAssertTrue(source.waitForExistence(timeout:8));source.tap()
+        let back=app.buttons["import-back"]
+        XCTAssertTrue(back.waitForExistence(timeout:8),"System photo picker must present")
+        back.tap()
+        app.buttons["import-cancel"].tap()
         XCTAssertTrue(plus.waitForExistence(timeout:5))
         XCTAssertTrue(category.isSelected)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch.exists)
@@ -1592,7 +1608,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(photo.isHittable);photo.tap()
         XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
         photo.tap()
-        XCTAssertFalse(app.buttons["Crop photo"].exists,"Tapping the same selected photo must deselect even on a full paper")
+        let deselected=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:app.buttons["Crop photo"])
+        XCTAssertEqual(XCTWaiter.wait(for:[deselected],timeout:2),.completed,
+                       "A second physical tap on the same selected photo must deselect on a full paper")
         photo.tap()
         XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
         let sticker=app.descendants(matching:.any)[try XCTUnwrap(stickers.sorted().first)].firstMatch
@@ -1600,6 +1618,42 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["editor-sticker-art"].waitForExistence(timeout:5))
         XCTAssertFalse(app.buttons["Crop photo"].exists)
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+    }
+
+    @MainActor
+    func testAppliedStudioTemplateFirstTapRestoresIndependentEditing() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        r4FitLegacyPaperIfNeeded(app)
+        let photos=r4MediaIDs(app,label:"Placed photo"),stickers=r4MediaIDs(app)
+        XCTAssertEqual(photos.count,2);XCTAssertEqual(stickers.count,2)
+        let presets=app.buttons["editor-template-menu"]
+        XCTAssertTrue(presets.waitForExistence(timeout:5));presets.tap()
+        let summer=app.buttons["Summer"]
+        XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
+        let apply=app.buttons["studio-apply-preview"]
+        XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
+        XCTAssertFalse(app.buttons["studio-choose-media"].exists,
+                       "Applying a preset must return to the editable paper")
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertEqual(r4MediaIDs(app),stickers)
+        let photo=app.descendants(matching:.any)[try XCTUnwrap(photos.sorted().first)].firstMatch
+        XCTAssertTrue(photo.isHittable);photo.tap()
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5),"First tap must select only this photo")
+        photo.tap()
+        let deselected=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:app.buttons["Crop photo"])
+        XCTAssertEqual(XCTWaiter.wait(for:[deselected],timeout:2),.completed,
+                       "Tapping the same template photo again must deselect it")
+        let sticker=app.descendants(matching:.any)[try XCTUnwrap(stickers.sorted().first)].firstMatch
+        XCTAssertTrue(sticker.isHittable);sticker.tap()
+        XCTAssertTrue(app.buttons["editor-sticker-art"].waitForExistence(timeout:5),"First tap must select only this sticker")
+        XCTAssertFalse(app.buttons["Crop photo"].exists)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertEqual(r4MediaIDs(app),stickers)
     }
 
     @MainActor
@@ -1740,8 +1794,10 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
         tapEditorTool(app,"Decor")
-        selectDecorationCategory(app,"editorial")
-        app.buttons["vector-kind-component"].tap()
+        selectDecorationCategory(app,"components")
+        let search=app.textFields["decor-search"]
+        XCTAssertTrue(search.waitForExistence(timeout:5));search.tap();search.typeText("a-02")
+        app.buttons["decor-search-done"].tap()
         let label=app.buttons["vector-add-a-02"]
         XCTAssertTrue(label.waitForExistence(timeout:5));label.tap()
         tapEditorTool(app,"Style")
@@ -1827,8 +1883,7 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
         tapEditorTool(app,"Decor")
-        selectDecorationCategory(app,"food-weekly")
-        app.buttons["vector-kind-component"].tap()
+        selectDecorationCategory(app,"components")
         let tracker=app.buttons["vector-add-b-08"]
         let assetGrid=app.scrollViews["vector-assets-grid"]
         XCTAssertTrue(assetGrid.waitForExistence(timeout:5))
@@ -1855,8 +1910,11 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
         tapEditorTool(app,"Decor")
-        selectDecorationCategory(app,"editorial")
-        let asset=app.buttons["vector-add-a-01"]
+        selectDecorationCategory(app,"ins")
+        let search=app.textFields["decor-search"]
+        XCTAssertTrue(search.waitForExistence(timeout:5));search.tap();search.typeText("ds2-ins-headphones")
+        app.buttons["decor-search-done"].tap()
+        let asset=app.buttons["vector-add-ds2-ins-headphones"]
         XCTAssertTrue(asset.waitForExistence(timeout:5))
         asset.tap()
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
@@ -1892,6 +1950,9 @@ final class PersonalNavigationTests: XCTestCase {
         }
         page["items"]=items;page["paperRatio"]="3:4";pages[fixture.day]=page
         notebook["pages"]=pages;root["notebook"]=notebook
+        // Fixed paper geometry requires capture backup schema v4; the
+        // shared mixed-media fixture starts at v2 for legacy pages.
+        root["version"]=4
         let data=try JSONSerialization.data(withJSONObject:root)
         let run=UUID().uuidString,app=app(run:run,backup:data)
         app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
@@ -2006,6 +2067,51 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testDirectLayoutStationaryHoldSwapsOnlyTwoSlots() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        r4FitLegacyPaperIfNeeded(app)
+        r4OpenLayout(app);openDirectLayoutCandidates(app)
+        directLayoutCandidates(app).firstMatch.tap()
+        let body=app.descendants(matching:.any)["direct-layout-body"].firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout:5))
+        let photos=r4MediaIDs(app,label:"Placed photo").sorted()
+        XCTAssertEqual(photos.count,2)
+        let first=app.descendants(matching:.any)[photos[0]].firstMatch
+        let second=app.descendants(matching:.any)[photos[1]].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout:5));XCTAssertTrue(second.exists)
+        let a=first.frame,b=second.frame
+        XCTAssertGreaterThan(hypot(a.midX-b.midX,a.midY-b.midY),20)
+        let stickers=r4MediaIDs(app)
+        let others=Dictionary(uniqueKeysWithValues:stickers.map { id in
+            (id,app.descendants(matching:.any)[id].firstMatch.frame)
+        })
+        let center=CGVector(dx:0.5,dy:0.5)
+        first.coordinate(withNormalizedOffset:center).press(forDuration:0.55,thenDragTo:second.coordinate(withNormalizedOffset:center))
+        let swapped=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            abs(first.frame.midX-b.midX)<3 && abs(first.frame.midY-b.midY)<3 &&
+            abs(second.frame.midX-a.midX)<3 && abs(second.frame.midY-a.midY)<3
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[swapped],timeout:5),.completed,"A stationary hold followed by drag must swap the two slot centers")
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),Set(photos))
+        XCTAssertEqual(r4MediaIDs(app),stickers)
+        for (id,old) in others {
+            let current=app.descendants(matching:.any)[id].firstMatch.frame
+            XCTAssertEqual(current.midX,old.midX,accuracy:3)
+            XCTAssertEqual(current.midY,old.midY,accuracy:3)
+        }
+        XCTAssertTrue(app.buttons["Close Layout"].exists)
+        app.buttons["Undo edit"].tap()
+        let restored=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            abs(first.frame.midX-a.midX)<3 && abs(first.frame.midY-a.midY)<3 &&
+            abs(second.frame.midX-b.midX)<3 && abs(second.frame.midY-b.midY)<3
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:5),.completed,"One undo must restore both slots")
+    }
+
+    @MainActor
     func testGridLayoutShowsIndependentSpacingControls() throws {
         let fixture=try mixedJournalBackup(twoPhotos:true)
         let app=app(run:UUID().uuidString,backup:fixture.data)
@@ -2034,15 +2140,23 @@ final class PersonalNavigationTests: XCTestCase {
         }
         let handle=app.descendants(matching:.any)["direct-group-corner-3"].firstMatch
         let move=app.descendants(matching:.any)["direct-group-move"].firstMatch
-        XCTAssertTrue(handle.waitForExistence(timeout:5));XCTAssertTrue(handle.isHittable)
+        XCTAssertTrue(handle.waitForExistence(timeout:5))
+        let viewport=app.descendants(matching:.any)["paper-viewport"].firstMatch
+        XCTAssertTrue(handle.isHittable,"Group corner \(handle.frame) must be reachable in viewport \(viewport.frame)")
         XCTAssertTrue(move.waitForExistence(timeout:5))
         let ids=r4MediaIDs(app,label:"Placed photo")
-        let before=handle.frame
+        XCTAssertEqual(ids.count,2)
+        let photos=ids.sorted().map {app.descendants(matching:.any)[$0].firstMatch}
+        let before=photos.map { $0.frame.size }
         let origin=handle.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
         origin.press(forDuration:0.1,thenDragTo:origin.withOffset(CGVector(dx:-20,dy:-20)))
         XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),ids)
         let changed=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
-            handle.exists && (abs(handle.frame.midX-before.midX)>2 || abs(handle.frame.midY-before.midY)>2)
+            // The visible handle may stay pinned to the viewport edge; only
+            // the actual media geometry can prove that the group was resized.
+            zip(photos,before).contains { pair in
+                pair.0.exists && (abs(pair.0.frame.width-pair.1.width)>2 || abs(pair.0.frame.height-pair.1.height)>2)
+            }
         },object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:5),.completed,"A direct handle must really resize the group")
         XCTAssertTrue(app.sliders["direct-parameter-corner"].exists,"Resizing must not switch tools")
@@ -2206,9 +2320,44 @@ final class PersonalNavigationTests: XCTestCase {
             item.tap()
         }
 
-        // The photo menu moved off the artwork into its editor dock. Verify
-        // the same actions rather than requiring the old in-canvas AX node.
+        // Direct media controls coexist with accessible dock equivalents.
         select("Placed photo")
+        for id in ["object-crop-handle","object-rotation-handle","paper-object-more-actions","object-corner-3"] {
+            XCTAssertTrue(app.descendants(matching:.any)[id].firstMatch.waitForExistence(timeout:5),"Missing media control: "+id)
+        }
+        let more=app.buttons["paper-object-more-actions"]
+        XCTAssertTrue(more.isHittable)
+        more.tap()
+        let livePhoto=app.buttons["Live Photo"]
+        XCTAssertTrue(livePhoto.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Lock"].exists)
+        let cornerCancel=app.buttons["Cancel"]
+        if cornerCancel.isHittable {cornerCancel.tap()}
+        else {
+            // A popover that adapts a confirmation dialog has no Cancel
+            // button; dismiss it outside without changing the selected photo.
+            app.coordinate(withNormalizedOffset:CGVector(dx:0.95,dy:0.15)).tap()
+        }
+        let dismissed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:livePhoto)
+        XCTAssertEqual(XCTWaiter.wait(for:[dismissed],timeout:5),.completed)
+
+        let crop=app.buttons["object-crop-handle"]
+        XCTAssertTrue(crop.isHittable)
+        crop.tap()
+        XCTAssertTrue(app.descendants(matching:.any)["editor-crop-surface"].firstMatch.waitForExistence(timeout:5))
+        app.buttons["Close Crop"].tap()
+        let placed=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).firstMatch
+        let originalFrame=placed.frame
+        placed.doubleTap()
+        let closeReframe=app.buttons["Close Reframe"]
+        XCTAssertTrue(closeReframe.waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["1:1"].exists)
+        closeReframe.tap()
+        XCTAssertEqual(placed.frame.midX,originalFrame.midX,accuracy:1)
+        XCTAssertEqual(placed.frame.midY,originalFrame.midY,accuracy:1)
+        XCTAssertEqual(placed.frame.width,originalFrame.width,accuracy:1)
+        XCTAssertEqual(placed.frame.height,originalFrame.height,accuracy:1)
+
         tapScrollableEditorDockButton(app, identifier:"editor-photo-more")
         let live = app.buttons["editor-replace-live-photo"]
         XCTAssertTrue(live.waitForExistence(timeout:5))
@@ -2224,6 +2373,9 @@ final class PersonalNavigationTests: XCTestCase {
         let stickers = r4MediaIDs(app)
         let photos = r4MediaIDs(app, label:"Placed photo")
         select("Placed sticker")
+        for id in ["object-rotation-handle","paper-object-more-actions","object-corner-3"] {
+            XCTAssertTrue(app.descendants(matching:.any)[id].firstMatch.waitForExistence(timeout:5),"Missing sticker control: "+id)
+        }
         tapScrollableEditorDockButton(app, identifier:"Duplicate")
         let duplicated = r4MediaIDs(app)
         XCTAssertEqual(duplicated.count,stickers.count+1)
@@ -2354,8 +2506,7 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testPhysicalPaperPinchOnPhotoChangesViewportNotObject() throws {
-        // Name retained for CI discovery. Same-photo pairs now own the
-        // photo; viewport ownership is still tested by the router unit gates.
+        // M04: ordinary artwork is not the owner of a physical two-finger pair.
         let app=app(run:UUID().uuidString,backup:try photoBackup())
         openLibrary(app,section:"Journals")
         app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","cover-")).firstMatch.tap()
@@ -2365,18 +2516,14 @@ final class PersonalNavigationTests: XCTestCase {
         let photo=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout:5))
         let before=fit.value as? String
-        let width=photo.frame.width
         XCTAssertFalse(app.buttons["Undo edit"].isEnabled)
-        photo.pinch(withScale:0.7,velocity:-1.1)
-        let edited=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
-            app.buttons["Undo edit"].isEnabled && photo.exists && abs(photo.frame.width-width)>2
+        photo.pinch(withScale:1.5,velocity:1.1)
+        let zoomed=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            fit.exists && (fit.value as? String) != before
         },object:app)
-        XCTAssertEqual(XCTWaiter.wait(for:[edited],timeout:7),.completed)
-        XCTAssertEqual(fit.value as? String,before,"Same-photo pinch must not change the viewport")
-        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
-        app.buttons["Undo edit"].tap()
-        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
-        XCTAssertEqual(photo.frame.width,width,accuracy:3)
+        XCTAssertEqual(XCTWaiter.wait(for:[zoomed],timeout:7),.completed)
+        XCTAssertFalse(app.buttons["Undo edit"].isEnabled,"Viewport zoom must not change the photo or write history")
+        XCTAssertTrue(photo.exists)
     }
 
     @MainActor
@@ -3751,8 +3898,27 @@ final class PersonalNavigationTests: XCTestCase {
         let add = app.buttons["notebook-new-page"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
-        XCTAssertTrue(app.buttons["import-next"].waitForExistence(timeout:8))
-        app.buttons["import-cancel"].tap()
+        for entry in ["album","stickers","blank","template"] {
+            XCTAssertTrue(app.buttons["creation-"+entry].waitForExistence(timeout:8))
+        }
+        app.buttons["creation-template"].tap()
+        let summer=app.buttons["creation-template-summer"]
+        XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
+        XCTAssertTrue(app.buttons["creation-empty-template"].waitForExistence(timeout:5))
+        app.buttons["import-back"].tap()
+        XCTAssertTrue(summer.waitForExistence(timeout:5))
+        app.buttons["import-back"].tap()
+        let blankChoice=app.buttons["creation-blank"]
+        XCTAssertTrue(blankChoice.waitForExistence(timeout:5));blankChoice.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        let leave=app.buttons["journal-back"]
+        if leave.exists {
+            leave.tap()
+            XCTAssertTrue(app.buttons["notebook-page-jump"].waitForExistence(timeout:5))
+            XCTAssertTrue(app.buttons["notebook-page-jump"].label.contains("/ 1"))
+        } else {
+            XCTFail("The blank editor must expose a back action")
+        }
         let options=app.buttons["Notebook options"]
         XCTAssertTrue(options.waitForExistence(timeout:5));options.tap()
         let blank=app.buttons["New blank page"]

@@ -43,6 +43,26 @@ struct PaperBoardGeometry: Equatable {
                        y: component(point.y, low: viewport.minY, high: viewport.maxY))
     }
 
+    /// Screen-space handle centers remain separated at small artwork sizes.
+    /// Positions are independent of the artwork's own clipping/compositing.
+    static func mediaHandleCenters(center:CGPoint,size:CGSize,angle:Double)->[CGPoint] {
+        let halfWidth: CGFloat = max(44, size.width / 2)
+        let halfHeight: CGFloat = max(44, size.height / 2)
+        let radians: Double = angle * .pi / 180
+        let cosine = CGFloat(cos(radians))
+        let sine = CGFloat(sin(radians))
+        let corners = [
+            CGPoint(x: -halfWidth, y: -halfHeight),
+            CGPoint(x: halfWidth, y: -halfHeight),
+            CGPoint(x: -halfWidth, y: halfHeight),
+            CGPoint(x: halfWidth, y: halfHeight)
+        ]
+        return corners.map { point in
+            let horizontal = center.x + point.x * cosine - point.y * sine
+            let vertical = center.y + point.x * sine + point.y * cosine
+            return CGPoint(x: horizontal, y: vertical)
+        }
+    }
     static func clamp(_ n: Double) -> Double { min(limit.upperBound, max(limit.lowerBound, n)) }
     static func occupied(_ items: [PersonalLayer]) -> CGRect {
         items.reduce(CGRect.null) { rect, item in
@@ -52,6 +72,36 @@ struct PaperBoardGeometry: Equatable {
                                      width: size.width, height: size.height))
         }
     }
+    /// A free edit can cross any edge without resizing or moving its artwork.
+    /// Bound hidden coordinates to a generous local envelope so a corrupt or
+    /// runaway gesture cannot create extreme render coordinates.
+    static func validAuthoredPlacement(_ item:PersonalLayer,in paper:CGRect)->Bool {
+        let size=item.rotatedSize(item.logicalSize())
+        let center=CGPoint(x:item.at.x*basis,y:item.at.y*basis)
+        guard [center.x,center.y,size.width,size.height].allSatisfy(\.isFinite),
+              item.angle.isFinite, size.width>0,size.height>0,
+              limit.contains(item.at.x),limit.contains(item.at.y) else{return false}
+        return paper.insetBy(dx:-2*paper.width,dy:-2*paper.height).contains(center)
+    }
+    static func authoredPlacement(_ layer:PersonalLayer,in paper:CGRect?)->PersonalLayer {
+        guard layer.supportsAuthoredMediaOverflow,let paper else{return layer}
+        var next=layer
+        next.authoredPaperOverflow=paper.insetBy(dx:-0.01,dy:-0.01).contains(occupied([layer])) ? nil:true
+        return next
+    }
+    /// Recompute the marker for a user edit that changes existing artwork geometry.
+    /// Layout generation continues to use full containment.
+    static func authoredEdit(_ layer:PersonalLayer,previous:PersonalLayer,in paper:CGRect?)->PersonalLayer {
+        guard layer != previous,layer.supportsAuthoredMediaOverflow,let paper else{return layer}
+        guard layer.at != previous.at || layer.scale != previous.scale ||
+              layer.angle != previous.angle || layer.logicalSize() != previous.logicalSize() else {
+            var next=layer
+            next.authoredPaperOverflow=previous.authoredPaperOverflow
+            return next
+        }
+        return authoredPlacement(layer,in:paper)
+    }
+
     static func fitted(_ items: [PersonalLayer]) -> CGRect {
         let occupied = occupied(items)
         return occupied.isNull ? initial : occupied.insetBy(dx: -24, dy: -24)
@@ -292,14 +342,15 @@ enum PaperPairGeometry {
         return 2.5/item.displayScale
     }
 
-    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize,allowIndependentClipping:Bool=true)throws->PersonalPage {
+    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize,allowIndependentClipping:Bool?=nil,allowIndividualOverflow:Bool=false)throws->PersonalPage {
         guard !ids.isEmpty,factor.isFinite,factor>0,radians.isFinite,
               [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite) else{throw PersonalStorageError.invalid}
         let moving=source.items.filter{ids.contains($0.id) && $0.locked != true}
         guard moving.count==ids.count else{throw PersonalStorageError.invalid}
         let lower=moving.map{minimumScaleFactor($0)}.max() ?? 1
         var upper=moving.map{maximumScaleFactor($0)}.min() ?? 1
-        let clipIndependent=allowIndependentClipping && ids.count==1 && moving.first?.permitsIndependentPaperClipping == true
+        let clipText=(allowIndependentClipping ?? true) && ids.count==1 && moving.first?.permitsTextPaperClipping == true
+        let clipMedia=(allowIndependentClipping ?? allowIndividualOverflow) && ids.count==1 && moving.first?.supportsAuthoredMediaOverflow == true
         let angle=ids.count==1 ? rotation(radians):0
         if abs(factor-1)<0.000001,angle==0,abs(translation.width)<0.000001,abs(translation.height)<0.000001 {return source}
         // Rotation may change the bounding box. Determine legal scale at the
@@ -311,7 +362,7 @@ enum PaperPairGeometry {
             next.at=LayerPoint(x:c.x/340,y:c.y/340)
             return next
         }
-        if let paper=source.fixedBounds,!clipIndependent {
+        if let paper=source.fixedBounds,!clipText,!clipMedia {
             let b=PaperBoardGeometry.occupied(rotated)
             upper=min(upper,Double(paper.width/max(0.001,b.width)),Double(paper.height/max(0.001,b.height)))
         }
@@ -336,10 +387,14 @@ enum PaperPairGeometry {
             }
             next.items[i].angle=(item.angle+angle*180/Double.pi).truncatingRemainder(dividingBy:360)
         }
-        if let paper=source.fixedBounds,clipIndependent {
+        if let paper=source.fixedBounds,clipText {
             for i in next.items.indices where ids.contains(next.items[i].id) {
                 let p=next.items[i].at
                 next.items[i].at=LayerPoint(x:min(paper.maxX,max(paper.minX,p.x*340))/340,y:min(paper.maxY,max(paper.minY,p.y*340))/340)
+            }
+        } else if clipMedia {
+            for i in next.items.indices where ids.contains(next.items[i].id) {
+                next.items[i]=PaperBoardGeometry.authoredPlacement(next.items[i],in:source.fixedBounds)
             }
         } else if let paper=source.fixedBounds {
             let b=PaperBoardGeometry.occupied(next.items.filter{ids.contains($0.id)})
@@ -347,7 +402,15 @@ enum PaperPairGeometry {
             let dy=min(paper.maxY-b.maxY,max(paper.minY-b.minY,0))
             for i in next.items.indices where ids.contains(next.items[i].id) {
                 next.items[i].at.x += Double(dx/340);next.items[i].at.y += Double(dy/340)
+                next.items[i]=PaperBoardGeometry.authoredPlacement(next.items[i],in:paper)
             }
+        }
+        // A strict group transform must contain its actual rendered geometry.
+        // fitsPaper deliberately accepts legacy and authored individual overflow,
+        // so it cannot be the only postcondition for a generated group transform.
+        if let paper=source.fixedBounds,!clipText,!clipMedia {
+            let bounds=PaperBoardGeometry.occupied(next.items.filter{ids.contains($0.id)})
+            guard JournalRecipeGeometry.contains(paper,bounds) else{throw PersonalStorageError.paperOverflow}
         }
         JournalDirectLayout.updateOuterBounds(source:source,proposed:&next,ids:ids)
         guard next.fitsPaper,next.items.allSatisfy({PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y)}) else{throw PersonalStorageError.paperOverflow}
@@ -360,6 +423,6 @@ enum PaperPairGeometry {
 struct JournalFixedArtworkClip:ViewModifier {
     let fixed:Bool
     @ViewBuilder func body(content:Content)->some View {
-        if fixed {content.clipped()} else {content}
+        if fixed {content.clipped().contentShape(Rectangle())} else {content}
     }
 }

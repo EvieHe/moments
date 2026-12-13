@@ -682,11 +682,28 @@ enum JournalDirectLayout {
         var layer=original
         guard layer.locked != true,frame.width>=12,frame.height>=12 else{throw PersonalStorageError.paperOverflow}
         layer.angle=0
+        if layer.directLayoutGroup==nil {
+            layer.naturalSourceFrame=JournalNaturalSourceFrame(layer)
+            layer.previousCollage=nil
+        }
         if layer.isPhoto && layer.displayPhotoShape.isRectangular && layer.photoContour==nil {
             let pad=layer.photoPadding
-            let w=Double(frame.width)-2*Double(pad.side)
-            let h=Double(frame.height)-Double(pad.side+pad.bottom)
-            guard (12...680).contains(w),(12...680).contains(h) else{throw PersonalStorageError.paperOverflow}
+            let availableWidth=Double(frame.width)-2*Double(pad.side)
+            let availableHeight=Double(frame.height)-Double(pad.side+pad.bottom)
+            let fit:CGSize
+            if layer.directLayoutContainsPhoto {
+                let crop=layer.naturalSourceFrame?.crop ?? PhotoCrop()
+                let aspect=min(100,max(0.01,(layer.photoAspect ?? 1)*crop.width/max(0.001,crop.height)))
+                let width=min(availableWidth,availableHeight*aspect)
+                fit=CGSize(width:width,height:width/aspect)
+                layer.crop=layer.naturalSourceFrame?.crop
+            } else {
+                fit=CGSize(width:availableWidth,height:availableHeight)
+                if let cover=layer.directLayoutCoverCrop {layer.crop=cover}
+            }
+            let w=Double(fit.width),h=Double(fit.height)
+            let minimum=layer.directLayoutContainsPhoto ? 0.1:12.0
+            guard (minimum...680).contains(w),(minimum...680).contains(h) else{throw PersonalStorageError.paperOverflow}
             // Keep the authored source crop; effectivePhotoCrop fits the new
             // frame non-destructively, so switching back can recover it.
             layer.photoFrameWidth=w;layer.photoFrameHeight=h
@@ -704,6 +721,14 @@ enum JournalDirectLayout {
                 layer.templateStickerBaseEdge=resized;layer.scale=0.25
             } else {
                 guard scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+                if layer.isSticker && scale>2.5 {
+                    // A dense slot may have reduced the base edge earlier.
+                    // Re-expanding into a roomy slot must recover that size,
+                    // not cap an already shrunken edge permanently.
+                    let edge=layer.templateStickerBaseEdge ?? 108.8
+                    let restored=min(108.8,edge*scale/2.5)
+                    if restored != edge {layer.templateStickerBaseEdge=restored}
+                }
                 layer.scale=min(2.5,scale)
             }
         }
@@ -722,7 +747,7 @@ enum JournalDirectLayout {
         guard let i=page.items.firstIndex(where:{$0.id==id}),zoom.isFinite,zoom>0,
               translation.width.isFinite,translation.height.isFinite else{throw PersonalStorageError.invalid}
         let item=page.items[i]
-        guard item.isPhoto,item.locked != true,item.directLayoutGroup != nil,item.explicitPhotoFrame else{throw PersonalStorageError.invalid}
+        guard item.isPhoto,item.locked != true,item.directLayoutGroup != nil,item.explicitPhotoFrame,!item.directLayoutContainsPhoto else{throw PersonalStorageError.invalid}
         if abs(zoom-1)<0.000001 && abs(translation.width)<0.000001 && abs(translation.height)<0.000001 {return page}
         let size=CGSize(width:item.photoContentWidth*item.displayScale,height:item.photoContentHeight*item.displayScale)
         guard size.width>0,size.height>0 else{throw PersonalStorageError.invalid}
@@ -1118,6 +1143,41 @@ extension JournalDirectLayout {
         let dy=y.map{paper.minY+(paper.height-bounds.height)*CGFloat(min(1,max(0,$0)))-bounds.minY} ?? 0
         return try transformGroup(page,ids:ids,translation:CGSize(width:dx,height:dy))
     }
+    static func settingContain(_ page:PersonalPage,ids:Set<UUID>,contain:Bool?,groupDefault:Bool)throws->PersonalPage {
+        let members=page.items.filter{ids.contains($0.id)}
+        guard let group=members.first?.directLayoutGroup,!members.isEmpty,members.count==ids.count,
+              members.allSatisfy({$0.directLayoutGroup==group && $0.locked != true}),
+              !groupDefault || Set(page.items.filter{$0.directLayoutGroup==group}.map(\.id))==ids else {
+            throw PersonalStorageError.invalid
+        }
+        var next=page
+        for i in next.items.indices where ids.contains(next.items[i].id) {
+            let original=next.items[i]
+            var item=original
+            if groupDefault {item.directLayoutGroupContain=contain}
+            else {
+                guard item.isPhoto,item.displayPhotoShape.isRectangular,item.photoContour==nil else{throw PersonalStorageError.invalid}
+                item.directLayoutContainOverride=contain
+            }
+            if item.isPhoto,item.displayPhotoShape.isRectangular,item.photoContour==nil,
+               original.directLayoutContainsPhoto != item.directLayoutContainsPhoto,
+               let choice=item.directLayoutChoice {
+                if item.directLayoutContainsPhoto {item.directLayoutCoverCrop=original.normalizedCrop}
+                else if let cover=item.directLayoutCoverCrop {item.crop=cover;item.directLayoutCoverCrop=nil}
+                let size=item.logicalSize(),fit=item.directLayoutSlotFit ?? CGSize(width:1,height:1)
+                let frame=CGRect(x:CGFloat(item.at.x*340)-size.width*fit.width/2,
+                                 y:CGFloat(item.at.y*340)-size.height*fit.height/2,
+                                 width:size.width*fit.width,height:size.height*fit.height)
+                item=try placed(item,in:frame,group:group,choiceID:choice,index:item.directLayoutOrder ?? i,initial:false)
+                item.angle=original.angle
+                item.directLayoutOuterBounds=original.directLayoutOuterBounds
+            }
+            next.items[i]=item
+        }
+        guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
     static func styled(_ page:PersonalPage,ids:Set<UUID>,parameter:Parameter,value:Double)throws->PersonalPage {
         guard value.isFinite else{throw PersonalStorageError.invalid}
         let moving=page.items.filter{ids.contains($0.id) && $0.hasMedia && $0.locked != true}
@@ -1143,28 +1203,37 @@ extension JournalDirectLayout {
                     default:layer.photoShape = .original
                     }
                     layer.cornerFraction=Int(value.rounded())==3 ? 0.12:0
-                    if !layer.displayPhotoShape.squareAspect && next.items[i].displayPhotoShape.squareAspect {
-                        // Restore the uncropped source aspect inside the current
-                        // frame budget; preserve authored crop and center.
-                        let w=layer.photoContentWidth,h=layer.photoContentHeight
-                        let aspect=min(100,max(0.01,layer.photoAspect ?? 1))
-                        let newWidth=min(w,h*aspect),newHeight=newWidth/aspect
-                        if newWidth>=12,newHeight>=12 {
-                            layer.photoFrameWidth=newWidth;layer.photoFrameHeight=newHeight
+                    let fit=oldFit ?? CGSize(width:1,height:1)
+                    // The slot budget is independent of the current silhouette.
+                    // Reuse it even after repeated circle/square/rectangle edits.
+                    let budget=CGSize(width:oldSize.width*fit.width,height:oldSize.height*fit.height)
+                    let wasSquare=next.items[i].displayPhotoShape.squareAspect
+                    if layer.displayPhotoShape.squareAspect || wasSquare {
+                        if layer.displayPhotoShape.squareAspect && layer.photoFrame?.requiresRectangle == true {
+                            layer.photoFrame = .white
                         }
-                    }
-                    if layer.displayPhotoShape.squareAspect {
-                        let side=min(layer.photoContentWidth,layer.photoContentHeight)
-                        guard side>=12 else{throw PersonalStorageError.paperOverflow}
-                        layer.photoFrameWidth=side;layer.photoFrameHeight=side
-                        if layer.photoFrame?.requiresRectangle == true {layer.photoFrame = .white}
+                        let pad=layer.photoPadding,scale=layer.displayScale
+                        let width=Double(budget.width)/scale-2*Double(pad.side)
+                        let height=Double(budget.height)/scale-Double(pad.side+pad.bottom)
+                        let w:Double,h:Double
+                        if layer.displayPhotoShape.squareAspect {
+                            w=min(width,height);h=w
+                        } else if layer.directLayoutContainsPhoto {
+                            // Keep contain distinct from a full-slot cover when returning to a rectangle.
+                            let crop=layer.naturalSourceFrame?.crop ?? PhotoCrop()
+                            let aspect=min(100,max(0.01,(layer.photoAspect ?? 1)*crop.width/max(0.001,crop.height)))
+                            w=min(width,height*aspect);h=w/aspect
+                        } else {
+                            w=width;h=height
+                        }
+                        let minimum=layer.directLayoutContainsPhoto && !layer.displayPhotoShape.squareAspect ? 0.1:12.0
+                        guard (minimum...680).contains(w),(minimum...680).contains(h) else{throw PersonalStorageError.paperOverflow}
+                        layer.photoFrameWidth=w;layer.photoFrameHeight=h
                     }
                     layer.layoutPhotoShapePinned=true
-                    if let oldFit {
-                        let newSize=layer.logicalSize()
-                        layer.directLayoutSlotFit=CGSize(width:max(1,oldSize.width*oldFit.width/max(0.001,newSize.width)),
-                            height:max(1,oldSize.height*oldFit.height/max(0.001,newSize.height)))
-                    }
+                    let newSize=layer.logicalSize()
+                    layer.directLayoutSlotFit=CGSize(width:max(1,budget.width/max(0.001,newSize.width)),
+                        height:max(1,budget.height/max(0.001,newSize.height)))
                 }
                 next.items[i]=layer
             }
@@ -1182,9 +1251,16 @@ extension JournalDirectLayout {
         let oldSafe=paper.insetBy(dx:CGFloat(oldMargin),dy:CGFloat(oldMargin))
         let full=fit(choice.ratio,in:safe),oldFull=fit(choice.ratio,in:oldSafe)
         let scale=min(1,max(old.width/max(1,oldFull.width),old.height/max(1,oldFull.height)))
-        let w=full.width*scale,h=full.height*scale
-        let cx=min(safe.maxX-w/2,max(safe.minX+w/2,old.midX)),cy=min(safe.maxY-h/2,max(safe.minY+h/2,old.midY))
-        let rect=CGRect(x:cx-w/2,y:cy-h/2,width:w,height:h)
+        let rect:CGRect
+        if parameter == .gap {
+            // Gap changes the slots within the authored outer frame only.
+            // Do not reapply a stale margin after a manual size/position edit.
+            rect=old
+        } else {
+            let w=full.width*scale,h=full.height*scale
+            let cx=min(safe.maxX-w/2,max(safe.minX+w/2,old.midX)),cy=min(safe.maxY-h/2,max(safe.minY+h/2,old.midY))
+            rect=CGRect(x:cx-w/2,y:cy-h/2,width:w,height:h)
+        }
         let ordered=moving.enumerated().sorted{a,b in
             (a.element.directLayoutOrder ?? a.offset)<(b.element.directLayoutOrder ?? b.offset)
         }.map(\.element)
@@ -1208,6 +1284,14 @@ extension JournalDirectLayout {
 /// sticker renderer. Keep this bounded to one cached preview pixel; no
 /// synchronous media loading or full-resolution alpha mask on gesture begin.
 enum JournalLayoutHitTest {
+    /// Ordinary selection uses visible artwork. Inside an active layout, a blank
+    /// part of an authored slot may start a swap, but never steals another
+    /// visible object or a different group's selection.
+    static func eligibleSwapSlots(visibleHit:UUID?,members:Set<UUID>)->Set<UUID> {
+        guard let visibleHit else{return members}
+        return members.contains(visibleHit) ? [visibleHit]:[]
+    }
+
     static func opaquePixel(_ image:CGImage,at normalized:CGPoint)->Bool {
         guard normalized.x.isFinite,normalized.y.isFinite,
               normalized.x>=0,normalized.x<1,normalized.y>=0,normalized.y<1,

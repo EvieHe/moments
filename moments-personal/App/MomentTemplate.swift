@@ -145,10 +145,11 @@ struct MomentTemplate: Codable, Equatable {
             result.photoFrameWidth = width
             result.photoFrameHeight = height
             result.photoRatioLocked = true
-            let prior=spec.crop.map {CGRect(x:$0.x,y:$0.y,width:$0.width,height:$0.height)} ?? item.effectivePhotoCrop
-            if let crop = EditorV3Geometry.presetWindow(prior,sourceAspect:item.photoAspect ?? 1,targetAspect:width/height) {
-                result.crop = PhotoCrop(x:crop.minX,y:crop.minY,width:crop.width,height:crop.height)
-            }
+            // Keep the authored source-space crop, not the previous slot's
+            // derived viewport. effectivePhotoCrop adapts it to the current
+            // frame when rendered. Baking the derived window here makes
+            // A -> B -> A progressively crop away original content.
+            result.crop = item.crop ?? spec.crop
         } else {
             let size = result.logicalSize()
             let factor = min(w/size.width,h/size.height)
@@ -180,13 +181,17 @@ struct MomentTemplate: Codable, Equatable {
         // Month navigation preserves the grid edit or its tombstone. Selecting a
         // preset is a separate action even when it happens to change the month.
         let keepsCurrentGrid = preserveLamplightGrid && kind == .lamp && source.studio?.kind == .lamp
-        next.items.removeAll { $0.isLamplightGrid || ($0.studioOrnament == true && ($0.isDecoration || $0.isText)) }
+        next.items.removeAll {
+            $0.locked != true && ($0.isLamplightGrid || ($0.studioOrnament == true && ($0.isDecoration || $0.isText)))
+        }
         try placeFixed(in:&next,bounds:ratio.extent)
         next.lamplightGridManaged = kind == .lamp ? true : nil
         if kind == .lamp {
-            var authoredGrid = next.items.first(where: \.isLamplightGrid)
-            next.items.removeAll(where: \.isLamplightGrid)
-            if keepsCurrentGrid {
+            var authoredGrid = next.items.first(where: { $0.isLamplightGrid && $0.locked != true })
+            next.items.removeAll(where: { $0.isLamplightGrid && $0.locked != true })
+            if next.items.contains(where: \.isLamplightGrid) {
+                // An authored locked grid owns its current geometry.
+            } else if keepsCurrentGrid {
                 // Changing the period never resets a user's moved or deleted grid.
                 var prior = source.items.first(where: \.isLamplightGrid)
                 prior?.decoration?.lamplightGridRows = rows

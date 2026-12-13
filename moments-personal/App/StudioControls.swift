@@ -165,7 +165,7 @@ struct StudioPicker: View {
                         Spacer()
                         Button(studioText("装饰","Ornaments")) {var next=current; next.ornaments.toggle();apply(next,nil,true)}
                         Spacer()
-                        Button(studioText("解除模板","Detach")) {apply(nil,nil,false)}
+                        Button(studioText("解除模板布局","Detach layout")) {apply(nil,nil,false)}
                     }.frame(minHeight:44)
                     Button(studioText("设为默认模板","Set as default")) {
                         do {preferred = try JSONEncoder().encode(MomentTemplate.capture(page))}
