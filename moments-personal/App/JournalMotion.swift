@@ -126,6 +126,15 @@ struct JournalPageRevealRecipe: Codable, Equatable {
     var stagger: Double?
     var coastalWipe: Bool?
     static let initial=Self()
+    func ranks(in page:PersonalPage)->[UUID:Int] {
+        let ordered=order == .layers ? page.items:page.items.sorted {
+            let a=($0.at.y*340/24).rounded(.down),b=($1.at.y*340/24).rounded(.down)
+            if a != b {return a<b}
+            if $0.at.x != $1.at.x {return $0.at.x<$1.at.x}
+            return $0.id.uuidString<$1.id.uuidString
+        }
+        return Dictionary(ordered.enumerated().map{($0.element.id,$0.offset)},uniquingKeysWith:{first,_ in first})
+    }
     func rank(_ item:PersonalLayer,in page:PersonalPage)->Int {
         let ordered=order == .layers ? page.items:page.items.sorted {
             let a=($0.at.y*340/24).rounded(.down),b=($1.at.y*340/24).rounded(.down)
