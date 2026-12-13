@@ -65,7 +65,7 @@ echo "Verified Release launch: three cold starts, including same-container relau
 # exhausted the device main-thread stack after a successful import.
 # Exercise optimized builds beyond the home marker using real editor UI.
 xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
-xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
+xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonalReleaseSmoke \
   -configuration Release -destination "platform=iOS Simulator,id=$UDID" \
   -derivedDataPath "$BUILD" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
   -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testKitPhotoLayoutSeparateFromStickerTemplates \
