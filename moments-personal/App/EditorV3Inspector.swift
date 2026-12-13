@@ -406,7 +406,7 @@ struct EditorV3Inspector: View {
                     swatches(selected:layer.textEffects.strokeEnabled == false ? nil:layer.textEffects.strokeColor,allowNone:true) { v,c in
                         v.changeTextEffects { e in e.strokeEnabled=c != nil; if let c { e.strokeColor=c; if e.stroke == 0 { e.stroke=0.75 } } }
                     }
-                    if layer.textEffects.strokeEnabled != false && layer.textEffects.stroke>0 {
+                    if layer.textEffects.strokeEnabled == true || (layer.textEffects.strokeEnabled == nil && layer.textEffects.stroke>0) {
                         knob("Width",value:layer.textEffects.stroke,range:0...3,step:0.25){v,x in v.changeTextEffects{$0.stroke=x}}
                         knob("Opacity",value:layer.textEffects.strokeOpacity ?? 1,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.strokeOpacity=x}}
                     } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
@@ -414,9 +414,9 @@ struct EditorV3Inspector: View {
                     swatches(selected:layer.textEffects.shadowEnabled == false ? nil:layer.textEffects.shadowColor,allowNone:true) { v,c in
                         v.changeTextEffects { e in e.shadowEnabled=c != nil; if let c { e.shadowColor=c; if e.shadow == 0 { e.shadow=4 } } }
                     }
-                    if layer.textEffects.shadowEnabled != false && layer.textEffects.shadow>0 {
+                    if layer.textEffects.hasShadow {
                         knob("Opacity",value:layer.textEffects.shadowOpacity ?? 0.28,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.shadowOpacity=x}}
-                        knob("Blur",value:layer.textEffects.shadow,range:0.5...8,step:0.5){v,x in v.changeTextEffects{$0.shadow=x}}
+                        knob("Blur",value:layer.textEffects.shadow,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.shadow=x}}
                         knob("Angle",value:layer.textEffects.shadowAngle ?? 90,range:0...360,step:1){v,x in v.changeTextEffects{$0.shadowAngle=x}}
                         knob("Distance",value:layer.textEffects.shadowDistance ?? layer.textEffects.shadow/2,range:0...16,step:0.5){v,x in v.changeTextEffects{$0.shadowDistance=x}}
                     } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
@@ -458,6 +458,9 @@ struct EditorV3Inspector: View {
                     ForEach(NoteAlignment.allCases,id: \.self) { align in
                         chip(align.rawValue,selected:(layer.alignment ?? .leading) == align) { set { $0.alignment = align } }
                     }
+                }
+                if layer.explicitTextLines != true {
+                    chip("Fit text",selected:layer.autoTextWidth == true) { set { $0.autoTextWidth=true } }
                 }
                 knob("Letters",value:layer.letterSpacing ?? 0,range:-5...5,step:0.25) { $0.letterSpacing = $1 }
                 knob("Lines",value:layer.lineSpacing ?? 0,range:-36...36,step:1) { $0.lineSpacing = $1 }
