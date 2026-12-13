@@ -26,4 +26,79 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(PersonalStore.digest(data),before)
         XCTAssertNil(JournalImportPreview.thumbnail(Data([0,1,2,3])))
     }
+    func testMixedSelectionCapacityAcrossAllLimits() {
+        for limit in [1,12,30] {
+            for library in 0...limit+1 {
+                for captured in 0...limit+1 {
+                    let policy=JournalImportCapacity(limit:limit,library:library,captured:captured)
+                    XCTAssertEqual(policy.remaining,max(0,limit-library-captured))
+                    XCTAssertEqual(policy.pickerLimit,max(1,limit-captured))
+                    XCTAssertEqual(policy.canContinue,library+captured>0 && library+captured<=limit)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testPreparedDailyMetadataStaysWithSourceDuringRetry() throws {
+        let day=PersonalDay.today
+        let first=DailyPhotoMetadata.camera(at:Date(timeIntervalSince1970:1_700_000_000),zone:TimeZone(secondsFromGMT:8*3600)!)
+        let second=DailyPhotoMetadata(capturedAt:Date(timeIntervalSince1970:1_700_001_000),latitude:22.5,longitude:114.0)
+        let draft=DailyCaptureDraft(day:day,preparedData:[Data([1]),Data([2]),Data([3])],preparedMetadata:[first,nil,second])
+        XCTAssertEqual(draft.metadata(at:0),first)
+        XCTAssertNil(draft.metadata(at:1))
+        let retry=try XCTUnwrap(draft.retryDraft(indices:[2,0,2]))
+        XCTAssertEqual(retry.preparedData,[Data([1]),Data([3])])
+        XCTAssertEqual(retry.metadata(at:0),first)
+        XCTAssertEqual(retry.metadata(at:1),second)
+    }
+
+    @MainActor
+    func testInterruptedImportRemovesOnlyUnreferencedNewFiles() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let bytes=UIGraphicsImageRenderer(size:CGSize(width:16,height:16)).image {ctx in
+            UIColor.systemRed.setFill();ctx.fill(CGRect(x:0,y:0,width:16,height:16))
+        }.pngData()!
+        let saved=try store.createImportedPage([PickedPaperBackground(still:bytes,movie:nil)],in:.diary)
+        let live=try XCTUnwrap(saved.layers.first?.sticker)
+        let orphan=PersonalStore.digest(Data([4,5,6]))
+        let unrelated=PersonalStore.digest(Data([7,8,9]))
+        let media=root.appendingPathComponent("Media",isDirectory:true)
+        let pending=root.appendingPathComponent("PendingImportedMedia.json")
+        try Data([4,5,6]).write(to:media.appendingPathComponent(orphan))
+        try Data([7,8,9]).write(to:media.appendingPathComponent(unrelated))
+        try JSONEncoder().encode([live,orphan]).write(to:pending)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertTrue(reopened.canOpen(saved.key))
+        XCTAssertEqual(reopened.bytes(live),bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:media.appendingPathComponent(orphan).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath:media.appendingPathComponent(unrelated).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:pending.path))
+    }
+
+    @MainActor
+    func testPreparedGeometryIsStableAcrossRepeatedMediaAndCommit() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let bytes=UIGraphicsImageRenderer(size:CGSize(width:640,height:480)).image {ctx in
+            UIColor.systemBlue.setFill();ctx.fill(CGRect(x:0,y:0,width:640,height:480))
+        }.pngData()!
+        let item=try PickedPaperBackground(still:bytes,movie:nil).preparingImportGeometry()
+        XCTAssertEqual(item.importGeometry?.stillKey,PersonalStore.digest(bytes))
+        XCTAssertEqual(try XCTUnwrap(item.importGeometry?.aspect),4.0/3.0,accuracy:0.01)
+        let store=PersonalStore(root:root)
+        for count in [1,3,12] {
+            let start=ProcessInfo.processInfo.systemUptime
+            let page=try store.createImportedPage(Array(repeating:item,count:count),in:.diary)
+            let elapsed=(ProcessInfo.processInfo.systemUptime-start)*1000
+            print("IMPORT_PREPARED_COMMIT count=\(count) duration_ms=\(elapsed)")
+            XCTAssertEqual(page.layers.count,count)
+            XCTAssertEqual(Set(page.layers.map(\.id)).count,count)
+            XCTAssertTrue(store.displayPage(page.key).fitsPaper)
+        }
+    }
+
 }
