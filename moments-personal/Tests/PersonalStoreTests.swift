@@ -1279,6 +1279,25 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.bytes(PersonalStore.digest(movie)),movie)
     }
 
+    func testExplicitOriginalFallbackAndExtractedStickerCommitTogetherWithUndo() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),baseline=store.displayPage(day)
+        let red=try png(.red),blue=try png(.blue),green=try png(.green)
+        store.beginHistory()
+        let added=try store.commitImportedLayoutMedia([.sticker(.still(original:green,cutout:red)),
+            .photo(.init(still:blue,movie:nil))],day:day,group:nil,expected:baseline)
+        let committed=store.displayPage(day)
+        XCTAssertEqual(added.count,2)
+        XCTAssertEqual(added.map(\.sticker),[red,blue].map(PersonalStore.digest))
+        XCTAssertEqual(added.map(\.isPhoto),[false,true])
+        XCTAssertEqual(Set(added.compactMap(\.directLayoutGroup)).count,1)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items,baseline.items)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),committed)
+    }
+
     func testInvalidExtractedBatchDoesNotWritePartialPage() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
