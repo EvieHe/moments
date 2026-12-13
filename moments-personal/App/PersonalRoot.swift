@@ -7355,6 +7355,7 @@ struct PersonalRoot: View {
                     if !activeTemplateIDs.isEmpty {adjustTemplateGroup(day,factor:1,center:true)}
                     else {applyDirectPosition(day,ids:ids,x:0.5,y:0.5)}
                 }
+            if !browsingDirectSlots {
             RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)
                 .frame(width:vw,height:vh).position(x:visibleOrigin.x+vw/2,y:visibleOrigin.y+vh/2)
                 .allowsHitTesting(false).accessibilityHidden(true)
