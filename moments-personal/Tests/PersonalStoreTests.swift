@@ -37,6 +37,59 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(store.canUndoEdit)
     }
 
+    func testDiscardCopiedTextSessionRemovesCopiesAndRestoresOriginalWithoutTouchingOtherText() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var original=PersonalLayer(sticker:"",at:.center,kind:.text)
+        original.content="Original";original.explicitTextLines=true;original.primaryNote=false
+        try store.editIndependentText(original,day:day,index:0)
+        original=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==original.id}))
+        store.beginHistory()
+        var session=store.textSessionCheckpoint(original.id,day:day)
+        var edited=original
+        edited.bold=true;edited.content="Edited"
+        try store.update(edited,day:day,expected:original)
+        let first=try store.duplicateLayer(edited,day:day)
+        session=session.followingDuplicate(first.id)
+        let second=try store.duplicateLayer(first,day:day)
+        session=session.followingDuplicate(second.id)
+        var other=PersonalLayer(sticker:"",at:LayerPoint(x:0.4,y:0.8),kind:.text)
+        other.content="Unrelated";other.explicitTextLines=true;other.primaryNote=false
+        try store.editIndependentText(other,day:day,index:3)
+        let otherBefore=store.displayPage(day).items.first(where:{$0.id==other.id})
+        let current=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==second.id}))
+        try store.discardTextSession(session,expected:current)
+        let page=store.displayPage(day)
+        XCTAssertEqual(page.items.first(where:{$0.id==original.id}),original)
+        XCTAssertNil(page.items.first(where:{$0.id==first.id}))
+        XCTAssertNil(page.items.first(where:{$0.id==second.id}))
+        XCTAssertEqual(page.items.first(where:{$0.id==other.id}),otherBefore)
+        XCTAssertTrue(store.canUndoEdit)
+    }
+
+    func testExplicitTitlePartiallyOutsidePaperPersistsAndUndoRestoresPosition() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var item=PersonalLayer(sticker:"",at:.center,kind:.text)
+        item.content="Little moments";item.explicitTextLines=true;item.primaryNote=false
+        try store.editIndependentText(item,day:day,index:0)
+        let original=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==item.id}))
+        store.beginHistory()
+        var clipped=original
+        clipped.at.x=0.98;clipped.angle=35;clipped.scale=1.6
+        try store.update(clipped,day:day,expected:original)
+        let page=store.displayPage(day),bounds=try XCTUnwrap(page.fixedBounds)
+        XCTAssertTrue(page.fitsPaper)
+        XCTAssertGreaterThan(PaperBoardGeometry.occupied([clipped]).maxX,bounds.maxX)
+        XCTAssertEqual(page.items.first(where:{$0.id==item.id})?.at,clipped.at)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.displayPage(day).items.first(where:{$0.id==item.id})?.at,clipped.at)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==item.id}),original)
+    }
+
     func testDiscardNewTextSessionLeavesNoProvisionalObject() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
