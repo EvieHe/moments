@@ -352,6 +352,49 @@ struct JournalTextMaskStroke:Codable,Equatable {
     }
 }
 
+// Geometry is cached in element-local coordinates, so moving, scaling and
+// changing text does not rebuild every recorded polyline. Exact point checks
+// make the hash an optimization only, never a source of mask identity.
+private enum JournalTextMaskGeometryCache {
+    final class Entry {
+        let points:[LayerPoint]
+        let path:Path
+        let bounds:CGRect
+        let first:CGPoint
+        init(_ points:[LayerPoint]) {
+            self.points=points
+            let first=CGPoint(x:points[0].x,y:points[0].y)
+            self.first=first
+            var path=Path()
+            path.move(to:first)
+            var minX=first.x,maxX=first.x,minY=first.y,maxY=first.y
+            for point in points.dropFirst() {
+                let p=CGPoint(x:point.x,y:point.y)
+                path.addLine(to:p)
+                minX=min(minX,p.x);maxX=max(maxX,p.x)
+                minY=min(minY,p.y);maxY=max(maxY,p.y)
+            }
+            self.path=path
+            bounds=CGRect(x:minX,y:minY,width:maxX-minX,height:maxY-minY)
+        }
+    }
+    private static let cache:NSCache<NSNumber,Entry> = {
+        let cache=NSCache<NSNumber,Entry>()
+        cache.countLimit=512;cache.totalCostLimit=8*1024*1024
+        return cache
+    }()
+    static func geometry(_ stroke:JournalTextMaskStroke)->Entry? {
+        guard stroke.valid else{return nil}
+        var h=Hasher()
+        for p in stroke.points {h.combine(p.x);h.combine(p.y)}
+        let key=NSNumber(value:h.finalize())
+        if let entry=cache.object(forKey:key),entry.points==stroke.points{return entry}
+        let entry=Entry(stroke.points)
+        cache.setObject(entry,forKey:key,cost:stroke.points.count*48+128)
+        return entry
+    }
+}
+
 struct JournalTextAlphaMask:View {
     let strokes:[JournalTextMaskStroke]
     let factor:CGFloat
@@ -359,24 +402,25 @@ struct JournalTextAlphaMask:View {
         Canvas { context,size in
             context.drawLayer { canvas in
                 canvas.fill(Path(CGRect(origin:.zero,size:size)),with:.color(.white))
-                for stroke in strokes where stroke.valid {
-                    canvas.blendMode=stroke.restore ? .normal:.destinationOut
+                let transform=CGAffineTransform(a:factor,b:0,c:0,d:factor,tx:size.width/2,ty:size.height/2)
+                let visible=CGRect(origin:.zero,size:size)
+                for stroke in strokes {
+                    guard let geometry=JournalTextMaskGeometryCache.geometry(stroke) else{continue}
                     let radius=stroke.radius*factor
-                    func screen(_ point:LayerPoint)->CGPoint {
-                        CGPoint(x:size.width/2+point.x*factor,y:size.height/2+point.y*factor)
-                    }
-                    let points=stroke.points.map(screen)
-                    guard let first=points.first else{continue}
-                    var path=Path()
-                    path.move(to:first)
-                    for point in points.dropFirst() {path.addLine(to:point)}
+                    // Cull only for this render; keep off-bounds paths in the
+                    // model for future text edits or a larger background.
+                    let bounds=geometry.bounds.applying(transform).insetBy(dx:-radius-1,dy:-radius-1)
+                    guard bounds.intersects(visible) else{continue}
+                    canvas.blendMode=stroke.restore ? .normal:.destinationOut
+                    let first=geometry.first.applying(transform)
+                    let path=geometry.path.applying(transform)
                     // One isolated brush alpha per stroke. Repeated samples
                     // inside a single stroke do not turn a soft edge opaque.
                     canvas.drawLayer { brush in
                         brush.blendMode = .normal
                         func draw(width:CGFloat,alpha:Double) {
                             let color=Color.white.opacity(alpha)
-                            if points.count>1 {
+                            if geometry.points.count>1 {
                                 brush.stroke(path,with:.color(color),style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
                             } else {
                                 brush.fill(Path(ellipseIn:CGRect(x:first.x-width/2,y:first.y-width/2,width:width,height:width)),with:.color(color))
@@ -460,6 +504,7 @@ struct JournalTextEraseSurface:View {
                     }
                     guard let baseline,var stroke=active else{return}
                     stroke.append(local(value.location));active=stroke;cursor=value.location
+                    guard !stroke.points.isEmpty else{return}
                     var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
                     preview(next)
                 }.onEnded { value in
