@@ -1735,8 +1735,10 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
         tapEditorTool(app,"Decor")
-        selectDecorationCategory(app,"editorial")
-        app.buttons["vector-kind-component"].tap()
+        selectDecorationCategory(app,"components")
+        let search=app.textFields["decor-search"]
+        XCTAssertTrue(search.waitForExistence(timeout:5));search.tap();search.typeText("a-02")
+        app.buttons["decor-search-done"].tap()
         let label=app.buttons["vector-add-a-02"]
         XCTAssertTrue(label.waitForExistence(timeout:5));label.tap()
         tapEditorTool(app,"Style")
@@ -1822,8 +1824,7 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
         tapEditorTool(app,"Decor")
-        selectDecorationCategory(app,"food-weekly")
-        app.buttons["vector-kind-component"].tap()
+        selectDecorationCategory(app,"components")
         let tracker=app.buttons["vector-add-b-08"]
         let assetGrid=app.scrollViews["vector-assets-grid"]
         XCTAssertTrue(assetGrid.waitForExistence(timeout:5))
@@ -1850,8 +1851,11 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
         tapEditorTool(app,"Decor")
-        selectDecorationCategory(app,"editorial")
-        let asset=app.buttons["vector-add-a-01"]
+        selectDecorationCategory(app,"ins")
+        let search=app.textFields["decor-search"]
+        XCTAssertTrue(search.waitForExistence(timeout:5));search.tap();search.typeText("ds2-ins-headphones")
+        app.buttons["decor-search-done"].tap()
+        let asset=app.buttons["vector-add-ds2-ins-headphones"]
         XCTAssertTrue(asset.waitForExistence(timeout:5))
         asset.tap()
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
