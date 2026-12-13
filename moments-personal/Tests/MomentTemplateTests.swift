@@ -473,3 +473,72 @@ extension MomentTemplateTests {
         XCTAssertEqual(next.items.map(\.id),source.items.map(\.id))
     }
 }
+
+
+extension MomentTemplateTests {
+    func testReviewDenseStickerAndPhotoScaleUseSameGeometry() throws {
+        var source=page(0)
+        var sticker=PersonalLayer(sticker:"dense",at:LayerPoint(x:0.2,y:0.3))
+        sticker.stickerAspect=1.5;sticker.templateStickerBaseEdge=48;sticker.scale=0.25
+        let group=UUID()
+        sticker.directLayoutGroup=group;sticker.directLayoutChoice="balanced:7500";sticker.directLayoutOrder=0
+        var photo=page(1).items[0]
+        photo.at=LayerPoint(x:0.65,y:0.6);photo.photoFrameWidth=80;photo.photoFrameHeight=100;photo.scale=1
+        photo.directLayoutGroup=group;photo.directLayoutChoice=sticker.directLayoutChoice;photo.directLayoutOrder=1
+        source.items=[sticker,photo]
+        let ids=Set(source.items.map(\.id)),box=JournalDirectLayout.groupBounds(source,ids:ids)
+        let anchor=CGPoint(x:box.midX,y:box.midY)
+        let direct=try PaperPairGeometry.transformed(source,ids:ids,anchor:anchor,factor:0.5,rotation:0,translation:.zero)
+        let slider=try JournalDirectLayout.styled(source,ids:ids,parameter:.size,value:JournalDirectLayout.sizeFraction(source,ids:ids)*0.5)
+        XCTAssertEqual(direct,slider)
+        XCTAssertEqual(direct.items[0].logicalSize().width,sticker.logicalSize().width*0.5,accuracy:0.001)
+        XCTAssertEqual(direct.items[0].displayScale,0.25)
+        XCTAssertEqual(direct.items[0].sticker,sticker.sticker)
+        let restored=try JournalDirectLayout.transformGroup(direct,ids:ids,factor:2,anchor:anchor)
+        XCTAssertEqual(restored.items[0].logicalSize().width,sticker.logicalSize().width,accuracy:0.001)
+        XCTAssertEqual(restored.items[1].at.x,photo.at.x,accuracy:0.00001)
+    }
+
+    func testReviewShapeRecoveryAndRotatedSlotSwap() throws {
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(4).items,on:source)
+        let ids=Set(source.items.map(\.id))
+        let round=try JournalDirectLayout.styled(source,ids:ids,parameter:.shape,value:2)
+        let natural=try JournalDirectLayout.styled(round,ids:ids,parameter:.shape,value:0)
+        for item in natural.items {
+            XCTAssertEqual(item.photoContentWidth/item.photoContentHeight,item.photoAspect ?? 1,accuracy:0.001)
+        }
+        XCTAssertEqual(natural.items.map(\.crop),source.items.map(\.crop))
+        // Avoid fixed-paper clipping of rotated frames in this fixture.
+        source=try JournalDirectLayout.transformGroup(source,ids:ids,factor:0.6)
+        source.items[1].angle=20
+        let target=source.items[1],old=source.items[0]
+        let swapped=try JournalDirectLayout.swapped(source,first:old.id,second:target.id)
+        XCTAssertEqual(swapped.items[0].angle,target.angle)
+        XCTAssertEqual(swapped.items[0].at.x,target.at.x,accuracy:0.00001)
+        XCTAssertEqual(swapped.items[0].at.y,target.at.y,accuracy:0.00001)
+        XCTAssertEqual(swapped.items[0].logicalSize().width,target.logicalSize().width,accuracy:0.001)
+        XCTAssertEqual(swapped.items[0].logicalSize().height,target.logicalSize().height,accuracy:0.001)
+        XCTAssertEqual(swapped.items[0].sticker,old.sticker)
+    }
+
+    func testReviewLockedGroupStructuralChangesAndMetadataRepair() throws {
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(4).items,on:source)
+        source.items[0].locked=true
+        let ids=Set(source.items.dropFirst().map(\.id))
+        XCTAssertThrowsError(try JournalDirectLayout.styled(source,ids:ids,parameter:.gap,value:10))
+        let moved=try JournalDirectLayout.transformGroup(source,ids:ids,factor:0.5)
+        XCTAssertEqual(moved.items[0],source.items[0])
+        source.items[1].directLayoutGap=23
+        source.items[2].directLayoutMargin=25
+        let geometry=source.items.map(\.at)
+        source.normalizeDirectLayoutGroups()
+        XCTAssertEqual(Set(source.items.compactMap(\.directLayoutGap)).count,1)
+        XCTAssertEqual(Set(source.items.compactMap(\.directLayoutMargin)).count,1)
+        XCTAssertEqual(source.items.map(\.at),geometry)
+        let repaired=source
+        source.normalizeDirectLayoutGroups()
+        XCTAssertEqual(source,repaired)
+    }
+}
