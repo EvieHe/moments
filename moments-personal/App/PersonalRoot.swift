@@ -3670,6 +3670,8 @@ struct PersonalRoot: View {
                 StartupDeferredView { AnyView(paperFooter(day,page:page,activePaper:activePaper)) }
             }
             .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.editorInspector != nil)
+            // Panel height transitions, not brush/slider edits, animate.
+            .animation(JournalMotion.panel(reduced:reduceMotion),value:textInspectorOpen && page.items.contains(where:{$0.id==selection && $0.isText}) ? editorSession.editorInspector:nil)
             .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.cropOriginal != nil)
             .onAppear {
                 if workspace.size.width>100,workspace.size.height>240,
@@ -5929,7 +5931,7 @@ struct PersonalRoot: View {
                             }
                         }
                     }
-            if !capture.selectingPlacement && inlineText == nil {
+            if !capture.selectingPlacement && inlineText == nil && !(selected?.isText == true && textInspectorOpen) {
                 if let source = capture.source {
                     Button { capture.reopenPhoto() } label: {
                         Image(uiImage: source.thumbnail).resizable().scaledToFill()
@@ -6152,7 +6154,11 @@ struct PersonalRoot: View {
                 else {beginInline(layer,day:day)}
             }
             editorSectionButton(.textPreset,icon:"square.grid.2x2",label:studioText("预设","Presets"),day:day)
-            editorSectionButton(.style,icon:"paintbrush",label:studioText("样式","Style"),day:day)
+            if editorSession.editorInspector == .textErase {
+                editorSectionButton(.style,icon:"chevron.left",label:studioText("返回样式","Style"),day:day)
+            } else {
+                editorSectionButton(.style,icon:"paintbrush",label:studioText("样式","Style"),day:day)
+            }
             editorSectionButton(.font,icon:"textformat",label:studioText("字体","Font"),day:day)
         } else {
             editorDockButton("textformat",studioText("编辑文字","Edit text"),"Edit text") {
@@ -6216,26 +6222,30 @@ struct PersonalRoot: View {
     }
 
     private func textEraseControls(_ layer:PersonalLayer,day:String)->some View {
-        VStack(spacing:4) {
-            Picker("Brush",selection:$textBrushRestore) {
-                Text(studioText("擦除","Erase")).tag(false)
-                Text(studioText("恢复","Restore")).tag(true)
-            }.pickerStyle(.segmented)
+        VStack(spacing:3) {
+            HStack(spacing:8) {
+                Picker("Brush",selection:$textBrushRestore) {
+                    Text(studioText("擦除","Erase")).tag(false)
+                    Text(studioText("恢复","Restore")).tag(true)
+                }.pickerStyle(.segmented).accessibilityLabel(studioText("笔刷模式","Brush mode"))
+                Button(studioText("恢复全部","Restore all")) {
+                    guard commitEditorProposal(day),var current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
+                    let previous=current;current.textMask=nil
+                    _=commitEditorStyle(current,day:day,expected:previous)
+                }.font(.caption).frame(minHeight:44).disabled(layer.textMask?.isEmpty != false)
+            }
             HStack {
-                Text(studioText("尺寸","Size")).font(.caption)
+                Text(studioText("尺寸","Size")).font(.caption).frame(minWidth:48,alignment:.leading)
                 Slider(value:$textBrushDiameter,in:6...100,step:1)
-                Text("\(Int(textBrushDiameter))").font(.caption.monospacedDigit())
-            }
+                    .accessibilityLabel(studioText("笔刷尺寸","Brush size"))
+                Text("\(Int(textBrushDiameter))").font(.caption.monospacedDigit()).frame(width:40,alignment:.trailing)
+            }.frame(minHeight:40)
             HStack {
-                Text(studioText("硬度","Hardness")).font(.caption)
+                Text(studioText("硬度","Hardness")).font(.caption).frame(minWidth:48,alignment:.leading)
                 Slider(value:$textBrushHardness,in:0...1,step:0.05)
-                Text("\(Int(textBrushHardness*100))%").font(.caption.monospacedDigit())
-            }
-            Button(studioText("恢复全部","Restore all")) {
-                guard commitEditorProposal(day),var current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
-                let previous=current;current.textMask=nil
-                _=commitEditorStyle(current,day:day,expected:previous)
-            }.font(.caption).frame(minHeight:44).disabled(layer.textMask?.isEmpty != false)
+                    .accessibilityLabel(studioText("笔刷硬度","Brush hardness"))
+                Text("\(Int(textBrushHardness*100))%").font(.caption.monospacedDigit()).frame(width:40,alignment:.trailing)
+            }.frame(minHeight:40)
         }.tint(theme.ink)
     }
 
