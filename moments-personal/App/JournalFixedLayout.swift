@@ -799,7 +799,7 @@ enum JournalDirectLayout {
         let old=outerBounds(members,choice:choice(first.directLayoutChoice))
         let available=old.intersection(safe)
         guard !available.isNull,available.width>=12,available.height>=12 else{throw PersonalStorageError.paperOverflow}
-        let options=preferred(all,in:available,ratio:Double(available.width/available.height))
+        let options=preferred(all,in:available.insetBy(dx:-13.6,dy:-13.6),ratio:Double(available.width/available.height))
         for option in options {
             let rect=fit(option.ratio,in:available)
             let defaultGap=gap(for:rect,count:all.count)
@@ -942,14 +942,14 @@ struct JournalDirectLayoutLibrary:View {
             }
         }.frame(height:48)
     }
-    private func tile(_ option:JournalDirectLayout.Choice,selected:Bool,count:Int)->some View {
+    private func tile(_ option:JournalDirectLayout.Choice,selected:Bool,count:Int,index:Int)->some View {
         Button {choose(option)} label:{
             thumbnail(option,selected:selected,count:count)
                 .frame(maxWidth:.infinity,minHeight:44)
                 .background(selected ? ink.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:8))
                 .overlay(RoundedRectangle(cornerRadius:8).stroke(selected ? ink.opacity(0.65):Color.clear,lineWidth:1))
         }.buttonStyle(.plain)
-            .accessibilityLabel(studioText("版式","Layout")+" "+(ratioKey(option) ?? "")+" "+option.title)
+            .accessibilityLabel(studioText("版式","Layout")+" "+String(index+1)+" "+(ratioKey(option) ?? "")+(option.recipe?.isWhitespace == true ? studioText(" 留白"," Whitespace"):""))
             .accessibilityAddTraits(selected ? .isSelected:[])
             .accessibilityIdentifier("direct-layout-"+option.id)
     }
@@ -971,8 +971,8 @@ struct JournalDirectLayoutLibrary:View {
             } else {
                 ScrollView {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:44),spacing:5),count:5),spacing:5) {
-                        ForEach(options) { option in
-                            tile(option,selected:selectedID==option.id,count:members.count).id(option.id)
+                        ForEach(Array(options.enumerated()),id:\.element.id) { index,option in
+                            tile(option,selected:selectedID==option.id,count:members.count,index:index).id(option.id)
                         }
                     }.scrollTargetLayout()
                 }.scrollPosition(id:$scrollID).frame(maxHeight:108)
@@ -1106,6 +1106,8 @@ extension JournalDirectLayout {
             guard parameter != .shape || (0...3).contains(value) else{throw PersonalStorageError.invalid}
             for i in next.items.indices where ids.contains(next.items[i].id) && next.items[i].isPhoto {
                 var layer=next.items[i]
+                let oldSize=layer.logicalSize()
+                let oldFit=layer.directLayoutSlotFit
                 if parameter == .corner {
                     guard layer.displayPhotoShape.isRectangular,layer.photoContour==nil else{continue}
                     layer.cornerFraction=min(0.5,max(0,value))
@@ -1134,6 +1136,11 @@ extension JournalDirectLayout {
                         if layer.photoFrame?.requiresRectangle == true {layer.photoFrame = .white}
                     }
                     layer.layoutPhotoShapePinned=true
+                    if let oldFit {
+                        let newSize=layer.logicalSize()
+                        layer.directLayoutSlotFit=CGSize(width:max(1,oldSize.width*oldFit.width/max(0.001,newSize.width)),
+                            height:max(1,oldSize.height*oldFit.height/max(0.001,newSize.height)))
+                    }
                 }
                 next.items[i]=layer
             }
