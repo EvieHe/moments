@@ -605,10 +605,26 @@ extension MomentTemplateTests {
         let ids=Set(source.items.map(\.id))
         let round=try JournalDirectLayout.styled(source,ids:ids,parameter:.shape,value:2)
         let natural=try JournalDirectLayout.styled(round,ids:ids,parameter:.shape,value:0)
-        for item in natural.items {
-            XCTAssertEqual(item.photoContentWidth/item.photoContentHeight,item.photoAspect ?? 1,accuracy:0.001)
+        // Returning to the rectangle in fixed Cover mode must restore its slot,
+        // not switch the group to free layout or contain by changing shape.
+        XCTAssertTrue(source.items.contains { abs($0.photoContentWidth/$0.photoContentHeight-($0.photoAspect ?? 1))>0.001 })
+        XCTAssertEqual(natural.items.map(\.id),source.items.map(\.id))
+        XCTAssertEqual(natural.items.map(\.at),source.items.map(\.at))
+        for (before,after) in zip(source.items,natural.items) {
+            XCTAssertEqual(after.logicalSize().width,before.logicalSize().width,accuracy:0.001)
+            XCTAssertEqual(after.logicalSize().height,before.logicalSize().height,accuracy:0.001)
         }
         XCTAssertEqual(natural.items.map(\.crop),source.items.map(\.crop))
+        let contained=try JournalDirectLayout.settingContain(source,ids:ids,contain:true,groupDefault:true)
+        let containedRound=try JournalDirectLayout.styled(contained,ids:ids,parameter:.shape,value:2)
+        let containedRectangle=try JournalDirectLayout.styled(containedRound,ids:ids,parameter:.shape,value:0)
+        for (before,after) in zip(contained.items,containedRectangle.items) {
+            XCTAssertEqual(after.photoContentWidth/after.photoContentHeight,after.photoAspect ?? 1,accuracy:0.001)
+            XCTAssertEqual(after.logicalSize().width,before.logicalSize().width,accuracy:0.001)
+            XCTAssertEqual(after.logicalSize().height,before.logicalSize().height,accuracy:0.001)
+            XCTAssertEqual(after.crop,before.crop)
+            XCTAssertEqual(after.id,before.id)
+        }
         // Avoid fixed-paper clipping of rotated frames in this fixture.
         source=try JournalDirectLayout.transformGroup(source,ids:ids,factor:0.6)
         source.items[1].angle=20

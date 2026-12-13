@@ -1215,9 +1215,19 @@ extension JournalDirectLayout {
                         let pad=layer.photoPadding,scale=layer.displayScale
                         let width=Double(budget.width)/scale-2*Double(pad.side)
                         let height=Double(budget.height)/scale-Double(pad.side+pad.bottom)
-                        let w=layer.displayPhotoShape.squareAspect ? min(width,height):width
-                        let h=layer.displayPhotoShape.squareAspect ? w:height
-                        guard (12...680).contains(w),(12...680).contains(h) else{throw PersonalStorageError.paperOverflow}
+                        let w:Double,h:Double
+                        if layer.displayPhotoShape.squareAspect {
+                            w=min(width,height);h=w
+                        } else if layer.directLayoutContainsPhoto {
+                            // Keep contain distinct from a full-slot cover when returning to a rectangle.
+                            let crop=layer.naturalSourceFrame?.crop ?? PhotoCrop()
+                            let aspect=min(100,max(0.01,(layer.photoAspect ?? 1)*crop.width/max(0.001,crop.height)))
+                            w=min(width,height*aspect);h=w/aspect
+                        } else {
+                            w=width;h=height
+                        }
+                        let minimum=layer.directLayoutContainsPhoto && !layer.displayPhotoShape.squareAspect ? 0.1:12.0
+                        guard (minimum...680).contains(w),(minimum...680).contains(h) else{throw PersonalStorageError.paperOverflow}
                         layer.photoFrameWidth=w;layer.photoFrameHeight=h
                     }
                     layer.layoutPhotoShapePinned=true
