@@ -210,6 +210,17 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var isSticker: Bool { objectKind == .sticker }
     var isPrimary: Bool { objectKind == .text && primaryNote == true }
     var isText: Bool { objectKind == .text }
+    /// Authored, explicit-line titles may cross the fixed paper edge.
+    /// Generated calendar/recipe labels retain their layout containment.
+    var permitsTextPaperClipping:Bool {
+        isText && explicitTextLines == true && templateCompactText != true &&
+        compositionTextCurve == nil && compositionGenerated != true &&
+        calendarLabelDate == nil && calendarHeaderRole == nil && studioInstanceMember == nil
+    }
+    var supportsExplicitTextEditing:Bool {
+        isText && templateCompactText != true && compositionTextCurve == nil &&
+        compositionGenerated != true && calendarLabelDate == nil && calendarHeaderRole == nil
+    }
     var isPhoto: Bool { objectKind == .photo }
     var isDecoration: Bool { objectKind == .decoration }
     var supportsDecorationRatio:Bool {
@@ -473,8 +484,14 @@ struct PersonalPage: Codable, Equatable {
     }
     var fitsPaper: Bool {
         guard let bounds=fixedBounds else {return true}
-        let occupied=PaperBoardGeometry.occupied(items)
-        return occupied.isNull || bounds.insetBy(dx:-0.01,dy:-0.01).contains(occupied)
+        let tolerance=bounds.insetBy(dx:-0.01,dy:-0.01)
+        // Keep a recoverable center on paper while allowing authored text
+        // to extend naturally past the edge. Other layout items keep their
+        // existing full-containment contract.
+        let clipped=items.filter(\.permitsTextPaperClipping)
+        guard clipped.allSatisfy({tolerance.contains(CGPoint(x:$0.at.x*340,y:$0.at.y*340))}) else{return false}
+        let occupied=PaperBoardGeometry.occupied(items.filter{!$0.permitsTextPaperClipping})
+        return occupied.isNull || tolerance.contains(occupied)
     }
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
@@ -717,6 +734,10 @@ struct PersonalPage: Codable, Equatable {
 
     func clampedFixedPosition(for layer:PersonalLayer,near:LayerPoint)->LayerPoint? {
         guard let board=fixedBounds else {return near}
+        if layer.permitsTextPaperClipping {
+            guard near.x.isFinite,near.y.isFinite else{return nil}
+            return LayerPoint(x:min(board.maxX,max(board.minX,near.x*340))/340,y:min(board.maxY,max(board.minY,near.y*340))/340)
+        }
         let size=layer.rotatedSize(layer.logicalSize())
         guard size.width.isFinite,size.height.isFinite,size.width<=board.width,size.height<=board.height else {return nil}
         let x=min(board.maxX-size.width/2,max(board.minX+size.width/2,near.x*340))
