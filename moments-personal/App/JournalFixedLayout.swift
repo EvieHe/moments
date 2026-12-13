@@ -526,13 +526,18 @@ enum JournalDirectLayout {
     struct Choice: Identifiable, Equatable {
         let pattern:Pattern
         let ratio:Double
-        var id:String {"\(pattern.rawValue):\(Int((ratio*10000).rounded()))"}
+        var id:String {
+            let scaled=(ratio*10000).rounded()
+            guard scaled.isFinite,scaled>=1,scaled<=1_000_000 else{return pattern.rawValue+":invalid"}
+            return "\(pattern.rawValue):\(Int(scaled))"
+        }
         func frames(count:Int,in bounds:CGRect,gap:CGFloat)->[CGRect] {
             JournalDirectLayout.frames(count:count,pattern:pattern,in:bounds,gap:gap)
         }
     }
     static func fit(_ ratio:Double,in bounds:CGRect)->CGRect {
-        guard ratio.isFinite,ratio>0,bounds.width>0,bounds.height>0 else{return .zero}
+        guard ratio.isFinite,(0.01...100).contains(ratio),bounds.origin.x.isFinite,bounds.origin.y.isFinite,
+              bounds.width.isFinite,bounds.height.isFinite,bounds.width>0,bounds.height>0 else{return .zero}
         let w=min(bounds.width,bounds.height*CGFloat(ratio)), h=w/CGFloat(ratio)
         return CGRect(x:bounds.midX-w/2,y:bounds.midY-h/2,width:w,height:h)
     }
@@ -553,7 +558,8 @@ enum JournalDirectLayout {
         return result
     }
     static func frames(count:Int,pattern:Pattern,in r:CGRect,gap:CGFloat)->[CGRect] {
-        guard count>0,count<=100,r.width>0,r.height>0,gap>=0 else{return []}
+        guard count>0,count<=100,r.origin.x.isFinite,r.origin.y.isFinite,r.width.isFinite,r.height.isFinite,
+              r.width>0,r.height>0,gap.isFinite,gap>=0,(0.0001...10000).contains(r.width/r.height) else{return []}
         if count==1{return [r]}
         let rowCount=max(1,min(count,Int(sqrt(Double(count)*Double(r.height/r.width)).rounded())))
         switch pattern {
@@ -580,14 +586,14 @@ enum JournalDirectLayout {
         min(6.12,min(bounds.width,bounds.height)/CGFloat(max(8,count*2)))
     }
     static func candidates(count:Int,ratio:Double,in paper:CGRect)->[Choice] {
-        guard count>=2,count<=100,ratio.isFinite,ratio>0 else{return []}
+        guard count>=2,count<=100,ratio.isFinite,(0.01...100).contains(ratio) else{return []}
         let rect=fit(ratio,in:paper.insetBy(dx:11.9,dy:11.9))
         var seen=Set<String>()
         return Pattern.allCases.compactMap { pattern in
             let choice=Choice(pattern:pattern,ratio:ratio)
             let slots=choice.frames(count:count,in:rect,gap:gap(for:rect,count:count))
             guard slots.count==count,slots.allSatisfy({$0.width>=12 && $0.height>=12}) else{return nil}
-            let key=slots.map {r in [r.minX,r.minY,r.width,r.height].map{String(Int(($0*100).rounded()))}.joined(separator:",")}.sorted().joined(separator:";")
+            let key=slots.map {r in [r.minX,r.minY,r.width,r.height].map{String(format:"%.2f",Double($0))}.joined(separator:",")}.sorted().joined(separator:";")
             return seen.insert(key).inserted ? choice:nil
         }
     }
@@ -911,6 +917,7 @@ extension JournalDirectLayout {
         }
         var next=page
         if parameter == .corner || parameter == .shape {
+            guard parameter != .shape || (0...3).contains(value) else{throw PersonalStorageError.invalid}
             for i in next.items.indices where ids.contains(next.items[i].id) && next.items[i].isPhoto {
                 var layer=next.items[i]
                 if parameter == .corner {
