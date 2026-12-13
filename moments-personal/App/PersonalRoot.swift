@@ -5083,8 +5083,7 @@ struct PersonalRoot: View {
         note.explicitTextLines = true
         if let board=page.fixedBounds {
             let center=LayerPoint(x:0.5,y:Double(board.midY)/340)
-            guard let point=page.clampedFixedPosition(for:note,near:center) else{return}
-            note.at=point
+            note.at=page.fixedFreePosition(for:note,near:center) ?? center
         } else {
             note.at = page.nextPosition(size: note.logicalSize(), topIfEmpty: true)
             note.at.x = (30 + note.logicalSize().width/2)/340
@@ -5132,29 +5131,10 @@ struct PersonalRoot: View {
     private func finishInline(_ day: String) -> Bool {
         guard let original = inlineText else { return true }
         do {
-            let empty=inlineDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
-            let existing=store.displayPage(day).items.first(where:{$0.id==original.id})
-            // Reject a delayed edit if the persisted object disappeared or
-            // changed since the keyboard opened. Never resurrect or overwrite
-            // a different version of an existing title.
-            guard (inlineWasNew && existing == nil) || existing == original else {
-                throw PersonalStorageError.invalid
-            }
-            if empty {
-                // A blank provisional title adds nothing. Clearing an existing
-                // title in the keyboard is not a destructive delete command.
-                if existing == nil {selection=nil}
-                else {show(studioText("已保留原文字","Original text kept"))}
-            } else {
-                var updated=inlineTextPreview(original,text:inlineDraft,day:day)
-                if inlineWasNew && existing==nil {updated=store.displayPage(day).initialTextPlacement(updated)}
-                if updated.isPrimary {
-                    // The existing primary object uses the same cancellable input
-                    // draft as every other title, but keeps its stable identity.
-                    try store.update(updated,day:day,expected:original)
-                } else {
-                    try store.editIndependentText(updated, day: day, index: inlineIndex)
-                }
+            let result=try store.commitTextInput(original,text:inlineDraft,creating:inlineWasNew,day:day)
+            if result==nil {selection=nil;textEditCheckpoint=nil}
+            else if inlineDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                show(studioText("已保留原文字","Original text kept"))
             }
             store.closeDraftGroup()
             inlineFocused = false
