@@ -38,6 +38,8 @@ enum JournalTextMetrics {
     struct ExplicitLine {
         let text:String
         let rect:CGRect
+        // Measured once with layout; whitespace at the end is not background ink.
+        let backgroundRect:CGRect?
     }
     struct ExplicitRun {
         let text:String
@@ -103,6 +105,12 @@ enum JournalTextMetrics {
                 return result
             }
             let lengths=columns.map{$0.reduce(CGFloat.zero){$0+$1.length}}
+            let visibleLengths=columns.map { segments -> CGFloat in
+                // Keep interior spaces, but do not let trailing blank cells
+                // enlarge a colored label or create a label for an empty line.
+                guard let last=segments.lastIndex(where:{!$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) else{return 0}
+                return segments[...last].reduce(CGFloat.zero){$0+$1.length}
+            }
             let cell=max(font.lineHeight,columns.flatMap{$0}.filter{!$0.rotated}.map{measure($0.text)}.max() ?? 0)
             let advance=max(0,cell+(layer.lineSpacing ?? 0))
             let width=max(36,cell+CGFloat(max(0,columns.count-1))*advance+12)
@@ -118,7 +126,10 @@ enum JournalTextMetrics {
                 case .center:y=(height-length)/2
                 case .trailing:y=height-length-6
                 }
-                lines.append(ExplicitLine(text:strings[index],rect:CGRect(x:x,y:y,width:cell,height:length)))
+                let rect=CGRect(x:x,y:y,width:cell,height:length)
+                let visibleLength=visibleLengths[index]
+                let background=visibleLength>0 ? CGRect(x:x,y:y,width:cell,height:visibleLength):nil
+                lines.append(ExplicitLine(text:strings[index],rect:rect,backgroundRect:background))
                 var position=y
                 for segment in columns[index] {
                     let runWidth=segment.rotated ? cell:measure(segment.text)
@@ -141,7 +152,11 @@ enum JournalTextMetrics {
                 case .center:x=(width-w)/2
                 case .trailing:x=width-w-6
                 }
-                return ExplicitLine(text:strings[index],rect:CGRect(x:x,y:6+CGFloat(index)*advance,width:w,height:font.lineHeight))
+                let rect=CGRect(x:x,y:6+CGFloat(index)*advance,width:w,height:font.lineHeight)
+                let visible=String(strings[index].reversed().drop(while:{$0.isWhitespace}).reversed())
+                let visibleWidth=min(w,measure(visible))
+                let background=visibleWidth>0 && !visible.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? CGRect(x:rect.minX,y:rect.minY,width:visibleWidth,height:rect.height):nil
+                return ExplicitLine(text:strings[index],rect:rect,backgroundRect:background)
             }
             value=ExplicitLayout(font:font,size:CGSize(width:width,height:height),lines:lines,runs:lines.map{ExplicitRun(text:$0.text,rect:$0.rect,rotated:false)})
         }
