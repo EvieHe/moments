@@ -3517,6 +3517,15 @@ struct PersonalRoot: View {
             else if let color=page.paperColor {color.color}
             else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
         }
+        .onChange(of:directGroupGestureActive) {was,active in
+            if was && !active {
+                let token=directGroupGesture?.token
+                Task { @MainActor in
+                    await Task.yield()
+                    if !directGroupGestureActive,directGroupGesture?.token==token,token != nil {clearDirectGroupInteraction()}
+                }
+            }
+        }
         .onChange(of: selection) { previous, next in
             if previous != next { placementActions = nil }
             let keepDecorLibrary = editorSession.editorInspector == .decorLibrary && next != nil && next == decorInsertedSelection
@@ -5471,7 +5480,7 @@ struct PersonalRoot: View {
             } else if section == .pageLayout {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)},advance:{chooseStudioTool(.style,day:day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
-                    if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
+                    if activeDirectGroup==nil && source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
                     if source.items.isEmpty || stagedLayoutMedia != nil || layoutDraft != nil || calendarDraft != nil {layoutSourceMenu(day)}
                     if source.paperRatio != nil && calendarLayoutDay==day {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments,overflowIDs in
@@ -6099,7 +6108,7 @@ struct PersonalRoot: View {
             if editorSession.editorInspector == .pageLayout,pageStyleDraft==nil {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
-                    if source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
+                    if activeDirectGroup==nil && source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
                     if calendarLayoutDay==day && source.calendarSheet==nil {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,stage:{recipe,_,proposed,draftID,assignments,overflowIDs in
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
@@ -6485,13 +6494,10 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func arrangementCanvasControls(_ day:String,board:PaperBoardGeometry)->some View {
-        if editing,!paperPinching,editorSession.editorInspector == .pageLayout,
-           layoutDraft==nil,calendarDraft==nil,studioDraft==nil,stagedLayoutMedia==nil,
-           let group=directLayoutGroupSelection {
-            let current=store.displayPage(day)
-            ForEach(current.items.filter{$0.directLayoutGroup==group && $0.locked != true && $0.hasMedia}) {layer in
-                directLayoutSlotControl(layer,day:day,page:current,board:board)
-            }
+        if editing,!paperPinching,let group=activeDirectGroup {
+            let source=store.displayPage(day)
+            let ids=Set(JournalDirectLayout.members(source,group:group).map(\.id))
+            if ids.count>=2 {directGroupCanvas(day,source:source,ids:ids,board:board)}
         }
         if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
             ForEach(draft.proposed.items.filter{$0.calendarSlotDate != nil && $0.locked != true}) {layer in
@@ -6519,49 +6525,118 @@ struct PersonalRoot: View {
         }
     }
 
-    private func directLayoutSlotControl(_ layer:PersonalLayer,day:String,page:PersonalPage,board:PaperBoardGeometry)->some View {
-        let center=board.local(layer.at)
-        let size=layer.logicalSize()
-        return Rectangle().fill(.clear)
-            .frame(width:max(12,size.width*board.unit),height:max(12,size.height*board.unit))
-            .contentShape(JournalObjectHitShape(layer:layer,chosen:false))
-            .overlay {
-                if calendarSlotDragID==layer.id {
-                    RoundedRectangle(cornerRadius:4).strokeBorder(theme.ink,lineWidth:1.5)
-                        .offset(calendarSlotDragOffset).allowsHitTesting(false)
+    private func directGroupHit(_ point:CGPoint,page:PersonalPage)->UUID? {
+        for layer in page.items.reversed() {
+            let size=layer.logicalSize()
+            let cx=CGFloat(layer.at.x)*340,cy=CGFloat(layer.at.y)*340
+            let a = -layer.angle * Double.pi / 180
+            let dx=point.x-cx,dy=point.y-cy
+            let local=CGPoint(x:dx*CGFloat(cos(a))-dy*CGFloat(sin(a))+size.width/2,
+                              y:dx*CGFloat(sin(a))+dy*CGFloat(cos(a))+size.height/2)
+            if JournalObjectHitShape(layer:layer,chosen:false).path(in:CGRect(origin:.zero,size:size)).contains(local) {return layer.id}
+        }
+        return nil
+    }
+
+    @ViewBuilder private func directGroupCanvas(_ day:String,source:PersonalPage,ids:Set<UUID>,board:PaperBoardGeometry)->some View {
+        let actual=JournalDirectLayout.groupBounds(directParameterPreview ?? multiTransformPreview ?? source,ids:ids)
+        let hitBox=directGroupGesture?.box ?? JournalDirectLayout.groupBounds(source,ids:ids)
+        if !actual.isNull,!hitBox.isNull {
+            let origin=board.local(LayerPoint(x:Double(hitBox.minX/340),y:Double(hitBox.minY/340)))
+            let visibleOrigin=board.local(LayerPoint(x:Double(actual.minX/340),y:Double(actual.minY/340)))
+            let w=hitBox.width*board.unit,h=hitBox.height*board.unit
+            let vw=actual.width*board.unit,vh=actual.height*board.unit
+            Rectangle().fill(.clear).contentShape(Rectangle())
+                .frame(width:w,height:h)
+                .gesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:true))
+                .position(x:origin.x+w/2,y:origin.y+h/2)
+                .accessibilityLabel(studioText("整体排版","Layout group"))
+                .accessibilityIdentifier("direct-layout-body")
+                .accessibilityAction(named: Text(studioText("居中","Center"))) {applyDirectPosition(day,ids:ids,x:0.5,y:0.5)}
+            RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)
+                .frame(width:vw,height:vh).position(x:visibleOrigin.x+vw/2,y:visibleOrigin.y+vh/2)
+                .allowsHitTesting(false).accessibilityHidden(true)
+            ForEach(0..<4,id:\.self) {index in
+                let right=index%2==1,bottom=index>=2
+                Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink,lineWidth:1))
+                    .frame(width:9,height:9).frame(width:44,height:44).contentShape(Rectangle())
+                    .gesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:index,body:false))
+                    .position(x:origin.x+(right ? w:0),y:origin.y+(bottom ? h:0))
+                    .accessibilityLabel(studioText("缩放整体","Scale group"))
+                    .accessibilityIdentifier("direct-group-corner-"+String(index))
+            }
+            Capsule().fill(theme.ink.opacity(0.75)).frame(width:28,height:7)
+                .frame(width:48,height:44).contentShape(Rectangle())
+                .gesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:false))
+                .position(x:origin.x+w/2,y:origin.y)
+                .accessibilityLabel(studioText("移动整体","Move group"))
+                .accessibilityIdentifier("direct-group-move")
+            if let id=calendarSlotDragID,let item=source.items.first(where:{$0.id==id}) {
+                let size=item.logicalSize()
+                RoundedRectangle(cornerRadius:4).strokeBorder(theme.ink,lineWidth:1.5)
+                    .frame(width:size.width*board.unit,height:size.height*board.unit)
+                    .position(board.local(item.at)).offset(calendarSlotDragOffset).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func directGroupDrag(_ day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,unit:CGFloat,corner:Int?,body:Bool)->some Gesture {
+        DragGesture(minimumDistance:0,coordinateSpace:.local)
+            .updating($directGroupGestureActive){_,state,transaction in state=true;transaction.animation=nil}
+            .onChanged {value in
+                guard capture.route == .paper(day),editing,!paperPinching,!paperTouches.blocked,
+                      unit>0,activeDirectGroup != nil,directParameterSource==nil else{return}
+                if directGroupGesture==nil {
+                    let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
+                    directGroupGesture=DirectGroupGesture(day:day,source:source,ids:ids,box:box,unit:unit,
+                        started:value.time,hit:body ? directGroupHit(point,page:source):nil,corner:corner)
+                }
+                guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,
+                      store.displayPage(day)==seed.source else{return}
+                let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
+                if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=5 {
+                    if body,let hit=seed.hit,seed.ids.contains(hit),value.time.timeIntervalSince(seed.started)>=0.35 {
+                        seed.swapping=true;calendarSlotDragID=hit
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    } else {seed.moving=true}
+                    directGroupGesture=seed
+                }
+                if seed.swapping {calendarSlotDragOffset=value.translation;return}
+                guard seed.moving else{return}
+                do {
+                    let proposed:PersonalPage
+                    if let corner=seed.corner {
+                        let sx:CGFloat=corner%2==1 ? 1:-1,sy:CGFloat=corner>=2 ? 1:-1
+                        let vx=seed.box.width*sx,vy=seed.box.height*sy
+                        let factor=Double(1+(dx*vx+dy*vy)/max(1,vx*vx+vy*vy))
+                        let anchor=CGPoint(x:sx>0 ? seed.box.minX:seed.box.maxX,y:sy>0 ? seed.box.minY:seed.box.maxY)
+                        proposed=try JournalDirectLayout.transformGroup(seed.source,ids:seed.ids,factor:max(0.01,factor),anchor:anchor)
+                    } else {
+                        proposed=try JournalDirectLayout.transformGroup(seed.source,ids:seed.ids,translation:CGSize(width:dx,height:dy))
+                    }
+                    var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                    withTransaction(transaction){multiTransformPreview=proposed}
+                } catch { /* retain the last legal preview */ }
+            }
+            .onEnded {value in
+                guard let seed=directGroupGesture,seed.day==day,seed.corner==corner else{return}
+                let proposed=multiTransformPreview
+                clearDirectGroupInteraction()
+                guard !paperTouches.blocked,!paperPinching,capture.route == .paper(day),
+                      store.displayPage(day)==seed.source else{return}
+                if seed.swapping,let hit=seed.hit {
+                    let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
+                    if let target=directGroupHit(point,page:seed.source),target != hit,seed.ids.contains(target) {
+                        perform {try store.swapDirectLayoutSlots(hit,target,day:day,expected:seed.source)}
+                    }
+                } else if seed.moving,let proposed {
+                    var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                    withTransaction(transaction){perform {try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day)}}
+                } else if body {
+                    if let hit=seed.hit {selectDirectObject(hit,day:day)}
+                    else {editorSession.editorInspector=nil;selection=nil}
                 }
             }
-            .rotationEffect(.degrees(layer.angle))
-            .position(center)
-            .gesture(LongPressGesture(minimumDuration:0.35,maximumDistance:8)
-                .sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.named("personalCapture")))
-                .onChanged {value in
-                    guard !paperTouches.blocked,!paperPinching else{return}
-                    if case .second(true,let drag)=value {
-                        if calendarSlotDragID==nil {UISelectionFeedbackGenerator().selectionChanged()}
-                        calendarSlotDragID=layer.id;calendarSlotDragOffset=drag?.translation ?? .zero
-                    }
-                }.onEnded {value in
-                    defer {calendarSlotDragID=nil;calendarSlotDragOffset = .zero}
-                    guard calendarSlotDragID==layer.id,!paperTouches.blocked,!paperPinching,
-                          case .second(true,let drag?)=value,store.displayPage(day)==page else{return}
-                    let point=board.logical(CGPoint(x:center.x+drag.translation.width,y:center.y+drag.translation.height))
-                    let logical=CGPoint(x:point.x*340,y:point.y*340)
-                    guard let target=page.items.reversed().first(where:{
-                        $0.id != layer.id && $0.directLayoutGroup==layer.directLayoutGroup &&
-                        $0.locked != true && PaperBoardGeometry.occupied([$0]).contains(logical)
-                    }) else{return}
-                    do {
-                        try store.swapDirectLayoutSlots(layer.id,target.id,day:day,expected:page)
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    } catch {show(error.localizedDescription)}
-                })
-            .onTapGesture {
-                guard !paperTouches.blocked,!paperPinching else{return}
-                editorSession.editorInspector=nil;selection=layer.id
-            }
-            .accessibilityLabel(studioText("长按拖动交换位置","Hold and drag to swap"))
-            .accessibilityIdentifier("direct-layout-slot-"+layer.id.uuidString)
     }
 
     private func clusterDraftSlotControl(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
