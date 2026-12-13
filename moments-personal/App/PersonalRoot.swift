@@ -1068,7 +1068,7 @@ struct PersonalRoot: View {
             if let pending=pendingOrderedImport {
                 Button(MomentL10n.text("Retry")) {pendingOrderedImport=nil;pending.retry()}
                 if let useLoaded=pending.useLoaded {
-                    Button(MomentL10n.text("Apply")) {pendingOrderedImport=nil;useLoaded()}
+                    Button(studioText("使用已加载素材","Use loaded items")) {pendingOrderedImport=nil;useLoaded()}
                 }
             }
             Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
@@ -6057,7 +6057,7 @@ struct PersonalRoot: View {
     private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil,
                                 positions:[Int]?=nil,prior:PersonalStore.OrderedLayoutImport = .init()) {
         guard livePhotoImportTask==nil else{return}
-        let epoch=layoutImportEpoch
+        let epoch=layoutImportEpoch,ordinaryEpoch=arrangementEpoch
         let forDraft=epoch != nil && replacement==nil
         guard !forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
         let forFill=studioFillDay==day && forDraft
@@ -6086,7 +6086,7 @@ struct PersonalRoot: View {
                     failed.append(provider);failedPositions.append(index)
                 }
             }
-            guard !Task.isCancelled,editing,capture.route == .paper(day),store.displayPage(day)==baseline,!forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
+            guard !Task.isCancelled,editing,capture.route == .paper(day),arrangementEpoch==ordinaryEpoch,store.displayPage(day)==baseline,!forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
             let loaded=ordered.ordered
             if forDraft {
                 if failed.isEmpty {_=acceptLayoutPhotos(loaded,day:day)}
@@ -6099,38 +6099,31 @@ struct PersonalRoot: View {
                 }
                 return
             }
-            @MainActor func reportRetry(_ remaining:[NSItemProvider],count:Int) {
-                guard !remaining.isEmpty else{return}
-                let expected=store.displayPage(day),stagedSource=stagedLayoutMedia?.source
-                let message=count==0 ? MomentL10n.text("Could not import Live Photo. Choose a locally available Live Photo."):
-                    MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(count),Int64(remaining.count))
-                show(message,retry:{
-                    guard capture.route == .paper(day),editing,livePhotoImportTask==nil,!loadingPhoto,
-                          store.displayPage(day)==expected,stagedLayoutMedia?.source==stagedSource,!forDraft || arrangementEpoch==epoch else{return}
-                    if forDraft {
-                        if forFill {
-                            guard editorSession.editorInspector == .studio,store.studioVacantSlots(in:expected).count>=remaining.count else{return}
-                            studioFillDay=day;studioFillBaseline=expected
-                        } else {guard editorSession.editorInspector == .pageLayout else{return}}
-                        layoutExternalImportDay=day;layoutImportEpoch=epoch;calendarSlotImportTarget=count==0 ? target:nil
+            let retained=ordered,missing=failed,missingPositions=failedPositions
+            @MainActor func commitLoaded() {
+                guard capture.route == .paper(day),editing,arrangementEpoch==ordinaryEpoch,
+                      store.displayPage(day)==baseline,!loaded.isEmpty else{return}
+                do {
+                    if let replacement {
+                        guard store.displayPage(day).items.first(where:{$0.id==replacement.id})==replacement,
+                              let picked=loaded.first,let movie=picked.movie else{throw PersonalStorageError.invalid}
+                        try store.replacePhoto(picked.still,objectID:replacement.id,day:day,movie:movie)
+                        selection=replacement.id
+                    } else {
+                        let added=try store.keepLivePhotos(loaded,day:day,automatic:true)
+                        finishOrdinaryImport(added,day:day)
                     }
-                    loadLivePhotos(remaining,day:day,replacement:replacement)
-                })
+                } catch {show(error.localizedDescription,retry:{commitLoaded()})}
             }
-            guard !loaded.isEmpty else{reportRetry(batch,count:0);return}
-            do {
-                if let replacement {
-                    guard store.displayPage(day).items.first(where:{$0.id==replacement.id})==replacement,let picked=loaded.first,let movie=picked.movie else {show("Photo changed. Select it again.");return}
-                    try store.replacePhoto(picked.still,objectID:replacement.id,day:day,movie:movie)
-                    selection=replacement.id
-                    show(MomentL10n.text("Live Photo added."))
-                    return
-                }
-                let added=try store.keepLivePhotos(loaded,day:day,automatic:true)
-                finishOrdinaryImport(added,day:day)
-                if failed.isEmpty {if added.count==1 {show(MomentL10n.text("Live Photo added."))}}
-                else {reportRetry(failed,count:added.count)}
-            } catch {reportRetry(batch,count:0)}
+            if failed.isEmpty {commitLoaded();return}
+            let retry:()->Void = {
+                guard capture.route == .paper(day),editing,livePhotoImportTask==nil,!loadingPhoto,
+                      arrangementEpoch==ordinaryEpoch,store.displayPage(day)==baseline else{return}
+                loadLivePhotos(missing,day:day,replacement:replacement,positions:missingPositions,prior:retained)
+            }
+            let useLoaded:(()->Void)? = loaded.isEmpty ? nil:{commitLoaded()}
+            pendingOrderedImport=PendingOrderedImport(retry:retry,useLoaded:useLoaded,loaded:loaded.count,total:loaded.count+missing.count)
+            orderedImportChoice=true
         }
     }
     private func motionURL(_ layer:PersonalLayer,day:String)->URL? {
@@ -8593,55 +8586,58 @@ struct PersonalRoot: View {
         } else {importPhotos(items,day:day,keepRaw:intent == .originals)}
     }
 
-    private func importPhotos(_ items: [PhotosPickerItem], day: String, keepRaw: Bool = false) {
-        guard editing,!loadingPhoto, batchTask == nil, capture.route == .paper(day) else { return }
-        if replacementID == nil && items.count > 1 && !keepRaw {
-            batchImportMessage = nil
-            batchSelection = JournalPhotoSelection(day: day, items: items)
-            picker = []
+    private func importPhotos(_ items:[PhotosPickerItem],day:String,keepRaw:Bool=false,
+                              positions:[Int]?=nil,prior:PersonalStore.OrderedLayoutImport = .init()) {
+        guard editing,!loadingPhoto,batchTask==nil,capture.route == .paper(day),livePhotoImportTask==nil else{return}
+        if positions==nil && replacementID==nil && items.count>1 && !keepRaw {
+            batchImportMessage=nil;batchSelection=JournalPhotoSelection(day:day,items:items);picker=[]
             return
         }
-        let replacement = replacementID
-        guard livePhotoImportTask==nil else{return}
+        let replacement=replacementID
         let baseline=store.displayPage(day),epoch=arrangementEpoch
-        loadingPhoto=true;importTotal=items.count;importDone=0
+        let indices=positions ?? Array(items.indices)
+        guard indices.count==items.count else{return}
+        loadingPhoto=true;importTotal=items.count+prior.entries.count;importDone=prior.entries.count
         photoReadTask=Task { @MainActor in
             defer {loadingPhoto=false;picker=[];replacementID=nil;photoReadTask=nil}
-            do {
-                var photos:[Data]=[]
-                var failed:[PhotosPickerItem]=[]
-                var remaining=128_000_000
-                for item in items {
-                    guard !Task.isCancelled,editing,capture.route == .paper(day) else{return}
-                    defer {importDone+=1}
-                    if let data=try? await item.loadTransferable(type:Data.self),data.count<=min(remaining,40_000_000),
-                       PersonalStore.previewImage(data) != nil {
-                        photos.append(data);remaining-=data.count
-                    } else {failed.append(item)}
-                }
-                guard !Task.isCancelled,editing,capture.route == .paper(day),arrangementEpoch==epoch,store.displayPage(day)==baseline else{return}
-                guard let first=photos.first else{throw PersonalStorageError.invalid}
-                if let replacement { try store.replacePhoto(first, objectID: replacement, day: day) }
-                else if items.count == 1 && !keepRaw { openPhoto(first, day: day) }
-                else {
-                    let added = try store.keepPhotos(photos, day: day, automatic:true)
-                    finishOrdinaryImport(added,day:day)
-                    if added.count==1 {revealPaperEnd = UUID()}
-                    if !failed.isEmpty {
-                        let missing=failed,expected=store.displayPage(day)
-                        show(MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(missing.count)),retry:{
-                            guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==expected else{return}
-                            importPhotos(missing,day:day,keepRaw:true)
-                        })
-                    } else if added.count<=1 {show(added.isEmpty ? MomentL10n.text("Photos already in this journal."):MomentL10n.text("Photos added."))}
-                }
-            } catch {
-                show(MomentL10n.text("Could not open these photos."),retry:{
-                    guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==baseline else{return}
-                    replacementID=replacement
-                    importPhotos(items,day:day,keepRaw:keepRaw)
-                })
+            var ordered=prior
+            var failed:[PhotosPickerItem]=[],failedPositions:[Int]=[]
+            for (index,item) in zip(indices,items) {
+                guard !Task.isCancelled,editing,capture.route == .paper(day),arrangementEpoch==epoch else{return}
+                defer {importDone+=1}
+                if let data=try? await item.loadTransferable(type:Data.self),
+                   data.count<=min(128_000_000-ordered.byteCount,40_000_000),
+                   PersonalStore.previewImage(data) != nil,ordered.insert(.init(still:data,movie:nil),at:index) {continue}
+                failed.append(item);failedPositions.append(index)
             }
+            guard !Task.isCancelled,editing,capture.route == .paper(day),arrangementEpoch==epoch,store.displayPage(day)==baseline else{return}
+            let retained=ordered,loaded=ordered.ordered
+            @MainActor func commitLoaded() {
+                guard capture.route == .paper(day),editing,arrangementEpoch==epoch,store.displayPage(day)==baseline,
+                      let first=loaded.first?.still else{return}
+                do {
+                    if let replacement {try store.replacePhoto(first,objectID:replacement,day:day)}
+                    else if items.count==1 && positions==nil && !keepRaw {openPhoto(first,day:day)}
+                    else {
+                        let added=try store.keepPhotos(loaded.map(\.still),day:day,automatic:true)
+                        finishOrdinaryImport(added,day:day)
+                        if added.count==1 {revealPaperEnd=UUID()}
+                    }
+                } catch {show(error.localizedDescription,retry:{commitLoaded()})}
+            }
+            if failed.isEmpty {commitLoaded();return}
+            // Retain successful bytes at their original selection indices. Retry
+            // only failed inputs; don't save a suffix that would reorder them.
+            let missing=failed,missingPositions=failedPositions
+            let retry:()->Void = {
+                guard capture.route == .paper(day),editing,!loadingPhoto,livePhotoImportTask==nil,
+                      arrangementEpoch==epoch,store.displayPage(day)==baseline else{return}
+                replacementID=replacement
+                importPhotos(missing,day:day,keepRaw:keepRaw,positions:missingPositions,prior:retained)
+            }
+            let useLoaded:(()->Void)? = loaded.isEmpty ? nil:{commitLoaded()}
+            pendingOrderedImport=PendingOrderedImport(retry:retry,useLoaded:useLoaded,loaded:loaded.count,total:loaded.count+missing.count)
+            orderedImportChoice=true
         }
     }
 
