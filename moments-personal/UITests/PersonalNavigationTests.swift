@@ -769,7 +769,12 @@ final class PersonalNavigationTests: XCTestCase {
             }
             return
         }
-        let button = app.buttons[label].firstMatch
+        tapScrollableEditorDockButton(app, identifier: label)
+    }
+
+    @MainActor
+    private func tapScrollableEditorDockButton(_ app: XCUIApplication, identifier: String, revealFromRight: Bool = false) {
+        let button = app.buttons[identifier].firstMatch
         let dock = app.scrollViews["editor-scroll-dock"].firstMatch
         XCTAssertTrue(dock.waitForExistence(timeout: 5))
         func drag(from: CGFloat, to: CGFloat) {
@@ -782,15 +787,14 @@ final class PersonalNavigationTests: XCTestCase {
             let frame = button.frame
             return !frame.isEmpty && dock.frame.insetBy(dx: -1, dy: -1).contains(frame) && button.isHittable
         }
-        for _ in 0..<12 {
-            if fullyVisible() { button.tap(); return }
-            drag(from: 0.82, to: 0.20)
+        let passes: [(CGFloat, CGFloat)] = revealFromRight ? [(0.20, 0.82), (0.82, 0.20)] : [(0.82, 0.20), (0.20, 0.82)]
+        for (from, to) in passes {
+            for _ in 0..<12 {
+                if fullyVisible() { button.tap(); return }
+                drag(from: from, to: to)
+            }
         }
-        for _ in 0..<12 {
-            if fullyVisible() { button.tap(); return }
-            drag(from: 0.20, to: 0.82)
-        }
-        XCTAssertTrue(fullyVisible(), "Tool must remain fully reachable: \(label)")
+        XCTAssertTrue(fullyVisible(), "Tool must remain fully reachable: \(identifier)")
         if fullyVisible() { button.tap() }
     }
 
@@ -1690,18 +1694,12 @@ final class PersonalNavigationTests: XCTestCase {
         let more=app.buttons["direct-group-more"]
         XCTAssertTrue(more.waitForExistence(timeout:8))
         XCTAssertEqual(app.state,.runningForeground)
-        if !more.isHittable {
-            app.buttons["direct-group-tool-position"].swipeLeft()
-        }
-        XCTAssertTrue(more.isHittable)
-        more.tap()
+        tapScrollableEditorDockButton(app, identifier: "direct-group-more")
         let shape=app.buttons["Shape"]
         XCTAssertTrue(shape.waitForExistence(timeout:5))
         shape.tap()
         XCTAssertEqual(app.state,.runningForeground)
-        let layout=app.buttons["direct-group-tool-layout"]
-        if !layout.isHittable {app.buttons["direct-group-more"].swipeRight()}
-        XCTAssertTrue(layout.isHittable);layout.tap()
+        tapScrollableEditorDockButton(app, identifier: "direct-group-tool-layout", revealFromRight: true)
         let dismiss=app.buttons["Close Layout"]
         XCTAssertTrue(dismiss.waitForExistence(timeout:5));dismiss.tap()
         r4OpenLayout(app)
@@ -1709,7 +1707,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(app.state,.runningForeground)
         for key in ["size","margin","gap","corner"] {
             let tool=app.buttons["direct-group-tool-"+key]
-            XCTAssertTrue(tool.waitForExistence(timeout:5));tool.tap()
+            XCTAssertTrue(tool.waitForExistence(timeout:5))
+            tapScrollableEditorDockButton(app, identifier: "direct-group-tool-"+key)
             XCTAssertTrue(app.sliders["direct-parameter-"+key].waitForExistence(timeout:5))
         }
         XCTAssertFalse(app.buttons["layout-apply"].exists)
