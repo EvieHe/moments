@@ -359,7 +359,7 @@ struct EditorV3Inspector: View {
                 HStack(spacing:4) {
                     ScrollView(.horizontal) {
                         HStack(spacing:4) {
-                            ForEach(Array(textShelfFonts.prefix(24)),id:\.self) { name in
+                            ForEach(textFontShelf == "Curated" ? Array(textShelfFonts.prefix(24)):textShelfFonts,id:\.self) { name in
                                 Button { chooseDeviceFont(name) } label: {
                                     VStack(spacing:1) {
                                         Text(fontSample).font(fontPreview(name,size:22)).lineLimit(1).minimumScaleFactor(0.45)
@@ -372,15 +372,18 @@ struct EditorV3Inspector: View {
                                 }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(layer.fontPostScriptName == name ? .isSelected : [])
                                 .contextMenu {Button(favoriteFonts.contains(name) ? "Unfavorite":"Favorite") {toggleFavoriteFont(name)}}
                             }
-                            ForEach(NoteTypeface.allCases,id:\.self) { face in
+                            if textFontShelf == "Curated" { ForEach(NoteTypeface.allCases,id:\.self) { face in
                                 Button { set { $0.typeface=face; $0.fontPostScriptName=nil } } label: {
                                     VStack(spacing:1) {
-                                        Text("Aa").font(Font(JournalTextMetrics.font(size:22,typeface:face,bold:false)))
+                                        Text(fontSample).font(Font(JournalTextMetrics.font(size:22,typeface:face,bold:false))).lineLimit(1).minimumScaleFactor(0.45)
                                         Text(MomentL10n.text(face.rawValue)).font(.system(size:9)).lineLimit(1)
                                     }.frame(width:52).frame(minHeight:44)
                                         .background(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
                                 }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text(face.rawValue))
                                     .accessibilityAddTraits(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? .isSelected : [])
+                            } }
+                            if textShelfFonts.isEmpty && textFontShelf != "Curated" {
+                                Text(textFontShelf == "Favorites" ? MomentL10n.text("Favorite") : MomentL10n.text("Recent")).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }.scrollIndicators(.hidden)
@@ -472,31 +475,35 @@ struct EditorV3Inspector: View {
                 switch min(5,max(0,textStyleTab)) {
                 case 1:
                     swatches(selected:layer.textEffects.strokeEnabled == false ? nil:layer.textEffects.strokeColor,allowNone:true) { v,c in
-                        v.changeTextEffects { e in e.strokeEnabled=c != nil; if let c { if e.strokeColor == nil && e.strokeEnabled != false && e.stroke == 0 { e.stroke=0.75 }; e.strokeColor=c } }
+                        v.changeTextEffects { e in e.strokeEnabled=c != nil; if let c { if e.strokeColor == nil && e.stroke == 0 { e.stroke=0.75 }; e.strokeColor=c } }
                     }
-                    if layer.textEffects.strokeEnabled == true || (layer.textEffects.strokeEnabled == nil && layer.textEffects.stroke>0) {
+                    let enabled=layer.textEffects.strokeEnabled == true || (layer.textEffects.strokeEnabled == nil && layer.textEffects.stroke>0)
+                    Group {
                         knob("Width",value:layer.textEffects.stroke,range:0...3,step:0.25){v,x in v.changeTextEffects{$0.stroke=x}}
                         knob("Opacity",value:layer.textEffects.strokeOpacity ?? 1,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.strokeOpacity=x}}
-                    } else { Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary) }
+                    }.disabled(!enabled).opacity(enabled ? 1:0.45)
+                    if !enabled {Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary)}
                 case 2:
                     swatches(selected:layer.textEffects.shadowEnabled == false ? nil:layer.textEffects.shadowColor,allowNone:true) { v,c in
                         v.changeTextEffects { e in e.shadowEnabled=c != nil; if let c { if e.shadowColor == nil && e.shadow == 0 { e.shadow=4 }; e.shadowColor=c } }
                     }
-                    if layer.textEffects.hasShadow {
+                    Group {
                         knob("Opacity",value:layer.textEffects.shadowOpacity ?? 0.28,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.shadowOpacity=x}}
                         knob("Blur",value:layer.textEffects.shadow,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.shadow=x}}
                         knob("Angle",value:layer.textEffects.shadowAngle ?? 90,range:0...360,step:1){v,x in v.changeTextEffects{$0.shadowAngle=x}}
                         knob("Distance",value:layer.textEffects.shadowDistance ?? layer.textEffects.shadow/2,range:0...16,step:0.5){v,x in v.changeTextEffects{$0.shadowDistance=x}}
-                    } else { Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary) }
+                    }.disabled(!layer.textEffects.hasShadow).opacity(layer.textEffects.hasShadow ? 1:0.45)
+                    if !layer.textEffects.hasShadow {Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary)}
                 case 3:
                     swatches(selected:layer.textEffects.glowEnabled == true ? layer.textEffects.glowColor:nil,allowNone:true) { v,c in
                         v.changeTextEffects { e in e.glowEnabled=c != nil; if let c { e.glowColor=c; if e.glowWidth == nil { e.glowWidth=2; e.glowBlur=3 } } }
                     }
-                    if layer.textEffects.glowEnabled == true {
+                    Group {
                         knob("Opacity",value:layer.textEffects.glowOpacity ?? 0.6,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.glowOpacity=x}}
                         knob("Width",value:layer.textEffects.glowWidth ?? 2,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.glowWidth=x}}
                         knob("Blur",value:layer.textEffects.glowBlur ?? 3,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.glowBlur=x}}
-                    } else { Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary) }
+                    }.disabled(layer.textEffects.glowEnabled != true).opacity(layer.textEffects.glowEnabled == true ? 1:0.45)
+                    if layer.textEffects.glowEnabled != true {Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary)}
                 case 4:
                     swatches(selected:layer.textEffects.backgroundEnabled == false ? nil:layer.textBackground,allowNone:true) { v,c in
                         let first=v.textBackground == nil
@@ -507,11 +514,13 @@ struct EditorV3Inspector: View {
                             if c != nil && first { e.padding=min(8,size*0.2);e.corner=min(10,size*0.28) }
                         }
                     }
-                    if layer.textBackground != nil && layer.textEffects.backgroundEnabled != false {
+                    let enabled=layer.textBackground != nil && layer.textEffects.backgroundEnabled != false
+                    Group {
                         knob("Opacity",value:layer.textEffects.opacity,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.opacity=x}}
                         knob("Corners",value:layer.textEffects.corner,range:0...24,step:1){v,x in v.changeTextEffects{$0.corner=x}}
                         knob("Padding",value:layer.textEffects.padding,range:0...16,step:1){v,x in v.changeTextEffects{$0.padding=x}}
-                    } else { Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary) }
+                    }.disabled(!enabled).opacity(enabled ? 1:0.45)
+                    if !enabled {Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary)}
                 case 5: textAlignmentControls
                 default:
                     swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor)) { v,c in v.customInk=c }
@@ -823,7 +832,7 @@ struct EditorV3Inspector: View {
     private var textShelfFonts:[String] {
         switch textFontShelf {
         case "Chinese":return JournalDeviceFonts.preferredChinese
-        case "English":return Array(NSOrderedSet(array:JournalDeviceFonts.Shelf.allCases.flatMap{JournalDeviceFonts.curated($0)}.filter{JournalDeviceFonts.covers("Little moments",font:$0)}).array.compactMap{$0 as? String})
+        case "English":return Array(NSOrderedSet(array:JournalDeviceFonts.Shelf.allCases.flatMap{JournalDeviceFonts.curated($0)}.filter{JournalDeviceFonts.covers("Little moments",font:$0) && !JournalDeviceFonts.chinese.contains($0)}).array.compactMap{$0 as? String})
         case "Favorites":return favoriteFonts
         case "Recent":return recentFonts
         default:return Array(NSOrderedSet(array:JournalDeviceFonts.Shelf.allCases.flatMap{JournalDeviceFonts.curated($0)}+JournalDeviceFonts.preferredChinese).array.compactMap{$0 as? String})
@@ -915,9 +924,6 @@ struct EditorV3Inspector: View {
                     chip("Right to left",selected:layer.reverseTextColumns != true){set{$0.reverseTextColumns=false}}
                     chip("Left to right",selected:layer.reverseTextColumns == true){set{$0.reverseTextColumns=true}}
                 }
-            } else if layer.explicitTextLines != true {
-                chip("Fit text",selected:layer.autoTextWidth == true) {set{$0.autoTextWidth=true}}
-                    .accessibilityIdentifier("editor-fit-text")
             }
         }
     }
@@ -941,7 +947,7 @@ struct EditorV3Inspector: View {
     }
     private var recentFonts: [String] { (try? JSONDecoder().decode([String].self, from: recentFontData)) ?? [] }
     private var fontSample:String {
-        let sample=(layer.content ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        let sample=(layer.content ?? "").components(separatedBy:.newlines).first(where:{!$0.trimmingCharacters(in:.whitespaces).isEmpty}) ?? ""
         return sample.isEmpty ? "Little moments Aa":String(sample.prefix(50))
     }
     private var deviceFontPicker: some View {
