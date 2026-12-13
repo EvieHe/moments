@@ -95,3 +95,15 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.moments.personal.uitests
+# Exercise the shipping optimization settings without building the unit-test
+# bundle, whose @testable imports require a differently compiled app module.
+schemes:
+  MomentsPersonalReleaseSmoke:
+    build:
+      targets:
+        MomentsPersonal: all
+        MomentsPersonalUITests: [test]
+    test:
+      config: Release
+      targets:
+        - MomentsPersonalUITests
