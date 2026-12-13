@@ -3899,6 +3899,9 @@ struct PersonalRoot: View {
         }
         typing=false;selection=nil
         if tab == .paper {beginPageStyle(day,selected:[],paperOnly:true);return}
+        let groups=page.items.filter{$0.hasMedia && $0.locked != true}.compactMap(\.directLayoutGroup)
+        if let id=directLayoutGroupSelection,!groups.contains(id) {directLayoutGroupSelection=nil}
+        if directLayoutGroupSelection==nil {directLayoutGroupSelection=groups.last}
         if page.items.isEmpty || page.calendarSheet != nil || page.paperRatio != nil {editorSession.editorInspector = .pageLayout;return}
         if !page.items.contains(where:{$0.isSticker && $0.locked != true}) && !page.items.contains(where:{$0.isPhoto && $0.locked != true}) {
             editorSession.editorInspector=nil
@@ -6279,6 +6282,14 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func arrangementCanvasControls(_ day:String,board:PaperBoardGeometry)->some View {
+        if editing,!paperPinching,editorSession.editorInspector == .pageLayout,
+           layoutDraft==nil,calendarDraft==nil,studioDraft==nil,stagedLayoutMedia==nil,
+           let group=directLayoutGroupSelection {
+            let current=store.displayPage(day)
+            ForEach(current.items.filter{$0.directLayoutGroup==group && $0.locked != true && $0.hasMedia}) {layer in
+                directLayoutSlotControl(layer,day:day,page:current,board:board)
+            }
+        }
         if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
             ForEach(draft.proposed.items.filter{$0.calendarSlotDate != nil && $0.locked != true}) {layer in
                 calendarDraftSlotControl(layer,day:day,board:board)
@@ -6303,6 +6314,51 @@ struct PersonalRoot: View {
             arrangementHandle(.scale,icon:"arrow.up.left.and.arrow.down.right",label:"Scale layout group",
                 at:CGPoint(x:origin.x+width,y:origin.y+height),day:day,board:board,box:box)
         }
+    }
+
+    private func directLayoutSlotControl(_ layer:PersonalLayer,day:String,page:PersonalPage,board:PaperBoardGeometry)->some View {
+        let center=board.local(layer.at)
+        let size=layer.logicalSize()
+        return Rectangle().fill(.clear)
+            .frame(width:max(12,size.width*board.unit),height:max(12,size.height*board.unit))
+            .contentShape(JournalObjectHitShape(layer:layer,chosen:false))
+            .overlay {
+                if calendarSlotDragID==layer.id {
+                    RoundedRectangle(cornerRadius:4).strokeBorder(theme.ink,lineWidth:1.5)
+                        .offset(calendarSlotDragOffset).allowsHitTesting(false)
+                }
+            }
+            .rotationEffect(.degrees(layer.angle))
+            .position(center)
+            .gesture(LongPressGesture(minimumDuration:0.35,maximumDistance:8)
+                .sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.named("personalCapture")))
+                .onChanged {value in
+                    guard !paperTouches.blocked,!paperPinching else{return}
+                    if case .second(true,let drag)=value {
+                        if calendarSlotDragID==nil {UISelectionFeedbackGenerator().selectionChanged()}
+                        calendarSlotDragID=layer.id;calendarSlotDragOffset=drag?.translation ?? .zero
+                    }
+                }.onEnded {value in
+                    defer {calendarSlotDragID=nil;calendarSlotDragOffset = .zero}
+                    guard calendarSlotDragID==layer.id,!paperTouches.blocked,!paperPinching,
+                          case .second(true,let drag?)=value,store.displayPage(day)==page else{return}
+                    let point=board.logical(CGPoint(x:center.x+drag.translation.width,y:center.y+drag.translation.height))
+                    let logical=CGPoint(x:point.x*340,y:point.y*340)
+                    guard let target=page.items.reversed().first(where:{
+                        $0.id != layer.id && $0.directLayoutGroup==layer.directLayoutGroup &&
+                        $0.locked != true && PaperBoardGeometry.occupied([$0]).contains(logical)
+                    }) else{return}
+                    do {
+                        try store.swapDirectLayoutSlots(layer.id,target.id,day:day,expected:page)
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    } catch {show(error.localizedDescription)}
+                })
+            .onTapGesture {
+                guard !paperTouches.blocked,!paperPinching else{return}
+                editorSession.editorInspector=nil;selection=layer.id
+            }
+            .accessibilityLabel(studioText("长按拖动交换位置","Hold and drag to swap"))
+            .accessibilityIdentifier("direct-layout-slot-"+layer.id.uuidString)
     }
 
     private func clusterDraftSlotControl(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
@@ -8583,7 +8639,7 @@ struct PersonalRoot: View {
                 guard let data=try await items[index].loadTransferable(type:Data.self) else{throw PersonalStorageError.invalid}
                 return data
             }
-        } else {importPhotos(items,day:day,keepRaw:intent == .originals)}
+        } else {importPhotos(items,day:day,keepRaw:intent == .originals || (intent == .choose && items.count>1 && replacementID==nil))}
     }
 
     private func importPhotos(_ items:[PhotosPickerItem],day:String,keepRaw:Bool=false,
