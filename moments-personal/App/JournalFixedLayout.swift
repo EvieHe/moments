@@ -632,9 +632,19 @@ enum JournalDirectLayout {
                 return sum+abs(log(max(0.01,aspect)/Double(slot.width/slot.height)))
             } + (choice.pattern == .balanced ? 0 : 0.12)
         }
-        return options.enumerated().map{(index:$0.offset,choice:$0.element,cost:cost($0.element))}.sorted { a,b in
-            abs(a.cost-b.cost)<0.000001 ? a.index<b.index : a.cost<b.cost
-        }.map(\.choice)
+        typealias RankedChoice = (index: Int, choice: Choice, cost: Double)
+        var rankedOptions: [RankedChoice] = []
+        rankedOptions.reserveCapacity(options.count)
+        for (index, choice) in options.enumerated() {
+            let score: Double = cost(choice)
+            rankedOptions.append((index: index, choice: choice, cost: score))
+        }
+        rankedOptions.sort { (a: RankedChoice, b: RankedChoice) -> Bool in
+            let delta: Double = abs(a.cost - b.cost)
+            if delta < 0.000001 { return a.index < b.index }
+            return a.cost < b.cost
+        }
+        return rankedOptions.map { $0.choice }
     }
     static func arranged(_ incoming:[PersonalLayer],choice:Choice,in rect:CGRect,group:UUID,initial:Bool)throws->[PersonalLayer] {
         let frames=choice.frames(count:incoming.count,in:rect,gap:gap(for:rect,count:incoming.count))
