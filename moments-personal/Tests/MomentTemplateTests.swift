@@ -320,3 +320,63 @@ extension MomentTemplateTests {
         XCTAssertNil(copied.items.first?.directLayoutGap)
     }
 }
+
+
+extension MomentTemplateTests {
+    func testPhysicalPairOwnershipAndCombinedObjectTransform() throws {
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(3).items,on:source)
+        let a=source.items[0].id,b=source.items[1].id,c=source.items[2].id
+        source.items[2].locked=true
+        let editable:Set<UUID>=[a,b]
+        XCTAssertEqual(PaperPairGeometry.owner(first:a,second:a,editable:editable,group:nil,insideGroup:false),.object(a))
+        XCTAssertEqual(PaperPairGeometry.owner(first:a,second:b,editable:editable,group:nil,insideGroup:false),.viewport)
+        XCTAssertEqual(PaperPairGeometry.owner(first:c,second:c,editable:editable,group:nil,insideGroup:false),.viewport)
+        XCTAssertEqual(PaperPairGeometry.owner(first:a,second:nil,editable:editable,group:nil,insideGroup:false),.viewport)
+        XCTAssertEqual(PaperPairGeometry.owner(first:a,second:a,editable:editable,group:editable,insideGroup:true),.group(editable))
+        XCTAssertEqual(PaperPairGeometry.owner(first:a,second:b,editable:editable,group:editable,insideGroup:false),.viewport)
+        let original=source.items[0]
+        let center=CGPoint(x:original.at.x*340,y:original.at.y*340)
+        let next=try PaperPairGeometry.transformed(source,ids:[a],anchor:center,factor:0.5,rotation:0.4,translation:CGSize(width:5,height:5))
+        XCTAssertEqual(next.items[0].displayScale,original.displayScale*0.5,accuracy:0.00001)
+        XCTAssertEqual(next.items[0].crop,original.crop)
+        XCTAssertEqual(next.items[0].angle,original.angle+PaperPairGeometry.rotation(0.4)*180/Double.pi,accuracy:0.00001)
+        XCTAssertEqual(next.items[1],source.items[1])
+        XCTAssertEqual(next.items[2],source.items[2])
+        XCTAssertTrue(next.fitsPaper)
+        XCTAssertEqual(try PaperPairGeometry.transformed(source,ids:[a],anchor:center,factor:1,rotation:0,translation:.zero),source)
+        XCTAssertThrowsError(try PaperPairGeometry.transformed(source,ids:[c],anchor:center,factor:1.2,rotation:0,translation:.zero))
+        let group=try PaperPairGeometry.transformed(source,ids:editable,anchor:center,factor:0.5,rotation:1,translation:.zero)
+        XCTAssertEqual(group.items[0].angle,source.items[0].angle)
+        XCTAssertEqual(group.items[1].angle,source.items[1].angle)
+        XCTAssertEqual(group.items[2],source.items[2])
+        XCTAssertEqual(group.items[1].at.x-group.items[0].at.x,(source.items[1].at.x-source.items[0].at.x)*0.5,accuracy:0.00001)
+    }
+
+    @MainActor func testLamplightPeriodKeepsAuthoredPlacementAndDeletedGrid() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var recipe=MomentTemplate(.lamp);recipe.year=2026;recipe.month=5
+        var source=try recipe.apply(to:page(31))
+        source.items.removeAll(where:\.isLamplightGrid)
+        let member=try XCTUnwrap(source.items.firstIndex(where:{$0.studioSlotIndex==0}))
+        source.items[member].scale=0.75
+        let authored=source.items[member]
+        let ids=Set(source.items.filter(\.hasMedia).map(\.id))
+        recipe.month=2
+        let feb=try store.studioProposal(recipe,source:source,preserveLamplightGrid:true)
+        XCTAssertFalse(feb.items.contains(where:\.isLamplightGrid))
+        XCTAssertEqual(feb.items.first(where:{$0.id==authored.id}),authored)
+        XCTAssertEqual(feb.offPaperMedia.count,3)
+        XCTAssertEqual(Set(feb.retainedItems.filter(\.hasMedia).map(\.id)),ids)
+        recipe.month=5
+        let restored=try store.studioProposal(recipe,source:feb,preserveLamplightGrid:true)
+        XCTAssertEqual(Set(restored.items.filter(\.hasMedia).map(\.id)),ids)
+        XCTAssertTrue(restored.offPaperMedia.isEmpty)
+        XCTAssertFalse(restored.items.contains(where:\.isLamplightGrid))
+        XCTAssertEqual(restored.items.first(where:{$0.id==authored.id}),authored)
+        let reapplied=try store.studioProposal(recipe,source:restored)
+        XCTAssertTrue(reapplied.items.contains(where:\.isLamplightGrid))
+    }
+}
