@@ -465,6 +465,11 @@ struct PersonalRoot: View {
     @State private var textBrushDiameter:Double=32
     @State private var textBrushHardness:Double=0.85
     @State private var textBrushRestore=false
+    private struct TextEditCheckpoint {
+        let day:String
+        let layer:PersonalLayer
+    }
+    @EditorHeapState private var textEditCheckpoint:TextEditCheckpoint? = nil
     @State private var objectAnchor: CGPoint?
     @State private var objectDrag = CGSize.zero
     @EditorHeapState private var widthProposal: PersonalLayer? = nil
@@ -3712,6 +3717,11 @@ struct PersonalRoot: View {
             }
             let fillingNewFrame=editorSession.editorInspector == .shape && page.items.contains{$0.id==next && $0.isEmptyPhotoFrame}
             let keepText=next != nil && textInspectorOpen && page.items.contains{$0.id==next && $0.isText}
+            if previous != next {
+                if keepText,let target=store.displayPage(day).items.first(where:{$0.id==next}) {
+                    textEditCheckpoint=TextEditCheckpoint(day:day,layer:target)
+                } else if inlineText == nil {textEditCheckpoint=nil}
+            }
             if !keepDecorLibrary && !fillingNewFrame && !keepText && (editorSession.editorInspector != .layers || next == nil) {editorSession.editorInspector=nil}
         }
         .alert("Adapt legacy paper?",isPresented:Binding(get:{legacyPaperPrompt==day},set:{if !$0 {legacyPaperPrompt=nil}})) {
@@ -5015,6 +5025,7 @@ struct PersonalRoot: View {
         let page = store.displayPage(day)
         typing = false
         editorSession.editorInspector=nil
+        textEditCheckpoint=nil
         resetTransform()
         store.closeDraftGroup()
         var note = PersonalLayer(sticker: "", at: .center, kind: .text)
@@ -5131,7 +5142,7 @@ struct PersonalRoot: View {
             RoundedRectangle(cornerRadius:2)
                 .strokeBorder(theme.ink.opacity(0.72),style:StrokeStyle(lineWidth:0.85,dash:[4,3]))
                 .allowsHitTesting(false)
-            if !(layer.content ?? "").isEmpty && layer.locked != true {
+            if layer.explicitTextLines != true && !(layer.content ?? "").isEmpty && layer.locked != true {
                 ForEach([0,1],id:\.self) { side in
                     Rectangle().fill(.clear).contentShape(Rectangle())
                         .frame(width:16,height:geo.size.height)
@@ -5861,7 +5872,7 @@ struct PersonalRoot: View {
         } else if let draft = editorSession.cropDraft {
             StartupDeferredView {AnyView(editorCropToolbar(day, layer: draft, finish: page.finish))}
         } else {
-            let selected = inlineText.flatMap { draft in page.items.first(where: { $0.id == draft.id }) }
+            let selected = inlineText.flatMap { draft in page.items.first(where: { $0.id == draft.id }) ?? draft }
                 ?? (typing ? page.items.first(where: \.isPrimary) ?? emptyNote() : nil)
                 ?? page.items.first(where: { $0.id == selection })
             let surface = EditorV3Surface(theme: theme, finish: paperPreview ?? page.finish)
@@ -5880,10 +5891,21 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("editor-scroll-dock")
                     .id(selected?.id)
                     if isTyping, let layer = selected {
+                        if inlineText?.explicitTextLines == true {
+                            editorDockButton("xmark",studioText("取消","Cancel"),"Cancel text input") {
+                                let existing=store.displayPage(day).items.first(where:{$0.id==layer.id})
+                                inlineFocused=false;inlineText=nil;inlineDraft="";typing=false
+                                selection=existing?.id
+                                editorSession.editorInspector=existing == nil ? nil:.style
+                            }
+                        }
                         editorDockButton("checkmark", "Done", "Done editing text") {
                             if commitEditorProposal(day), finishInline(day) {
                                 typing=false
                                 selection=store.displayPage(day).items.contains(where:{$0.id==layer.id}) ? layer.id:nil
+                                if let current=store.displayPage(day).items.first(where:{$0.id==selection}), textEditCheckpoint?.layer.id != current.id {
+                                    textEditCheckpoint=TextEditCheckpoint(day:day,layer:current)
+                                }
                                 editorSession.editorInspector=selection == nil ? nil:.style
                             }
                         }
@@ -6116,6 +6138,9 @@ struct PersonalRoot: View {
         } else {
             editorDockButton("textformat",studioText("编辑文字","Edit text"),"Edit text") {
                 guard commitEditorProposal(day),finishInline(day) else{return}
+                if let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) {
+                    textEditCheckpoint=TextEditCheckpoint(day:day,layer:current)
+                }
                 editorSession.editorInspector = .style;editorSession.inspectorReveal=UUID()
             }.accessibilityIdentifier("editor-text-open")
         }
@@ -6159,7 +6184,7 @@ struct PersonalRoot: View {
     private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
         AnyView(Group {
             if section == .textErase,let layer=selected,layer.isText {
-                EditorV3Panel(title:"Text eraser",surface:surface,close:{closeEditorInspector(day)},confirmClose:true) {
+                EditorV3Panel(title:"Text eraser",surface:surface,close:{closeEditorInspector(day)},confirmClose:true,cancel:textEditCheckpoint?.layer.id==layer.id ? {discardTextEdit(day)}:nil) {
                     textEraseControls(layer,day:day)
                     if editorSession.inspectorFailed {
                         HStack {
@@ -6238,7 +6263,7 @@ struct PersonalRoot: View {
                     editorLayerStrip(day,page:page,selected:layer)
                 }
             } else if let layer = selected, layer.locked != true {
-                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && section == .style,confirmClose:layer.isText) {
+                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && section == .style,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.layer.id==layer.id ? {discardTextEdit(day)}:nil) {
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
                         change: { commitEditorStyle($0, day: day,expected:layer) },
                         preview: { stageEditorStyle($0, day: day,expected:layer) },
@@ -8066,7 +8091,17 @@ struct PersonalRoot: View {
             editorSession.editorInspector=nil
             return
         }
-        if commitEditorProposal(day) { editorSession.editorInspector = nil;calendarLayoutDay=nil }
+        if commitEditorProposal(day) { editorSession.editorInspector = nil;calendarLayoutDay=nil;textEditCheckpoint=nil }
+    }
+    // Explicit discard is scoped to the selected text, never a page-wide undo.
+    private func discardTextEdit(_ day:String) {
+        guard let checkpoint=textEditCheckpoint,checkpoint.day==day,selection==checkpoint.layer.id,
+              capture.route == .paper(day),pendingDirectSave==nil,
+              let current=store.displayPage(day).items.first(where:{$0.id==checkpoint.layer.id}),current.locked != true else{return}
+        do {
+            if current != checkpoint.layer {try store.update(checkpoint.layer,day:day,expected:current)}
+            editorSession.discardProposal();editorSession.editorInspector=nil;textEditCheckpoint=nil
+        } catch {show(error.localizedDescription)}
     }
     private func stageEditorStyle(_ value: PersonalLayer, day: String,expected:PersonalLayer?=nil) {
         let previous = store.displayPage(day).items.first(where: { $0.id == value.id })
