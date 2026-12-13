@@ -6422,7 +6422,15 @@ struct PersonalRoot: View {
                     }
                 },preview:{recipe,keeping,package,preserveGrid in
                     stageStudio(recipe,keeping:keeping,day:day,package:package,preserveGrid:preserveGrid)
-                },commitPreview:{commitEditorProposal(day,applyArrangement:true)},discardPreview:{
+                },commitPreview:{
+                    guard commitEditorProposal(day,applyArrangement:true) else{return false}
+                    // The compact preset drawer has no own close button and
+                    // can cover lower slots. Return to the editable paper on
+                    // success; on write failure leave the retryable draft open.
+                    editorSession.editorInspector=nil
+                    studioDrawing=false
+                    return true
+                },discardPreview:{
                     invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
                 },media:{beginStudioFill(day)},error:{show($0)})
                 .frame(maxHeight:.infinity)
