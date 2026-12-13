@@ -2823,6 +2823,30 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPrimaryTextSpecialistUsesSameCancelableInput() {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let primary=app.descendants(matching:.any)["journal-text"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.tap();primary.typeText("Original")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.doubleTap()
+        let input=app.descendants(matching:.any)["inline-object-text"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        input.tap();input.typeText(" added")
+        let cancel=app.buttons["Cancel text input"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout:5))
+        cancel.tap()
+        XCTAssertFalse(input.exists)
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        XCTAssertEqual(primary.value as? String,"Original")
+        XCTAssertFalse(app.buttons["Precise transform and advanced style"].exists)
+    }
+
+    @MainActor
     func testTextPaperColorSamplingDoesNotShiftCanvas() {
         continueAfterFailure=false
         let app=app(run:UUID().uuidString)
