@@ -90,6 +90,7 @@ struct PaperBackgroundAsset:Codable,Equatable,Hashable,Identifiable {
 struct PickedPaperBackground {
     let still:Data
     let movie:Data?
+    var cameraAspect:JournalCameraAspect?=nil
 }
 
 enum PaperBackgroundImportKind: Equatable {
