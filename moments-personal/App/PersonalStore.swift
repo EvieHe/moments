@@ -2202,6 +2202,75 @@ final class PersonalStore: ObservableObject {
         return added
     }
 
+    /// One ordered mixed static/dynamic sticker import, one page transaction.
+    /// Nothing is persisted before the original page and target group are checked.
+    func commitImportedLayoutStickers(_ prepared:[JournalLayoutPreparedSticker],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
+        guard (1...12).contains(prepared.count),displayPage(day)==expected,canOpen(day),
+              !stagingPlacement,pendingPlacement==nil,
+              prepared.reduce(0,{$0+$1.byteCount})<=128_000_000 else{throw PersonalStorageError.invalid}
+        var stills:[String:Data]=[:],movies:[String:Data]=[:]
+        var incoming:[PersonalLayer]=[]
+        var records:[(String,String,JournalDynamicSticker?)]=[]
+        for item in prepared {
+            let original:Data,firstFrame:Data,sequence:JournalDynamicSticker?
+            switch item {
+            case .still(let source,let cutout):
+                original=source;firstFrame=cutout;sequence=nil
+            case .motion(let result):
+                guard (2...36).contains(result.frames.count),let first=result.frames.first,
+                      result.frames.reduce(0,{$0+$1.count})<=24_000_000,
+                      PaperBackgroundAsset.validMovie(result.movie) else{throw PersonalStorageError.invalid}
+                let keys=result.frames.map{data in
+                    let key=Self.digest(data);stills[key]=data;return key
+                }
+                let movieKey=Self.digest(result.movie);movies[movieKey]=result.movie
+                let motion=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:movieKey)
+                guard motion.valid else{throw PersonalStorageError.invalid}
+                original=result.still;firstFrame=first;sequence=motion
+            }
+            guard let image=Self.previewImage(firstFrame),image.size.height>0,
+                  Self.previewImage(original) != nil else{throw PersonalStorageError.invalid}
+            let key=Self.digest(firstFrame),source=Self.digest(original)
+            stills[key]=firstFrame;stills[source]=original
+            var layer=PersonalLayer(sticker:key,at:.center,sourcePhoto:source)
+            layer.stickerAspect=Double(image.size.width/image.size.height);layer.dynamicSticker=sequence
+            incoming.append(layer);records.append((key,source,sequence))
+        }
+        var added:[PersonalLayer]=[]
+        var collected:[String:PersonalSticker]=[:]
+        try withDurableMediaFiles(stills:stills,movies:movies) {
+            try write {value in
+                var page=Self.openPage(day,in:value)
+                guard page==expected else{throw PersonalStorageError.invalid}
+                if let group {
+                    page=try JournalDirectLayout.expanded(page,group:group,incoming:incoming)
+                    let ids=Set(incoming.map(\.id));added=page.items.filter{ids.contains($0.id)}
+                } else {added=try insertOrdinaryBatch(incoming,page:&page,stickers:true,automatic:true)}
+                for (key,source,sequence) in records {
+                    if let existing=value.stickers[key] {
+                        guard existing.dynamicSticker==sequence,
+                              sequence==nil || existing.sourcePhoto==source else{throw PersonalStorageError.invalid}
+                        value.stickers[key]?.lastUsed = .now
+                    } else {
+                        guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
+                        var record=PersonalSticker(id:key,sourcePhoto:source,day:day,created:.now)
+                        record.dynamicSticker=sequence;value.stickers[key]=record;collected[key]=record
+                    }
+                }
+                try Self.save(page,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
+        }
+        // As with ordinary extracted stickers, undoing placement need not
+        // remove the reusable collected asset.
+        for index in undoHistory.indices {
+            for (key,record) in collected where undoHistory[index].stickers[key]==nil {
+                undoHistory[index].stickers[key]=record
+            }
+        }
+        return added
+    }
+
     func swapDirectLayoutSlots(_ first:UUID,_ second:UUID,day:String,expected:PersonalPage)throws {
         try write {value in
             let current=Self.openPage(day,in:value)
