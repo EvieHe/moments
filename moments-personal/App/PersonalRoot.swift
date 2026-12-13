@@ -8181,12 +8181,8 @@ struct PersonalRoot: View {
             let topHit=directGroupHit(point,page:source)
             // Empty/transparent padding still belongs to the authored slot in layout mode.
             // A different visible object above the group keeps its existing hit priority.
-            let slotHit:UUID?
-            if let topHit {
-                slotHit=ids.contains(topHit) ? directSlotHit(point,page:source,ids:Set([topHit])):nil
-            } else {
-                slotHit=directSlotHit(point,page:source,ids:ids)
-            }
+            let eligible=JournalLayoutHitTest.eligibleSwapSlots(visibleHit:topHit,members:ids)
+            let slotHit=directSlotHit(point,page:source,ids:eligible)
             let seed=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
                 started:value.time,hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
                 slotBrowsing:body && browsingDirectSlots)
