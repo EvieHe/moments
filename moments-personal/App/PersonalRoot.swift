@@ -7564,7 +7564,7 @@ struct PersonalRoot: View {
         }
         return true
     }
-    private func startPaperLayoutImport(_ request:PaperLayoutImport,indices:[Int],prior:[Int:PaperLayoutPrepared]=[:]) {
+    private func startPaperLayoutImport(_ request:PaperLayoutImport,indices:[Int],prior:[Int:PaperLayoutPrepared]=[:],retained:[Int:PickedPaperBackground]=[:]) {
         guard batchTask==nil,!indices.isEmpty,paperLayoutImportIsCurrent(request) else{return}
         let token=UUID()
         paperLayoutImportToken=token
@@ -7577,6 +7577,10 @@ struct PersonalRoot: View {
             var prepared=prior
             var failed:[Int]=[]
             var failedSources:[Int:PickedPaperBackground]=[:]
+            // Retry the already-read original before asking an expiring photo
+            // provider again. Reserve its bytes until its turn in the batch.
+            var remainingSources=retained
+            var remainingSourceBytes=retained.values.reduce(0){$0+$1.still.count+($1.movie?.count ?? 0)}
             var retainedFailureBytes=0
             var reasons:[String]=[]
             func note(_ reason:String) {if !reasons.contains(reason) {reasons.append(reason)}}
@@ -7587,7 +7591,10 @@ struct PersonalRoot: View {
                 do {
                     batchProgress=studioText("正在读取素材","Reading media")
                     let picked:PickedPaperBackground
-                    if request.providers.indices.contains(index) {
+                    if let retainedSource=remainingSources.removeValue(forKey:index) {
+                        picked=retainedSource
+                        remainingSourceBytes-=retainedSource.still.count+(retainedSource.movie?.count ?? 0)
+                    } else if request.providers.indices.contains(index) {
                         picked=try await PaperBackgroundLoader.loadForeground(request.providers[index].provider,mixed:true)
                     } else {
                         guard request.shots.indices.contains(index-request.providers.count) else{throw PersonalStorageError.invalid}
@@ -7606,7 +7613,7 @@ struct PersonalRoot: View {
                     }
                     try Task.checkCancellation()
                     guard paperLayoutImportIsCurrent(request) else{return}
-                    if result.byteCount>128_000_000-byteCount-retainedFailureBytes {
+                    if result.byteCount>128_000_000-byteCount-retainedFailureBytes-remainingSourceBytes {
                         failed.append(index)
                         note(studioText("本批素材超出处理容量，请使用已处理素材或减少数量。","This batch exceeds the processing limit. Use loaded items or choose fewer."))
                         batchCompleted+=1
@@ -7619,7 +7626,7 @@ struct PersonalRoot: View {
                     if case .sticker=request.mode,let picked=loadedSource {
                         note(studioText("未能识别或跟踪主体，可重试失败项。","A subject could not be detected or tracked. Retry the failed items."))
                         let bytes=picked.still.count+(picked.movie?.count ?? 0)
-                        if bytes<=128_000_000-byteCount-retainedFailureBytes {
+                        if bytes<=128_000_000-byteCount-retainedFailureBytes-remainingSourceBytes {
                             failedSources[index]=picked;retainedFailureBytes+=bytes
                         }
                     } else {note(studioText("素材读取失败，请重试。","Media could not be read. Try again."))}
@@ -7638,7 +7645,7 @@ struct PersonalRoot: View {
                                           failed:[Int],failedSources:[Int:PickedPaperBackground],reason:String?) {
         guard paperLayoutImportIsCurrent(request) else{return}
         let useLoaded:(()->Void)? = prepared.isEmpty ? nil:{commitPaperLayoutImport(request,prepared:prepared)}
-        var pending=PendingOrderedImport(retry:{startPaperLayoutImport(request,indices:failed,prior:prepared)},
+        var pending=PendingOrderedImport(retry:{startPaperLayoutImport(request,indices:failed,prior:prepared,retained:failedSources)},
             useLoaded:useLoaded,loaded:prepared.count,total:request.count,reason:reason)
         if let index=failed.sorted().first(where:{failedSources[$0] != nil}),let source=failedSources[index] {
             pending.manual={
