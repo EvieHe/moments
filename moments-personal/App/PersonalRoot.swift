@@ -7277,8 +7277,9 @@ struct PersonalRoot: View {
             if !bounds.isNull {
                 let center=board.local(LayerPoint(x:bounds.midX/340,y:bounds.midY/340))
                 if !browsingDirectSlots {
-            RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)
-                    .frame(width:bounds.width*board.unit,height:bounds.height*board.unit).position(center).allowsHitTesting(false)
+                    RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)
+                        .frame(width:bounds.width*board.unit,height:bounds.height*board.unit).position(center).allowsHitTesting(false)
+                }
             }
         }
         if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
