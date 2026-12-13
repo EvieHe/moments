@@ -60,3 +60,16 @@ for attempt in 1 2 3; do
   echo "Release startup attempt $attempt: home mounted and process survived"
 done
 echo "Verified Release launch: three cold starts, including same-container relaunches."
+
+# The 52.1 regression was not a launch failure: the first layout dock
+# exhausted the device main-thread stack after a successful import.
+# Exercise optimized builds beyond the home marker using real editor UI.
+xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
+  -configuration Release -destination "platform=iOS Simulator,id=$UDID" \
+  -derivedDataPath "$BUILD" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+  -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testKitPhotoLayoutSeparateFromStickerTemplates \
+  -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testAppliedMultiLayoutRestoresIndividualPhotoAndStickerEditing \
+  -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testPhotoReaderPreviewAndStyleCancelPreserveOriginal \
+  test 2>&1 | tee -a "$ROOT/MomentsReleaseSmoke-build.log"
+echo "Verified Release editor smoke: group dock/menu, multi-select, photo editing."
