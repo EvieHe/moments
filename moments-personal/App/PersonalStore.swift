@@ -1967,6 +1967,16 @@ final class PersonalStore: ObservableObject {
         return added
     }
 
+    func swapDirectLayoutSlots(_ first:UUID,_ second:UUID,day:String,expected:PersonalPage)throws {
+        try write {value in
+            let current=Self.openPage(day,in:value)
+            guard current==expected else{throw PersonalStorageError.invalid}
+            let next=try JournalDirectLayout.swapped(current,first:first,second:second)
+            try Self.save(next,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     func applyDirectLayout(_ choice:JournalDirectLayout.Choice,ids:Set<UUID>,day:String,expected:PersonalPage)throws {
         try write {value in
             let current=Self.openPage(day,in:value)
