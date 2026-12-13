@@ -21,8 +21,9 @@ final class JournalMotionTests: XCTestCase {
         for speed in JournalPageRevealRecipe.Speed.allCases {
             recipe.speed = speed
             let times=(0..<30).map { recipe.delay($0) }
-            XCTAssertTrue(zip(times,times.dropFirst()).allSatisfy { $0.0 < $0.1 })
+            XCTAssertTrue(zip(times,times.dropFirst()).allSatisfy { $0.1-$0.0 >= 1.0/60.0 })
             XCTAssertLessThan(recipe.delay(999),1.0)
+            XCTAssertTrue(times.allSatisfy(\.isFinite))
         }
         recipe.effect = .together
         XCTAssertEqual(recipe.delay(29),0)
