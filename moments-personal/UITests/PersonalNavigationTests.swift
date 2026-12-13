@@ -2012,6 +2012,16 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
         r4FitLegacyPaperIfNeeded(app)
         r4OpenLayout(app);openDirectLayoutCandidates(app)
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout:5))
+        let width=paper.frame.width
+        let expand=app.buttons["layout-gallery-expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout:5))
+        expand.tap()
+        XCTAssertEqual(paper.frame.width,width,accuracy:2,"Expanding the catalog must not refit the sheet")
+        captureScreenshot(app,name:"Layout-expanded-catalog")
+        expand.tap()
+        XCTAssertEqual(paper.frame.width,width,accuracy:2)
         directLayoutCandidates(app).firstMatch.tap()
         let gap=app.buttons["direct-group-tool-gap"],corner=app.buttons["direct-group-tool-corner"]
         XCTAssertTrue(gap.waitForExistence(timeout:5));gap.tap()
@@ -2104,6 +2114,7 @@ final class PersonalNavigationTests: XCTestCase {
         let photo=app.buttons["layout-import-photos"],sticker=app.buttons["layout-import-stickers"]
         XCTAssertTrue(photo.waitForExistence(timeout:10))
         XCTAssertTrue(sticker.exists)
+        XCTAssertTrue(app.buttons["import-camera"].exists,"Camera is available in the shared picker without a separate source route")
         XCTAssertGreaterThanOrEqual(photo.frame.height,44);XCTAssertGreaterThanOrEqual(sticker.frame.height,44)
         XCTAssertFalse(photo.isEnabled);XCTAssertFalse(sticker.isEnabled)
         XCTAssertFalse(app.buttons["import-next"].exists)
