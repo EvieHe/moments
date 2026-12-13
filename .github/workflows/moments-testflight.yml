@@ -19,7 +19,6 @@ jobs:
     name: Check Apple app record without a Mac
     outputs:
       release_kind: ${{ steps.release-policy.outputs.release_kind }}
-      release_smoke_pending: ${{ steps.release-policy.outputs.release_smoke_pending }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -74,24 +73,14 @@ jobs:
               }
               const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
                 {...repo,run_id:request.ci_run,attempt_number:run.run_attempt,per_page:100});
-              const authorizedEarlyPreview =
-                request.stage === 'repair-diagnostic' &&
-                request.ci_state === 'pending' &&
-                request.batch === 'MF-20261214-CREATION-EXPERIENCE-EARLY' &&
-                request.source === '1e1364881e7685a8014a87a44659105aada715d9' &&
-                request.ci_run === 49174717543;
               for (const name of ['Native build (once)','Device SDK build (unsigned arm64)','Release cold-start smoke']) {
                 const matches = jobs.filter(j => j.name === name);
-                if (matches.length === 1 && matches[0].status === 'completed' && matches[0].conclusion === 'success') continue;
-                if (name === 'Release cold-start smoke' && authorizedEarlyPreview && matches.length === 1 &&
-                    ['queued', 'in_progress'].includes(matches[0].status)) {
-                  core.setOutput('release_smoke_pending', String(matches[0].id));
-                  core.warning('Owner-approved internal preview: exact-source build and ARM64 passed; Release smoke is still running.');
-                  continue;
+                if (matches.length !== 1 || matches[0].status !== 'completed' || matches[0].conclusion !== 'success') {
+                  throw new Error('Crash-prevention gate not passed: '+name);
                 }
-                throw new Error('Crash-prevention gate not passed: '+name);
               }
               core.setOutput('release_kind', 'diagnostic');
+              core.info('Exact-source device stack audit and Release editor smoke passed; full CI continues independently.');
               return;
             }
             if (request.ci_state !== 'passed' || request.stage !== 'first_green' ||
@@ -259,8 +248,6 @@ jobs:
         id: delivery
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_SMOKE_PENDING: ${{ needs.preflight.outputs.release_smoke_pending }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -433,13 +420,6 @@ jobs:
               assert options["provisioningProfiles"]["com.eviehe.moments.ios"] == os.environ["MOMENTS_PROFILE_NAME"]
           print("Validated TestFlight distribution:", os.environ["TESTFLIGHT_DISTRIBUTION"])
           PY
-          if [[ -n "$RELEASE_SMOKE_PENDING" ]]; then
-            smoke=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$RELEASE_SMOKE_PENDING" --jq '.status + ":" + (.conclusion // "-")')
-            case "$smoke" in
-              completed:success|in_progress:-|queued:-) ;;
-              *) echo "::error::Release smoke now reports $smoke; not uploading a known or unverified failure"; exit 1 ;;
-            esac
-          fi
           xcodebuild -exportArchive -archivePath "$work/Moments.xcarchive" \
             -exportPath "$work/export" -exportOptionsPlist "$work/ExportOptions.plist" "${auth[@]}" 2>&1 | tee "$work/export.log"
           grep -Fq "** EXPORT SUCCEEDED **" "$work/export.log"
