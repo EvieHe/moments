@@ -2005,6 +2005,27 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPhysicalBlankPaperPairChangesViewportWithoutHistory() throws {
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        let fit=app.buttons["Fit all content"]
+        XCTAssertTrue(paper.waitForExistence(timeout:5))
+        XCTAssertTrue(fit.waitForExistence(timeout:5))
+        let original=fit.value as? String
+        let undo=app.buttons["Undo edit"]
+        XCTAssertFalse(undo.isEnabled)
+        paper.pinch(withScale:1.5,velocity:1)
+        let zoomed=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            fit.exists && (fit.value as? String) != original
+        },object:app)
+        XCTAssertEqual(XCTWaiter.wait(for:[zoomed],timeout:7),.completed)
+        XCTAssertFalse(undo.isEnabled,"A physical pair on empty paper must not write artwork")
+        XCTAssertTrue(r4MediaIDs(app).isEmpty)
+        XCTAssertTrue(r4MediaIDs(app,label:"Placed photo").isEmpty)
+    }
+
+    @MainActor
     func testPhysicalBookPinchReflowsWithoutOpeningEditor() throws {
         let app=app(run:UUID().uuidString,backup:try photoBackup())
         openLibrary(app,section:"Journals")
