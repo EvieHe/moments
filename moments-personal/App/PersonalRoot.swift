@@ -179,6 +179,7 @@ struct PersonalRoot: View {
     @State private var directParameterCommit:DirectParameterCommit?
     @State private var directParameterSource:PersonalPage?
     @State private var directParameterValue:Double?
+    @State private var directParameterLimited=false
     @State private var directParameterPreview:PersonalPage?
     private var activeDirectGroup:UUID? {
         guard editorSession.editorInspector == .pageLayout,paperMultiSelection==nil,
@@ -208,7 +209,7 @@ struct PersonalRoot: View {
         if case .single(let id)=next {selection=id}else{selection=nil}
     }
     private func clearDirectGroupInteraction() {
-        directGroupGesture=nil;directParameterCommit=nil;directParameterSource=nil;directParameterValue=nil;directParameterPreview=nil
+        directGroupGesture=nil;directParameterCommit=nil;directParameterSource=nil;directParameterValue=nil;directParameterPreview=nil;directParameterLimited=false
         multiTransformPreview=nil;calendarSlotDragID=nil;calendarSlotDragOffset = .zero
     }
     // One durable command per completed interaction. Failed persistence never
@@ -4043,7 +4044,12 @@ struct PersonalRoot: View {
             if let group {return item.directLayoutGroup==group}
             return false
         }.map(\.id))
+        let lockedMember=explicit==nil && group.map{g in page.items.contains{$0.directLayoutGroup==g && $0.locked == true}} == true
         return VStack(alignment:.leading,spacing:8) {
+            if lockedMember {
+                Text(studioText("锁定素材不参与移动；解锁后可重新排版。","Locked items stay in place. Unlock them to reflow."))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             if explicit==nil && groups.count>1 {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack {
@@ -4075,6 +4081,10 @@ struct PersonalRoot: View {
             } else if explicit==nil && activeDirectGroup != nil && directLayoutTool != .layout {
                 directGroupParameters(day,page:page,ids:members)
             } else {
+            if members.count>=2 {
+                Text(studioText("切换布局会重新排列素材，可撤销。","Changing layouts rearranges your items. Undo is available."))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             JournalDirectLayoutLibrary(page:page,ids:members,choose:{choice in
                 guard flushDirectParameter(day) else{return}
                 let source=store.displayPage(day)
@@ -4113,7 +4123,7 @@ struct PersonalRoot: View {
             case .corner:
                 directParameterSlider(day,ids:ids,parameter:.corner,initial:first?.cornerFraction ?? 0.04,range:0...0.35)
             case .size:
-                directParameterSlider(day,ids:ids,parameter:.size,initial:JournalDirectLayout.sizeFraction(source,ids:ids),range:0.25...1)
+                directParameterSlider(day,ids:ids,parameter:.size,initial:JournalDirectLayout.sizeFraction(source,ids:ids),range:0.01...1)
             case .position:
                 directPositionPanel(day,ids:ids,x:x,y:y)
             case .shape:
@@ -4213,23 +4223,30 @@ struct PersonalRoot: View {
             if parameter == .gap || parameter == .margin {
                 Text(studioText("调整将重新整理当前排版，可撤销","Adjusting will reflow this layout. Undo is available.")).font(.caption2).foregroundStyle(.secondary)
             }
+            if directParameterLimited {
+                Text(studioText("已达到当前素材的调整边界","Reached the limit for these items"))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             Slider(value:Binding(get:{min(range.upperBound,max(range.lowerBound,directParameterValue ?? initial))},set:{value in
                 if let source=directParameterSource {
                     guard directParameterCommit?.day==day,directParameterCommit?.ids==ids,directParameterCommit?.parameter==parameter else{return}
                     if let next=try? JournalDirectLayout.styled(source,ids:ids,parameter:parameter,value:value) {
-                        directParameterValue=value;directParameterPreview=next
-                    }
+                        directParameterValue=parameter == .size ? JournalDirectLayout.sizeFraction(next,ids:ids):value;directParameterPreview=next
+                        directParameterLimited=parameter == .size && abs((directParameterValue ?? value)-value)>0.001
+                    } else {directParameterLimited=true}
                 } else {
                     // VoiceOver and keyboard step adjustments may not issue
                     // a drag begin/end pair. Commit that discrete step directly.
                     let source=store.displayPage(day)
                     if let next=try? JournalDirectLayout.styled(source,ids:ids,parameter:parameter,value:value) {
+                        directParameterLimited=false
                         commitDirectSave(day,source:source,preview:next,action:{try store.applyDirectLayoutParameter(parameter,value:value,ids:ids,day:day,expected:source)})
-                    }
+                    } else {directParameterLimited=true}
                 }
             }),in:range,onEditingChanged:{active in
                 if active {
                     guard pendingDirectSave==nil else{return}
+                    directParameterLimited=false
                     directParameterSource=store.displayPage(day)
                     directParameterCommit=DirectParameterCommit(day:day,ids:ids,parameter:parameter,revision:store.manifestRevision)
                 } else if directParameterCommit?.day==day,directParameterCommit?.ids==ids,directParameterCommit?.parameter==parameter {_ = flushDirectParameter(day)}
@@ -6969,17 +6986,18 @@ struct PersonalRoot: View {
               unit>0,(activeDirectGroup != nil || !activeTemplateIDs.isEmpty),directParameterSource==nil else{return}
         if directGroupGesture==nil {
             let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
-            directGroupGesture=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
+            let seed=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
                 started:value.time,hit:body ? directGroupHit(point,page:source):nil,corner:corner)
+            directGroupGesture=seed
+            if body,activeDirectGroup != nil,let hit=seed.hit,seed.ids.contains(hit) {
+                armDirectSlotSwap(seed.token,hit:hit,day:day)
+            }
         }
         guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,
               seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
         let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
-        if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=5 {
-            if body,activeDirectGroup != nil,let hit=seed.hit,seed.ids.contains(hit),value.time.timeIntervalSince(seed.started)>=0.35 {
-                seed.swapping=true;calendarSlotDragID=hit
-                UISelectionFeedbackGenerator().selectionChanged()
-            } else {seed.moving=true}
+        if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=3 {
+            seed.moving=true
             directGroupGesture=seed
         }
         if seed.swapping {calendarSlotDragOffset=value.translation;return}
@@ -6998,6 +7016,19 @@ struct PersonalRoot: View {
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             withTransaction(transaction){multiTransformPreview=proposed}
         } catch { /* retain the last legal preview */ }
+    }
+
+    private func armDirectSlotSwap(_ token:UUID,hit:UUID,day:String) {
+        Task { @MainActor in
+            try? await Task.sleep(for:.milliseconds(350))
+            guard !Task.isCancelled,var seed=directGroupGesture,seed.token==token,
+                  directGroupGestureActive,!seed.moving,!seed.swapping,
+                  capture.route == .paper(day),activeDirectGroup != nil,
+                  !paperTouches.blocked,!paperPinching,store.manifestRevision==seed.revision else{return}
+            seed.swapping=true;directGroupGesture=seed
+            calendarSlotDragID=hit
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
     }
 
     private func endDirectGroupDrag(_ value:DragGesture.Value,day:String,corner:Int?,body:Bool) {
@@ -9303,7 +9334,7 @@ struct PersonalRoot: View {
                 guard let data=try await items[index].loadTransferable(type:Data.self) else{throw PersonalStorageError.invalid}
                 return data
             }
-        } else {importPhotos(items,day:day,keepRaw:intent == .originals || (intent == .choose && items.count>1 && replacementID==nil))}
+        } else {importPhotos(items,day:day,keepRaw:intent != .extract && replacementID==nil)}
     }
 
     private func importPhotos(_ items:[PhotosPickerItem],day:String,keepRaw:Bool=false,
