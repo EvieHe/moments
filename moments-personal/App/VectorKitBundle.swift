@@ -45,8 +45,9 @@ enum VectorKitBundle {
     }()
     static let editorAssets:[VectorKitCatalog.Asset] = (bundledCatalog?.assets ?? [])+[originalHeadphones]+supplementalAssets
     // The old catalog stays resolvable for saved pages, templates and backups.
-    // Only the curated collection is offered for new insertions.
-    static let availableAssets = supplementalAssets.filter(isSupported)
+    // Curated visual artwork only; retain editable native widgets as tools,
+    // not as legacy decoration recommendations.
+    static let availableAssets = supplementalAssets.filter(isSupported) + (bundledCatalog?.assets.filter(isNativeComponent) ?? [])
     private static let assetIndex = Dictionary(editorAssets.map{($0.id,$0)},uniquingKeysWith:{ first,_ in first })
     static func asset(_ id: String) -> VectorKitCatalog.Asset? {
         assetIndex[id]
