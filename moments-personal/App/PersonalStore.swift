@@ -193,6 +193,9 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var directLayoutMargin:Double?
     // Relative frame budget preserves transparent/contained media slots on swap.
     var directLayoutSlotFit:CGSize?
+    // Authored recipe frame in logical paper coordinates, independent of
+    // visible/contained media. Optional for older journal manifests.
+    var directLayoutOuterBounds:CGRect?
     // Explicit instance slot membership; never written back into a preset.
     var studioSlotIndex:Int?
     var studioInstanceMember:Bool?
@@ -3349,6 +3352,7 @@ final class PersonalStore: ObservableObject {
                 }
             }
         }
+        JournalDirectLayout.updateOuterBounds(source:source,proposed:&allowed,ids:ids)
         guard ids.isSubset(of:Set(source.items.filter{$0.locked != true}.map(\.id))),allowed==proposed,proposed.items.allSatisfy(\.editorPropertiesValid) else{throw PersonalStorageError.invalid}
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
@@ -5029,7 +5033,7 @@ final class PersonalStore: ObservableObject {
 extension PersonalLayer {
     mutating func clearDirectLayoutGroup() {
         directLayoutGroup=nil;directLayoutChoice=nil;directLayoutOrder=nil
-        directLayoutGap=nil;directLayoutMargin=nil;directLayoutSlotFit=nil
+        directLayoutGap=nil;directLayoutMargin=nil;directLayoutSlotFit=nil;directLayoutOuterBounds=nil
     }
 }
 
@@ -5070,6 +5074,12 @@ extension PersonalPage {
                     }
                     items[entry.index].directLayoutGap=canonical.directLayoutGap
                     items[entry.index].directLayoutMargin=canonical.directLayoutMargin
+                    let bounds=canonical.directLayoutOuterBounds
+                    let valid=bounds.map { b in
+                        [b.minX,b.minY,b.width,b.height].allSatisfy(\.isFinite) && b.width>0 && b.height>0 &&
+                        b.width<=10000 && b.height<=10000 && abs(b.minX)<=10000 && abs(b.minY)<=10000
+                    } ?? false
+                    items[entry.index].directLayoutOuterBounds=(valid && choice?.recipe?.count==sorted.count) ? bounds:nil
                 }
             }
             let orders=sorted.compactMap{items[$0.index].directLayoutOrder}
