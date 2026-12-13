@@ -117,6 +117,7 @@ struct MomentTemplate: Codable, Equatable {
         let spec = slot(index), f = spec.frame
         let w = f.width*bounds.width, h = f.height*bounds.height
         var result = item
+        result.studioSlotIndex=index;result.studioInstanceMember=true;result.clearDirectLayoutGroup()
         result.at = LayerPoint(x:f.midX,y:f.midY*bounds.height/340)
         result.angle = spec.angle
         result.scale = 1
