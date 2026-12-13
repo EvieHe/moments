@@ -217,6 +217,11 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         compositionTextCurve == nil && compositionGenerated != true &&
         calendarLabelDate == nil && calendarHeaderRole == nil && studioInstanceMember == nil
     }
+    /// Existing media remain independent objects even when assigned a layout slot.
+    /// Empty structural frames and generated labels still require containment.
+    var permitsIndependentPaperClipping:Bool {
+        permitsTextPaperClipping || ((isPhoto || isSticker) && hasMedia && !isEmptyPhotoFrame)
+    }
     var supportsExplicitTextEditing:Bool {
         isText && templateCompactText != true && compositionTextCurve == nil &&
         compositionGenerated != true && calendarLabelDate == nil && calendarHeaderRole == nil
@@ -485,12 +490,12 @@ struct PersonalPage: Codable, Equatable {
     var fitsPaper: Bool {
         guard let bounds=fixedBounds else {return true}
         let tolerance=bounds.insetBy(dx:-0.01,dy:-0.01)
-        // Keep a recoverable center on paper while allowing authored text
-        // to extend naturally past the edge. Other layout items keep their
-        // existing full-containment contract.
-        let clipped=items.filter(\.permitsTextPaperClipping)
+        // Persist the complete transform, not the intersection with paper.
+        // Keep a recoverable center for independently placed media and text.
+        // Layout construction checks its own slot bounds before committing.
+        let clipped=items.filter(\.permitsIndependentPaperClipping)
         guard clipped.allSatisfy({tolerance.contains(CGPoint(x:$0.at.x*340,y:$0.at.y*340))}) else{return false}
-        let occupied=PaperBoardGeometry.occupied(items.filter{!$0.permitsTextPaperClipping})
+        let occupied=PaperBoardGeometry.occupied(items.filter{!$0.permitsIndependentPaperClipping})
         return occupied.isNull || tolerance.contains(occupied)
     }
 
@@ -730,6 +735,12 @@ struct PersonalPage: Codable, Equatable {
             fitted[index].at = LayerPoint(x: x, y: y)
         }
         return fitted
+    }
+
+    func independentFixedPosition(for layer:PersonalLayer,near:LayerPoint)->LayerPoint? {
+        guard let board=fixedBounds,layer.permitsIndependentPaperClipping else{return clampedFixedPosition(for:layer,near:near)}
+        guard near.x.isFinite,near.y.isFinite else{return nil}
+        return LayerPoint(x:min(board.maxX,max(board.minX,near.x*340))/340,y:min(board.maxY,max(board.minY,near.y*340))/340)
     }
 
     func clampedFixedPosition(for layer:PersonalLayer,near:LayerPoint)->LayerPoint? {
