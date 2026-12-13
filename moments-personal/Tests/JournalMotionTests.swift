@@ -165,6 +165,14 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertTrue(DailyPageWindow.needsRefresh(end,day:today,today:"2026-12-10"))
     }
 
+    func testDailyFlightRejectsInvalidSourceAndNeverProducesNonfiniteDestination() {
+        let source=CGRect(x:20,y:40,width:200,height:300)
+        XCTAssertTrue(DailyFlightGeometry.validSource(CGRect(x:0.2,y:0.1,width:0.5,height:0.6),in:source))
+        XCTAssertFalse(DailyFlightGeometry.validSource(CGRect(x:0.8,y:0.1,width:0.5,height:0.6),in:source))
+        XCTAssertFalse(DailyFlightGeometry.validSource(CGRect(x:0,y:0,width:1,height:1),in:.zero))
+        XCTAssertEqual(DailyFlightGeometry.fit(CGSize(width:CGFloat.infinity,height:40),in:source),.zero)
+        XCTAssertEqual(DailyFlightGeometry.fit(CGSize(width:100,height:100),in:source),CGRect(x:20,y:90,width:200,height:200))
+    }
     func testDailyFlightTargetsExcludeOffscreenPartialAndInvalidGeometry() {
         let visible=UUID(),partial=UUID(),outside=UUID(),invalid=UUID(),missing=UUID()
         let viewport=CGRect(x:0,y:100,width:320,height:500)
