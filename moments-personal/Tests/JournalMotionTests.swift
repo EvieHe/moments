@@ -214,6 +214,8 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertFalse(epoch.advance(phase:.reveal,replay:nil))
         XCTAssertTrue(epoch.advance(phase:.arrival,replay:a))
         XCTAssertFalse(epoch.advance(phase:.arrival,replay:a))
+        XCTAssertFalse(epoch.advance(phase:.immediate,replay:a))
+        XCTAssertFalse(epoch.advance(phase:.arrival,replay:a))
         XCTAssertTrue(epoch.advance(phase:.arrival,replay:b))
         XCTAssertFalse(epoch.advance(phase:.immediate,replay:nil))
         XCTAssertFalse(epoch.advance(phase:.reveal,replay:nil))
