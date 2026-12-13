@@ -97,7 +97,7 @@ struct InteractionTouchProbe:UIViewRepresentable {
                 state = .began
             }
         }
-        override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
+        private func samplePair() {
             guard reporting,let owner=anchor?.owner,let (center,distance,a,b)=pair() else { return }
             lastScale=distance/initialDistance
             lastTranslation=CGSize(width:center.x-initialCenter.x,height:center.y-initialCenter.y)
@@ -105,11 +105,15 @@ struct InteractionTouchProbe:UIViewRepresentable {
             lastRotation += atan2(sin(angle-previousAngle),cos(angle-previousAngle))
             previousAngle=angle
             if let changed=owner.pairChanged {changed(lastScale,lastTranslation,lastRotation)} else {owner.changed(lastScale,lastTranslation)}
-            state = .changed
+        }
+        override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
+            guard reporting else{return}
+            samplePair();state = .changed
         }
         private func finish(_ touches:Set<UITouch>,cancelled:Bool) {
             let owner=anchor?.owner
             let pairEnded=contacts.prefix(2).contains { touches.contains($0) }
+            if reporting && pairEnded && !cancelled {samplePair()}
             contacts.removeAll { touches.contains($0) }
             if reporting && (pairEnded || cancelled) {reporting=false}
             if contacts.isEmpty || cancelled {
