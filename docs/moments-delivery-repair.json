@@ -1335,11 +1335,26 @@
       "requested_at": "2026-12-13T12:13:38Z",
       "mac_job_started_at": "2026-12-13T12:21:59Z",
       "archive_step_started_at": "2026-12-13T12:22:17Z",
-      "status": "in_progress",
-      "archive_conclusion": null,
+      "status": "upload_verified_apple_eligibility_pending",
+      "archive_conclusion": "success",
       "latest_integration_checked": "c5e7ece1b0c03dc8b22dba9c926211a8440572af",
       "source_comparison": "integration ahead 1 commit, changes only Tests/PersonalStoreTests.swift; no app source delta",
-      "next": "Preserve this active archive. Do not cancel/reissue for test-only commits or restart on queue age. Exact source verified by successful preflight; duplicate runner cleanup succeeded. Check job 151061466209 steps and completed logs; in-progress logs currently unavailable. Once verified upload completes, check ASC eligibility and notify. If failed, repair actual failed step; do not re-run old cancelled CI or bypass stability gates."
+      "next": "Archive and export success; uploaded at 12:33:37Z. Do not re-archive. Check actual Apple processing and internal tester eligibility, notify installation when confirmed; notes sync is independent of installability. Review logs for exact state; do not assume VALID alone proves ready.",
+      "build": "57.1",
+      "uploaded_at": "2026-12-13T12:33:37Z",
+      "notes_job": 151067549626,
+      "performance_audit": {
+        "run": 49108135721,
+        "runner_wait_seconds": 491,
+        "archive_and_sign_seconds": 620,
+        "swift_compile_seconds": 534,
+        "export_before_upload_seconds": 57,
+        "upload_seconds": 4,
+        "prior_run": 49077944715,
+        "prior_swift_archive_seconds": 542,
+        "prior_export_upload_seconds": 105,
+        "priority": "Reserve runner before optional UI jobs. Plan a same-source archive-in-parallel/upload-after-gates pilot; reuse only validated exact-release outputs if proven, no unsigned-to-signed shortcut. Benchmark stable module cache or persistent Mac before introducing whole DerivedData cache. Keep signing, exact-source, cold-start and stack audit; keep notes and non-gating full regression independent. Do not modify active workflow or restart 57.1."
+      }
     }
   }
 }
