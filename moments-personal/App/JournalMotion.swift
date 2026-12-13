@@ -178,8 +178,10 @@ struct JournalRevealEpoch: Equatable {
     private(set) var phase:JournalRevealPhase?
     private(set) var replay:UUID?
     mutating func advance(phase next:JournalRevealPhase,replay nextReplay:UUID?)->Bool {
-        let restart=(next == .arrival && phase != .arrival) ||
-            (nextReplay != nil && nextReplay != replay && (next == .arrival || next == .reveal))
+        let restart:Bool
+        if let nextReplay {
+            restart=nextReplay != replay && (next == .arrival || next == .reveal)
+        } else {restart=next == .arrival && phase != .arrival}
         phase=next;replay=nextReplay
         return restart
     }
