@@ -143,7 +143,7 @@ struct JournalPageRevealRecipe: Codable, Equatable {
             return JournalStagger.delay(order, step:stagger/speed.multiplier, linearUntil:1.4, tail:0.8)
         }
         return effect == .cascade
-            ? JournalStagger.delay(order, step:0.038/speed.multiplier, linearUntil:0.38, tail:0.60)
+            ? JournalStagger.cascadeDelay(order,step:0.038/speed.multiplier)
             : 0
     }
 }
@@ -151,6 +151,17 @@ struct JournalPageRevealRecipe: Codable, Equatable {
 /// Keep the familiar first few beats, then compress intervals smoothly.
 /// A hard cap assigns identical delays to the rest of a large page.
 enum JournalStagger {
+    /// Keep the first 30 starts separated by at least one 60 Hz display
+    /// interval. Very large pages compress only after that visible sequence.
+    static func cascadeDelay(_ order:Int,step:Double)->Double {
+        let n=max(0,order), beat=max(0.020,min(0.055,step))
+        let initial=min(n,5)
+        let tail=Double(max(0,min(n,29)-5))
+        let time=Double(initial)*beat + tail*0.020 + (beat-0.020)*4*(1-exp(-tail/4))
+        guard n>29 else{return time}
+        let remaining=max(0.001,0.98-time)
+        return time+remaining*(1-exp(-Double(n-29)*0.020/remaining))
+    }
     static func delay(_ order:Int, step:Double, linearUntil:Double, tail:Double)->Double {
         let elapsed = Double(max(0,order))*step
         guard elapsed > linearUntil else { return elapsed }
@@ -190,7 +201,7 @@ private struct JournalContentReveal:ViewModifier {
     let order:Int
     var recipe:JournalPageRevealRecipe?=nil
     var replay:UUID?=nil
-    private struct Trigger:Equatable {let phase:JournalRevealPhase;let replay:UUID?}
+    private struct Trigger:Equatable {let phase:JournalRevealPhase;let replay:UUID?;let recipe:JournalPageRevealRecipe?;let order:Int;let reduced:Bool}
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var shown=false
     private var visible:Bool { reduced || recipe?.effect == JournalPageRevealRecipe.Effect.none || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
@@ -200,7 +211,7 @@ private struct JournalContentReveal:ViewModifier {
             .opacity(visible ? 1:0)
             .scaleEffect(visible ? 1:(recipe?.scale ?? style.initialScale))
             .offset(y:visible ? 0:(recipe?.lift ?? style.lift))
-            .task(id:Trigger(phase:phase,replay:replay)) {
+            .task(id:Trigger(phase:phase,replay:replay,recipe:recipe,order:order,reduced:reduced)) {
                 switch phase {
                 case .concealed:
                     var tx=Transaction(animation:nil);tx.disablesAnimations=true
@@ -217,11 +228,16 @@ private struct JournalContentReveal:ViewModifier {
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     if reduced || recipe?.effect == JournalPageRevealRecipe.Effect.none { shown=true }
-                    else if let recipe {
-                        let animation:Animation = recipe.effect == .pop ? .spring(response:recipe.duration,dampingFraction:0.68) : .easeOut(duration:recipe.duration)
-                        withAnimation(animation.delay(recipe.delay(order))) {shown=true}
-                    } else {
-                        withAnimation(.easeOut(duration:style.duration).delay(style.delay(order:order))) { shown=true }
+                    else {
+                        let delay=recipe?.delay(order) ?? style.delay(order:order)
+                        do {if delay>0 {try await Task.sleep(for:.seconds(delay))}}
+                        catch {return}
+                        guard !Task.isCancelled else{return}
+                        let animation:Animation
+                        if let recipe {
+                            animation = recipe.effect == .pop ? .spring(response:recipe.duration,dampingFraction:0.68) : .easeOut(duration:recipe.duration)
+                        } else {animation = .easeOut(duration:style.duration)}
+                        withAnimation(animation) {shown=true}
                     }
                 }
             }
