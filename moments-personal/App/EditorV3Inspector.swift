@@ -390,44 +390,77 @@ struct EditorV3Inspector: View {
                 swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor)) { value,color in value.customInk=color }
                 }
             case .style:
-                HStack {
-                    chip("Bold",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
-                    chip("Italic",selected:layer.italic == true) { set { $0.italic = !($0.italic ?? false) } }
-                    chip("Underline",selected:layer.underlined == true) { set { $0.underlined = !($0.underlined ?? false) } }
-                }
-                HStack(spacing:2) {
-                    Menu {
-                        Button("Highlight") { subtab = 0 }
-                        Button("Background") { subtab = 1 }
-                        Button("Outline") {subtab=2}
-                    } label: { Image(systemName: subtab == 0 ? "highlighter" : "rectangle.fill").frame(width:44,height:44) }
-                    .accessibilityLabel(MomentL10n.text(subtab == 0 ? "Highlight color" : "Text background color"))
-                    swatches(selected:subtab == 0 ? layer.highlight : subtab == 1 ? layer.textBackground:layer.textEffects.strokeColor,allowNone:true) { value,color in
-                        if subtab == 0 { value.highlight=color } else if subtab == 1 {value.textBackground=color} else {value.changeTextEffects{$0.strokeColor=color}}
+                ScrollView(.horizontal) {
+                    HStack(spacing:4) {
+                        ForEach(Array(["Text","Outline","Shadow","Glow","Background"].enumerated()),id:\.offset) { index,title in
+                            Button { if finish() { subtab=index } } label: {
+                                Text(MomentL10n.text(title)).font(.caption.weight(subtab == index ? .semibold:.regular))
+                                    .padding(.horizontal,12).frame(minHeight:44)
+                                    .background(subtab == index ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:9))
+                            }.buttonStyle(.plain).accessibilityAddTraits(subtab == index ? .isSelected:[])
+                        }
                     }
+                }.scrollIndicators(.hidden)
+                switch subtab {
+                case 1:
+                    swatches(selected:layer.textEffects.strokeEnabled == false ? nil:layer.textEffects.strokeColor,allowNone:true) { v,c in
+                        v.changeTextEffects { e in e.strokeEnabled=c != nil; if let c { e.strokeColor=c; if e.stroke == 0 { e.stroke=0.75 } } }
+                    }
+                    if layer.textEffects.strokeEnabled != false && layer.textEffects.stroke>0 {
+                        knob("Width",value:layer.textEffects.stroke,range:0...3,step:0.25){v,x in v.changeTextEffects{$0.stroke=x}}
+                        knob("Opacity",value:layer.textEffects.strokeOpacity ?? 1,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.strokeOpacity=x}}
+                    } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
+                case 2:
+                    swatches(selected:layer.textEffects.shadowEnabled == false ? nil:layer.textEffects.shadowColor,allowNone:true) { v,c in
+                        v.changeTextEffects { e in e.shadowEnabled=c != nil; if let c { e.shadowColor=c; if e.shadow == 0 { e.shadow=4 } } }
+                    }
+                    if layer.textEffects.shadowEnabled != false && layer.textEffects.shadow>0 {
+                        knob("Opacity",value:layer.textEffects.shadowOpacity ?? 0.28,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.shadowOpacity=x}}
+                        knob("Blur",value:layer.textEffects.shadow,range:0.5...8,step:0.5){v,x in v.changeTextEffects{$0.shadow=x}}
+                        knob("Angle",value:layer.textEffects.shadowAngle ?? 90,range:0...360,step:1){v,x in v.changeTextEffects{$0.shadowAngle=x}}
+                        knob("Distance",value:layer.textEffects.shadowDistance ?? layer.textEffects.shadow/2,range:0...16,step:0.5){v,x in v.changeTextEffects{$0.shadowDistance=x}}
+                    } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
+                case 3:
+                    swatches(selected:layer.textEffects.glowEnabled == true ? layer.textEffects.glowColor:nil,allowNone:true) { v,c in
+                        v.changeTextEffects { e in e.glowEnabled=c != nil; if let c { e.glowColor=c; if e.glowWidth == nil { e.glowWidth=2; e.glowBlur=3 } } }
+                    }
+                    if layer.textEffects.glowEnabled == true {
+                        knob("Opacity",value:layer.textEffects.glowOpacity ?? 0.6,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.glowOpacity=x}}
+                        knob("Width",value:layer.textEffects.glowWidth ?? 2,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.glowWidth=x}}
+                        knob("Blur",value:layer.textEffects.glowBlur ?? 3,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.glowBlur=x}}
+                    } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
+                case 4:
+                    swatches(selected:layer.textEffects.backgroundEnabled == false ? nil:layer.textBackground,allowNone:true) { v,c in
+                        if let c { v.textBackground=c }
+                        v.changeTextEffects { e in
+                            e.backgroundEnabled=c != nil
+                            if c != nil && e.padding == 0 && e.corner == 0 { e.padding=4;e.corner=5 }
+                        }
+                    }
+                    if layer.textBackground != nil && layer.textEffects.backgroundEnabled != false {
+                        knob("Opacity",value:layer.textEffects.opacity,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.opacity=x}}
+                        knob("Corners",value:layer.textEffects.corner,range:0...24,step:1){v,x in v.changeTextEffects{$0.corner=x}}
+                        knob("Padding",value:layer.textEffects.padding,range:0...16,step:1){v,x in v.changeTextEffects{$0.padding=x}}
+                    } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
+                default:
+                    swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor)) { v,c in v.customInk=c }
+                    HStack {
+                        chip("Bold",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
+                        chip("Italic",selected:layer.italic == true) { set { $0.italic = !($0.italic ?? false) } }
+                        chip("Underline",selected:layer.underlined == true) { set { $0.underlined = !($0.underlined ?? false) } }
+                        chip("Strike",selected:layer.struckThrough == true) { set { $0.struckThrough = !($0.struckThrough ?? false) } }
+                    }
+                    knob("Opacity",value:layer.textEffects.glyphOpacity ?? 1,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.glyphOpacity=x}}
+                    knob("Size",value:layer.noteSize,range:11...36,step:1){v,x in v.fontSize=x}
                 }
-                knob("Text outline",value:layer.textEffects.stroke,range:0...3,step:0.25){v,x in v.changeTextEffects{$0.stroke=x}}
-                knob("Text shadow",value:layer.textEffects.shadow,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.shadow=x}}
-                knob("Background padding",value:layer.textEffects.padding,range:0...16,step:1){v,x in v.changeTextEffects{$0.padding=x}}
-                knob("Background corners",value:layer.textEffects.corner,range:0...24,step:1){v,x in v.changeTextEffects{$0.corner=x}}
-                knob("Background opacity",value:layer.textEffects.opacity,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.opacity=x}}
-                chip("Reset effects",selected:layer.textAppearance==nil){set{$0.textAppearance=nil}}
             case .layout:
                 HStack {
                     ForEach(NoteAlignment.allCases,id: \.self) { align in
                         chip(align.rawValue,selected:(layer.alignment ?? .leading) == align) { set { $0.alignment = align } }
                     }
-                    chip("Fit text",selected:layer.autoTextWidth == true) { set { $0.autoTextWidth = true } }
                 }
-                HStack(spacing:4) {
-                    Menu {
-                        Button("Letter spacing") { subtab=0 }
-                        Button("Line spacing") { subtab=1 }
-                    } label: { Image(systemName:"line.3.horizontal.decrease").frame(width:44,height:44) }
-                    .accessibilityLabel("Spacing options")
-                    if subtab == 0 { knob("Letters",value:layer.letterSpacing ?? 0,range:0...5,step:0.25) { $0.letterSpacing = $1 } }
-                    else { knob("Lines",value:layer.lineSpacing ?? 0,range:0...12,step:1) { $0.lineSpacing = $1 } }
-                }
+                knob("Letters",value:layer.letterSpacing ?? 0,range:-5...5,step:0.25) { $0.letterSpacing = $1 }
+                knob("Lines",value:layer.lineSpacing ?? 0,range:-36...36,step:1) { $0.lineSpacing = $1 }
             case .outline:
                 ScrollView(.horizontal) {
                     HStack(spacing:4) {
