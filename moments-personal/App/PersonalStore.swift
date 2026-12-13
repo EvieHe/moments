@@ -4539,9 +4539,18 @@ final class PersonalStore: ObservableObject {
             ($0.collectionArt?.version ?? $0.artOrigin?.version)==StickerArtRenderer.version(for:recipe)
         })?.displayAsset:nil
         let checkedVariant=variant.flatMap{key in key.count==64 && key.allSatisfy({$0.isASCII && $0.isHexDigit}) ? key:nil}
-        return try await StickerArtRenderer.renderVerifiedFile(mediaDirectory.appendingPathComponent(origin),
-            digest:origin,variant:checkedVariant.map{mediaDirectory.appendingPathComponent($0)},variantDigest:checkedVariant,
-            recipe:recipe,maxEdge:maxEdge,cacheDirectory:root.appendingPathComponent("StickerArtCache",isDirectory:true))
+        // Rendering is pure preparation (apart from a disposable cache).
+        // Bound it separately from the durable artwork transaction so Cancel
+        // or a stuck native filter can release the sheet without a late save.
+        let input=mediaDirectory.appendingPathComponent(origin)
+        let existing=checkedVariant.map{mediaDirectory.appendingPathComponent($0)}
+        let cache=root.appendingPathComponent("StickerArtCache",isDirectory:true)
+        let seconds:Double=maxEdge==StickerArtRenderer.saveEdge ? 60:25
+        return try await JournalImportDeadline.run(seconds:seconds) {
+            try await StickerArtRenderer.renderVerifiedFile(input,digest:origin,
+                variant:existing,variantDigest:checkedVariant,
+                recipe:recipe,maxEdge:maxEdge,cacheDirectory:cache)
+        }
     }
 
     func removeSticker(_ key: String) throws { try removeStickers([key]) }
