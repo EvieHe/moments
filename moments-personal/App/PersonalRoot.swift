@@ -118,6 +118,7 @@ struct PersonalRoot: View {
     @State private var directLayoutGroupSelection:UUID?
     @State private var directLayoutTool:DirectGroupTool = .layout
     @State private var directGroupDeleteConfirm=false
+    @State private var templateGroupSelected=false
     private enum DirectGroupTool:String,CaseIterable {
         case layout,gap,corner,margin,size,position,shape
         var title:String {
@@ -169,7 +170,12 @@ struct PersonalRoot: View {
               JournalDirectLayout.members(store.displayPage(day),group:group).count>=2 else{return nil}
         return group
     }
+    private var activeTemplateIDs:Set<UUID> {
+        guard templateGroupSelected,editing,selection==nil,paperMultiSelection==nil,editorSession.editorInspector==nil,case .paper(let day)=capture.route else{return []}
+        return store.displayPage(day).editableTemplateMemberIDs
+    }
     private var directSelection:DirectLayoutSelection {
+        if !activeTemplateIDs.isEmpty{return .multi(activeTemplateIDs)}
         if let ids=paperMultiSelection{return .multi(ids)}
         if let id=selection{return .single(id)}
         if let id=activeDirectGroup{return .layout(id)}
@@ -180,7 +186,7 @@ struct PersonalRoot: View {
         let next=directSelection.tapping(id)
         clearDirectGroupInteraction()
         paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
-        typing=false;editorSession.editorInspector=nil
+        typing=false;templateGroupSelected=false;editorSession.editorInspector=nil
         if case .single(let id)=next {selection=id}else{selection=nil}
     }
     private func clearDirectGroupInteraction() {
@@ -882,7 +888,7 @@ struct PersonalRoot: View {
             comparingPhotoID=nil
             refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
-            directLayoutGroupSelection=nil
+            directLayoutGroupSelection=nil;templateGroupSelected=false
             discardArrangementDraft()
             revealReplay=nil
             inlineText = nil
@@ -4279,7 +4285,7 @@ struct PersonalRoot: View {
                     guard editing,!paperTouches.blocked,!paperPinching,capture.held==nil,
                           inlineText==nil,!typing,editorSession.cropOriginal==nil,
                           commitEditorProposal(day) else{return}
-                    clearDirectGroupInteraction();paperMultiSelection=nil;paperMultiPrevious=nil
+                    clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil
                     paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil
                 }
             }
@@ -4356,7 +4362,7 @@ struct PersonalRoot: View {
         else if case .none=mode {selection=nil}
         if case .object(let id)=owner {
             paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
-            editorSession.editorInspector=nil;selection=id
+            templateGroupSelected=false;editorSession.editorInspector=nil;selection=id
         }
         paperPairSession=PaperPairSession(day:day,source:source,owner:owner,anchor:center,unit:board.unit)
         if owner == .viewport {
@@ -4461,7 +4467,7 @@ struct PersonalRoot: View {
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { clearDirectGroupInteraction();paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil }
+                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil }
                     }
                     .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
                         .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
@@ -5188,12 +5194,8 @@ struct PersonalRoot: View {
                 curveEndpointHandles(layer, day: day, size: handleSize, board: board)
             } else {
                 ForEach(corners, id: \.self) { corner in
-                    if (layer.isPhoto || layer.isSticker) && corner==2 {
-                        placementMenu(layer,day:day).position(x:0,y:handleSize.height)
-                    } else {
-                        objectCornerHandle(layer, day: day, corner: corner, handleSize: handleSize,
-                                           anchor: anchor, size: size, aspect: aspect, center: center, board: board)
-                    }
+                    objectCornerHandle(layer, day: day, corner: corner, handleSize: handleSize,
+                                       anchor: anchor, size: size, aspect: aspect, center: center, board: board)
                 }
             }
             if layer.isText {
@@ -5217,13 +5219,7 @@ struct PersonalRoot: View {
             }
             .onEnded { value in
                 guard !paperTouches.blocked,!paperPinching else { resetTransform();return }
-                if (layer.isPhoto || layer.isSticker) && corner<2 && hypot(value.translation.width,value.translation.height)<4 {
-                    resetTransform()
-                    if layer.isEmptyPhotoFrame {emptyTarget=StickerTarget(day:day,item:layer)}
-                    else if layer.isPhoto {beginEditorCrop(layer,day:day)}
-                    else if corner==0 && commitEditorProposal(day) {refineDay=day;refineLayer=layer}
-                    return
-                }
+                if hypot(value.translation.width,value.translation.height)<4 {resetTransform();return}
                 guard let original = widthOriginal, let next = widthProposal,
                       original.id == layer.id, capture.route == .paper(day),
                       store.displayPage(day).items.first(where: { $0.id == original.id }) == original else {
@@ -5236,17 +5232,11 @@ struct PersonalRoot: View {
                 }
             }
         let artwork=AnyView(Group {
-            if layer.isPhoto || layer.isSticker {
-                Image(systemName:corner==0 ? (layer.isPhoto ? "crop":"eraser"):corner==1 ? (layer.isPhoto ? "aspectratio":"rotate.right"):"arrow.up.left.and.arrow.down.right")
-                    .font(.system(size:11,weight:.semibold)).foregroundStyle(theme.ink)
-                    .frame(width:21,height:21).background(theme.tint,in:Circle())
-            } else {
-                Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink,lineWidth:1)).frame(width:7,height:7)
-            }
+            Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink,lineWidth:1)).frame(width:9,height:9)
         }.frame(width:44,height:44).contentShape(Rectangle()).position(x:x,y:y))
         return artwork.highPriorityGesture(gesture)
-            .accessibilityLabel(layer.isPhoto ? (corner==0 ? "Crop photo":corner==1 ? "Rotate photo":"Resize photo"):"Resize object")
-            .accessibilityHidden(!layer.isPhoto && !layer.isSticker)
+            .accessibilityLabel(studioText("缩放元素","Resize object"))
+            .accessibilityIdentifier("object-corner-"+String(corner))
     }
 
     private func updateObjectCorner(_ layer: PersonalLayer, day: String, corner: Int, aspect: Double,
@@ -5265,35 +5255,7 @@ struct PersonalRoot: View {
         let fixedBounds = store.displayPage(day).fixedBounds
         let sx: CGFloat = corner.isMultiple(of: 2) ? -1 : 1
         let sy: CGFloat = corner < 2 ? -1 : 1
-        if (original.isPhoto || original.isSticker) && corner==1 {
-            guard let frame=capture.frames[.paper(day)] else{return}
-            let center=board.local(original.at)
-            let rootCenter=CGPoint(x:frame.minX+center.x,y:frame.minY+center.y)
-            let from=atan2(value.startLocation.y-rootCenter.y,value.startLocation.x-rootCenter.x)
-            let to=atan2(value.location.y-rootCenter.y,value.location.x-rootCenter.x)
-            var next=original
-            let raw=original.angle+Double(to-from)*180/Double.pi
-            let snapped=(raw/45).rounded()*45
-            next.angle=abs(raw-snapped)<4 ? snapped:raw
-            if let fixedBounds,!JournalRecipeGeometry.contains(fixedBounds,PaperBoardGeometry.occupied([next])) {return}
-            if abs(raw-snapped)<4 && widthProposal?.angle != next.angle {UIImpactFeedbackGenerator(style:.light).impactOccurred()}
-            widthProposal=next
-        } else if original.isPhoto && corner==0 {
-            guard original.displayPhotoShape == .original,original.photoContour==nil else{return}
-            let local=EditorV3Geometry.rotatedVector(CGPoint(x:delta.width,y:delta.height),angle:-original.angle)
-            let width=original.photoContentWidth,height=original.photoContentHeight,scale=original.displayScale
-            let oldRect=original.effectivePhotoCrop
-            let old=PhotoCrop(x:oldRect.minX,y:oldRect.minY,width:oldRect.width,height:oldRect.height)
-            let nextCrop=old.resized(.topLeft,dx:local.x/(width*scale)*old.width,dy:local.y/(height*scale)*old.height)
-            let newWidth=width*nextCrop.width/old.width,newHeight=height*nextCrop.height/old.height
-            guard (12...680).contains(newWidth),(12...680).contains(newHeight) else{return}
-            var next=original
-            next.crop=nextCrop;next.photoFrameWidth=newWidth;next.photoFrameHeight=newHeight;next.photoRatioLocked=false
-            let shift=EditorV3Geometry.rotatedVector(CGPoint(x:(width-newWidth)*scale/2,y:(height-newHeight)*scale/2),angle:original.angle)
-            next.at=LayerPoint(x:original.at.x+Double(shift.x)/340,y:original.at.y+Double(shift.y)/340)
-            if let fixedBounds,!JournalRecipeGeometry.contains(fixedBounds,PaperBoardGeometry.occupied([next])) {return}
-            widthProposal=next
-        } else if original.isDecoration, let decor = original.decoration, original.freeDecorationRatio {
+        if original.isDecoration, let decor = original.decoration, original.freeDecorationRatio {
             let local = EditorV3Geometry.rotatedVector(CGPoint(x: delta.width, y: delta.height), angle: -original.angle)
             let factor = max(0.01, original.displayScale)
             let targetW = min(680, max(12, decor.width + sx * local.x / factor))
@@ -5520,7 +5482,7 @@ struct PersonalRoot: View {
         guard !promptBeforeDraftExit(day,{chooseStudioTool(tool,day:day)}),
               commitEditorProposal(day),finishInline(day) else {return}
         clearStudioFill()
-        clearDirectGroupInteraction()
+        clearDirectGroupInteraction();templateGroupSelected=false
         typing=false
         selection=nil
         editorSession.editorInspector=nil
@@ -5747,9 +5709,13 @@ struct PersonalRoot: View {
     private func paperDockContent(_ day:String,page:PersonalPage,selected:PersonalLayer?,isTyping:Bool)->AnyView {
         AnyView(
         HStack(spacing: 2) {
-            if activeDirectGroup != nil {directGroupDock(day)}
+            if !activeTemplateIDs.isEmpty {templateGroupDock(day)}
+            else if activeDirectGroup != nil {directGroupDock(day)}
             else if let layer = selected {
-                if layer.hasMedia,let group=layer.directLayoutGroup,layer.locked != true,JournalDirectLayout.members(page,group:group).count>=2 {
+                if page.editableTemplateMemberIDs.contains(layer.id) && page.editableTemplateMemberIDs.count>=2 {
+                    editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中模板整体","Select template group")) {selectTemplateGroup(day)}
+                        .accessibilityIdentifier("editor-template-group")
+                } else if layer.hasMedia,let group=layer.directLayoutGroup,layer.locked != true,JournalDirectLayout.members(page,group:group).count>=2 {
                     editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中整体","Select layout group")) {requestAutoLayout(day)}
                         .accessibilityIdentifier("editor-layout-selected")
                 }
@@ -5850,12 +5816,44 @@ struct PersonalRoot: View {
         )
     }
 
+    private func selectTemplateGroup(_ day:String) {
+        guard commitEditorProposal(day),finishInline(day),store.displayPage(day).editableTemplateMemberIDs.count>=2 else{return}
+        clearDirectGroupInteraction();resetTransform()
+        selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
+        editorSession.editorInspector=nil;templateGroupSelected=true
+    }
+
+    private func templateGroupDock(_ day:String)->some View {
+        HStack(spacing:2) {
+            Text(studioText("模板整体","Template group")).font(.caption.weight(.medium)).padding(.horizontal,8)
+            editorDockButton("minus.magnifyingglass","Smaller","Scale template down"){adjustTemplateGroup(day,factor:0.9)}
+            editorDockButton("plus.magnifyingglass","Larger","Scale template up"){adjustTemplateGroup(day,factor:1.1)}
+            editorDockButton("viewfinder","Center","Center template"){adjustTemplateGroup(day,factor:1,center:true)}
+            editorDockButton("xmark.circle","Deselect","Deselect"){templateGroupSelected=false;clearDirectGroupInteraction()}
+        }
+    }
+
+    private func adjustTemplateGroup(_ day:String,factor:Double,center:Bool=false) {
+        let source=store.displayPage(day),ids=activeTemplateIDs
+        let box=PaperBoardGeometry.occupied(source.items.filter{ids.contains($0.id)})
+        guard !box.isNull else{return}
+        let pivot=CGPoint(x:box.midX,y:box.midY)
+        let paper=source.fixedBounds ?? source.boardExtent()
+        let delta=center ? CGSize(width:paper.midX-box.midX,height:paper.midY-box.midY):.zero
+        perform {
+            let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta)
+            try store.applySelectionTransform(next,source:source,ids:ids,day:day)
+        }
+    }
+
     private func photoMoreMenu(_ layer:PersonalLayer,day:String,page:PersonalPage)->some View {
         Menu {
             if layer.locked != true {
                 Button {beginLivePhotoImport(replacing:layer.id)} label:{Label(MomentL10n.text("Replace with Live Photo"),systemImage:"livephoto")}
                     .accessibilityIdentifier("editor-replace-live-photo")
                 editorSectionButton(.adjust,icon:"sun.max",label:"Adjust",day:day)
+                Button {rotateSelectedObject(layer,day:day)} label:{Label(studioText("旋转","Rotate"),systemImage:"rotate.right")}
+                Button {stickerTarget=StickerTarget(day:day,item:layer)} label:{Label(studioText("替换贴纸","Replace with sticker"),systemImage:"seal")}
                 if layer.directLayoutGroup==nil {
                     Button {requestAutoLayout(day)} label:{Label(MomentL10n.text("Layout"),systemImage:"rectangle.3.group")}
                         .accessibilityIdentifier("editor-layout-selected")
@@ -5867,6 +5865,13 @@ struct PersonalRoot: View {
             EditorV3DockGlyph(icon:"ellipsis",title:studioText("更多","More"),active:false,ink:theme.ink).frame(width:58,height:48)
         }.accessibilityLabel(studioText("更多编辑操作","More editing tools"))
             .accessibilityIdentifier("editor-photo-more")
+    }
+
+    private func rotateSelectedObject(_ layer:PersonalLayer,day:String) {
+        guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}),current.locked != true else{return}
+        var next=current
+        next.angle=(next.angle+15).truncatingRemainder(dividingBy:360)
+        _=changeSticker(next,previous:current,day:day)
     }
 
     private func beginEditorCrop(_ layer: PersonalLayer, day: String) {
@@ -6215,7 +6220,7 @@ struct PersonalRoot: View {
               editorSession.cropOriginal==nil,commitEditorProposal(day),finishInline(day) else {return}
         let eligible=Set(store.displayPage(day).items.filter{$0.locked != true}.map(\.id))
         guard !eligible.isEmpty else {return}
-        clearDirectGroupInteraction()
+        clearDirectGroupInteraction();templateGroupSelected=false
         paperMultiPrevious=selection
         paperMultiSelection=selection.map{Set([$0]).intersection(eligible)} ?? []
         paperMultiOrder=selection.map { eligible.contains($0) ? [$0]:[] } ?? []
@@ -6647,6 +6652,8 @@ struct PersonalRoot: View {
             let source=store.displayPage(day)
             let ids=Set(JournalDirectLayout.members(source,group:group).map(\.id))
             if ids.count>=2 {directGroupCanvas(day,source:source,ids:ids,board:board)}
+        } else if editing,!paperPinching,!activeTemplateIDs.isEmpty {
+            directGroupCanvas(day,source:store.displayPage(day),ids:activeTemplateIDs,board:board)
         }
         if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
             ForEach(draft.proposed.items.filter{$0.calendarSlotDate != nil && $0.locked != true}) {layer in
@@ -6701,7 +6708,10 @@ struct PersonalRoot: View {
                 .position(x:origin.x+w/2,y:origin.y+h/2)
                 .accessibilityLabel(studioText("整体排版","Layout group"))
                 .accessibilityIdentifier("direct-layout-body")
-                .accessibilityAction(named: Text(studioText("居中","Center"))) {applyDirectPosition(day,ids:ids,x:0.5,y:0.5)}
+                .accessibilityAction(named: Text(studioText("居中","Center"))) {
+                    if !activeTemplateIDs.isEmpty {adjustTemplateGroup(day,factor:1,center:true)}
+                    else {applyDirectPosition(day,ids:ids,x:0.5,y:0.5)}
+                }
             RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)
                 .frame(width:vw,height:vh).position(x:visibleOrigin.x+vw/2,y:visibleOrigin.y+vh/2)
                 .allowsHitTesting(false).accessibilityHidden(true)
@@ -6739,7 +6749,7 @@ struct PersonalRoot: View {
             .updating($directGroupGestureActive){_,state,transaction in state=true;transaction.animation=nil}
             .onChanged {value in
                 guard capture.route == .paper(day),editing,!paperPinching,!paperTouches.blocked,
-                      unit>0,activeDirectGroup != nil,directParameterSource==nil else{return}
+                      unit>0,(activeDirectGroup != nil || !activeTemplateIDs.isEmpty),directParameterSource==nil else{return}
                 if directGroupGesture==nil {
                     let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
                     directGroupGesture=DirectGroupGesture(day:day,source:source,ids:ids,box:box,unit:unit,
@@ -6749,7 +6759,7 @@ struct PersonalRoot: View {
                       store.displayPage(day)==seed.source else{return}
                 let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
                 if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=5 {
-                    if body,let hit=seed.hit,seed.ids.contains(hit),value.time.timeIntervalSince(seed.started)>=0.35 {
+                    if body,activeDirectGroup != nil,let hit=seed.hit,seed.ids.contains(hit),value.time.timeIntervalSince(seed.started)>=0.35 {
                         seed.swapping=true;calendarSlotDragID=hit
                         UISelectionFeedbackGenerator().selectionChanged()
                     } else {seed.moving=true}
@@ -6764,9 +6774,9 @@ struct PersonalRoot: View {
                         let vx=seed.box.width*sx,vy=seed.box.height*sy
                         let factor=Double(1+(dx*vx+dy*vy)/max(1,vx*vx+vy*vy))
                         let anchor=CGPoint(x:sx>0 ? seed.box.minX:seed.box.maxX,y:sy>0 ? seed.box.minY:seed.box.maxY)
-                        proposed=try JournalDirectLayout.transformGroup(seed.source,ids:seed.ids,factor:max(0.01,factor),anchor:anchor)
+                        proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero)
                     } else {
-                        proposed=try JournalDirectLayout.transformGroup(seed.source,ids:seed.ids,translation:CGSize(width:dx,height:dy))
+                        proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:CGPoint(x:seed.box.midX,y:seed.box.midY),factor:1,rotation:0,translation:CGSize(width:dx,height:dy))
                     }
                     var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
                     withTransaction(transaction){multiTransformPreview=proposed}
@@ -6788,7 +6798,7 @@ struct PersonalRoot: View {
                     withTransaction(transaction){perform {try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day)}}
                 } else if body {
                     if let hit=seed.hit {selectDirectObject(hit,day:day)}
-                    else {editorSession.editorInspector=nil;selection=nil}
+                    else {templateGroupSelected=false;editorSession.editorInspector=nil;selection=nil}
                 }
             }
     }
