@@ -1608,7 +1608,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(photo.isHittable);photo.tap()
         XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
         photo.tap()
-        XCTAssertFalse(app.buttons["Crop photo"].exists,"Tapping the same selected photo must deselect even on a full paper")
+        let deselected=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:app.buttons["Crop photo"])
+        XCTAssertEqual(XCTWaiter.wait(for:[deselected],timeout:2),.completed,
+                       "A second physical tap on the same selected photo must deselect on a full paper")
         photo.tap()
         XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
         let sticker=app.descendants(matching:.any)[try XCTUnwrap(stickers.sorted().first)].firstMatch
@@ -1643,7 +1645,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(photo.isHittable);photo.tap()
         XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5),"First tap must select only this photo")
         photo.tap()
-        XCTAssertFalse(app.buttons["Crop photo"].exists)
+        let deselected=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:app.buttons["Crop photo"])
+        XCTAssertEqual(XCTWaiter.wait(for:[deselected],timeout:2),.completed,
+                       "Tapping the same template photo again must deselect it")
         let sticker=app.descendants(matching:.any)[try XCTUnwrap(stickers.sorted().first)].firstMatch
         XCTAssertTrue(sticker.isHittable);sticker.tap()
         XCTAssertTrue(app.buttons["editor-sticker-art"].waitForExistence(timeout:5),"First tap must select only this sticker")
