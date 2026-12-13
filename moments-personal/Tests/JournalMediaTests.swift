@@ -58,8 +58,8 @@ final class JournalMediaTests: XCTestCase {
         item.stickerAspect=120.0/64.0;item.edge = .original;item.shadow=false
         var page=PersonalPage();page.paperRatio = .portrait;page.paperColor=JournalRGB(r:1,g:1,b:1);page.items=[item]
         let paper=try XCTUnwrap(page.fixedBounds)
-        func countRed(_ page:PersonalPage)throws->Int {
-            let rendered=try JournalExport.render(day:"2026-12-13",page:page,theme:.coffee,images:[key:image],sampleTime:10)
+        func countRed(_ page:PersonalPage,sampleTime:Double?=10)throws->Int {
+            let rendered=try JournalExport.render(day:"2026-12-13",page:page,theme:.coffee,images:[key:image],sampleTime:sampleTime)
             let cg=try XCTUnwrap(rendered.cgImage),w=cg.width,h=cg.height
             var pixels=[UInt8](repeating:0,count:w*h*4)
             try pixels.withUnsafeMutableBytes { data in
@@ -80,6 +80,16 @@ final class JournalMediaTests: XCTestCase {
         let clipped=try countRed(page);XCTAssertGreaterThan(clipped,0);XCTAssertLessThan(clipped,rotated)
         page.items[0].at=center;page.items[0]=PaperBoardGeometry.authoredPlacement(page.items[0],in:paper)
         XCTAssertEqual(try countRed(page),rotated,"Returning to center restores the entire sticker")
+        for angle in [0.0,37.0,90.0,143.0] {
+            page.items[0].angle=angle
+            for coastal in [false,true] {
+                var recipe=JournalPageRevealRecipe();recipe.coastalWipe=coastal
+                page.revealRecipe=recipe
+                let still=try countRed(page,sampleTime:nil)
+                let movie=try countRed(page,sampleTime:10)
+                XCTAssertEqual(Double(movie),Double(still),accuracy:Double(still)*0.02,"Settled movie must match the static render at angle \(angle), coastal \(coastal)")
+            }
+        }
     }
     func testMovieFrameRenderDoesNotUseStaticTrimForMovingSticker() throws {
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
