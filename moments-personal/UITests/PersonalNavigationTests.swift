@@ -903,12 +903,25 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: try JSONSerialization.data(withJSONObject: backup))
         openLibrary(app, section: "Journals")
         let first = app.buttons["cover-\(fixture.day)"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
-        first.swipeLeft()
+        func centeredCover(_ cover: XCUIElement) -> Bool {
+            guard cover.exists, !cover.frame.isEmpty,
+                  abs(cover.frame.midX - app.frame.midX) <= 2 else { return false }
+            return cover.isHittable
+        }
+        func waitForCenteredCover(_ cover: XCUIElement) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                centeredCover(cover)
+            }, object: cover)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        }
+        waitForCenteredCover(first)
+        let start = first.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.5))
+        let end = first.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
         XCTAssertFalse(app.buttons["journal-done"].exists)
         let second = app.buttons["cover-\(previous)"]
-        XCTAssertTrue(second.waitForExistence(timeout: 5))
-        XCTAssertTrue(second.isHittable)
+        waitForCenteredCover(second)
+        XCTAssertFalse(app.buttons["journal-done"].exists)
         second.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         app.buttons["journal-back"].tap()
@@ -1538,7 +1551,12 @@ final class PersonalNavigationTests: XCTestCase {
         r4ConfirmStickers(app, count: 1)
         XCTAssertTrue(app.buttons["Outline"].waitForExistence(timeout: 8))
         let ids = r4MediaIDs(app); XCTAssertEqual(ids.count, 1)
-        tapEditorTool(app, "Deselect")
+        let placed = app.buttons[try XCTUnwrap(ids.first)]
+        XCTAssertTrue(placed.waitForExistence(timeout: 5))
+        placed.tap()
+        let outline = app.buttons["Outline"]
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format:"exists == false"), object: outline)
+        XCTAssertEqual(XCTWaiter.wait(for:[cleared],timeout:5),.completed,"Tapping the selected sticker must restore paper-level tools")
         r4OpenPaper(app)
         let ocean = app.buttons["paper-background-Ocean"], forest = app.buttons["paper-background-Forest"]
         XCTAssertTrue(ocean.waitForExistence(timeout: 8)); ocean.tap()
@@ -1594,12 +1612,22 @@ final class PersonalNavigationTests: XCTestCase {
         let strip=app.scrollViews["decor-category-strip"]
         XCTAssertTrue(strip.waitForExistence(timeout:5))
         let target=app.buttons["vector-category-"+category]
-        for _ in 0..<10 {
-            if target.exists && target.isHittable {break}
-            strip.swipeLeft()
+        func visible() -> Bool {
+            guard target.exists, !target.frame.isEmpty,
+                  strip.frame.insetBy(dx: -1, dy: -1).contains(target.frame) else { return false }
+            return target.isHittable
         }
-        XCTAssertTrue(target.exists && target.isHittable,"Decoration category must be reachable: "+category)
-        if target.exists && target.isHittable {target.tap()}
+        let directions: [(CGFloat, CGFloat)] = [(0.78, 0.23), (0.23, 0.78)]
+        for (from, to) in directions {
+            for _ in 0..<10 {
+                if visible() { target.tap(); return }
+                let start = strip.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+                let end = strip.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+        }
+        XCTAssertTrue(visible(),"Decoration category must be reachable: "+category)
+        if visible() {target.tap()}
     }
 
     @MainActor
