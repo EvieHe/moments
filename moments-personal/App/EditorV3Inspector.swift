@@ -47,22 +47,27 @@ struct EditorV3Session {
 struct EditorV3Surface {
     let theme: PaperTheme
     let finish: PaperFinish
-    var paper: Color {
-        // Editor chrome is workspace UI, never a property of the sheet.
-        Color(red: 0.985, green: 0.973, blue: 0.946)
-    }
+    // The existing reader's ivory + 10% browse tint, flattened to one
+    // opaque color. Never derive editor chrome from the user's artwork.
+    static let workspace = Color(red:0.997*0.9+155.0/255*0.1,
+                                 green:0.991*0.9+149.0/255*0.1,
+                                 blue:0.979*0.9+138.0/255*0.1)
+    var paper: Color { Self.workspace }
     func chrome(corner: CGFloat) -> some View { EditorV3Chrome(surface:self,corner:corner) }
 }
 
 private struct EditorV3Chrome: View {
     let surface: EditorV3Surface
     let corner: CGFloat
-    @Environment(\.accessibilityReduceTransparency) private var solid
     var body: some View {
+        // A quiet, opaque drawer one tonal step away from the workbench.
+        // No artwork-dependent blur or stacked borders during a gesture.
         RoundedRectangle(cornerRadius:corner,style:.continuous)
-            .fill(.thinMaterial)
-            .overlay { RoundedRectangle(cornerRadius:corner,style:.continuous).fill(surface.paper.opacity(solid ? 1 : 0.91)) }
-            .overlay { RoundedRectangle(cornerRadius:corner,style:.continuous).fill(surface.theme.ink.opacity(0.075)) }
+            .fill(surface.paper)
+            .overlay {
+                RoundedRectangle(cornerRadius:corner,style:.continuous)
+                    .fill(surface.theme.ink.opacity(0.045))
+            }
     }
 }
 
