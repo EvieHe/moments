@@ -4042,7 +4042,11 @@ struct PersonalRoot: View {
                 tool("arrow.uturn.backward","Undo edit") {
                     guard commitEditorProposal(day),finishInline(day) else {return}
                     updatePaperHistory(day,redo:false)
-                }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
+                // Undo finalizes an in-flight inspector slider before
+                // reversing it. Otherwise the debounce interval disables
+                // Undo precisely when the user is most likely to tap it.
+                }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorFailed ||
+                    (!store.canUndoEdit && inlineText == nil && editorSession.inspectorProposal == nil))
                 tool("arrow.uturn.forward","Redo edit") {
                     guard commitEditorProposal(day),finishInline(day) else {return}
                     updatePaperHistory(day,redo:true)
