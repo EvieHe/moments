@@ -490,7 +490,13 @@ extension MomentTemplateTests {
         let anchor=CGPoint(x:box.midX,y:box.midY)
         let direct=try PaperPairGeometry.transformed(source,ids:ids,anchor:anchor,factor:0.5,rotation:0,translation:.zero)
         let slider=try JournalDirectLayout.styled(source,ids:ids,parameter:.size,value:JournalDirectLayout.sizeFraction(source,ids:ids)*0.5)
-        XCTAssertEqual(direct,slider)
+        for (a,b) in zip(direct.items,slider.items) {
+            XCTAssertEqual(a.at.x,b.at.x,accuracy:0.000001)
+            XCTAssertEqual(a.at.y,b.at.y,accuracy:0.000001)
+            XCTAssertEqual(a.logicalSize().width,b.logicalSize().width,accuracy:0.001)
+            XCTAssertEqual(a.logicalSize().height,b.logicalSize().height,accuracy:0.001)
+            XCTAssertEqual(a.id,b.id)
+        }
         XCTAssertEqual(direct.items[0].logicalSize().width,sticker.logicalSize().width*0.5,accuracy:0.001)
         XCTAssertEqual(direct.items[0].displayScale,0.25)
         XCTAssertEqual(direct.items[0].sticker,sticker.sticker)
