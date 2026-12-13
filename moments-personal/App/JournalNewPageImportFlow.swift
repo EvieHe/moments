@@ -180,15 +180,18 @@ struct JournalNewPageImportFlow:View {
                 Button(MomentL10n.text("Retry")) {startLoad(indices:missing)}
                 if !ordered.entries.isEmpty {Button(MomentL10n.text("Use loaded items")) {commitLoaded()}}
             }
-            Button(MomentL10n.text("Cancel"),role:.cancel) {errorMessage=nil}
+            Button(MomentL10n.text("Cancel"),role:.cancel) {cancelLoad()}
         } message:{Text(errorMessage ?? "")}
-        .onDisappear {if !camera {token=UUID();task?.cancel();task=nil}}
+        .onDisappear {if !camera && !preparingShot {token=UUID();task?.cancel();task=nil}}
+        .onChange(of:scenePhase) {_,phase in
+            if phase == .background && task != nil {cancelLoad()}
+        }
     }
     private var header:some View {
         HStack(spacing:8) {
             Button {
                 if busy {cancelLoad();return}
-                if step>0 {step-=1} else {close()}
+                if step>0 {cancelLoad();step-=1} else {dismissFlow()}
             } label:{Image(systemName:step>0 ? "chevron.left":"xmark").font(.system(size:18,weight:.medium)).frame(width:44,height:44).contentShape(Rectangle())}
             .accessibilityLabel(MomentL10n.text(step>0 ? "Back":"Cancel"))
             .accessibilityIdentifier(step>0 ? "import-back":"import-cancel")
@@ -206,7 +209,7 @@ struct JournalNewPageImportFlow:View {
                 .accessibilityLabel(MomentL10n.text("Camera"))
                 .accessibilityIdentifier("import-camera")
             } else {
-                Button {if busy {cancelLoad()};close()} label:{Image(systemName:"xmark").frame(width:44,height:44).contentShape(Rectangle())}
+                Button(action:dismissFlow) {{Image(systemName:"xmark").frame(width:44,height:44).contentShape(Rectangle())}
                     .disabled(committing)
                     .accessibilityLabel(MomentL10n.text("Cancel")).accessibilityIdentifier("import-close")
             }
@@ -275,7 +278,6 @@ struct JournalNewPageImportFlow:View {
     private var nextButton:some View {
         Button {
             if requiresNotebook {
-                refreshBookRows()
                 withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)) {step=1}
             } else {select(.diary,new:nil)}
         } label:{
@@ -377,12 +379,16 @@ struct JournalNewPageImportFlow:View {
                 .accessibilityIdentifier("import-loading")
         }
     }
+    private func dismissFlow() {
+        guard !committing else{return}
+        cancelLoad();preparingShot=false;permission=false;close()
+    }
     private func openCamera() {
         guard !permission,!camera,!preparingShot,!busy,count<limit else{return}
         guard AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back) != nil else {
             loadError=false;errorMessage=MomentL10n.text("Camera unavailable. Choose a photo from your library.");return
         }
-        permission=true
+        permission=true;loadError=false;saveError=false
         let epoch=token
         Task { @MainActor in
             let allowed=await AVCaptureDevice.requestAccess(for:.video)
@@ -409,6 +415,10 @@ struct JournalNewPageImportFlow:View {
                 preparingShot=false
                 guard count<limit else{loadError=false;saveError=false;errorMessage=MomentL10n.text("Selection is full.");return}
                 let media=PickedPaperBackground(still:bytes,movie:shot.movie,cameraAspect:shot.movie == nil ? nil:shot.aspect)
+                let retained=shots.reduce(0){$0+$1.media.still.count+($1.media.movie?.count ?? 0)}
+                guard bytes.count+(shot.movie?.count ?? 0)<=128_000_000-retained else{
+                    loadError=false;saveError=false;errorMessage=MomentL10n.text("Captured media exceeds the import limit. Remove an item and try again.");return
+                }
                 shots.append(JournalImportCapture(media:media,thumbnail:preview.map{UIImage(cgImage:$0)}))
             } catch {
                 guard token==epoch,!finished else{return}
