@@ -1181,7 +1181,71 @@
         "verification_source": "a6705e893c6a8b7303376437c4b6dd66edaf34ea",
         "verification_run": 49124569533,
         "state": "in_progress",
-        "note": "Both compilers passed; original two UI cases still pending in this run."
+        "note": "Both compilers passed; original two UI cases still pending in this run.",
+        "jobs": [
+          {
+            "id": 151113410654,
+            "name": "Supersede obsolete CI and prioritize TestFlight",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 151113410950,
+            "name": "Fast feedback (Linux; not iOS acceptance)",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 151113411840,
+            "name": "Draft integration — push diagnostics only (not merge acceptance)",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "id": 151113466422,
+            "name": "Native build (once)",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 151113466485,
+            "name": "Device SDK build (unsigned arm64)",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "id": 151119630953,
+            "name": "Release cold-start smoke",
+            "status": "in_progress",
+            "conclusion": null
+          },
+          {
+            "id": 151119631016,
+            "name": "Test (ui-0)",
+            "status": "in_progress",
+            "conclusion": null
+          },
+          {
+            "id": 151119631018,
+            "name": "Test (ui-1)",
+            "status": "in_progress",
+            "conclusion": null
+          },
+          {
+            "id": 151119631059,
+            "name": "Test (ui-3)",
+            "status": "in_progress",
+            "conclusion": null
+          },
+          {
+            "id": 151119631112,
+            "name": "Test (ui-2)",
+            "status": "in_progress",
+            "conclusion": null
+          }
+        ],
+        "last_action": "Agent 2 verified PR #9 HEAD a6705e893c6a8b7303376437c4b6dd66edaf34ea and exact run 49124569533; no duplicate CI.",
+        "next": "Read actual jobs for 49124569533; inspect failed job logs if any; preserve interactive text owner and release hold until exact evidence."
       }
     },
     {
