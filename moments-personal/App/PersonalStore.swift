@@ -1160,29 +1160,36 @@ final class PersonalStore: ObservableObject {
     struct TextSessionCheckpoint {
         let day:String
         let id:UUID
+        fileprivate let affectedIDs:Set<UUID>
         fileprivate let before:PersonalNotebook
         fileprivate let undo:[PersonalNotebook]
         fileprivate let redo:[PersonalNotebook]
+
+        /// Copy inside the specialist stays in the same cancellable session.
+        /// The new object becomes the active target, but the original
+        /// baseline and all created identities remain part of the transaction.
+        func followingDuplicate(_ copy:UUID)->Self {
+            Self(day:day,id:copy,affectedIDs:affectedIDs.union([copy]),before:before,undo:undo,redo:redo)
+        }
     }
 
     func textSessionCheckpoint(_ id:UUID,day:String)->TextSessionCheckpoint {
-        TextSessionCheckpoint(day:day,id:id,before:notebook,undo:undoHistory,redo:redoHistory)
+        TextSessionCheckpoint(day:day,id:id,affectedIDs:[id],before:notebook,undo:undoHistory,redo:redoHistory)
     }
 
     func discardTextSession(_ checkpoint:TextSessionCheckpoint,expected:PersonalLayer)throws {
-        let day=checkpoint.day,id=checkpoint.id
-        guard expected.id==id,expected.isText,expected.locked != true,
+        let day=checkpoint.day,id=checkpoint.id,affected=checkpoint.affectedIDs
+        guard expected.id==id,expected.isText,expected.locked != true,affected.contains(id),
               displayPage(day).items.first(where:{$0.id==id})==expected else{throw PersonalStorageError.invalid}
-        let original=Self.openPage(day,in:checkpoint.before).items.first(where:{$0.id==id})
-        var beforePage=Self.openPage(day,in:checkpoint.before)
+        let initial=Self.openPage(day,in:checkpoint.before)
+        var beforePage=initial
         var currentPage=Self.openPage(day,in:notebook)
-        beforePage.items.removeAll{$0.id==id}
-        currentPage.items.removeAll{$0.id==id}
+        beforePage.items.removeAll{affected.contains($0.id)}
+        currentPage.items.removeAll{affected.contains($0.id)}
 
-        // Roll back the whole history suffix only when we can prove no other
-        // object, page or durable notebook metadata has changed. In the
-        // exceptional mixed-edit case restore just this text via the normal
-        // atomic write rather than overwriting an unrelated change.
+        // Restore the original history only if nothing outside the session
+        // changed. Otherwise restore just the participating text objects in
+        // one atomic command, preserving unrelated media, edits and history.
         var normalized=notebook
         normalized.pages[day]=checkpoint.before.pages[day]
         normalized.drafts[day]=checkpoint.before.drafts[day]
@@ -1200,10 +1207,17 @@ final class PersonalStore: ObservableObject {
                 redoHistory=checkpoint.redo
             }
             lastDraftDay=nil;manifestRevision &+= 1;publishHistory()
-        } else if let original {
-            try update(original,day:day,expected:expected)
         } else {
-            try remove(id,day:day)
+            try write {value in
+                var page=Self.openPage(day,in:value)
+                guard page.items.first(where:{$0.id==id})==expected,
+                      page.items.filter({affected.contains($0.id)}).allSatisfy(\.isText) else{throw PersonalStorageError.invalid}
+                page.items.removeAll{affected.contains($0.id)}
+                for (index,original) in initial.items.enumerated() where affected.contains(original.id) {
+                    page.items.insert(original,at:min(index,page.items.count))
+                }
+                try Self.save(page,day:day,in:&value)
+            }
         }
     }
 
