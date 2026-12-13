@@ -272,7 +272,7 @@ struct JournalNewPageImportFlow:View {
         do {
             let bytes:Data
             if shot.movie==nil {bytes=try shot.aspect.staticData(shot.still)} else {bytes=shot.still}
-            shots.append(PickedPaperBackground(still:bytes,movie:shot.movie))
+            shots.append(PickedPaperBackground(still:bytes,movie:shot.movie,cameraAspect:shot.movie == nil ? nil:shot.aspect))
         } catch {loadError=false;errorMessage=error.localizedDescription}
     }
     private func select(_ ref:NotebookRef,new:JournalBook?) {
