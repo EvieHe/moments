@@ -789,6 +789,7 @@ struct JournalDirectLayoutLibrary:View {
                                 .background(selected ? Color.primary.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:8))
                                 .overlay(RoundedRectangle(cornerRadius:8).stroke(selected ? Color.primary.opacity(0.6):Color.clear,lineWidth:1))
                             }.buttonStyle(.plain).accessibilityLabel(option.pattern.title+" "+String(format:"%.2f",option.ratio))
+                                .accessibilityAddTraits(selected ? .isSelected : [])
                                 .accessibilityIdentifier("direct-layout-"+option.id)
                         }
                     }
