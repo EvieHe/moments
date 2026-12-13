@@ -492,7 +492,7 @@ struct EditorV3Inspector: View {
                         chip("Strike",selected:layer.struckThrough == true) { set { $0.struckThrough = !($0.struckThrough ?? false) } }
                     }
                     knob("Opacity",value:layer.textEffects.glyphOpacity ?? 1,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.glyphOpacity=x}}
-                    knob("Size",value:layer.noteSize,range:layer.noteSizeRange,step:1){v,x in v.fontSize=x}
+                    knob("Size",value:layer.noteSize,range:layer.noteSizeRange,step:1){v,x in v.resizeTextFont(x)}
                 }
             case .layout: textAlignmentControls
             case .outline:
@@ -850,8 +850,13 @@ struct EditorV3Inspector: View {
 
     private var textAlignmentControls:some View {
         VStack(spacing:4) {
-            knob("Letters",value:layer.letterSpacing ?? 0,range:-5...5,step:0.25) { $0.letterSpacing = $1 }
-            knob("Lines",value:layer.lineSpacing ?? 0,range:-36...36,step:1) { $0.lineSpacing = $1 }
+            if layer.explicitTextLines == true {
+                knob("Letters",value:min(100,max(-100,(layer.letterSpacing ?? 0)/layer.letterSpacingLimit*100)),range:-100...100,step:1) { v,x in v.letterSpacing=x*v.letterSpacingLimit/100 }
+                knob("Lines",value:min(100,max(-100,(layer.lineSpacing ?? 0)/layer.lineSpacingLimit*100)),range:-100...100,step:1) { v,x in v.lineSpacing=x*v.lineSpacingLimit/100 }
+            } else {
+                knob("Letters",value:layer.letterSpacing ?? 0,range:-5...5,step:0.25) { $0.letterSpacing = $1 }
+                knob("Lines",value:layer.lineSpacing ?? 0,range:-36...36,step:1) { $0.lineSpacing = $1 }
+            }
             HStack(spacing:2) {
                 ForEach(NoteAlignment.allCases,id:\.self) { align in
                     chip(align.rawValue,selected:layer.verticalText != true && (layer.alignment ?? .leading)==align) {
