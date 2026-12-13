@@ -1213,6 +1213,17 @@
       "next": "In-progress exact cumulative ARM64 job 151108744022; check raw result and original failure before closing. Do not repeat.",
       "verification_source": "9ccdda2e3eb55476f3fe558c0e694857cd3857c6",
       "verification_run": 49123079663
+    },
+    {
+      "id": "ci-49122348412-independent-handle-geometry",
+      "status": "open",
+      "failed_source": "67e39825c2e6c2c694ad342b716d521683a18e00",
+      "failed_run": 49122348412,
+      "job": 151106285027,
+      "observed": "On the independent PR #10 branch, PaperBoardGeometry.swift:51 (mediaHandleCenters) fails ARM64 type-check. Integration does not contain this helper. Next independent candidate 3fa441e still has the same expression.",
+      "verification_source": "3fa441ee00d9c3154f5ef46553bccf7379e5df1d",
+      "verification_run": 49124677299,
+      "next": "Do not touch the integration branch for this issue. If owner has not addressed and no exact native run would be displaced, independently type the trigonometric values as CGFloat and split transformed points into named intermediates in the independent branch; preserve handle tests and validate latest ARM64."
     }
   ],
   "audit": {
