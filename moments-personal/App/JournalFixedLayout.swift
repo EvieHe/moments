@@ -504,3 +504,258 @@ enum JournalFixedLayout {
     }
 
 }
+
+
+// MARK: - Direct layout (MF-20261213-LAYOUT L01/L02)
+// A single geometry source for the library glyphs and actual paper frames.
+// Ratios describe the collage, not the journal page.
+enum JournalDirectLayout {
+    enum Pattern: String, CaseIterable {
+        case balanced, columns, heroLeading, heroTop, horizontal, vertical
+        var title:String {
+            switch self {
+            case .balanced:return studioText("均衡","Balanced")
+            case .columns:return studioText("分列","Columns")
+            case .heroLeading:return studioText("左主图","Lead left")
+            case .heroTop:return studioText("上主图","Lead top")
+            case .horizontal:return studioText("横向","Horizontal")
+            case .vertical:return studioText("纵向","Vertical")
+            }
+        }
+    }
+    struct Choice: Identifiable, Equatable {
+        let pattern:Pattern
+        let ratio:Double
+        var id:String {"\(pattern.rawValue):\(Int((ratio*10000).rounded()))"}
+        func frames(count:Int,in bounds:CGRect,gap:CGFloat)->[CGRect] {
+            JournalDirectLayout.frames(count:count,pattern:pattern,in:bounds,gap:gap)
+        }
+    }
+    static func fit(_ ratio:Double,in bounds:CGRect)->CGRect {
+        guard ratio.isFinite,ratio>0,bounds.width>0,bounds.height>0 else{return .zero}
+        let w=min(bounds.width,bounds.height*CGFloat(ratio)), h=w/CGFloat(ratio)
+        return CGRect(x:bounds.midX-w/2,y:bounds.midY-h/2,width:w,height:h)
+    }
+    private static func rows(_ count:Int,number:Int,in r:CGRect,gap:CGFloat)->[CGRect] {
+        let n=max(1,min(count,number))
+        let h=(r.height-gap*CGFloat(n-1))/CGFloat(n)
+        guard h>0 else{return []}
+        let per=count/n, extra=count%n
+        var result:[CGRect]=[]
+        for row in 0..<n {
+            let k=per+(row<extra ? 1:0)
+            let w=(r.width-gap*CGFloat(k-1))/CGFloat(k)
+            guard w>0 else{return []}
+            for col in 0..<k {
+                result.append(CGRect(x:r.minX+CGFloat(col)*(w+gap),y:r.minY+CGFloat(row)*(h+gap),width:w,height:h))
+            }
+        }
+        return result
+    }
+    static func frames(count:Int,pattern:Pattern,in r:CGRect,gap:CGFloat)->[CGRect] {
+        guard count>0,count<=100,r.width>0,r.height>0,gap>=0 else{return []}
+        if count==1{return [r]}
+        let rowCount=max(1,min(count,Int(sqrt(Double(count)*Double(r.height/r.width)).rounded())))
+        switch pattern {
+        case .balanced:return rows(count,number:rowCount,in:r,gap:gap)
+        case .columns:
+            let transposed=CGRect(x:r.minY,y:r.minX,width:r.height,height:r.width)
+            let n=max(1,min(count,Int(sqrt(Double(count)*Double(r.width/r.height)).rounded())))
+            return rows(count,number:n,in:transposed,gap:gap).map{CGRect(x:$0.minY,y:$0.minX,width:$0.height,height:$0.width)}
+        case .heroLeading:
+            let w=(r.width-gap)*0.58
+            let a=CGRect(x:r.minX,y:r.minY,width:w,height:r.height)
+            let b=CGRect(x:a.maxX+gap,y:r.minY,width:r.maxX-a.maxX-gap,height:r.height)
+            return [a]+rows(count-1,number:max(1,Int(sqrt(Double(count-1)*Double(b.height/max(1,b.width))).rounded())),in:b,gap:gap)
+        case .heroTop:
+            let h=(r.height-gap)*0.58
+            let a=CGRect(x:r.minX,y:r.minY,width:r.width,height:h)
+            let b=CGRect(x:r.minX,y:a.maxY+gap,width:r.width,height:r.maxY-a.maxY-gap)
+            return [a]+rows(count-1,number:max(1,Int(sqrt(Double(count-1)*Double(b.height/max(1,b.width))).rounded())),in:b,gap:gap)
+        case .horizontal:return rows(count,number:1,in:r,gap:gap)
+        case .vertical:return rows(count,number:count,in:r,gap:gap)
+        }
+    }
+    static func gap(for bounds:CGRect,count:Int)->CGFloat {
+        min(6.12,min(bounds.width,bounds.height)/CGFloat(max(8,count*2)))
+    }
+    static func candidates(count:Int,ratio:Double,in paper:CGRect)->[Choice] {
+        guard count>=2,count<=100,ratio.isFinite,ratio>0 else{return []}
+        let rect=fit(ratio,in:paper.insetBy(dx:11.9,dy:11.9))
+        var seen=Set<String>()
+        return Pattern.allCases.compactMap { pattern in
+            let choice=Choice(pattern:pattern,ratio:ratio)
+            let slots=choice.frames(count:count,in:rect,gap:gap(for:rect,count:count))
+            guard slots.count==count,slots.allSatisfy({$0.width>=12 && $0.height>=12}) else{return nil}
+            let key=slots.map {r in [r.minX,r.minY,r.width,r.height].map{String(Int(($0*100).rounded()))}.joined(separator:",")}.sorted().joined(separator:";")
+            return seen.insert(key).inserted ? choice:nil
+        }
+    }
+    static func recommended(_ items:[PersonalLayer],in paper:CGRect)->Choice? {
+        let ratio=Double(paper.width/paper.height)
+        let options=candidates(count:items.count,ratio:ratio,in:paper)
+        // Prefer low crop cost, with a small bias toward balanced grids.
+        func cost(_ choice:Choice)->Double {
+            let b=fit(choice.ratio,in:paper.insetBy(dx:11.9,dy:11.9))
+            let slots=choice.frames(count:items.count,in:b,gap:gap(for:b,count:items.count))
+            return zip(items,slots).reduce(0.0){sum,pair in
+                let (item,slot)=pair
+                let size=item.logicalSize()
+                let aspect=Double(size.width/max(0.01,size.height))
+                return sum+abs(log(max(0.01,aspect)/Double(slot.width/slot.height)))
+            } + (choice.pattern == .balanced ? 0 : 0.12)
+        }
+        return options.enumerated().min { a,b in
+            let ac=cost(a.element),bc=cost(b.element)
+            return abs(ac-bc)<0.000001 ? a.offset<b.offset : ac<bc
+        }?.element
+    }
+    static func arranged(_ incoming:[PersonalLayer],choice:Choice,in rect:CGRect,group:UUID,initial:Bool)throws->[PersonalLayer] {
+        let frames=choice.frames(count:incoming.count,in:rect,gap:gap(for:rect,count:incoming.count))
+        guard frames.count==incoming.count else{throw PersonalStorageError.paperOverflow}
+        return try zip(incoming,frames).map { original,frame in
+            var layer=original
+            guard layer.locked != true,frame.width>=12,frame.height>=12 else{throw PersonalStorageError.paperOverflow}
+            layer.angle=0
+            if layer.isPhoto && layer.displayPhotoShape.isRectangular && layer.photoContour==nil {
+                let pad=layer.photoPadding
+                let w=Double(frame.width)-2*Double(pad.side)
+                let h=Double(frame.height)-Double(pad.side+pad.bottom)
+                guard (12...680).contains(w),(12...680).contains(h) else{throw PersonalStorageError.paperOverflow}
+                // Keep the authored source crop; effectivePhotoCrop fits the new
+                // frame non-destructively, so switching back can recover it.
+                layer.photoFrameWidth=w;layer.photoFrameHeight=h
+                layer.photoRatioLocked=true;layer.scale=1
+                if initial && layer.cornerFraction==nil {layer.cornerFraction=0.04}
+            } else {
+                let size=layer.logicalSize()
+                guard size.width>0,size.height>0 else{throw PersonalStorageError.invalid}
+                let scale=layer.displayScale*Double(min(frame.width/size.width,frame.height/size.height))
+                if layer.isSticker && scale<0.25 {
+                    // Small dense grids retain the full transparent silhouette.
+                    let edge=layer.templateStickerBaseEdge ?? 108.8
+                    let resized=edge*scale/0.25
+                    guard (0.5...108.8).contains(resized) else{throw PersonalStorageError.paperOverflow}
+                    layer.templateStickerBaseEdge=resized;layer.scale=0.25
+                } else {
+                    guard scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+                    layer.scale=min(2.5,scale)
+                }
+            }
+            layer.at=LayerPoint(x:Double(frame.midX/340),y:Double(frame.midY/340))
+            layer.directLayoutGroup=group;layer.directLayoutChoice=choice.id
+            guard frame.insetBy(dx:-0.02,dy:-0.02).contains(PaperBoardGeometry.occupied([layer])) else{throw PersonalStorageError.paperOverflow}
+            return layer
+        }
+    }
+    static func initial(_ incoming:[PersonalLayer],on page:PersonalPage)throws->[PersonalLayer] {
+        guard incoming.count>=2 else{return try page.centeredMediaBatch(incoming)}
+        let paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
+        guard let choice=recommended(incoming,in:paper) else{throw PersonalStorageError.paperOverflow}
+        let safe=paper.insetBy(dx:11.9,dy:11.9)
+        let obstacles=page.items.map{PaperBoardGeometry.occupied([$0])}.filter{!$0.isNull}
+        let group=UUID()
+        // New empty papers fill the safe region. Existing pages search real
+        // vacant regions without moving or reordering any prior item.
+        for factor in [1.0,0.85,0.7,0.55,0.4,0.3] {
+            let w=safe.width*CGFloat(factor),h=safe.height*CGFloat(factor)
+            for y in [0.5,0,1,0.25,0.75] {
+                for x in [0.5,0,1,0.25,0.75] {
+                    let area=CGRect(x:safe.minX+(safe.width-w)*CGFloat(x),y:safe.minY+(safe.height-h)*CGFloat(y),width:w,height:h)
+                    let rect=fit(choice.ratio,in:area)
+                    guard !obstacles.contains(where:{$0.intersects(rect)}) else{continue}
+                    if let result=try? arranged(incoming,choice:choice,in:rect,group:group,initial:true) {return result}
+                }
+            }
+        }
+        throw PersonalStorageError.paperOverflow
+    }
+    static func reflow(_ page:PersonalPage,ids:Set<UUID>,choice:Choice)throws->PersonalPage {
+        let members=page.items.filter{ids.contains($0.id)}
+        guard members.count==ids.count,members.count>=2,members.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
+        let paper=page.fixedBounds ?? page.boardExtent()
+        let safe=paper.insetBy(dx:11.9,dy:11.9)
+        let old=PaperBoardGeometry.occupied(members)
+        let group=members.first?.directLayoutGroup ?? UUID()
+        let w=min(safe.width,max(old.width,12)),h=min(safe.height,max(old.height,12))
+        // Preserve the current collage's center/scale, fit only as necessary.
+        let sized=fit(choice.ratio,in:CGRect(x:0,y:0,width:w,height:h))
+        let cx=min(safe.maxX-sized.width/2,max(safe.minX+sized.width/2,old.midX))
+        let cy=min(safe.maxY-sized.height/2,max(safe.minY+sized.height/2,old.midY))
+        let rect=CGRect(x:cx-sized.width/2,y:cy-sized.height/2,width:sized.width,height:sized.height)
+        // An ungrouped explicit selection may be a tiny overlapping stack.
+        let target=members.allSatisfy({$0.directLayoutGroup==nil}) ? fit(choice.ratio,in:safe):rect
+        let changed=try arranged(members,choice:choice,in:target,group:group,initial:false)
+        let byID=Dictionary(uniqueKeysWithValues:changed.map{($0.id,$0)})
+        var result=page
+        result.items=page.items.map{byID[$0.id] ?? $0}
+        guard result.fitsPaper else{throw PersonalStorageError.paperOverflow}
+        return result
+    }
+}
+
+struct JournalDirectLayoutLibrary:View {
+    let page:PersonalPage
+    let ids:Set<UUID>
+    let choose:(JournalDirectLayout.Choice)->Void
+    @State private var ratioFilter="paper"
+    @State private var expanded=false
+    private var ratios:[(String,Double)] {[
+        ("paper",Double(paper.width/paper.height)),("3:4",0.75),("1:1",1),("4:3",4.0/3),
+        ("2:3",2.0/3),("4:5",0.8),("3:2",1.5),("16:9",16.0/9),("9:16",9.0/16)]}
+    private var paper:CGRect {page.fixedBounds ?? page.boardExtent()}
+    private var members:[PersonalLayer] {page.items.filter{ids.contains($0.id) && $0.locked != true && $0.hasMedia}}
+    private var options:[JournalDirectLayout.Choice] {
+        let active=ratioFilter=="all" ? ratios : ratios.filter{$0.0==ratioFilter}
+        var seen=Set<String>()
+        return active.flatMap{JournalDirectLayout.candidates(count:members.count,ratio:$0.1,in:paper)}
+            .filter{seen.insert($0.id).inserted}
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:8) {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:8) {
+                    ForEach(["all"]+ratios.map{$0.0},id:\.self) { key in
+                        Button {ratioFilter=key;expanded=false} label:{
+                            Text(key=="all" ? studioText("全部","All"):key=="paper" ? studioText("纸幅","Paper"):key)
+                                .font(.caption.weight(ratioFilter==key ? .semibold:.regular))
+                                .padding(.horizontal,10).frame(minHeight:36)
+                                .background(ratioFilter==key ? Color.primary.opacity(0.12):Color.clear,in:RoundedRectangle(cornerRadius:8))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            if members.count<2 {
+                Text(studioText("选择至少两个素材排版","Choose at least two items")).font(.caption)
+            } else if options.isEmpty {
+                Text(studioText("此比例没有适合的布局","No layout fits this ratio")).font(.caption)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:4),spacing:8) {
+                        ForEach(Array(options.prefix(expanded ? options.count:8))) { option in
+                            let selected=members.allSatisfy{$0.directLayoutChoice==option.id}
+                            Button {choose(option)} label:{
+                                VStack(spacing:3) {
+                                    Canvas {context,size in
+                                        let b=JournalDirectLayout.fit(option.ratio,in:CGRect(origin:.zero,size:size).insetBy(dx:3,dy:3))
+                                        let slots=option.frames(count:members.count,in:b,gap:1.4)
+                                        for slot in slots {
+                                            context.stroke(Path(roundedRect:slot,cornerRadius:2),with:.color(.primary.opacity(selected ? 0.95:0.5)),lineWidth:selected ? 1.6:1)
+                                        }
+                                    }.frame(height:48)
+                                    Text(option.pattern.title).font(.system(size:10)).lineLimit(1)
+                                }.frame(maxWidth:.infinity).padding(4)
+                                .background(selected ? Color.primary.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:8))
+                                .overlay(RoundedRectangle(cornerRadius:8).stroke(selected ? Color.primary.opacity(0.6):Color.clear,lineWidth:1))
+                            }.buttonStyle(.plain).accessibilityLabel(option.pattern.title+" "+String(format:"%.2f",option.ratio))
+                                .accessibilityIdentifier("direct-layout-"+option.id)
+                        }
+                    }
+                }.frame(maxHeight:expanded ? 270:152)
+                if options.count>8 {
+                    Button(expanded ? studioText("收起","Less"):studioText("更多布局","More layouts")){expanded.toggle()}.font(.caption)
+                }
+            }
+        }
+    }
+}
