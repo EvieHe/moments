@@ -173,7 +173,11 @@ struct JournalNewPageImportFlow:View {
     private var total:Int {frozenProviders.count+frozenShots.count}
     private var importProgress:JournalImportProgress {JournalImportProgress(total:total,completed:progress)}
     private var refs:[NotebookRef] {
-        let all:[NotebookRef]=store.books.map{.custom($0.id)}+[.diary]
+        let recent=store.books
+        let diaryUpdated=store.notebook.books?.first(where:{$0.id==JournalBook.diaryID})?.updated
+        var all:[NotebookRef]=recent.map{.custom($0.id)}
+        let diaryIndex=diaryUpdated.map{date in recent.firstIndex(where:{$0.updated<date}) ?? recent.count} ?? 0
+        all.insert(.diary,at:diaryIndex)
         guard let preferred=request.preferred,all.contains(preferred) else{return all}
         return [preferred]+all.filter{$0 != preferred}
     }
@@ -374,7 +378,7 @@ struct JournalNewPageImportFlow:View {
     }
     private var newNotebookPage:some View {
         Form {
-            TextField(MomentL10n.text("Notebook name"),text:$name)
+            TextField(MomentL10n.text("Notebook name"),text:$name).accessibilityIdentifier("import-notebook-name")
             Picker(MomentL10n.text("Paper size"),selection:$ratio) {
                 ForEach(JournalPaperRatio.allCases) {value in Text(value.rawValue).tag(value)}
             }
@@ -395,7 +399,7 @@ struct JournalNewPageImportFlow:View {
             VStack(alignment:.leading,spacing:14) {
                 if committing {ProgressView().frame(maxWidth:.infinity)}
                 else {ProgressView(value:importProgress.fraction).accessibilityIdentifier("import-progress")}
-                Text(MomentL10n.text(committing ? "Saving your page…":"Preparing your media…")).font(.headline)
+                Text(MomentL10n.text(committing ? "Saving your page…":"Preparing your media…")).font(.headline).accessibilityIdentifier(committing ? "import-saving-phase":"import-preparing-phase")
                 Text(committing ? MomentL10n.text("Keeping your original media."):MomentL10n.format("Importing %lld / %lld",Int64(progress),Int64(total)))
                     .font(.subheadline).foregroundStyle(.secondary)
                 if !committing {
