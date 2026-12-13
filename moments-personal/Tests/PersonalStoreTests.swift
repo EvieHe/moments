@@ -5,6 +5,55 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testDiscardTextSessionRestoresPriorHistoryAndLeavesOtherObjects() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var text=PersonalLayer(sticker:"",at:.center,kind:.text)
+        text.content="First";text.explicitTextLines=true;text.primaryNote=false
+        try store.editIndependentText(text,day:day,index:0)
+        let original=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==text.id}))
+        store.beginHistory()
+        let checkpoint=store.textSessionCheckpoint(original.id,day:day)
+        var edited=original
+        edited.content="Second";edited.bold=true
+        try store.update(edited,day:day,expected:original)
+        let current=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==text.id}))
+        try store.discardTextSession(checkpoint,expected:current)
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==text.id}),original)
+        XCTAssertFalse(store.canUndoEdit)
+        XCTAssertFalse(store.canRedoEdit)
+
+        let secondCheckpoint=store.textSessionCheckpoint(original.id,day:day)
+        try store.update(edited,day:day,expected:original)
+        var other=PersonalLayer(sticker:"",at:LayerPoint(x:0.5,y:0.7),kind:.text)
+        other.content="Other";other.explicitTextLines=true;other.primaryNote=false
+        try store.editIndependentText(other,day:day,index:1)
+        let otherBefore=store.displayPage(day).items.first(where:{$0.id==other.id})
+        let editedCurrent=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==text.id}))
+        try store.discardTextSession(secondCheckpoint,expected:editedCurrent)
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==text.id}),original)
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==other.id}),otherBefore)
+        XCTAssertTrue(store.canUndoEdit)
+    }
+
+    func testDiscardNewTextSessionLeavesNoProvisionalObject() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        store.beginHistory()
+        let before=store.notebook
+        var text=PersonalLayer(sticker:"",at:.center,kind:.text)
+        text.content="New";text.explicitTextLines=true;text.primaryNote=false
+        let checkpoint=store.textSessionCheckpoint(text.id,day:day)
+        try store.editIndependentText(text,day:day,index:0)
+        let current=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==text.id}))
+        try store.discardTextSession(checkpoint,expected:current)
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertFalse(store.canUndoEdit)
+        XCTAssertFalse(store.canRedoEdit)
+    }
+
     func testImportCreatesIndependentDiaryPagesWithStableMixedMedia() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
