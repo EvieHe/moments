@@ -696,3 +696,4 @@
 "Saving your page…" = "正在保存手帐…";
 "Preparing your media…" = "正在准备素材…";
 "Keeping your original media." = "正在保留原始素材。";
+"Captured media exceeds the import limit. Remove an item and try again." = "拍摄素材超出导入容量，请移除一项后重试。";
