@@ -1180,9 +1180,20 @@
         ],
         "verification_source": "c58a016fe1e43148b640be5dbcaa66da420f0919",
         "verification_run": 49116869446,
-        "state": "in_progress",
-        "note": "Checkpoint includes the text precision-route removal, but subsequent active text, layout and import work is not covered. Recheck original assertions and validate the final cumulative candidate; do not rerun this SHA or promote as latest."
+        "state": "pending_verification",
+        "note": "49116869446 and 49118016728 were superseded. 49118577872 stopped at compile; 49119256760 is draft diagnostics only (all iOS jobs skipped). Original two UI cases have no fresh pass."
       }
+    },
+    {
+      "id": "ci-49118577872-import-dialog-typecheck",
+      "status": "repair_committed_verification_pending",
+      "failed_source": "37778d5945c7adca16d2e84947964a229451dc62",
+      "failed_run": 49118577872,
+      "job": 151094612904,
+      "observed": "PersonalRoot.swift:1376 SwiftUI type-check timeout; native and arm64 fail, UI and Release not executed.",
+      "repair_source": "68389d549ab40f27c0213bb6eb4021d50a4858ba",
+      "repair": "Extract photoDialogHost into concrete boundaries and orderedImportActions/orderedImportSummary; preserve current recovery choices.",
+      "next": "Wait for active import and editor agents' completed checkpoint; build the latest product once, then run the original text and import regressions. Do not count success from 49119256760."
     }
   ],
   "audit": {
