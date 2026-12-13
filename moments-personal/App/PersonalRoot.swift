@@ -7615,7 +7615,16 @@ struct PersonalRoot: View {
                     guard paperLayoutImportIsCurrent(request) else{return}
                     if result.byteCount>128_000_000-byteCount-retainedFailureBytes-remainingSourceBytes {
                         failed.append(index)
-                        note(studioText("本批素材超出处理容量，请使用已处理素材或减少数量。","This batch exceeds the processing limit. Use loaded items or choose fewer."))
+                        // The generated cutout may exceed the budget even when
+                        // the original still fits. Keep the explicit recovery
+                        // option rather than forcing the user to select again.
+                        if case .sticker=request.mode {
+                            let bytes=picked.still.count+(picked.movie?.count ?? 0)
+                            if bytes<=128_000_000-byteCount-retainedFailureBytes-remainingSourceBytes {
+                                failedSources[index]=picked;retainedFailureBytes+=bytes
+                            }
+                        }
+                        note(studioText("本批素材超出处理容量，可使用已处理素材、原图或减少数量。","This batch exceeds the processing limit. Use loaded items, originals, or choose fewer."))
                         batchCompleted+=1
                         continue
                     }
