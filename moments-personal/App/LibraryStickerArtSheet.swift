@@ -79,7 +79,14 @@ struct LibraryStickerArtSheet:View {
                 }}
         }.interactiveDismissDisabled(saving)
             .task(id:"\(recipe.cacheKey)|\(attempt)|\(originalSelected)") {await refresh()}
-            .onDisappear {job?.cancel()}
+            .task(id:busy ? "\(attempt)|\(recipe.cacheKey)|\(count)|\(originalSelected)":"idle") {
+                guard busy,let token=activePreview else{return}
+                do {try await Task.sleep(for:.seconds(25))} catch {return}
+                guard !Task.isCancelled,busy,activePreview==token else{return}
+                activePreview=nil;busy=false;readyRecipe=nil
+                failure=MomentL10n.text("Unable to render this sticker. Try again.")
+            }
+            .onDisappear {activePreview=nil;job?.cancel()}
     }
     private func refresh() async {
         let current=recipe, revision=attempt,token=UUID()
@@ -87,13 +94,19 @@ struct LibraryStickerArtSheet:View {
         busy=true;failure=nil;readyRecipe=nil;count=0
         if originalSelected {
             var next:[String:UIImage]=[:]
-            for key in origins {guard let image=store.image(key) else {busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.");return};next[key]=image}
+            for key in origins {
+                guard !Task.isCancelled,activePreview==token else{return}
+                guard let image=await store.paperImage(key,tier:.medium) else {if activePreview==token {busy=false;failure=MomentL10n.text("Unable to render this sticker. Try again.")};return}
+                guard !Task.isCancelled,activePreview==token else{return}
+                next[key]=image;count+=1
+            }
             images=next;busy=false;return
         }
         do {
             try await Task.sleep(for:.milliseconds(100))
             var next:[String:UIImage]=[:]
             for key in origins {
+                guard !Task.isCancelled,activePreview==token else{return}
                 let data=try await store.renderStickerArt(origin:key,recipe:current,maxEdge:StickerArtRenderer.previewEdge)
                 try Task.checkCancellation()
                 guard activePreview==token,!originalSelected,recipe==current,attempt==revision,let image=UIImage(data:data) else {throw StickerArtError.invalid}
