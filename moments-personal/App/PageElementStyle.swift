@@ -157,19 +157,23 @@ extension PersonalPage {
             layer.localStyleProperties=local
             return layer
         }
-        items=items.map(update)
+        let paper=fixedBounds
+        items=items.map { original in
+            PaperBoardGeometry.authoredEdit(update(original),previous:original,in:paper)
+        }
         if selected.isEmpty {offPaperMedia=offPaperMedia.map(update)}
     }
 
     mutating func restoreStyle(_ property:PageElementStyleProperty,at index:Int) {
-        var layer=items[index]
+        let before=items[index]
+        var layer=before
         guard layer.locked != true,property.supports(layer) else{return}
         var local=layer.resolvedLocalStyle
         guard local.contains(property) else{return}
         local.remove(property)
         guard property.write(elementStyleDefaults?[property],to:&layer),layer.editorPropertiesValid else{return}
         layer.localStyleProperties=local
-        items[index]=layer
+        items[index]=PaperBoardGeometry.authoredEdit(layer,previous:before,in:fixedBounds)
     }
 
     /// Existing single-element tools can keep their ordinary update path.

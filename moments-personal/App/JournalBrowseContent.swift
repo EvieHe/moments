@@ -211,7 +211,7 @@ struct JournalStickerStrip: View {
                     }
                     .frame(width:tile,height:stacked ? tile:geometry.size.height*0.87)
                     .rotationEffect(.degrees(index.isMultiple(of: 2) ? -4 : 5))
-                    .offset(x:stacked ? (CGFloat(index%columns)-CGFloat(columns-1)/2)*tile*0.64 : (CGFloat(index)-CGFloat(count-1)/2)*width*0.78,
+                    .offset(x:stacked ? (CGFloat(index%columns)-CGFloat(min(columns,count-(index/columns)*columns)-1)/2)*tile*0.64 : (CGFloat(index)-CGFloat(count-1)/2)*width*0.78,
                             y:stacked ? (CGFloat(index/columns)-CGFloat(rows-1)/2)*tile*0.60:0)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)

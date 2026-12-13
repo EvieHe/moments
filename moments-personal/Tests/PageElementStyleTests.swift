@@ -101,6 +101,29 @@ final class PageElementStyleTests: XCTestCase {
         XCTAssertEqual(PageElementStyleProperty.stickerEdge.displayValue(inherited),PageElementStyleProperty.stickerEdge.displayValue(explicit))
     }
 
+    func testPhotoShapeOverrideRestoreUpdatesPaperEdgeWithoutRefitting() throws {
+        var page=PersonalPage()
+        page.paperRatio = .portrait
+        let bounds=try XCTUnwrap(page.fixedBounds)
+        var layer=photo()
+        layer.photoAspect=0.5
+        layer.at=LayerPoint(x:(bounds.maxX-80)/340,y:0.61)
+        page.items=[layer]
+        XCTAssertTrue(page.fitsPaper)
+        let original=page
+
+        var draft=PageStyleDraft(source:page,selected:[layer.id])
+        draft.editProperty(.photoShape){$0.photoShape = .circle}
+        XCTAssertEqual(draft.page.items[0].at,layer.at)
+        XCTAssertEqual(draft.page.items[0].scale,layer.scale)
+        XCTAssertTrue(draft.page.fitsPaper)
+        XCTAssertEqual(draft.page.authoredClippedItems.map(\.id),[layer.id])
+        draft.restoreProperty(.photoShape)
+        XCTAssertNil(draft.page.items[0].photoShape)
+        XCTAssertNil(draft.page.items[0].authoredPaperOverflow)
+        XCTAssertEqual(draft.page.items[0].logicalSize(),original.items[0].logicalSize())
+    }
+
     func testPageRoundTripKeepsExplicitNoneDistinctFromDefault() throws {
         var page=PersonalPage()
         let a=photo()

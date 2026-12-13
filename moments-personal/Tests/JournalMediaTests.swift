@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UIKit
 @testable import MomentsPersonal
 
@@ -45,6 +46,70 @@ final class JournalMediaTests: XCTestCase {
         }
     }
 
+    func testMotionSamplingPreservesAllClipsAtBoundedCadence() {
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:1,preferred:24),24)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:5,preferred:24),20)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:10,preferred:24),15)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:30,preferred:24),12)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:30,preferred:8),8)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:0,preferred:0),1)
+    }
+    func testMovieConversionBudgetUsesDisplayedPixelsAndKeepsAllTiersBounded() throws {
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:70,height:65,displayScale:3),240)
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:100,height:90,displayScale:3),360)
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:170,height:100,displayScale:3),540)
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:300,height:150,displayScale:3),720)
+        XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:.infinity,height:150,displayScale:3),360)
+        let source=CGRect(x:0,y:0,width:1920,height:1080)
+        XCTAssertEqual(try XCTUnwrap(PaperRasterMovieGeometry.scale(for:source,maxPixel:240)),0.125,accuracy:0.0001)
+        XCTAssertEqual(try XCTUnwrap(PaperRasterMovieGeometry.scale(for:source,maxPixel:720)),0.375,accuracy:0.0001)
+        XCTAssertNil(PaperRasterMovieGeometry.scale(for:source,maxPixel:10000))
+        XCTAssertEqual(PaperRasterMovieGeometry.scale(for:CGRect(x:0,y:0,width:80,height:100),maxPixel:240),1)
+    }
+    func testRotatedTransparentStickerIsClippedOnlyByThePaper() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:120,height:64),format:format).image { context in
+            UIColor.red.setFill();context.cgContext.fill(CGRect(x:4,y:8,width:112,height:48))
+            UIColor.blue.setFill();context.cgContext.fill(CGRect(x:8,y:12,width:16,height:16))
+        }
+        let key=PersonalStore.digest(try XCTUnwrap(image.pngData()))
+        var item=PersonalLayer(sticker:key,at:LayerPoint(x:0.5,y:0.5),whiteEdge:false,kind:.sticker)
+        item.stickerAspect=120.0/64.0;item.edge = .original;item.shadow=false
+        var page=PersonalPage();page.paperRatio = .portrait;page.paperColor=JournalRGB(r:1,g:1,b:1);page.items=[item]
+        let paper=try XCTUnwrap(page.fixedBounds)
+        func countRed(_ page:PersonalPage,sampleTime:Double?=10)throws->Int {
+            let rendered=try JournalExport.render(day:"2026-12-13",page:page,theme:.coffee,images:[key:image],sampleTime:sampleTime)
+            let cg=try XCTUnwrap(rendered.cgImage),w=cg.width,h=cg.height
+            var pixels=[UInt8](repeating:0,count:w*h*4)
+            try pixels.withUnsafeMutableBytes { data in
+                let context=try XCTUnwrap(CGContext(data:data.baseAddress,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue|CGBitmapInfo.byteOrder32Big.rawValue))
+                context.draw(cg,in:CGRect(x:0,y:0,width:w,height:h))
+            }
+            var count=0
+            for i in stride(from:0,to:pixels.count,by:4) where pixels[i]>180 && pixels[i+1]<70 && pixels[i+2]<70 {count+=1}
+            return count
+        }
+        let upright=try countRed(page);XCTAssertGreaterThan(upright,1000)
+        page.items[0].angle=37
+        let rotated=try countRed(page)
+        XCTAssertEqual(Double(rotated),Double(upright),accuracy:Double(upright)*0.06,"Rotation must not crop an interior sticker")
+        let center=page.items[0].at
+        page.items[0].at.x=(paper.maxX+8)/340
+        page.items[0]=PaperBoardGeometry.authoredPlacement(page.items[0],in:paper)
+        let clipped=try countRed(page);XCTAssertGreaterThan(clipped,0);XCTAssertLessThan(clipped,rotated)
+        page.items[0].at=center;page.items[0]=PaperBoardGeometry.authoredPlacement(page.items[0],in:paper)
+        XCTAssertEqual(try countRed(page),rotated,"Returning to center restores the entire sticker")
+        for angle in [0.0,37.0,90.0,143.0] {
+            page.items[0].angle=angle
+            for coastal in [false,true] {
+                var recipe=JournalPageRevealRecipe();recipe.coastalWipe=coastal
+                page.revealRecipe=recipe
+                let still=try countRed(page,sampleTime:nil)
+                let movie=try countRed(page,sampleTime:10)
+                XCTAssertEqual(Double(movie),Double(still),accuracy:Double(still)*0.02,"Settled movie must match the static render at angle \(angle), coastal \(coastal)")
+            }
+        }
+    }
     func testMovieFrameRenderDoesNotUseStaticTrimForMovingSticker() throws {
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
         func frame(_ color:UIColor)->UIImage {
@@ -110,6 +175,35 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertEqual(JournalDynamicPlayback.index(elapsed:2.25,fps:10,count:20),2)
         XCTAssertNil(JournalDynamicPlayback.index(elapsed:.infinity,fps:10,count:20))
         XCTAssertNil(JournalDynamicPlayback.index(elapsed:1,fps:0,count:20))
+    }
+
+    func testLiveBackgroundFallbackKeepsItsFramingWhenMovieIsUnavailable() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let still=UIGraphicsImageRenderer(size:CGSize(width:100,height:100),format:format).image { context in
+            UIColor.red.setFill()
+            context.cgContext.fill(CGRect(x:0,y:0,width:50,height:100))
+            UIColor.blue.setFill()
+            context.cgContext.fill(CGRect(x:50,y:0,width:50,height:100))
+        }
+        let asset=PaperBackgroundAsset(still:String(repeating:"a",count:64),movie:String(repeating:"b",count:64))
+        for x in [1.0,-1.0] {
+            let view=PaperBackgroundSurface(asset:asset,image:still,play:true,framing:.init(zoom:2,x:x))
+                .frame(width:60,height:80)
+            let renderer=ImageRenderer(content:view)
+            renderer.scale=1
+            let rendered=try XCTUnwrap(renderer.cgImage)
+            XCTAssertEqual(rendered.width,60)
+            XCTAssertEqual(rendered.height,80)
+            let pixel=try XCTUnwrap(rendered.cropping(to:CGRect(x:30,y:40,width:1,height:1)))
+            let bitmap=CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            let context=try XCTUnwrap(CGContext(data:nil,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:bitmap))
+            context.draw(pixel,in:CGRect(x:0,y:0,width:1,height:1))
+            let channel=try XCTUnwrap(context.data).assumingMemoryBound(to:UInt8.self)
+            XCTAssertGreaterThan(channel[x>0 ? 0:2],220)
+            XCTAssertLessThan(channel[x>0 ? 2:0],30)
+            XCTAssertEqual(channel[3],255)
+        }
     }
 
     func testLivePhotoStillValidationIsBoundedAndRejectsIncompleteData() throws {

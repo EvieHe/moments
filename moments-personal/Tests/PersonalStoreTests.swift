@@ -308,8 +308,20 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(restored.displayPage(day),clipped)
         XCTAssertEqual(restored.bytes(p.sticker),store.bytes(p.sticker))
         XCTAssertEqual(restored.bytes(t.sticker),store.bytes(t.sticker))
-        var lost=t;lost.at.x = -0.6
-        XCTAssertThrowsError(try store.update(lost,day:day,expected:t))
+        // Free media may be fully outside the paper but remain recoverable.
+        let persisted=try XCTUnwrap(clipped.items.first(where:{$0.id==t.id}))
+        var outside=persisted;outside.at.x = -0.6
+        try store.update(outside,day:day,expected:persisted)
+        let hidden=store.displayPage(day)
+        let retained=try XCTUnwrap(hidden.items.first(where:{$0.id==t.id}))
+        XCTAssertTrue(retained.permitsAuthoredMediaOverflow)
+        XCTAssertEqual(retained.at,outside.at)
+        XCTAssertTrue(hidden.authoredClippedItems.contains(where:{$0.id==t.id}))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),hidden)
+        var lost=retained;lost.at.x = -100
+        XCTAssertThrowsError(try store.update(lost,day:day,expected:retained))
+        XCTAssertEqual(store.displayPage(day),hidden)
+        try store.undoEdit()
         XCTAssertEqual(store.displayPage(day),clipped)
         try store.undoEdit()
         XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==t.id}),stickerOriginal)

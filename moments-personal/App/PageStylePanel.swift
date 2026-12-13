@@ -71,9 +71,15 @@ struct PageStyleDraft {
     }
     mutating func edit(_ category:PageStyleCategory,_ change:(inout PersonalLayer)->Void) {
         let ids=Set(targets(category).map(\.id))
+        let paper=page.fixedBounds
         for i in page.items.indices where ids.contains(page.items[i].id) {
-            let before=page.items[i];change(&page.items[i])
-            if before.isText,let baseline=source.items.first(where:{$0.id==before.id}) {page.items[i]=baseline.anchoredLayout(page.items[i])}
+            let before=page.items[i]
+            var next=before
+            change(&next)
+            if before.isText,let baseline=source.items.first(where:{$0.id==before.id}) {
+                next=baseline.anchoredLayout(next)
+            }
+            page.items[i]=PaperBoardGeometry.authoredEdit(next,previous:before,in:paper)
         }
     }
     func decorTargets(_ capability:DecorBatchCapability)->[PersonalLayer] {
@@ -92,7 +98,13 @@ struct PageStyleDraft {
             changes[i]=value
         }
         // Validate every candidate once before changing the draft.
-        for (i,value) in changes {page.items[i].decoration=value}
+        let paper=page.fixedBounds
+        for (i,value) in changes {
+            let before=page.items[i]
+            var next=before
+            next.decoration=value
+            page.items[i]=PaperBoardGeometry.authoredEdit(next,previous:before,in:paper)
+        }
     }
     func displayedStyle(_ property:PageElementStyleProperty)->PersonalLayer {
         let kind:PaperObjectKind

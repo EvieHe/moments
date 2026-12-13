@@ -551,6 +551,7 @@ struct DailyCollectionBrowser: View {
     @Binding var showPlace: Bool
     @Binding var smart: Bool
     let landingIDs:Set<UUID>
+    var landingHandoff=false
     let ink: Color
     let paper: Color
     let close: () -> Void
@@ -634,7 +635,7 @@ struct DailyCollectionBrowser: View {
         } label:{
             DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:height,smartAspect:smartAspect,trim:trim,selected:selecting && selected.contains(record.id))
                 .frame(maxWidth:.infinity)
-                .opacity(landingIDs.contains(record.id) ? 0:1)
+                .opacity(landingIDs.contains(record.id) && !landingHandoff ? 0:1)
         }.buttonStyle(.plain).id(record.id)
             .background {if selecting && record.day==day {StickerSweepFrame(id:record.id.uuidString)}}
             .accessibilityIdentifier("daily-record-"+record.id.uuidString)
@@ -1061,8 +1062,16 @@ enum DailyFlightGeometry {
     private static func usable(_ frame:CGRect)->Bool {
         [frame.minX,frame.minY,frame.width,frame.height].allSatisfy(\.isFinite) && frame.width>0 && frame.height>0
     }
+    static func validSource(_ normalized:CGRect,in source:CGRect)->Bool {
+        usable(source) && usable(normalized) && CGRect(x:0,y:0,width:1,height:1).insetBy(dx:-0.001,dy:-0.001).contains(normalized)
+    }
+    static func artworkFrame(_ tile:CGRect)->CGRect {
+        guard usable(tile) else{return .zero}
+        let inset=min(StickerGridMetrics.artworkInset,min(tile.width,tile.height)/4)
+        return tile.insetBy(dx:inset,dy:inset)
+    }
     static func fit(_ size:CGSize,in rect:CGRect)->CGRect {
-        guard size.width>0,size.height>0,rect.width>0,rect.height>0 else {return .zero}
+        guard size.width.isFinite,size.height.isFinite,size.width>0,size.height>0,usable(rect) else {return .zero}
         let scale=min(rect.width/size.width,rect.height/size.height)
         let w=size.width*scale,h=size.height*scale
         return CGRect(x:rect.midX-w/2,y:rect.midY-h/2,width:w,height:h)

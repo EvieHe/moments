@@ -630,18 +630,21 @@ struct JournalDynamicStickerFrame:View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.journalMotionLoad) private var motionLoad
     @State private var playbackToken:UUID?
     private struct Playback:Equatable {
         let motion:JournalDynamicSticker
         let tier:JournalPreviewTier
         let active:Bool
+        let sampleRate:Int
     }
     var body:some View {
         let tier=JournalDynamicPlayback.tier(logical:layer.logicalSize(),unit:unit,displayScale:displayScale)
-        let playback=Playback(motion:motion,tier:tier,active:scenePhase == .active && !reducedMotion)
-        let image=(playback.active && motion.frames.contains(frameKey ?? "")) ? (frame ?? still):still
+        let playback=Playback(motion:motion,tier:tier,active:scenePhase == .active && !reducedMotion,sampleRate:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps))
+        let showingFrame=playback.active && frame != nil && motion.frames.contains(frameKey ?? "")
+        let image=showingFrame ? (frame ?? still):still
         let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
-        let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(frameKey ?? layer.sticker)+String(describing:layer.templateStickerTrim))
+        let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(showingFrame ? (frameKey ?? layer.sticker):layer.sticker)+String(describing:layer.templateStickerTrim))
         PersonalCutout(image:visible,whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
             width:layer.displayEdgeWidth,hasShadow:layer.displayShadow,customTint:layer.customEdge?.color,
             backingTint:layer.backing?.color,raised:layer.raisedShadow==true,outlinePattern:layer.outlinePattern,
@@ -651,9 +654,11 @@ struct JournalDynamicStickerFrame:View {
                 playbackToken=token;frame=nil;frameKey=nil
                 defer {if playbackToken==token {playbackToken=nil;frame=nil;frameKey=nil}}
                 guard playback.active,playback.motion.valid else{return}
+                let span=JournalTrace.begin("DynamicStickerPlayback")
+                defer {JournalTrace.end(span)}
                 let started=ProcessInfo.processInfo.systemUptime
                 let clock=ContinuousClock()
-                let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.motion.fps))
+                let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.sampleRate))
                 while !Task.isCancelled,playbackToken==token {
                     let deadline=clock.now+tick
                     if let index=JournalDynamicPlayback.index(elapsed:ProcessInfo.processInfo.systemUptime-started,fps:playback.motion.fps,count:playback.motion.frames.count) {
@@ -665,7 +670,7 @@ struct JournalDynamicStickerFrame:View {
                     }
                     // Retain the last valid frame on a transient decode miss;
                     // elapsed time skips late frames rather than queuing work.
-                    do {try await clock.sleep(until:max(deadline,clock.now + .milliseconds(2)))}
+                    do {try await clock.sleep(until:max(deadline,clock.now + tick/2))}
                     catch {return}
                 }
             }.allowsHitTesting(false)

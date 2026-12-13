@@ -25,11 +25,26 @@ struct JournalPaperHeader: View {
 
 /// An active page promises motion for each unpaused item. A small cover is
 /// only a preview: bound its decoding work and consider its visible crop first.
+private struct JournalMotionLoadKey:EnvironmentKey {static let defaultValue=1}
+extension EnvironmentValues {
+    var journalMotionLoad:Int {
+        get {self[JournalMotionLoadKey.self]}
+        set {self[JournalMotionLoadKey.self]=max(1,newValue)}
+    }
+}
+
 enum JournalPlaybackBudget {
+    /// Degrade frame *sampling*, not playback eligibility or export timing.
+    /// Every active clip still follows elapsed real time. Keep small groups at
+    /// their original cadence and prevent large pages from saturating raster work.
+    static func sampleRate(activeCount:Int,preferred:Int)->Int {
+        let budget=activeCount<=3 ? 24 : activeCount<=6 ? 20 : activeCount<=10 ? 15 : 12
+        return max(1,min(preferred,budget))
+    }
     enum Surface { case readingPage, notebookPager, coverPreview }
 
     static func playsInReader(_ layer:PersonalLayer)->Bool {
-        layer.motionPaused != true && (layer.photoMovie != nil || layer.dynamicSticker != nil)
+        layer.motionPaused != true && (layer.photoMovie != nil || layer.dynamicSticker?.frames.first == layer.sticker)
     }
 
     static func foregroundIDs(_ page:PersonalPage,surface:Surface = .readingPage,
@@ -80,10 +95,12 @@ struct JournalStaticCanvas: View {
 
     var body: some View {
         let visible=Self.visibleItems(page.items,board:board,height:visibleHeight)
+        let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
         let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:playbackSurface,visibleIDs:Set(visible.map(\.id))) : []
         ZStack(alignment: .topLeading) {
             Color.clear
-            ForEach(Array(visible.enumerated()),id:\.element.id) { order,item in
+            ForEach(Array(visible.enumerated()),id:\.element.id) { index,item in
+                let order=ranks[item.id] ?? index
                 if let cropped=trimmedImages[item.id] {
                     positioned(item,image:cropped,alreadyTrimmed:true,order:order,active:activeIDs.contains(item.id))
                 } else if let original=images[item.sticker],item.hasMedia {
@@ -104,6 +121,7 @@ struct JournalStaticCanvas: View {
             else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight)}
         }
         .overlay {if let recipe=page.studio {StudioMarks(recipe:recipe,replay:nil,seconds:sampleTime)}}
+        .environment(\.journalMotionLoad,activeIDs.count + (playBackground && page.paperBackground?.movie != nil ? 1:0))
         .clipped()
     }
 
@@ -121,9 +139,9 @@ struct JournalStaticCanvas: View {
         let movie=active ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
         return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
                               dynamicStore:active ? store:nil,playDecoration:playForeground)
-            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:page.revealRecipe?.rank(item,in:page) ?? order,recipe:page.revealRecipe)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
-            .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:page.revealRecipe?.rank(item,in:page) ?? order))
+            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
+            .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:order))
             .rotationEffect(.degrees(item.angle))
             .position(board.local(item.at))
     }

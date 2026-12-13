@@ -88,9 +88,11 @@ struct PersonalRoot: View {
     @State private var dailyViewport:CGRect = .zero
     @State private var dailyFlightTargets:[UUID:CGRect]=[:]
     @State private var dailyFlightDay:String?
+    @State private var dailyFlightEpoch=UUID()
     @State private var dailyFlights:[DailySubjectFlight]=[]
     @State private var dailyLandingIDs=Set<UUID>()
     @State private var dailyLandingProgress=false
+    @State private var dailyLandingHandoff=false
     @State private var dailySelection = Set<UUID>()
     @State private var dailyAppendConfirm = false
     @State private var dailyOverflowConfirm=false
@@ -103,8 +105,6 @@ struct PersonalRoot: View {
     @AppStorage("moments.sticker.list.edge") private var listEdgeWidth=2.2
     @AppStorage("moments.sticker.list.shadow") private var listShadow=true
     @AppStorage("moments.sticker.list.backdrop") private var listBackdrop=StickerListBackdrop.clear.rawValue
-    @AppStorage("moments.daily.banner.time") private var dailyBannerTime = true
-    @AppStorage("moments.daily.banner.place") private var dailyBannerPlace = true
     @AppStorage("moments.daily.collection.time") private var dailyCollectionTime = true
     @AppStorage("moments.daily.collection.place") private var dailyCollectionPlace = true
     @State private var libraryImportTarget:LibraryImportTarget?
@@ -1446,13 +1446,13 @@ struct PersonalRoot: View {
                 GeometryReader {g in
                     let origin=g.frame(in:.global).origin
                     ForEach(Array(dailyFlights.enumerated()),id:\.element.id) {index,flight in
-                        let target=dailyFlightTargets[flight.id].map{DailyFlightGeometry.fit(flight.image.size,in:$0)}
+                        let target=dailyFlightTargets[flight.id].map{DailyFlightGeometry.fit(flight.image.size,in:DailyFlightGeometry.artworkFrame($0))}
                         let destination=target ?? flight.source
                         let rect=dailyLandingProgress ? destination:flight.source
                         Image(uiImage:flight.image).resizable().scaledToFit()
                             .frame(width:rect.width,height:rect.height)
                             .position(x:rect.midX-origin.x,y:rect.midY-origin.y)
-                            .opacity(dailyLandingProgress && target==nil ? 0:1)
+                            .opacity(dailyLandingHandoff || (dailyLandingProgress && target==nil) ? 0:1)
                             .animation(.easeInOut(duration:0.56).delay(Double(index)*0.045),value:dailyLandingProgress)
                     }
                 }.allowsHitTesting(false).accessibilityHidden(true)
@@ -2351,16 +2351,10 @@ struct PersonalRoot: View {
         let records = store.dailyRecords(dailyDay)
         return VStack(spacing: 2) {
             DailyHomeRibbon(day: dailyDay, store: store, records: records, enterAtEnd: dailyRibbonTailDay == dailyDay,
-                            showTime: dailyBannerTime, showPlace: dailyBannerPlace, ink: browseInk,
+                            showTime: false, showPlace: false, ink: browseInk,
                             openCollection: openDailyCollection, add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon)
                 .id(dailyDay)
             HStack(spacing: 8) {
-                // Keep the existing journal entry even though the strip no longer
-                // repeats the selected date or highlights a date/count button.
-                Button { open(dailyDay) } label: {
-                    Text(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal" : "New journal"))
-                        .font(.caption2).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("daily-open-journal")
                 Spacer()
                 Button(action: openDailyCollection) {
                     Image(systemName: "square.grid.2x2").frame(width: 44, height: 44).contentShape(Rectangle())
@@ -2369,15 +2363,17 @@ struct PersonalRoot: View {
                     .accessibilityValue(Text(String(records.count)))
                     .accessibilityIdentifier("daily-open-collection")
                 Menu {
+                    Button { open(dailyDay) } label: {
+                        Label(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal" : "New journal"),systemImage:"book")
+                    }.accessibilityIdentifier("daily-open-journal")
+                    Divider()
                     Button { stepHomeRibbon(-1) } label: {
                         Label(MomentL10n.text("Previous day"), systemImage: "chevron.left")
                     }
                     Button { stepHomeRibbon(1) } label: {
                         Label(MomentL10n.text("Next day"), systemImage: "chevron.right")
                     }.disabled(dailyDay >= PersonalDay.today)
-                    Divider()
-                    Toggle(MomentL10n.text("Time stamp"), isOn: $dailyBannerTime)
-                    Toggle(MomentL10n.text("Place stamp"), isOn: $dailyBannerPlace)
+
                 } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                 .accessibilityLabel(MomentL10n.text("Daily sticker options")).accessibilityIdentifier("daily-banner-options")
             }.foregroundStyle(browseInk.opacity(0.76))
@@ -2394,7 +2390,7 @@ struct PersonalRoot: View {
 
     private var dailyCollectionView: some View {
         DailyCollectionBrowser(store: store, day: $dailyDay, selected: $dailySelection,
-            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, ink: browseInk, paper: ivory,
+            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, landingHandoff:dailyLandingHandoff, ink: browseInk, paper: ivory,
             close: {
                 dailySelection.removeAll()
                 month = PersonalDay.date(dailyDay) ?? .now
@@ -4044,6 +4040,10 @@ struct PersonalRoot: View {
                             legacyPaperPrompt=day
                         }.accessibilityIdentifier("studio-fit-legacy-paper")
                     }
+                    if page.authoredClippedItems.contains(where:{$0.locked != true}) {
+                        Button(studioText("纸外素材","Artwork outside paper")) { openClippedArtwork(day) }
+                            .accessibilityIdentifier("paper-clipped-artwork")
+                    }
                     Button(page.paperBackground == nil ? studioText("导出为模板","Export as template") : studioText("导出模板（包含背景）","Export with background")) {exportStudio(day)}
                         .accessibilityIdentifier("studio-export")
                     if store.hasVisibleContent(day) || PageRef.isCustom(day) {
@@ -4824,7 +4824,9 @@ struct PersonalRoot: View {
                 selectedText = .init(id:id,firstInReach:paperPairTextReach(first,item:item,board:board),
                                      secondInReach:paperPairTextReach(second,item:item,board:board))
             }
-            owner=PaperPairGeometry.owner(first:firstHit,second:secondHit,editable:editable,group:group,
+            // Ordinary media pairs belong to the viewport; selected text and explicit groups retain their own contract.
+            let pairEditable=group == nil ? editable.intersection(Set(source.items.filter(\.isText).map(\.id))):editable
+            owner=PaperPairGeometry.owner(first:firstHit,second:secondHit,editable:pairEditable,group:group,
                                          insideGroup:inside,selectedText:selectedText)
         } else {
             owner = .viewport
@@ -4854,6 +4856,7 @@ struct PersonalRoot: View {
                 baseline.items[i].at=candidate.at
                 baseline.items[i].scale=candidate.scale
                 baseline.items[i].angle=candidate.angle
+                if case .object=owner {baseline.items[i]=PaperBoardGeometry.authoredPlacement(baseline.items[i],in:source.fixedBounds)}
             }
             JournalDirectLayout.updateOuterBounds(source:source,proposed:&baseline,ids:continued)
             if !baseline.fitsPaper {baseline=source}
@@ -4960,6 +4963,11 @@ struct PersonalRoot: View {
         GeometryReader { geometry in
             let size = geometry.size
             let graded=page.pageGrade?.nonNeutral != nil
+            let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
+            let rendered=editing || page.fixedBounds == nil ? page.items :
+                JournalStaticCanvas.visibleItems(page.items,board:board,height:size.height)
+            let motionLoad=editing ? 1:rendered.filter(JournalPlaybackBudget.playsInReader).count +
+                (page.paperBackground?.movie == nil ? 0:1)
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
@@ -4981,13 +4989,13 @@ struct PersonalRoot: View {
                         setBoardZoom(paperZoom * 1.35)
                     }
                     .accessibilityAction(named: Text("Fit all content")) { fitBoard(day) }
-                ForEach(Array(page.items.enumerated()), id: \.element.id) { index, layer in
+                ForEach(Array(rendered.enumerated()), id: \.element.id) { index, layer in
                     if !(layer.isPrimary && editing && capture.held == nil) {
                         if editing && (inlineText?.id == layer.id || (graded && editorSession.cropOriginal?.id == layer.id)) {
                             // Native text controls must never be inside a colorEffect subtree.
                             EmptyView()
                         } else {
-                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:index,graded:graded || page.fixedBounds != nil)
+                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
                                 .zIndex(Double(index))
                         }
                     }
@@ -5020,8 +5028,9 @@ struct PersonalRoot: View {
                     }
                 }
               }
-              .journalGrade(page.pageGrade)
+              .frame(width:size.width,height:size.height)
               .modifier(JournalFixedArtworkClip(fixed:page.fixedBounds != nil))
+              .journalGrade(page.pageGrade)
               if graded && editing {
                 if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
                     JournalPaperMedia(store:store,key:layer.sticker,tier:.detail){image in
@@ -5081,6 +5090,7 @@ struct PersonalRoot: View {
                         .allowsHitTesting(false)
                 }
             }
+            .environment(\.journalMotionLoad,motionLoad)
         }
         .frame(width: board.size.width, height: board.size.height)
         .background {
@@ -5356,7 +5366,7 @@ struct PersonalRoot: View {
                     readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)
                 } label: {
                     PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
-                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
+                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                 }
                 .buttonStyle(.plain)
                 .frame(width: logical.width * unit, height: logical.height * unit)
@@ -5365,7 +5375,7 @@ struct PersonalRoot: View {
                 .accessibilityLabel("View original photo")
             } else {
                 PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil)
-                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
+                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
                     .position(board.local(layer.at))
@@ -5458,9 +5468,13 @@ struct PersonalRoot: View {
                 if result.entersGuide(from:activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
                 if activeAlignment != result { activeAlignment=result }
                 var next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
-                if session.original.permitsIndependentPaperClipping,store.displayPage(day).fixedBounds != nil {
-                    next.width=min(session.paperSize.width-session.center.x,max(-session.center.x,next.width))
-                    next.height=min(session.paperSize.height-session.center.y,max(-session.center.y,next.height))
+                if session.original.permitsIndependentPaperClipping || session.original.supportsAuthoredMediaOverflow {
+                    let page=store.displayPage(day)
+                    let desired=session.board.logical(CGPoint(x:session.center.x+next.width,y:session.center.y+next.height))
+                    if let position=page.independentFixedPosition(for:session.original,near:desired) {
+                        let local=session.board.local(position)
+                        next=CGSize(width:local.x-session.center.x,height:local.y-session.center.y)
+                    }
                 }
                 if move != next { move=next }
             }
@@ -5487,9 +5501,9 @@ struct PersonalRoot: View {
                     revised.at=session.board.logical(CGPoint(x:session.center.x+translation.width,y:session.center.y+translation.height))
                     guard revised.at.x.isFinite,revised.at.y.isFinite else { return }
                     let page=store.displayPage(day)
-                    if revised.permitsIndependentPaperClipping,let point=page.independentFixedPosition(for:revised,near:revised.at) {
+                    if (revised.permitsIndependentPaperClipping || revised.supportsAuthoredMediaOverflow),let point=page.independentFixedPosition(for:revised,near:revised.at) {
                         revised.at=point
-                    } else if let paper=page.fixedBounds {
+                    } else if !revised.supportsAuthoredMediaOverflow,let paper=page.fixedBounds {
                         let box=PaperBoardGeometry.occupied([revised])
                         revised.at.x += Double(max(0,paper.minX-box.minX)+min(0,paper.maxX-box.maxX))/340
                         revised.at.y += Double(max(0,paper.minY-box.minY)+min(0,paper.maxY-box.maxY))/340
@@ -5502,8 +5516,11 @@ struct PersonalRoot: View {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
         let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && layer.isText && selection==layer.id && editorSession.editorInspector == .textErase)
-            .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
+            .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
+            // Movie/cutout renderers are intentionally non-interactive. A stable
+            // sibling hit surface keeps the object selectable across frame swaps.
+            .background {Color.clear.contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))}
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
             // Holding a dynamic object previews its own motion. This is
             // simultaneous with the body drag: a moving finger still edits,
@@ -5541,8 +5558,9 @@ struct PersonalRoot: View {
                     if editing {beginInline(layer,day:day)}
                 }
                 else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
+                else if layer.isPhoto && editing {beginEditorCrop(layer,day:day,keepingFrame:true)}
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
-            },including:layer.isText || layer.isEmptyPhotoFrame || !editing ? .all:.none)
+            },including:layer.isText || layer.isPhoto || !editing ? .all:.none)
             .onTapGesture {
                 guard !paperTouches.blocked,!paperPinching else { return }
                 if editing && commitEditorProposal(day) && finishInline(day) {
@@ -5602,15 +5620,36 @@ struct PersonalRoot: View {
                     if multi {
                         Image(systemName:"checkmark.circle.fill").font(.system(size:18)).foregroundStyle(theme.ink).background(.white,in:Circle())
                             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing).allowsHitTesting(false)
-                    } else if layer.locked != true && !paperPinching {
+                    } else if layer.locked != true && !paperPinching && (layer.isText || layer.decoration?.kind == .curve) {
                         transformHandles(layer,day:day,size:size,aspect:aspect,center:center,board:board)
                     }
                 }.frame(width:logical.width*board.unit,height:logical.height*board.unit)
                     .scaleEffect(multi ? 1:liveScale)
                     .rotationEffect(.degrees(layer.angle+(multi ? 0:liveRotation.degrees)))
                     .position(x:center.x+(multi ? 0:move.width),y:center.y+(multi ? 0:move.height))
+                if !multi && layer.locked != true && !paperPinching && !layer.isText && layer.decoration?.kind != .curve {
+                    mediaScreenHandles(layer,day:day,size:size,aspect:aspect,center:center,logical:logical,board:board)
+                }
             }
         }
+    }
+
+    /// A separate full-paper overlay makes outboard control hit areas real,
+    /// rather than descendants of a tiny rotated/clipped media frame.
+    @ViewBuilder private func mediaScreenHandles(_ layer:PersonalLayer,day:String,size:CGSize,aspect:Double,center:CGPoint,logical:CGSize,board:PaperBoardGeometry)->some View {
+        let origin=capture.frames[.paper(day)]?.origin ?? .zero
+        let anchor=CGPoint(x:origin.x+center.x,y:origin.y+center.y)
+        let stamp=CGSize(width:logical.width*board.unit,height:logical.height*board.unit)
+        let points=PaperBoardGeometry.mediaHandleCenters(center:center,size:stamp,angle:layer.angle)
+        if layer.isPhoto && !layer.isEmptyPhotoFrame {
+            textActionHandle("crop",label:studioText("纸面裁剪","Crop on paper")) {beginEditorCrop(layer,day:day)}
+                .position(points[0]).accessibilityIdentifier("object-crop-handle")
+        } else {
+            objectCornerHandle(layer,day:day,corner:0,handleSize:stamp,anchor:anchor,size:size,aspect:aspect,center:center,board:board,screenPosition:points[0])
+        }
+        objectRotationHandle(layer,day:day,anchor:anchor).position(points[1])
+        placementMenu(layer,day:day).position(points[2])
+        objectCornerHandle(layer,day:day,corner:3,handleSize:stamp,anchor:anchor,size:size,aspect:aspect,center:center,board:board,screenPosition:points[3])
     }
 
     private func resetTransform() {
@@ -5662,7 +5701,7 @@ struct PersonalRoot: View {
 
     private func placementMenu(_ layer:PersonalLayer,day:String)->some View {
         let target = StickerTarget(day:day,item:layer)
-        let label = MomentL10n.text(layer.isPhoto ? "More photo actions":"More sticker actions")
+        let label = layer.isDecoration ? studioText("更多装饰操作","More decoration actions"):MomentL10n.text(layer.isPhoto ? "More photo actions":"More sticker actions")
         // Keep the in-canvas trigger purely SwiftUI. A native Menu at this
         // position can be drawn as a placeholder by the artwork renderer.
         return Button {
@@ -5686,8 +5725,13 @@ struct PersonalRoot: View {
                 Button("Photo"){beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
                 Button("Live Photo"){beginLivePhotoImport(replacing:layer.id)}
             }
-            Button(MomentL10n.text("Stickers")) {
-                if commitEditorProposal(day) {stickerTarget=StickerTarget(day:day,item:layer)}
+            if !layer.isDecoration {
+                Button(MomentL10n.text("Stickers")) {
+                    if commitEditorProposal(day) {stickerTarget=StickerTarget(day:day,item:layer)}
+                }
+            }
+            Button(MomentL10n.text("Arrange")) {
+                if commitEditorProposal(day) {editorSession.editorInspector = .layers}
             }
             Divider()
             Button(MomentL10n.text("Duplicate")) {
@@ -5727,14 +5771,18 @@ struct PersonalRoot: View {
             } else if layer.decoration?.kind == .curve {
                 curveEndpointHandles(layer, day: day, size: handleSize, board: board)
             } else {
-                ForEach([0,1,2,3], id: \.self) { corner in
-                    objectCornerHandle(layer, day: day, corner: corner, handleSize: handleSize,
-                                       anchor: anchor, size: size, aspect: aspect, center: center, board: board)
+                let xPad=max(0,(88-handleSize.width)/2),yPad=max(0,(88-handleSize.height)/2)
+                if layer.isPhoto && !layer.isEmptyPhotoFrame {
+                    textActionHandle("crop",label:studioText("纸面裁剪","Crop on paper")) {beginEditorCrop(layer,day:day)}
+                        .position(x:-xPad,y:-yPad).accessibilityIdentifier("object-crop-handle")
+                } else {
+                    objectCornerHandle(layer,day:day,corner:0,handleSize:handleSize,anchor:anchor,size:size,aspect:aspect,center:center,board:board)
+                        .offset(x:-xPad,y:-yPad)
                 }
-            }
-            if !layer.isText && layer.decoration?.kind != .curve {
-                objectRotationHandle(layer,day:day,anchor:anchor)
-                    .position(x:handleSize.width/2,y:-19)
+                objectRotationHandle(layer,day:day,anchor:anchor).position(x:handleSize.width+xPad,y:-yPad)
+                placementMenu(layer,day:day).position(x:-xPad,y:handleSize.height+yPad)
+                objectCornerHandle(layer,day:day,corner:3,handleSize:handleSize,anchor:anchor,size:size,aspect:aspect,center:center,board:board)
+                    .offset(x:xPad,y:yPad)
             }
         }
     }
@@ -5859,7 +5907,7 @@ struct PersonalRoot: View {
                     let snap=(raw/45).rounded()*45
                     var next=original
                     next.angle=abs(raw-snap)<3 ? snap:raw
-                    if !next.permitsIndependentPaperClipping,let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
+                    if !next.permitsIndependentPaperClipping && !next.supportsAuthoredMediaOverflow,let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
                     if next.angle==snap,widthProposal?.angle != snap {UISelectionFeedbackGenerator().selectionChanged()}
                     widthProposal=next
                 }.onEnded {_ in
@@ -5868,6 +5916,14 @@ struct PersonalRoot: View {
                           store.displayPage(day).items.first(where:{$0.id==old.id})==old else{resetTransform();return}
                     resetTransform();_ = changeSticker(next,previous:old,day:day)
                 })
+            .onChange(of:objectHandleActive){was,active in
+                if was && !active && widthOriginal?.id==layer.id {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !objectHandleActive && widthOriginal?.id==layer.id {resetTransform()}
+                    }
+                }
+            }
             .accessibilityLabel(studioText("旋转元素","Rotate object"))
             .accessibilityAction{rotateSelectedObject(layer,day:day)}
             .accessibilityIdentifier("object-rotation-handle")
@@ -5875,7 +5931,7 @@ struct PersonalRoot: View {
 
     private func objectCornerHandle(_ layer: PersonalLayer, day: String, corner: Int,
                                     handleSize: CGSize, anchor: CGPoint, size: CGSize,
-                                    aspect: Double, center: CGPoint, board: PaperBoardGeometry) -> some View {
+                                    aspect: Double, center: CGPoint, board: PaperBoardGeometry,screenPosition:CGPoint?=nil) -> some View {
         let x: CGFloat = corner.isMultiple(of: 2) ? 0 : handleSize.width
         let y: CGFloat = corner < 2 ? 0 : handleSize.height
         let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("personalCapture"))
@@ -5901,9 +5957,18 @@ struct PersonalRoot: View {
                 }
             }
         let artwork=AnyView(Group {
-            Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink,lineWidth:1)).frame(width:9,height:9)
-        }.frame(width:44,height:44).contentShape(Rectangle()).position(x:x,y:y))
+            Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:10,weight:.semibold))
+                .foregroundStyle(theme.ink).frame(width:21,height:21).background(theme.tint,in:Circle())
+        }.frame(width:44,height:44).contentShape(Rectangle()).position(screenPosition ?? CGPoint(x:x,y:y)))
         return artwork.highPriorityGesture(gesture)
+            .onChange(of:objectHandleActive){was,active in
+                if was && !active && widthOriginal?.id==layer.id {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !objectHandleActive && widthOriginal?.id==layer.id {resetTransform()}
+                    }
+                }
+            }
             .accessibilityLabel(studioText("缩放元素","Resize object"))
             .accessibilityIdentifier("object-corner-"+String(corner))
     }
@@ -5945,6 +6010,7 @@ struct PersonalRoot: View {
             func fits(_ candidate: PersonalLayer) -> Bool {
                 guard PaperBoardGeometry.limit.contains(candidate.at.x), PaperBoardGeometry.limit.contains(candidate.at.y) else { return false }
                 guard let fixedBounds else { return true }
+                if candidate.supportsAuthoredMediaOverflow {return PaperBoardGeometry.validAuthoredPlacement(candidate,in:fixedBounds)}
                 return fixedBounds.insetBy(dx:-0.005,dy:-0.005).contains(PaperBoardGeometry.occupied([candidate]))
             }
             var next = proposal(1)
@@ -5961,14 +6027,17 @@ struct PersonalRoot: View {
             let scale = CGFloat(original.displayScale)
             let result = EditorV3Geometry.anchoredCornerScale(center:originalCenter,size:before,
                 angle:original.angle,corner:corner,translation:delta,
-                minScale:0.25/scale,maxScale:2.5/scale,bounds:original.permitsIndependentPaperClipping ? nil:fixedBounds)
+                minScale:0.25/scale,maxScale:2.5/scale,bounds:(original.permitsIndependentPaperClipping || original.supportsAuthoredMediaOverflow) ? nil:fixedBounds)
             var next = original
             next.scale = min(2.5,max(0.25,original.displayScale*Double(result.scale)))
             next.at = LayerPoint(x:result.center.x/340,y:result.center.y/340)
             guard PaperBoardGeometry.limit.contains(next.at.x),PaperBoardGeometry.limit.contains(next.at.y) else { return }
-            if original.permitsIndependentPaperClipping,let paper=fixedBounds {
-                // Preserve the fixed opposite anchor; do not snap the proposal.
-                guard paper.insetBy(dx:-0.01,dy:-0.01).contains(result.center) else{return}
+            if let paper=fixedBounds {
+                if original.supportsAuthoredMediaOverflow {
+                    guard PaperBoardGeometry.validAuthoredPlacement(next,in:paper) else{return}
+                } else if original.permitsIndependentPaperClipping {
+                    guard paper.insetBy(dx:-0.01,dy:-0.01).contains(result.center) else{return}
+                }
             }
             widthProposal = next
         }
@@ -5979,14 +6048,15 @@ struct PersonalRoot: View {
         guard revised != previous else { return true }
         do {
             let next = revised.isText && revised.at == previous.at && revised.scale == previous.scale && revised.angle == previous.angle ? previous.anchoredLayout(revised) : revised
+            let committed=PaperBoardGeometry.authoredEdit(next,previous:previous,in:store.displayPage(day).fixedBounds)
             if store.historyActive && editing {
                 let source=store.displayPage(day)
                 guard source.items.contains(previous) else{return false}
                 var preview=source
-                if let index=preview.items.firstIndex(where:{$0.id==next.id}) {preview.items[index]=next}
-                return commitDirectSave(day,source:source,preview:preview,action:{try store.update(next,day:day,expected:previous)})
+                if let index=preview.items.firstIndex(where:{$0.id==committed.id}) {preview.items[index]=committed}
+                return commitDirectSave(day,source:source,preview:preview,action:{try store.update(committed,day:day,expected:previous)})
             }
-            try store.update(next, day: day,expected:previous)
+            try store.update(committed, day: day,expected:previous)
             // The editing history is the single source of truth. A second
             // inverse write from the toast would itself create a new command.
             if !store.historyActive {show(MomentL10n.text("Updated."), undo: { try store.update(previous, day: day) })}
@@ -6832,20 +6902,24 @@ struct PersonalRoot: View {
         _=changeSticker(next,previous:current,day:day)
     }
 
-    private func beginEditorCrop(_ layer: PersonalLayer, day: String) {
-        guard layer.isPhoto, layer.locked != true, commitEditorProposal(day) else { return }
-        editorSession.editorInspector = nil
-        guard capture.route == .paper(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}),current==layer else{return}
-        editorSession.cropOriginal = layer
+    private func beginEditorCrop(_ layer: PersonalLayer, day: String,keepingFrame:Bool=false) {
+        guard layer.isPhoto,!layer.isEmptyPhotoFrame,layer.locked != true,
+              commitEditorProposal(day),finishInline(day),
+              capture.route == .paper(day),store.displayPage(day).items.contains(layer) else{return}
+        editorSession.editorInspector=nil
+        selection=layer.id
+        editorSession.cropOriginal=layer
         editorSession.cropDay=day
+        editorSession.cropKeepsFrame=keepingFrame
         var draft = layer
         if layer.displayPhotoShape.squareAspect || layer.explicitPhotoFrame || layer.photoContour != nil {
             let window = layer.effectivePhotoCrop
             let adjusted = PhotoCrop(x: window.minX, y: window.minY, width: window.width, height: window.height)
             if adjusted.valid { draft.crop = adjusted }
         }
-        editorSession.cropDraft = draft
-        editorSession.cropDisplayWindow = EditorV3Geometry.cropDisplayWindow(draft.normalizedCrop,sourceAspect:draft.photoAspect ?? 1)
+        editorSession.cropDraft=draft
+        editorSession.cropInitialDraft=draft
+        editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(draft.normalizedCrop,sourceAspect:draft.photoAspect ?? 1)
         editorSession.cropGestureStart = nil
         editorSession.cropGestureWindow = nil
         editorSession.inspectorReveal = UUID()
@@ -6857,17 +6931,22 @@ struct PersonalRoot: View {
 
     @discardableResult
     private func commitEditorCrop(_ day: String,close:Bool=true) -> Bool {
-        guard let draft = editorSession.cropDraft else { return true }
+        guard var draft = editorSession.cropDraft else { return true }
         guard capture.route == .paper(day),editorSession.cropDay==day,let baseline=editorSession.cropOriginal,
               store.displayPage(day).items.first(where:{$0.id==draft.id})==baseline else {
             editorSession.cropSaveFailed=true
             show("The photo changed. Discard crop and reopen it.");return false
         }
         do {
-            if draft != baseline {try store.update(draft,day:day)}
+            if draft != editorSession.cropInitialDraft {
+                draft=PaperBoardGeometry.authoredEdit(draft,previous:baseline,in:store.displayPage(day).fixedBounds)
+                try store.update(draft,day:day,expected:baseline)
+                draft=store.displayPage(day).items.first(where:{$0.id==draft.id}) ?? draft
+                editorSession.cropOriginal=draft
+            }
             if close {cancelEditorCrop()}
             else {
-                editorSession.cropOriginal=draft;editorSession.cropDraft=draft
+                editorSession.cropDraft=draft;editorSession.cropInitialDraft=draft
                 editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
                 editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(draft.normalizedCrop,sourceAspect:draft.photoAspect ?? 1)
                 editorSession.cropSaveFailed=false
@@ -6879,9 +6958,9 @@ struct PersonalRoot: View {
     private func editorCropToolbar(_ day: String, layer: PersonalLayer, finish: PaperFinish) -> some View {
         let surface = EditorV3Surface(theme: theme, finish: finish)
         return VStack(spacing: 8) {
-            EditorV3Panel(title: "Crop", surface: surface, close: { _ = commitEditorCrop(day) }) {
+            EditorV3Panel(title: editorSession.cropKeepsFrame ? studioText("取景","Reframe"):"Crop", surface: surface, close: { _ = commitEditorCrop(day) }) {
                 HStack(spacing: 3) {
-                    if layer.displayPhotoShape.isRectangular && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
+                    if !editorSession.cropKeepsFrame && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
                         Text("Free").font(.caption.weight(.semibold)).frame(minHeight:44)
                         ForEach([("1:1", 1.0), ("4:3", 4.0/3), ("3:4", 3.0/4), ("16:9", 16.0/9)], id: \.0) { item in
                             Button(item.0) {
@@ -6905,7 +6984,11 @@ struct PersonalRoot: View {
                                     next.crop=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
                                 }
                             }
-                            if next.displayPhotoShape.squareAspect || next.explicitPhotoFrame {
+                            if editorSession.cropKeepsFrame,let original=editorSession.cropOriginal {
+                                let rect=EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),
+                                    sourceAspect:next.photoAspect ?? 1,targetAspect:original.logicalAspect)
+                                if let rect {next.crop=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)}
+                            } else if next.displayPhotoShape.squareAspect || next.explicitPhotoFrame {
                                 let w = next.effectivePhotoCrop
                                 let c = PhotoCrop(x:w.minX,y:w.minY,width:w.width,height:w.height)
                                 if c.valid { next.crop = c }
@@ -6977,11 +7060,9 @@ struct PersonalRoot: View {
             artwork
             panSurface
             outline
-            if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original && !original.explicitPhotoFrame && layer.photoContour==nil {
-                cropGuideGrid(frame: frame)
-            }
-            if layer.displayPhotoShape == .original && !original.explicitPhotoFrame && layer.photoContour==nil {
-                cropResizeHandles(frame: frame, full: full, angle: angle)
+            if !editorSession.cropKeepsFrame && layer.displayPhotoShape == .original && layer.photoContour==nil {
+                if editorSession.cropGestureStart != nil {cropGuideGrid(frame:frame)}
+                cropResizeHandles(frame:frame,full:full,angle:angle)
             }
         })
         return content.frame(width: full.width, height: full.height)
@@ -6996,9 +7077,9 @@ struct PersonalRoot: View {
                         // A cancelled recognizer must not leave an uncommitted
                         // crop that later gets saved by closing the drawer.
                         if !cropGestureActive,editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed {
-                            editorSession.cropDraft=editorSession.cropOriginal
-                            if let original=editorSession.cropOriginal {
-                                editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(original.normalizedCrop,sourceAspect:original.photoAspect ?? 1)
+                            editorSession.cropDraft=editorSession.cropInitialDraft
+                            if let initial=editorSession.cropInitialDraft {
+                                editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(initial.normalizedCrop,sourceAspect:initial.photoAspect ?? 1)
                             }
                             editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
                         }
@@ -7108,10 +7189,28 @@ struct PersonalRoot: View {
         let shift=EditorV3Geometry.rotatedVector(CGPoint(x:centerDX,y:centerDY),angle:start.angle)
         next.photoFrameWidth=w;next.photoFrameHeight=h;next.photoRatioLocked=false
         next.at=LayerPoint(x:start.at.x+Double(shift.x)/340,y:start.at.y+Double(shift.y)/340)
-        if let day=editorSession.cropDay,let bounds=store.displayPage(day).fixedBounds,
-           !JournalRecipeGeometry.contains(bounds,PaperBoardGeometry.occupied([next])) {return}
+        if let day=editorSession.cropDay,let bounds=store.displayPage(day).fixedBounds {
+            guard PaperBoardGeometry.validAuthoredPlacement(next,in:bounds) else{return}
+            next=PaperBoardGeometry.authoredPlacement(next,in:bounds)
+        }
         editorSession.cropDraft = next
         editorSession.cropDisplayWindow = result.window
+    }
+
+    @inline(never)
+    private func openClippedArtwork(_ day:String) {
+        guard commitEditorProposal(day),finishInline(day),capture.route == .paper(day),
+              let item=store.displayPage(day).authoredClippedItems.reversed().first(where:{$0.locked != true}) else{return}
+        leaveLayoutGroup();typing=false;selection=item.id;editorSession.editorInspector = .layers
+    }
+
+    private func recoverClippedArtwork(_ day:String,id:UUID) {
+        guard commitEditorProposal(day),capture.route == .paper(day),
+              let item=store.displayPage(day).items.first(where:{$0.id==id && $0.permitsAuthoredMediaOverflow && $0.locked != true}),
+              let bounds=store.displayPage(day).fixedBounds else{return}
+        var next=item
+        next.at=LayerPoint(x:bounds.midX/340,y:bounds.midY/340)
+        _=changeSticker(next,previous:item,day:day)
     }
 
     private func editorLayerStrip(_ day: String, page: PersonalPage, selected: PersonalLayer) -> some View {
@@ -7161,6 +7260,12 @@ struct PersonalRoot: View {
                 }.scrollIndicators(.hidden)
                     .onAppear { proxy.scrollTo(selected.id,anchor:.center) }
                     .onChange(of:selected.id) { _, id in proxy.scrollTo(id,anchor:.center) }
+            }
+            if page.authoredClippedItems.contains(where:{$0.id==selected.id}) && selected.locked != true {
+                Button {recoverClippedArtwork(day,id:selected.id)} label:{
+                    Label(studioText("移至纸面中央","Move to paper center"),systemImage:"viewfinder")
+                        .font(.caption).frame(maxWidth:.infinity,minHeight:44)
+                }.buttonStyle(.plain).accessibilityIdentifier("paper-return-clipped-artwork")
             }
             HStack {
                 ForEach([("Front",page.items.count),("Forward",1),("Backward",-1),("Back",-page.items.count)],id:\.0) { action in
@@ -9217,26 +9322,34 @@ struct PersonalRoot: View {
                         month = PersonalDay.date(day) ?? .now
                     }
                     if !dailyFlights.isEmpty {
+                        let flightEpoch=dailyFlightEpoch
                         // Destination views report their real global geometry.
                         // A bounded wait is presentation-only after durable save.
                         for _ in 0..<20 {
                             let visible=DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport)
                             if visible.count==dailyFlights.count {break}
-                            if Task.isCancelled || dailyFlightDay != day {break}
-                            try? await Task.sleep(for:.milliseconds(25))
+                            if Task.isCancelled || dailyFlightDay != day || dailyFlightEpoch != flightEpoch {break}
+                            do {try await Task.sleep(for:.milliseconds(25))} catch {break}
                         }
-                        if !Task.isCancelled,dailyFlightDay==day,dailyDay==day,dailyExpanded,scenePhase == .active {
+                        if !Task.isCancelled,dailyFlightEpoch==flightEpoch,dailyFlightDay==day,dailyDay==day,dailyExpanded,scenePhase == .active {
                             let targets=DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport)
                             dailyFlightTargets=targets
-                            dailyFlights.removeAll{targets[$0.id]==nil}
-                            dailyLandingIDs=Set(dailyFlights.map(\.id))
+                            // Missing/offscreen targets fade at their source;
+                            // never teleport a cutout to a fabricated destination.
+                            dailyLandingIDs=Set(targets.keys)
                             if !dailyFlights.isEmpty {
                                 await Task.yield()
-                                dailyLandingProgress=true
-                                try? await Task.sleep(for:.milliseconds(650+min(12,dailyFlights.count)*45))
+                                if dailyFlightEpoch==flightEpoch && !Task.isCancelled {
+                                    dailyLandingProgress=true
+                                    try? await Task.sleep(for:.milliseconds(580+max(0,dailyFlights.count-1)*45))
+                                    if dailyFlightEpoch==flightEpoch,!Task.isCancelled {
+                                        withAnimation(.easeOut(duration:0.14)) {dailyLandingHandoff=true}
+                                        try? await Task.sleep(for:.milliseconds(150))
+                                    }
+                                }
                             }
                         }
-                        clearDailyFlights()
+                        if dailyFlightEpoch==flightEpoch {clearDailyFlights()}
                     }
                     batchImportMessage = nil
                     let skipped=recovery.empty.count
@@ -9291,7 +9404,8 @@ struct PersonalRoot: View {
     }
 
     private func clearDailyFlights() {
-        dailyFlights=[];dailyLandingIDs=[];dailyLandingProgress=false
+        dailyFlightEpoch=UUID()
+        dailyFlights=[];dailyLandingIDs=[];dailyLandingProgress=false;dailyLandingHandoff=false
         dailyFlightTargets=[:];dailyFlightDay=nil
     }
 
@@ -9302,7 +9416,7 @@ struct PersonalRoot: View {
         let sourceKey=PersonalStore.digest(original)
         var flights:[DailySubjectFlight]=[],seen=Set<UUID>()
         for (url,bounds) in zip(source.cutouts,source.sourceBounds) {
-            guard flights.count<4,!bounds.isNull,!bounds.isEmpty,
+            guard flights.count<12,DailyFlightGeometry.validSource(bounds,in:sourceFrame),
                   let bytes=try? Data(contentsOf:url,options:.mappedIfSafe),
                   let record=records.first(where:{$0.source==sourceKey && $0.asset==PersonalStore.digest(bytes)}),
                   seen.insert(record.id).inserted,

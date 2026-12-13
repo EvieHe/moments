@@ -108,6 +108,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var sourcePhoto: String?
     // Optional persisted values keep v1 manifests and backups readable.
     var scale: Double?
+    // Set only by an explicit individual media transform; older pages decode nil.
+    var authoredPaperOverflow: Bool?
     var edge: StickerEdge?
     var edgeWidth: Double?
     var shadow: Bool?
@@ -222,6 +224,12 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var permitsIndependentPaperClipping:Bool {
         permitsTextPaperClipping || ((isPhoto || isSticker) && hasMedia && !isEmptyPhotoFrame)
     }
+    var supportsAuthoredMediaOverflow:Bool {
+        (hasMedia || isDecoration) && !isEmptyPhotoFrame && compositionGenerated != true
+    }
+    var permitsAuthoredMediaOverflow:Bool {
+        authoredPaperOverflow == true && supportsAuthoredMediaOverflow
+    }
     var supportsExplicitTextEditing:Bool {
         isText && templateCompactText != true && compositionTextCurve == nil &&
         compositionGenerated != true && calendarLabelDate == nil && calendarHeaderRole == nil
@@ -250,13 +258,15 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
     var isEmptyPhotoFrame:Bool {isPhoto && emptyPhotoFrame==true}
     var requiresEditorReader:Bool {
+        if authoredPaperOverflow == true {return true}
         if calendarSlotDate != nil || calendarLabelDate != nil || calendarHeaderRole != nil {return true}
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
         return refinement != nil || textAppearance != nil || textMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
     }
     var editorPropertiesValid:Bool {
-        guard (photoFrameWidth == nil) == (photoFrameHeight == nil),
+        guard authoredPaperOverflow != true || supportsAuthoredMediaOverflow,
+              (photoFrameWidth == nil) == (photoFrameHeight == nil),
               photoFrameWidth.map({isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
               photoFrameHeight.map({isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
               photoRatioLocked == nil || isPhoto,
@@ -493,10 +503,28 @@ struct PersonalPage: Codable, Equatable {
         // Persist the complete transform, not the intersection with paper.
         // Keep a recoverable center for independently placed media and text.
         // Layout construction checks its own slot bounds before committing.
-        let clipped=items.filter(\.permitsIndependentPaperClipping)
+        // Legacy centered media may already have edge clipping without the new marker.
+        let clipped=items.filter{$0.permitsIndependentPaperClipping && !$0.permitsAuthoredMediaOverflow}
         guard clipped.allSatisfy({tolerance.contains(CGPoint(x:$0.at.x*340,y:$0.at.y*340))}) else{return false}
-        let occupied=PaperBoardGeometry.occupied(items.filter{!$0.permitsIndependentPaperClipping})
+        let authored=items.filter(\.permitsAuthoredMediaOverflow)
+        guard authored.allSatisfy({PaperBoardGeometry.validAuthoredPlacement($0,in:bounds)}) else{return false}
+        let occupied=PaperBoardGeometry.occupied(items.filter{!$0.permitsIndependentPaperClipping && !$0.permitsAuthoredMediaOverflow})
         return occupied.isNull || tolerance.contains(occupied)
+    }
+
+    /// An authored overflow marker never exempts newly generated layout geometry.
+    func containsNewLayoutGeometry(from source:PersonalPage)->Bool {
+        guard let paper=fixedBounds else{return true}
+        let before=Dictionary(grouping:source.items,by:\.id)
+        return items.allSatisfy { item in
+            guard item.supportsAuthoredMediaOverflow else{return true}
+            if let old=before[item.id]?.first,old.at==item.at,old.scale==item.scale,old.angle==item.angle,old.logicalSize()==item.logicalSize() {return true}
+            return JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([item]))
+        }
+    }
+    var authoredClippedItems:[PersonalLayer] {
+        guard let paper=fixedBounds else{return []}
+        return items.filter{$0.permitsAuthoredMediaOverflow && !JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([$0]))}
     }
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
@@ -738,8 +766,15 @@ struct PersonalPage: Codable, Equatable {
     }
 
     func independentFixedPosition(for layer:PersonalLayer,near:LayerPoint)->LayerPoint? {
-        guard let board=fixedBounds,layer.permitsIndependentPaperClipping else{return clampedFixedPosition(for:layer,near:near)}
+        guard let board=fixedBounds else{return near}
         guard near.x.isFinite,near.y.isFinite else{return nil}
+        if layer.supportsAuthoredMediaOverflow {
+            let envelope=board.insetBy(dx:-2*board.width,dy:-2*board.height)
+            let x=PaperBoardGeometry.clamp(Double(min(envelope.maxX,max(envelope.minX,near.x*340))/340))
+            let y=PaperBoardGeometry.clamp(Double(min(envelope.maxY,max(envelope.minY,near.y*340))/340))
+            return LayerPoint(x:x,y:y)
+        }
+        guard layer.permitsIndependentPaperClipping else{return clampedFixedPosition(for:layer,near:near)}
         return LayerPoint(x:min(board.maxX,max(board.minX,near.x*340))/340,y:min(board.maxY,max(board.minY,near.y*340))/340)
     }
 
@@ -1169,6 +1204,8 @@ final class PersonalStore: ObservableObject {
 
     @Published private(set) var notebook = PersonalNotebook()
     private(set) var manifestRevision:UInt64=0
+    private var movieIndexRevision:UInt64?
+    private var movieIndex:Set<String>=[]
     @Published private(set) var openingError: String?
     private var hasTextMaskRecoveryNotice = false
     @Published private(set) var canUndoEdit = false
@@ -1885,7 +1922,12 @@ final class PersonalStore: ObservableObject {
     }
 
     func paperMovieURL(_ key:String)->URL? {
-        guard WorkPackageCodec.validDigest(key),Self.paperMovieKeys(notebook).contains(key) else {return nil}
+        guard WorkPackageCodec.validDigest(key) else{return nil}
+        if movieIndexRevision != manifestRevision {
+            movieIndex=Self.paperMovieKeys(notebook)
+            movieIndexRevision=manifestRevision
+        }
+        guard movieIndex.contains(key) else{return nil}
         let url=mediaDirectory.appendingPathComponent(key)
         return FileManager.default.fileExists(atPath:url.path) ? url:nil
     }
@@ -3771,6 +3813,11 @@ final class PersonalStore: ObservableObject {
             let old=source.items[i],new=proposed.items[i]
             if ids.contains(old.id),old.locked != true {
                 allowed.items[i].at=new.at;allowed.items[i].scale=new.scale;allowed.items[i].angle=new.angle
+                if ids.count==1,old.supportsAuthoredMediaOverflow,old.authoredPaperOverflow != new.authoredPaperOverflow {
+                    let expected=PaperBoardGeometry.authoredPlacement(new,in:source.fixedBounds)
+                    guard expected.authoredPaperOverflow==new.authoredPaperOverflow else{throw PersonalStorageError.invalid}
+                    allowed.items[i].authoredPaperOverflow=new.authoredPaperOverflow
+                }
                 if old.isSticker && old.directLayoutGroup != nil {
                     guard new.templateStickerBaseEdge.map({$0.isFinite && (0.5...108.8).contains($0)}) ?? true else{throw PersonalStorageError.invalid}
                     allowed.items[i].templateStickerBaseEdge=new.templateStickerBaseEdge
@@ -3800,7 +3847,7 @@ final class PersonalStore: ObservableObject {
                   proposed.items.map(\.id) == source.items.map(\.id),
                   proposed.finish == source.finish, proposed.representative == source.representative,
                   proposed.offPaperMedia == source.offPaperMedia,proposed.studioMediaOrder == source.studioMediaOrder,
-                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.calendarSheet==source.calendarSheet,proposed.studio==source.studio,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
+                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.calendarSheet==source.calendarSheet,proposed.studio==source.studio,proposed.pageGrade==source.pageGrade,proposed.fitsPaper,proposed.containsNewLayoutGeometry(from:source) else {
                 throw PersonalStorageError.invalid
             }
             for (before, after) in zip(source.items, proposed.items) {
@@ -3821,7 +3868,7 @@ final class PersonalStore: ObservableObject {
         guard options.recipe==nil,displayPage(day)==source else {throw PersonalStorageError.invalid}
         var next=try JournalFixedLayout.arrange(source,ratio:source.paperRatio ?? .portrait,options:options)
         next.layoutApplied=true
-        guard next.items.map(\.id)==source.items.map(\.id),next.fitsPaper else {throw PersonalStorageError.invalid}
+        guard next.items.map(\.id)==source.items.map(\.id),next.fitsPaper,next.containsNewLayoutGeometry(from:source) else {throw PersonalStorageError.invalid}
         try write { value in
             guard Self.openPage(day,in:value)==source else {throw PersonalStorageError.invalid}
             try Self.save(next,day:day,in:&value)
@@ -4188,7 +4235,7 @@ final class PersonalStore: ObservableObject {
             if layer.isText && (layer.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 page.items.remove(at: index)
             } else {
-                page.items[index] = layer
+                page.items[index] = PaperBoardGeometry.authoredEdit(layer,previous:page.items[index],in:page.fixedBounds)
             }
             try Self.save(page, day: day, in: &$0)
         }
@@ -4654,10 +4701,13 @@ final class PersonalStore: ObservableObject {
         copy.at = LayerPoint(x: PaperBoardGeometry.clamp(layer.at.x + 0.04), y: PaperBoardGeometry.clamp(layer.at.y + 0.04))
         try write {
             var page = Self.openPage(day, in: $0)
-            guard let point = page.clampedFixedPosition(for: copy, near: copy.at) else {
-                throw PersonalStorageError.paperOverflow
+            if layer.permitsAuthoredMediaOverflow,let paper=page.fixedBounds {
+                if !PaperBoardGeometry.validAuthoredPlacement(copy,in:paper) {copy.at=LayerPoint(x:paper.midX/340,y:paper.midY/340)}
+                copy=PaperBoardGeometry.authoredPlacement(copy,in:paper)
+            } else {
+                guard let point = page.clampedFixedPosition(for: copy, near: copy.at) else {throw PersonalStorageError.paperOverflow}
+                copy.at=point;copy.authoredPaperOverflow=nil
             }
-            copy.at = point
             page.items.append(copy)
             try Self.save(page, day: day, in: &$0)
         }
@@ -5187,7 +5237,8 @@ final class PersonalStore: ObservableObject {
                   page.studioMediaOrder.map({Set($0).count == $0.count && Set($0).isSubset(of:Set(page.retainedItems.map(\.id)))}) ?? true,
                   page.items.filter(\.isPrimary).count <= 1 else { throw PersonalStorageError.invalid }
             for item in page.retainedItems {
-                guard item.at.x.isFinite, item.at.y.isFinite, item.angle.isFinite,
+                guard item.authoredPaperOverflow != true || item.supportsAuthoredMediaOverflow,
+                      item.at.x.isFinite, item.at.y.isFinite, item.angle.isFinite,
                       PaperBoardGeometry.limit.contains(item.at.x), PaperBoardGeometry.limit.contains(item.at.y),
                       item.scale.map({ $0.isFinite && (0.25...2.5).contains($0) }) ?? true,
                       item.edgeWidth.map({ $0.isFinite && (1...6).contains($0) }) ?? true,
