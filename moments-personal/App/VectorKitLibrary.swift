@@ -16,7 +16,7 @@ struct VectorKitLibrary: View {
     private var categories: [(String,String)] {
         let series = [("ins","INS"),("jelly","Glass"),("ink","Ink doodles"),("paper","Paper"),("tape","Washi"),("watercolor","Watercolor"),("lettering","Lettering"),("color-doodle","Color doodles")]
         let available = Set(VectorKitBundle.supplementalAssets.map(\.category))
-        return series.filter{available.contains($0.0)} + [("native","Shapes"),("recent","Recent"),("favorites","Favorites"),("digital","Digital"),("calendar","Calendar"),("frames","Frames"),("everyday","Everyday"),("editorial","Editorial"),("food-weekly","Food & Weekly"),("shared","Shared")]
+        return series.filter{available.contains($0.0)} + [("recent","Recent"),("favorites","Favorites")]
     }
     private var activeCategory:String {categories.contains(where:{$0.0==category}) ? category:(categories.first?.0 ?? "native")}
     private let digitalIDs:Set<String> = ["c-19","d-24","a-20","a-31","e-17","c-27","c-28","c-29","c-30","b-08","b-09","b-05","a-11","c-46"]
@@ -43,7 +43,7 @@ struct VectorKitLibrary: View {
         return ""
     }
     private var assets: [VectorKitCatalog.Asset] {
-        let catalog=VectorKitBundle.editorAssets.filter(VectorKitBundle.isSupported)
+        let catalog=VectorKitBundle.availableAssets
         let filtered=catalog.filter { asset in
             let tag=tags(asset)
             let matchesCategory:Bool
@@ -180,7 +180,7 @@ struct VectorKitLibrary: View {
                     }
                 }
                 }
-                if VectorKitBundle.editorAssets.isEmpty {
+                if VectorKitBundle.availableAssets.isEmpty {
                     Text("Decoration resources unavailable").font(.caption)
                 } else if assets.isEmpty {
                     Text(MomentL10n.text("No decorations found")).font(.caption)
