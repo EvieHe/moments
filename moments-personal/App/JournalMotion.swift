@@ -135,15 +135,7 @@ struct JournalPageRevealRecipe: Codable, Equatable {
         }
         return Dictionary(ordered.enumerated().map{($0.element.id,$0.offset)},uniquingKeysWith:{first,_ in first})
     }
-    func rank(_ item:PersonalLayer,in page:PersonalPage)->Int {
-        let ordered=order == .layers ? page.items:page.items.sorted {
-            let a=($0.at.y*340/24).rounded(.down),b=($1.at.y*340/24).rounded(.down)
-            if a != b {return a<b}
-            if $0.at.x != $1.at.x {return $0.at.x<$1.at.x}
-            return $0.id.uuidString<$1.id.uuidString
-        }
-        return ordered.firstIndex(where:{$0.id==item.id}) ?? 0
-    }
+    func rank(_ item:PersonalLayer,in page:PersonalPage)->Int {ranks(in:page)[item.id] ?? 0}
     var duration:Double { (coastalWipe == true || stagger != nil ? 0.62 : effect == .pop ? 0.32:effect == .drift ? 0.30:0.26)/speed.multiplier }
     var scale:CGFloat {effect == .pop ? 0.92:1}
     var lift:CGFloat {effect == .drift ? 6:0}
@@ -216,7 +208,7 @@ private struct JournalContentReveal:ViewModifier {
     private var visible:Bool { reduced || recipe?.effect == JournalPageRevealRecipe.Effect.none || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
     func body(content:Content)->some View {
         content
-            .modifier(ShoreReveal(enabled:recipe?.coastalWipe == true,visible:visible))
+            .modifier(ShoreReveal(enabled:recipe?.coastalWipe == true,progress:visible ? 1:0))
             .opacity(visible ? 1:0)
             .scaleEffect(visible ? 1:(recipe?.scale ?? style.initialScale))
             .offset(y:visible ? 0:(recipe?.lift ?? style.lift))
@@ -537,12 +529,18 @@ struct CalendarHorizontalPan:UIViewRepresentable {
     static func dismantleUIView(_ view:Probe,coordinator:Coordinator) { coordinator.detach() }
 }
 
-private struct ShoreReveal: ViewModifier {
+private struct ShoreReveal: AnimatableModifier {
     let enabled: Bool
-    let visible: Bool
+    var progress:CGFloat
+    var animatableData:CGFloat {
+        get {progress}
+        set {progress=newValue}
+    }
     @ViewBuilder func body(content:Content) -> some View {
-        if enabled {
-            content.mask { Rectangle().scaleEffect(x:1,y:visible ? 1:0,anchor:.top) }
+        // Remove the temporary local mask once the entrance has settled.
+        // A finished reveal must not clip outlines, shadows or later rotation.
+        if enabled && progress<1 {
+            content.mask {Rectangle().scaleEffect(x:1,y:max(0,progress),anchor:.top)}
         } else {content}
     }
 }
