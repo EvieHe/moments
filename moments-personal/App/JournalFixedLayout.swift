@@ -821,7 +821,7 @@ extension JournalDirectLayout {
     static func choice(_ id:String?)->Choice? {
         guard let id else{return nil}
         let parts=id.split(separator:":")
-        guard parts.count==2,let pattern=Pattern(rawValue:String(parts[0])),let ratio=Double(parts[1]),ratio>0 else{return nil}
+        guard parts.count==2,let pattern=Pattern(rawValue:String(parts[0])),let ratio=Double(parts[1]),ratio.isFinite,(1000...100000).contains(ratio) else{return nil}
         return Choice(pattern:pattern,ratio:ratio/10000)
     }
     static func usablePaper(_ page:PersonalPage)->CGRect {page.fixedBounds ?? page.boardExtent()}
