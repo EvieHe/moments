@@ -8,7 +8,6 @@ struct VectorKitLibrary: View {
     let add: (JournalDecoration, Bool) -> Bool
     @State private var keepAdding = false
     @AppStorage("moments.decor.category.v2") private var category = "ins"
-    @State private var kind = "all"
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @AppStorage("moments.decor.recent.v1") private var recentIDs = ""
@@ -16,10 +15,9 @@ struct VectorKitLibrary: View {
     private var categories: [(String,String)] {
         let series = [("ins","INS"),("jelly","Glass"),("ink","Ink doodles"),("paper","Paper"),("tape","Washi"),("watercolor","Watercolor"),("lettering","Lettering"),("color-doodle","Color doodles")]
         let available = Set(VectorKitBundle.supplementalAssets.map(\.category))
-        return series.filter{available.contains($0.0)} + [("recent","Recent"),("favorites","Favorites")]
+        return series.filter{available.contains($0.0)} + [("native","Shapes"),("components","Components"),("recent","Recent"),("favorites","Favorites")]
     }
     private var activeCategory:String {categories.contains(where:{$0.0==category}) ? category:(categories.first?.0 ?? "native")}
-    private let digitalIDs:Set<String> = ["c-19","d-24","a-20","a-31","e-17","c-27","c-28","c-29","c-30","b-08","b-09","b-05","a-11","c-46"]
     private var recent: [String] { recentIDs.split(separator:"|").map(String.init) }
     private var favorites: [String] { favoriteIDs.split(separator:"|").map(String.init) }
     private func toggleFavorite(_ id:String) {
@@ -49,17 +47,13 @@ struct VectorKitLibrary: View {
             let matchesCategory:Bool
             if !searchTerm.isEmpty {matchesCategory=true}
             else {switch activeCategory {
-                case "digital":matchesCategory=digitalIDs.contains(asset.id)
-                case "lettering":matchesCategory=asset.category=="lettering" || asset.kind=="text-style" || (VectorKitBundle.isNativeComponent(asset) && ["a-02","a-05","a-09","a-13","a-14","a-15","a-31","e-06","e-17"].contains(asset.id))
+                case "components":matchesCategory=VectorKitBundle.isNativeComponent(asset)
                 case "recent":matchesCategory=recent.contains(asset.id)
                 case "favorites":matchesCategory=favorites.contains(asset.id)
-                case "calendar":matchesCategory=tag.contains("calendar")
-                case "frames":matchesCategory=tag.contains("frame")
-                case "everyday":matchesCategory=tag.contains("everyday")
                 default:matchesCategory=asset.category==activeCategory
             }}
             let haystack=[asset.id,asset.name,asset.category,asset.kind,tag].joined(separator:" ")
-            return matchesCategory && (kind=="all" || asset.kind==kind || (kind=="vector" && asset.kind=="bitmap") || (kind=="text-style" && asset.category=="lettering")) &&
+            return matchesCategory &&
                 (searchTerm.isEmpty || searchTerm.split(whereSeparator:{ $0.isWhitespace }).allSatisfy{ haystack.localizedCaseInsensitiveContains(String($0)) })
         }
         if searchTerm.isEmpty && activeCategory=="recent" {return recent.compactMap { id in filtered.first{$0.id==id} }}
@@ -132,14 +126,14 @@ struct VectorKitLibrary: View {
                 }
             }.padding(.horizontal,10).frame(minHeight:44)
                 .background(ink.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
-                .onChange(of:query) {_,_ in kind="all"}
+
             if searchTerm.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing:6) {
                     ForEach(categories.indices,id:\.self) { index in
                         let item=categories[index]
                         Button {
-                            category=item.0; kind="all";query=""
+                            category=item.0;query=""
                         } label: {
                             Text(MomentL10n.text(item.1)).font(.caption).padding(.horizontal,9)
                                 .frame(minHeight:44)
@@ -167,19 +161,6 @@ struct VectorKitLibrary: View {
                 }.scrollIndicators(.hidden)
             }
             if activeCategory != "native" || !searchTerm.isEmpty {
-                if searchTerm.isEmpty {
-                HStack(spacing:14) {
-                    ForEach(["all","vector","text-style","component"],id:\.self) { filter in
-                        Button { kind=filter } label: {
-                            Text(MomentL10n.text(filter == "all" ? "All" : filter == "vector" ? "Decor" : filter == "text-style" ? "Lettering" : "Components"))
-                                .font(.caption).fontWeight(kind == filter ? .semibold : .regular)
-                                .frame(minHeight:44)
-                        }.buttonStyle(.plain)
-                        .accessibilityIdentifier("vector-kind-"+filter)
-                        .accessibilityAddTraits(kind == filter ? .isSelected : [])
-                    }
-                }
-                }
                 if VectorKitBundle.availableAssets.isEmpty {
                     Text("Decoration resources unavailable").font(.caption)
                 } else if assets.isEmpty {
@@ -212,7 +193,7 @@ struct VectorKitLibrary: View {
                                 }
                             }
                         }
-                    }.id(activeCategory+"|"+kind+"|"+searchTerm).frame(height:searchTerm.isEmpty ? 154:80).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
+                    }.id(activeCategory+"|"+searchTerm).frame(height:searchTerm.isEmpty ? 154:80).scrollIndicators(.hidden).accessibilityIdentifier("vector-assets-grid")
                 }
             }
         }
