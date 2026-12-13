@@ -1970,9 +1970,11 @@ final class PersonalNavigationTests: XCTestCase {
             item.tap()
         }
 
-        // The photo menu moved off the artwork into its editor dock. Verify
-        // the same actions rather than requiring the old in-canvas AX node.
+        // Direct media controls coexist with accessible dock equivalents.
         select("Placed photo")
+        for id in ["object-crop-handle","object-rotation-handle","paper-object-more-actions","object-corner-3"] {
+            XCTAssertTrue(app.descendants(matching:.any)[id].firstMatch.waitForExistence(timeout:5),"Missing media control: "+id)
+        }
         tapScrollableEditorDockButton(app, identifier:"editor-photo-more")
         let live = app.buttons["editor-replace-live-photo"]
         XCTAssertTrue(live.waitForExistence(timeout:5))
@@ -1988,6 +1990,9 @@ final class PersonalNavigationTests: XCTestCase {
         let stickers = r4MediaIDs(app)
         let photos = r4MediaIDs(app, label:"Placed photo")
         select("Placed sticker")
+        for id in ["object-rotation-handle","paper-object-more-actions","object-corner-3"] {
+            XCTAssertTrue(app.descendants(matching:.any)[id].firstMatch.waitForExistence(timeout:5),"Missing sticker control: "+id)
+        }
         tapScrollableEditorDockButton(app, identifier:"Duplicate")
         let duplicated = r4MediaIDs(app)
         XCTAssertEqual(duplicated.count,stickers.count+1)
