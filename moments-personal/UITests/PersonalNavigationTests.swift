@@ -2115,6 +2115,57 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPaperPickerPhotoModeCommitsOnceAndRestoresIndependentEditing() throws {
+        let run=UUID().uuidString,app=app(run:run)
+        tapWriteToday(app)
+        let before=r4MediaIDs(app,label:"Placed photo")
+        XCTAssertTrue(before.isEmpty)
+        app.buttons["editor-content-drawer"].tap()
+        app.buttons["tray-add-photo"].tap()
+        let photoMode=app.buttons["layout-import-photos"]
+        let stickerMode=app.buttons["layout-import-stickers"]
+        XCTAssertTrue(photoMode.waitForExistence(timeout:10))
+        let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let tile=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout:10))
+        let frame=tile.frame,center=CGPoint(x:frame.midX,y:frame.midY)
+        guard !frame.isEmpty,!frame.isInfinite,grid.frame.intersection(app.frame).contains(center) else {
+            XCTFail("Seeded photo is not visible");return
+        }
+        if tile.isHittable {tile.tap()}
+        else {app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()}
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            photoMode.exists && photoMode.isEnabled && stickerMode.exists && stickerMode.isEnabled
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
+        captureScreenshot(app,name:"Paper-import-selected-two-actions")
+        photoMode.tap()
+        let imported=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            !photoMode.exists && self.r4MediaIDs(app,label:"Placed photo").count==1
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[imported],timeout:25),.completed,"Original photo import should return directly to paper")
+        XCTAssertFalse(app.buttons["import-next"].exists)
+        XCTAssertTrue(r4MediaIDs(app).isEmpty)
+        let ids=r4MediaIDs(app,label:"Placed photo")
+        let close=app.buttons["Close Layout"]
+        if close.exists {close.tap()}
+        let undo=app.buttons["Undo edit"];XCTAssertTrue(undo.isEnabled);undo.tap()
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),before)
+        app.buttons["Redo edit"].tap()
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),ids)
+        let id=try XCTUnwrap(ids.first)
+        app.descendants(matching:.any)[id].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
+        captureScreenshot(app,name:"Paper-import-original-independent")
+        app.buttons["journal-done"].tap()
+        app.terminate()
+        let reopened=self.app(run:run)
+        tapWriteToday(reopened)
+        XCTAssertEqual(r4MediaIDs(reopened,label:"Placed photo"),ids)
+    }
+
+    @MainActor
     func testContentDrawerShowsImportSourcesBeforeStickerCollection() throws {
         let app=app(run:UUID().uuidString,backup:try stickerBackup())
         tapWriteToday(app)
