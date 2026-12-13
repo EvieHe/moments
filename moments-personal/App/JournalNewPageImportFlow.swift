@@ -1,7 +1,23 @@
 import SwiftUI
 import PhotosUI
+import Photos
 import AVFoundation
 import ImageIO
+
+struct JournalImportSelection {
+    let provider:NSItemProvider
+    let assetID:String?
+}
+
+struct JournalImportCapacity {
+    let limit:Int
+    let library:Int
+    let captured:Int
+    var remaining:Int {max(0,limit-library-captured)}
+    var pickerLimit:Int {max(1,limit-captured)}
+    var valid:Bool {library>=0 && captured>=0 && library+captured<=limit}
+    var canContinue:Bool {valid && library+captured>0}
+}
 
 /// A system picker child, not a second photo library. The coordinator retains
 /// providers for the selected IDs when an incremental callback omits them.
@@ -9,22 +25,22 @@ struct JournalInlinePhotoPicker: UIViewControllerRepresentable {
     let limit:Int
     let mixed:Bool
     var photosOnly=false
-    let changed:([NSItemProvider])->Void
+    let changed:([JournalImportSelection])->Void
     final class Host:UIViewController {
         var picker:PHPickerViewController?
     }
     final class Coordinator:NSObject,PHPickerViewControllerDelegate {
-        var changed:([NSItemProvider])->Void
+        var changed:([JournalImportSelection])->Void
         var cache:[String:NSItemProvider]=[:]
         var limit:Int
-        init(limit:Int,changed:@escaping([NSItemProvider])->Void) {self.limit=limit;self.changed=changed}
+        init(limit:Int,changed:@escaping([JournalImportSelection])->Void) {self.limit=limit;self.changed=changed}
         func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]) {
             var next:[String:NSItemProvider]=[:]
-            let providers=results.map { result -> NSItemProvider in
-                guard let id=result.assetIdentifier else{return result.itemProvider}
+            let providers=results.map { result -> JournalImportSelection in
+                guard let id=result.assetIdentifier else{return JournalImportSelection(provider:result.itemProvider,assetID:nil)}
                 let provider=result.itemProvider.registeredTypeIdentifiers.isEmpty ? (cache[id] ?? result.itemProvider):result.itemProvider
                 next[id]=provider
-                return provider
+                return JournalImportSelection(provider:provider,assetID:id)
             }
             cache=next;changed(providers)
         }
@@ -123,7 +139,7 @@ struct JournalNewPageImportFlow:View {
     var mixed=true
     var limit=12
     var photosOnly=false
-    @State private var providers:[NSItemProvider]=[]
+    @State private var providers:[JournalImportSelection]=[]
     @State private var shots:[JournalImportCapture]=[]
     @State private var bookRows:[JournalImportBookRow]=[]
     @State private var preparingShot=false
@@ -137,7 +153,7 @@ struct JournalNewPageImportFlow:View {
     @State private var task:Task<Void,Never>?
     @State private var ordered=PersonalStore.OrderedLayoutImport()
     @State private var missing:[Int]=[]
-    @State private var frozenProviders:[NSItemProvider]=[]
+    @State private var frozenProviders:[JournalImportSelection]=[]
     @State private var frozenShots:[PickedPaperBackground]=[]
     @State private var destination:NotebookRef?
     @State private var newBook:JournalBook?
@@ -150,11 +166,13 @@ struct JournalNewPageImportFlow:View {
     @State private var token=UUID()
     @State private var finished=false
     private var count:Int {providers.count+shots.count}
+    private var capacity:JournalImportCapacity {JournalImportCapacity(limit:limit,library:providers.count,captured:shots.count)}
+    @State private var targetUnavailable=false
     private var busy:Bool {task != nil || committing}
     private var total:Int {frozenProviders.count+frozenShots.count}
     private var importProgress:JournalImportProgress {JournalImportProgress(total:total,completed:progress)}
     private var refs:[NotebookRef] {
-        let all:[NotebookRef]=[.diary]+store.books.map{.custom($0.id)}
+        let all:[NotebookRef]=store.books.map{.custom($0.id)}+[.diary]
         guard let preferred=request.preferred,all.contains(preferred) else{return all}
         return [preferred]+all.filter{$0 != preferred}
     }
@@ -165,16 +183,19 @@ struct JournalNewPageImportFlow:View {
                 pickerPage.opacity(step==0 ? 1:0).allowsHitTesting(step==0 && !busy).accessibilityHidden(step != 0 || busy)
                 if step==1 {notebookPage.accessibilityHidden(busy)}
                 if step==2 {newNotebookPage.accessibilityHidden(busy)}
-                if busy {progressOverlay.zIndex(1)}
+                if busy {progressOverlay.transition(.opacity).zIndex(1)}
             }
         }
         .background(Color(uiColor:.systemBackground))
+        .animation(JournalMotion.local(reduced:reduceMotion),value:busy)
         .interactiveDismissDisabled(true)
         .fullScreenCover(isPresented:$camera) {
             JournalCaptureCamera(allowLive:!photosOnly,onGallery:{camera=false},onCancel:{camera=false},onPhoto:acceptShot)
         }
         .alert(MomentL10n.text(saveError ? "Could not save page":"Could not import media"),isPresented:Binding(get:{errorMessage != nil},set:{if !$0 {errorMessage=nil}})) {
-            if saveError {
+            if targetUnavailable {
+                Button(MomentL10n.text("Choose another notebook")) {cancelLoad();navigate(1)}
+            } else if saveError {
                 Button(MomentL10n.text("Retry")) {commitLoaded()}
             } else if loadError {
                 Button(MomentL10n.text("Retry")) {startLoad(indices:missing)}
@@ -191,21 +212,21 @@ struct JournalNewPageImportFlow:View {
         HStack(spacing:8) {
             Button {
                 if busy {cancelLoad();return}
-                if step>0 {cancelLoad();step-=1} else {dismissFlow()}
+                if step>0 {cancelLoad();navigate(step-1)} else {dismissFlow()}
             } label:{Image(systemName:step>0 ? "chevron.left":"xmark").font(.system(size:18,weight:.medium)).frame(width:44,height:44).contentShape(Rectangle())}
             .accessibilityLabel(MomentL10n.text(step>0 ? "Back":"Cancel"))
             .accessibilityIdentifier(step>0 ? "import-back":"import-cancel")
             .disabled(committing)
             Spacer(minLength:0)
             Text(MomentL10n.text(step==0 ? "Select photos":step==1 ? "Choose notebook":"New notebook"))
-                .font(.headline).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+                .font(.headline).lineLimit(2).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
             Spacer(minLength:0)
             if step==0 {
                 Button(action:openCamera) {
                     Image(systemName:"camera").font(.system(size:20,weight:.medium))
                         .frame(width:44,height:44).contentShape(Rectangle())
                 }
-                .disabled(count>=limit || permission || preparingShot || busy)
+                .disabled(capacity.remaining==0 || permission || preparingShot || busy)
                 .accessibilityLabel(MomentL10n.text("Camera"))
                 .accessibilityIdentifier("import-camera")
             } else {
@@ -217,7 +238,7 @@ struct JournalNewPageImportFlow:View {
     }
     private var pickerPage:some View {
         VStack(spacing:0) {
-            JournalInlinePhotoPicker(limit:max(1,limit-shots.count),mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !busy && !finished {providers=$0}})
+            JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !busy && !finished {providers=$0}})
                 .allowsHitTesting(shots.count<limit && !preparingShot)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if !shots.isEmpty || preparingShot {captureStrip}
@@ -278,15 +299,19 @@ struct JournalNewPageImportFlow:View {
     private var nextButton:some View {
         Button {
             if requiresNotebook {
-                withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)) {step=1}
+                navigate(1)
             } else {select(.diary,new:nil)}
         } label:{
             Text(MomentL10n.text(requiresNotebook ? "Next":"Add")).font(.body.weight(.semibold))
                 .lineLimit(1).padding(.horizontal,18).frame(minHeight:44)
         }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:13))
             .controlSize(.regular)
-            .disabled(count==0 || count>limit || permission || preparingShot || busy)
+            .disabled(!capacity.canContinue || permission || preparingShot || busy)
             .accessibilityIdentifier("import-next")
+    }
+    private func navigate(_ next:Int) {
+        if next==1 {refreshBookRows()}
+        withAnimation(JournalMotion.local(reduced:reduceMotion)) {step=next}
     }
     private func refreshBookRows() {
         // Snapshot once per entry, instead of scanning each book's page order
@@ -309,7 +334,7 @@ struct JournalNewPageImportFlow:View {
                         .buttonStyle(.plain).accessibilityIdentifier("import-book-"+row.id)
                     Divider().padding(.leading,68)
                 }
-                Button {name="";ratio = .portrait;finish=store.notebook.defaultFinish ?? .fine;step=2} label:{
+                Button {name="";ratio = .portrait;finish=store.notebook.defaultFinish ?? .fine;navigate(2)} label:{
                     HStack(spacing:12) {
                         Image(systemName:"plus").font(.title3.weight(.medium)).frame(width:48,height:58)
                             .background(.quaternary,in:RoundedRectangle(cornerRadius:8))
@@ -320,7 +345,7 @@ struct JournalNewPageImportFlow:View {
                 }.buttonStyle(.plain).accessibilityIdentifier("import-new-book")
             }.padding(.horizontal,20).padding(.vertical,16)
         }.background(Color(uiColor:.systemBackground))
-            .onAppear {refreshBookRows()}
+            .transition(.opacity)
     }
     private func notebookRow(_ row:JournalImportBookRow)->some View {
         HStack(spacing:12) {
@@ -358,7 +383,7 @@ struct JournalNewPageImportFlow:View {
                 let book=JournalBook(name:String(title.prefix(80)),finish:finish,paperRatio:ratio)
                 select(.custom(book.id),new:book)
             }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-        }.scrollContentBackground(.hidden).background(Color(uiColor:.systemBackground))
+        }.scrollContentBackground(.hidden).background(Color(uiColor:.systemBackground)).transition(.opacity)
     }
     private var progressOverlay:some View {
         ZStack {
@@ -384,7 +409,7 @@ struct JournalNewPageImportFlow:View {
         cancelLoad();preparingShot=false;permission=false;close()
     }
     private func openCamera() {
-        guard !permission,!camera,!preparingShot,!busy,count<limit else{return}
+        guard !permission,!camera,!preparingShot,!busy,capacity.remaining>0 else{return}
         guard AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back) != nil else {
             loadError=false;errorMessage=MomentL10n.text("Camera unavailable. Choose a photo from your library.");return
         }
@@ -414,7 +439,7 @@ struct JournalNewPageImportFlow:View {
                 guard token==epoch,!finished else{return}
                 preparingShot=false
                 guard count<limit else{loadError=false;saveError=false;errorMessage=MomentL10n.text("Selection is full.");return}
-                let media=PickedPaperBackground(still:bytes,movie:shot.movie,cameraAspect:shot.movie == nil ? nil:shot.aspect)
+                let media=PickedPaperBackground(still:bytes,movie:shot.movie,cameraAspect:shot.movie == nil ? nil:shot.aspect,importMetadata:DailyPhotoMetadata.camera(at:shot.capturedAt,zone:.current))
                 let retained=shots.reduce(0){$0+$1.media.still.count+($1.media.movie?.count ?? 0)}
                 guard bytes.count+(shot.movie?.count ?? 0)<=128_000_000-retained else{
                     loadError=false;saveError=false;errorMessage=MomentL10n.text("Captured media exceeds the import limit. Remove an item and try again.");return
@@ -427,14 +452,14 @@ struct JournalNewPageImportFlow:View {
         }
     }
     private func select(_ ref:NotebookRef,new:JournalBook?) {
-        guard !busy,!finished,!preparingShot,(1...limit).contains(count) else{return}
+        guard !busy,!finished,!preparingShot,capacity.canContinue else{return}
         destination=ref;newBook=new
         ordered = .init();missing=[];frozenProviders=providers;frozenShots=shots.map(\.media)
         startLoad(indices:Array(0..<count))
     }
     private func startLoad(indices:[Int]) {
         guard !busy,!finished,destination != nil else{return}
-        errorMessage=nil;loadError=false;saveError=false
+        errorMessage=nil;loadError=false;saveError=false;targetUnavailable=false
         let frozen=frozenProviders,photos=frozenShots,epoch=UUID()
         token=epoch;progress=ordered.entries.count
         task=Task { @MainActor in
@@ -443,12 +468,23 @@ struct JournalNewPageImportFlow:View {
             for index in indices {
                 guard !Task.isCancelled,token==epoch else{return}
                 do {
-                    let picked:PickedPaperBackground
+                    var picked:PickedPaperBackground
                     if frozen.indices.contains(index) {
-                        if photosOnly {picked=try await PaperBackgroundLoader.load(frozen[index],kind:.photo)}
-                        else {picked=try await PaperBackgroundLoader.loadForeground(frozen[index],mixed:mixed)}
+                        let source=frozen[index]
+                        if photosOnly {picked=try await PaperBackgroundLoader.load(source.provider,kind:.photo)}
+                        else {picked=try await PaperBackgroundLoader.loadForeground(source.provider,mixed:mixed)}
+                        if request.recordsDaily,let id=source.assetID,
+                           PHPhotoLibrary.authorizationStatus(for:.readWrite) == .authorized || PHPhotoLibrary.authorizationStatus(for:.readWrite) == .limited,
+                           let asset=PHAsset.fetchAssets(withLocalIdentifiers:[id],options:nil).firstObject {
+                            picked.importMetadata=DailyPhotoMetadata(capturedAt:asset.creationDate,latitude:asset.location?.coordinate.latitude,longitude:asset.location?.coordinate.longitude)
+                        }
                     }
                     else {guard photos.indices.contains(index-frozen.count) else{throw PersonalStorageError.invalid};picked=photos[index-frozen.count]}
+                    guard !Task.isCancelled,token==epoch else{return}
+                    if !photosOnly {
+                        let original=picked
+                        picked=try await Task.detached(priority:.userInitiated) {try original.preparingImportGeometry()}.value
+                    }
                     guard !Task.isCancelled,token==epoch else{return}
                     if !loaded.insert(picked,at:index) {failures.append(index)}
                 } catch {if Task.isCancelled || token != epoch{return};failures.append(index)}
@@ -463,12 +499,16 @@ struct JournalNewPageImportFlow:View {
     private func cancelLoad() {
         guard !committing else{return}
         token=UUID();task?.cancel();task=nil
-        errorMessage=nil;loadError=false;saveError=false;progress=0
+        errorMessage=nil;loadError=false;saveError=false;targetUnavailable=false;progress=0
         ordered = .init();missing=[];destination=nil;newBook=nil;frozenProviders=[];frozenShots=[]
     }
     private func commitLoaded() {
         guard !busy,!finished,let destination,!ordered.ordered.isEmpty else{return}
         let media=ordered.ordered,book=newBook,epoch=token
+        if requiresNotebook,book==nil,case .custom(let id)=destination,!store.books.contains(where:{$0.id==id}) {
+            refreshBookRows();targetUnavailable=true;saveError=true
+            errorMessage=MomentL10n.text("This notebook is unavailable. Choose another notebook.");return
+        }
         committing=true;errorMessage=nil;loadError=false;saveError=false
         // Yield the saving phase to SwiftUI before the single synchronous
         // manifest transaction. Never offer cancellation once it starts.
@@ -481,7 +521,12 @@ struct JournalNewPageImportFlow:View {
                 finished=true;committing=false;close()
             } catch {
                 committing=false;saveError=true;errorMessage=error.localizedDescription
-                if requiresNotebook && step==1 {refreshBookRows()}
+                if requiresNotebook && step==1 {
+                    refreshBookRows()
+                    if book==nil,case .custom(let id)=destination,!store.books.contains(where:{$0.id==id}) {
+                        targetUnavailable=true;errorMessage=MomentL10n.text("This notebook is unavailable. Choose another notebook.")
+                    }
+                }
             }
         }
     }
