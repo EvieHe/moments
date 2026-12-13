@@ -680,3 +680,14 @@
 "%lld of %lld items could not be loaded." = "%lld of %lld items could not be loaded.";
 "Add" = "Add";
 "Paper size" = "Paper size";
+
+/* Shared import experience */
+"Could not save page" = "Could not save page";
+"Captured photos" = "Captured photos";
+"Remove captured photo" = "Remove captured photo";
+"Up to %lld items" = "Up to %lld items";
+"Choose where to create your new page." = "Choose where to create your new page.";
+"Current notebook" = "Current notebook";
+"Saving your page…" = "Saving your page…";
+"Preparing your media…" = "Preparing your media…";
+"Keeping your original media." = "Keeping your original media.";
