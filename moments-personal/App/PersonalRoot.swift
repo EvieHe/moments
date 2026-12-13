@@ -5288,7 +5288,7 @@ struct PersonalRoot: View {
                                 layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                             }
                         },canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasOverflowIDs:calendarDraft?.overflowIDs,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
-                    } else if source.calendarSheet != nil {
+                    } else if source.calendarSheet != nil && !source.items.contains(where:{$0.directLayoutGroup != nil && $0.directLayoutGroup==directLayoutGroupSelection}) {
                         VStack(alignment:.leading,spacing:8) {
                             Text("Calendar structure is saved. Select a date to edit its photo.").font(.caption)
                             Button("Rebuild calendar"){calendarRebuildConfirm=true}.font(.caption).frame(minHeight:44)
