@@ -6447,7 +6447,7 @@ struct PersonalRoot: View {
         }.accessibilityLabel(studioText("更多文字操作","More text actions")).accessibilityIdentifier("editor-text-more")
     }
 
-    @MainActor private func textColorPaper(_ day:String)throws->UIImage {
+    @MainActor private func textColorPaper(_ day:String)throws->JournalPaperColorSource {
         guard capture.route == .paper(day),commitEditorProposal(day),finishInline(day) else{throw PersonalStorageError.invalid}
         let page=store.displayPage(day)
         let extent=page.boardExtent()
@@ -6465,19 +6465,35 @@ struct PersonalRoot: View {
         for layer in page.items where layer.isSticker && layer.templateStickerTrim != nil {
             trimmed[layer.id]=try store.exportTrimmedSticker(layer,maximum:maximum)
         }
-        let (renderedPage, renderedImages) = try JournalExport.rasterInputs(page: page, images: images)
+        let paperTheme=theme
+        let originalStore=store
+        @MainActor func render(_ framePage:PersonalPage,_ frameImages:[String:UIImage],_ frameTrim:[UUID:UIImage])throws->UIImage {
+        let (renderedPage, renderedImages) = try JournalExport.rasterInputs(page: framePage, images: frameImages)
         let content = JournalStaticCanvas(page: renderedPage, board: board, visibleHeight: board.size.height,
-                                          images: renderedImages, trimmedImages: trimmed, rasterGrade: true)
+                                          images: renderedImages, trimmedImages: frameTrim, rasterGrade: true)
             .background {
                 if page.compositionPaper == nil {
                     if let color = page.paperColor { color.color }
-                    else { PersonalPaper(theme: theme, finish: page.finish) }
+                    else { PersonalPaper(theme: paperTheme, finish: page.finish) }
                 }
             }
         let renderer=ImageRenderer(content:content)
         renderer.scale=1
         guard let image=renderer.uiImage else{throw PersonalStorageError.invalid}
         return try JournalGradeRaster.apply(image,grade:page.pageGrade)
+        }
+        let still=try render(page,images,trimmed)
+        let hasMotion=page.paperBackground?.movie != nil || page.items.contains {
+            $0.motionPaused != true && ($0.photoMovie != nil || $0.dynamicSticker?.valid == true)
+        }
+        guard hasMotion else {return JournalPaperColorSource(still:still)}
+        return JournalPaperColorSource(still:still,motion:{ time in
+            let samples=try await StudioMovie.previewMovieSamples(page:page,store:originalStore,time:time)
+            try Task.checkCancellation()
+            let frame=try StudioMovie.sampledInputs(page:page,images:images,trim:trimmed,
+                samples:samples,time:time,frameData:{originalStore.bytes($0)})
+            return try render(frame.page,frame.images,frame.trim)
+        })
     }
 
     private func textEraseOverlay(_ target:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {

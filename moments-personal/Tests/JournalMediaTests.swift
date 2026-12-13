@@ -151,6 +151,19 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertNotEqual(try XCTUnwrap(start.pngData()),try XCTUnwrap(end.pngData()))
         let withoutCache=try StudioMovie.renderFrame(page:page,theme:.coffee,images:[a:red],trim:[:],samples:[:],time:0.5,frameData:{samples[$0]})
         XCTAssertEqual(end.pngData(),withoutCache.pngData())
+        let sampled=try StudioMovie.sampledInputs(page:page,images:[a:red],trim:[layer.id:cached],
+            samples:[:],time:0.5,frameData:{samples[$0]})
+        XCTAssertEqual(sampled.page.items[0].id,layer.id)
+        XCTAssertEqual(sampled.page.items[0].templateStickerTrim,rect)
+        XCTAssertNil(sampled.trim[layer.id])
+        XCTAssertEqual(page.items[0].sticker,a)
+        XCTAssertNotEqual(sampled.page.items[0].sticker,a)
+        var paused=page
+        paused.items[0].motionPaused=true
+        let pausedFrame=try StudioMovie.sampledInputs(page:paused,images:[a:red],trim:[layer.id:cached],
+            samples:[:],time:0.5,frameData:{_ in nil})
+        XCTAssertEqual(pausedFrame.page.items[0].sticker,a)
+        XCTAssertNotNil(pausedFrame.trim[layer.id])
     }
 
     func testMovieBackgroundSampleDoesNotReplaceAStaticPhotoWithTheSamePoster() throws {

@@ -196,6 +196,11 @@ struct EditorV3Panel<Content: View>: View {
     }
 }
 
+struct JournalPaperColorSource {
+    let still:UIImage
+    var motion:(@MainActor (Double) async throws -> UIImage)?=nil
+}
+
 @MainActor
 struct EditorV3Inspector: View {
     let section: EditorV3Section
@@ -209,10 +214,10 @@ struct EditorV3Inspector: View {
     var comparePhoto:(Bool)->Void={_ in}
     var componentText:Binding<String>?=nil
     var openTextErase:()->Void={}
-    var colorPaper:(() throws -> UIImage)?=nil
+    var colorPaper:(() throws -> JournalPaperColorSource)?=nil
     private struct PaperColorRequest:Identifiable {
         let id=UUID()
-        let image:UIImage
+        let source:JournalPaperColorSource
         let baseline:PersonalLayer
         let mutate:(inout PersonalLayer,JournalRGB)->Void
     }
@@ -354,8 +359,8 @@ struct EditorV3Inspector: View {
                     Button {
                         guard flushSlider() else{return}
                         do {
-                            let image=try colorPaper()
-                            paperColorRequest=PaperColorRequest(image:image,baseline:layer,mutate:{value,rgb in update(&value,rgb)})
+                            let source=try colorPaper()
+                            paperColorRequest=PaperColorRequest(source:source,baseline:layer,mutate:{value,rgb in update(&value,rgb)})
                         } catch {paperColorError=true}
                     } label: {
                         Image(systemName:"eyedropper").font(.system(size:20)).frame(width:44,height:44)
@@ -831,7 +836,7 @@ struct EditorV3Inspector: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(item:$paperColorRequest) { request in
-            JournalPaperColorSampler(image:request.image,ink:ink) { rgb in
+            JournalPaperColorSampler(source:request.source,ink:ink) { rgb in
                 var next=request.baseline;request.mutate(&next,rgb)
                 if change(next) {remember(rgb);paperColorRequest=nil}
             } cancel:{paperColorRequest=nil}
@@ -1139,16 +1144,25 @@ struct EditorInkTabs<Value: Hashable>: View {
 
 /// A transient, clean snapshot of the real paper. No editing controls or
 /// screen/system UI can be sampled, and cancel never changes the layer.
+@MainActor
 private struct JournalPaperColorSampler:View {
-    let image:UIImage
+    let source:JournalPaperColorSource
     let ink:Color
     let apply:(JournalRGB)->Void
     let cancel:()->Void
     @State private var point:CGPoint?
     @State private var selected:JournalRGB?
+    @State private var motionFrame:UIImage?
+    @State private var time:Double=0
+    @State private var motionEnabled=false
+    @State private var renderedTime:Double?
+    @State private var motionFailed=false
+
+    private var image:UIImage {motionEnabled ? (motionFrame ?? source.still):source.still}
+    private var ready:Bool {!motionEnabled || (renderedTime == time && !motionFailed)}
 
     private func sample(_ location:CGPoint,size:CGSize) {
-        guard let cg=image.cgImage,size.width>0,size.height>0 else{return}
+        guard ready,let cg=image.cgImage,size.width>0,size.height>0 else{return}
         let x=min(1,max(0,location.x/size.width)),y=min(1,max(0,location.y/size.height))
         point=CGPoint(x:x,y:y)
         let px=min(cg.width-1,Int(x*CGFloat(cg.width)))
@@ -1173,8 +1187,8 @@ private struct JournalPaperColorSampler:View {
                 Spacer()
                 Text(MomentL10n.text("Pick color from paper")).font(.headline)
                 Spacer()
-                Button(MomentL10n.text("Done")){if let selected {apply(selected)}}
-                    .disabled(selected==nil).frame(minHeight:44)
+                Button(MomentL10n.text("Done")){if ready,let selected {apply(selected)}}
+                    .disabled(selected==nil || !ready).frame(minHeight:44)
                     .accessibilityIdentifier("text-paper-color-apply")
             }
             Text(MomentL10n.text("Touch or drag on the paper to choose a color")).font(.caption).foregroundStyle(.secondary)
@@ -1200,6 +1214,30 @@ private struct JournalPaperColorSampler:View {
                     .accessibilityIdentifier("text-paper-color-sampling-area")
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
             }
+            if source.motion != nil {
+                HStack(spacing:12) {
+                    Button {
+                        motionEnabled.toggle()
+                        point=nil;selected=nil;renderedTime=nil;motionFailed=false
+                    } label: {
+                        Image(systemName:motionEnabled ? "photo":"play.rectangle")
+                            .frame(width:44,height:44)
+                    }
+                    .accessibilityLabel(MomentL10n.text(motionEnabled ? "Still image":"Motion preview"))
+                    Slider(value:Binding(get:{time},set:{value in
+                        time=value;point=nil;selected=nil;renderedTime=nil;motionFailed=false
+                    }),in:0...4,step:1.0/12)
+                    .disabled(!motionEnabled)
+                    .accessibilityLabel(MomentL10n.text("Motion preview"))
+                    if motionEnabled && !ready {
+                        if motionFailed {
+                            Button {renderedTime=nil;motionFailed=false;motionEnabled=false} label:{
+                                Image(systemName:"exclamationmark.circle").frame(width:44,height:44)
+                            }.accessibilityLabel(MomentL10n.text("Unable to prepare paper colors"))
+                        } else {ProgressView().frame(width:44,height:44)}
+                    } else {Text(String(format:"%.1fs",time)).font(.caption.monospacedDigit()).frame(width:44)}
+                }.frame(height:44)
+            }
             // Reserve the preview row before the first touch. Otherwise
             // sampling inserts a footer, resizes the paper under the finger,
             // and immediately changes the sampled pixel.
@@ -1215,5 +1253,19 @@ private struct JournalPaperColorSampler:View {
             }.frame(height:44)
                 .accessibilityElement(children:.combine)
         }.padding(16).tint(ink)
+            .task(id:motionEnabled ? time : -1) {
+                guard motionEnabled,let motion=source.motion else{return}
+                let requested=time
+                do {
+                    try await Task.sleep(nanoseconds:120_000_000)
+                    let next=try await motion(requested)
+                    try Task.checkCancellation()
+                    guard motionEnabled,time==requested else{return}
+                    motionFrame=next;renderedTime=requested;motionFailed=false
+                } catch {
+                    guard !Task.isCancelled,motionEnabled,time==requested else{return}
+                    motionFailed=true
+                }
+            }
     }
 }
