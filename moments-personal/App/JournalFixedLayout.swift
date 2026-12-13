@@ -607,8 +607,11 @@ enum JournalDirectLayout {
             return seen.insert(key).inserted ? choice:nil
         }
     }
+    private static let catalogChoicesByCount=DirectLayoutCatalog.byCount.mapValues { recipes in
+        recipes.map{Choice(pattern:.balanced,ratio:$0.ratio,recipeID:$0.id)}
+    }
     static func allCatalogChoices(count:Int)->[Choice] {
-        (DirectLayoutCatalog.byCount[count] ?? []).map{Choice(pattern:.balanced,ratio:$0.ratio,recipeID:$0.id)}
+        catalogChoicesByCount[count] ?? []
     }
     static func recommended(_ items:[PersonalLayer],in paper:CGRect)->Choice? {
         if items.count==1,let item=items.first {
@@ -781,6 +784,42 @@ enum JournalDirectLayout {
         }
         throw PersonalStorageError.paperOverflow
     }
+    /// Explicitly append to one existing group, without fitting the whole
+    /// page or touching other authored layers. The caller commits atomically.
+    static func expanded(_ page:PersonalPage,group:UUID,incoming:[PersonalLayer])throws->PersonalPage {
+        let members=page.items.filter{$0.directLayoutGroup==group}.enumerated().sorted {
+            ($0.element.directLayoutOrder ?? $0.offset)<($1.element.directLayoutOrder ?? $1.offset)
+        }.map(\.element)
+        guard let first=members.first,!incoming.isEmpty,members.count+incoming.count<=12,
+              members.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
+        let all=members+incoming
+        let paper=page.fixedBounds ?? page.boardExtent()
+        let margin=first.directLayoutMargin ?? 13.6
+        let safe=paper.insetBy(dx:CGFloat(margin),dy:CGFloat(margin))
+        let old=outerBounds(members,choice:choice(first.directLayoutChoice))
+        let available=old.intersection(safe)
+        guard !available.isNull,available.width>=12,available.height>=12 else{throw PersonalStorageError.paperOverflow}
+        let options=preferred(all,in:available,ratio:Double(available.width/available.height))
+        for option in options {
+            let rect=fit(option.ratio,in:available)
+            let defaultGap=gap(for:rect,count:all.count)
+            let actualGap=min(CGFloat(first.directLayoutGap ?? Double(defaultGap)),defaultGap)
+            let frames=option.frames(count:all.count,in:rect,gap:actualGap)
+            guard frames.count==all.count else{continue}
+            var placedItems:[PersonalLayer]=[]
+            for (i,pair) in zip(all,frames).enumerated() {
+                guard var item=try? placed(pair.0,in:pair.1,group:group,choiceID:option.id,index:i,initial:i>=members.count) else{break}
+                item.directLayoutMargin=margin;item.directLayoutGap=Double(actualGap);item.directLayoutOuterBounds=rect
+                placedItems.append(item)
+            }
+            guard placedItems.count==all.count else{continue}
+            let changes=Dictionary(uniqueKeysWithValues:placedItems.map{($0.id,$0)})
+            var next=page
+            next.items=page.items.map{changes[$0.id] ?? $0}+Array(placedItems.dropFirst(members.count))
+            if next.fitsPaper {return next}
+        }
+        throw PersonalStorageError.paperOverflow
+    }
     static func reflow(_ page:PersonalPage,ids:Set<UUID>,choice:Choice)throws->PersonalPage {
         let picked=page.items.filter{ids.contains($0.id)}
         guard picked.count==ids.count,!picked.isEmpty,picked.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
@@ -836,7 +875,16 @@ struct JournalDirectLayoutLibrary:View {
     let ids:Set<UUID>
     var ink:Color = .primary
     let choose:(JournalDirectLayout.Choice)->Void
-    @State private var ratioFilter="all"
+    @Binding var ratioFilter:String
+    @Binding var scrollID:String?
+    @State private var recommendation:JournalDirectLayout.Choice?
+    private var recommendationKey:String {
+        let items=members.map{item in
+            let size=item.logicalSize()
+            return item.id.uuidString+":"+String(item.isPhoto ? item.logicalAspect:Double(size.width/max(0.01,size.height)))
+        }.joined(separator:";")
+        return String(Double(paper.width))+":"+String(Double(paper.height))+":"+items
+    }
     private var ratios:[(String,Double)] {[
         ("3:4",0.75),("1:1",1),("4:3",4.0/3),
         ("2:3",2.0/3),("4:5",0.8),("3:2",1.5),("16:9",16.0/9),("9:16",9.0/16)]}
@@ -857,7 +905,7 @@ struct JournalDirectLayoutLibrary:View {
         }
         var result=keys.flatMap{key in choices.filter{ratioKey($0)==key}}
         result += choices.filter{ratioKey($0)==nil}
-        if let recommended=JournalDirectLayout.recommended(members,in:paper),let index=result.firstIndex(of:recommended) {
+        if let recommended=recommendation ?? members.first.flatMap({JournalDirectLayout.choice($0.directLayoutChoice)}),let index=result.firstIndex(of:recommended) {
             result.remove(at:index);result.insert(recommended,at:0)
         }
         return result
@@ -865,7 +913,7 @@ struct JournalDirectLayoutLibrary:View {
     private func ratioButton(_ key:String)->some View {
         let ratio=ratios.first(where:{$0.0==key})?.1 ?? 1
         let selected=ratioFilter==key
-        return Button {ratioFilter=key} label:{
+        return Button {ratioFilter=key;scrollID=nil} label:{
             VStack(spacing:3) {
                 if key=="all" {Image(systemName:"square.grid.2x2").font(.system(size:17))}
                 else {
@@ -878,6 +926,7 @@ struct JournalDirectLayoutLibrary:View {
                 .frame(minWidth:44,minHeight:44)
                 .background(selected ? ink.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:8))
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected:[])
+            .accessibilityIdentifier("layout-ratio-"+key)
     }
     private func thumbnail(_ choice:JournalDirectLayout.Choice,selected:Bool,count:Int)->some View {
         Canvas {context,size in
@@ -923,11 +972,15 @@ struct JournalDirectLayoutLibrary:View {
                 ScrollView {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:44),spacing:5),count:5),spacing:5) {
                         ForEach(options) { option in
-                            tile(option,selected:selectedID==option.id,count:members.count)
+                            tile(option,selected:selectedID==option.id,count:members.count).id(option.id)
                         }
-                    }
-                }.frame(maxHeight:108)
+                    }.scrollTargetLayout()
+                }.scrollPosition(id:$scrollID).frame(maxHeight:108)
+                    .accessibilityIdentifier("layout-gallery")
             }
+        }.task(id:recommendationKey) {
+            recommendation=JournalDirectLayout.recommended(members,in:paper)
+            if ratioFilter != "all" && !keys.contains(ratioFilter) {ratioFilter="all";scrollID=nil}
         }
     }
 }
