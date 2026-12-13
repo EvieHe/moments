@@ -6149,9 +6149,11 @@ struct PersonalRoot: View {
             Text(studioText("输入文字","Enter text")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,12)
         } else if textInspectorOpen {
             editorDockButton("text.cursor",studioText("改字","Edit"),"Edit text on paper") {
-                editorSession.editorInspector=nil
-                if layer.isPrimary {selection=layer.id;typing=true}
-                else {beginInline(layer,day:day)}
+                // Keep the inspector and failed preview visible until its save
+                // succeeds; entering input must never silently lose a style.
+                guard commitEditorProposal(day),finishInline(day) else{return}
+                if layer.isPrimary {editorSession.editorInspector=nil;selection=layer.id;typing=true}
+                else if let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) {beginInline(current,day:day)}
             }
             editorSectionButton(.textPreset,icon:"square.grid.2x2",label:studioText("预设","Presets"),day:day)
             if editorSession.editorInspector == .textErase {
@@ -6217,7 +6219,7 @@ struct PersonalRoot: View {
             preview:{value in stageEditorStyle(value,day:day,expected:target)},
             finish:{_ = commitEditorProposal(day)},
             cancel:{if editorSession.inspectorProposal?.id==target.id && !editorSession.inspectorFailed {editorSession.discardProposal()}},
-            limit:{show(studioText("笔迹过多，请先恢复全部或撤销","Brush limit reached. Reset or undo."))})
+            limit:{show(studioText("笔迹已达上限，可撤销或恢复全部后继续","Brush limit reached. Undo or restore all to continue."))})
             .id(target.id)
     }
 
@@ -8203,11 +8205,16 @@ struct PersonalRoot: View {
             editorSession.editorInspector=nil
             return
         }
-        // Closing an unsuccessful edit discards only the uncommitted proposal.
+        // A text checkmark means keep edits. A failed save must remain
+        // recoverable in the inspector; only explicit Discard can abandon it.
         if editorSession.inspectorFailed {
-            editorSession.discardProposal()
-            editorSession.editorInspector=nil
-            return
+            if textInspectorOpen,let proposal=editorSession.inspectorProposal,proposal.isText {
+                guard commitEditorProposal(day) else{return}
+            } else {
+                editorSession.discardProposal()
+                editorSession.editorInspector=nil
+                return
+            }
         }
         if commitEditorProposal(day) { editorSession.editorInspector = nil;calendarLayoutDay=nil;textEditCheckpoint=nil }
     }
