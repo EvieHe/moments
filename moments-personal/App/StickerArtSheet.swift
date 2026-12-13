@@ -25,7 +25,7 @@ struct StickerArtSheet: View {
     @State private var originalSelected=false
     @State private var initialized=false
     @State private var activePreview:UUID?
-    private var ready:Bool { !busy && !saving && (originalSelected ? source != nil && failure == nil : previewRecipe == recipe && preview != nil) }
+    private var ready:Bool { !busy && !saving && failure==nil && (originalSelected ? source != nil : previewRecipe == recipe && preview != nil) }
     var body: some View {
         NavigationStack {
             GeometryReader {geometry in
@@ -88,7 +88,14 @@ struct StickerArtSheet: View {
                 if !initialized { recipe=initialRecipe ?? StickerArtRecipe();originalSelected=initialRecipe == nil;initialized=true;attempt+=1 }
             }
             .task(id:"\(recipe.cacheKey)|\(attempt)|\(originalSelected)") { await refresh() }
-            .onDisappear { saveTask?.cancel() }
+            .task(id:busy ? "\(attempt)|\(recipe.cacheKey)|\(originalSelected)":"idle") {
+                guard busy,let token=activePreview else{return}
+                do {try await Task.sleep(for:.seconds(25))} catch {return}
+                guard !Task.isCancelled,busy,activePreview==token else{return}
+                activePreview=nil;busy=false;previewRecipe=nil
+                failure=MomentL10n.text("Unable to render this sticker. Try again.")
+            }
+            .onDisappear {activePreview=nil;saveTask?.cancel() }
     }
     private func refresh() async {
         let current=recipe,revision=attempt,token=UUID()
