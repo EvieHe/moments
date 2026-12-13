@@ -392,16 +392,115 @@ private enum JournalTextMaskGeometryCache {
     }
 }
 
+/// Screen-only raster of the immutable history before the current stroke.
+/// The stored strokes remain the source of truth. Export/reader rendering
+/// keeps the original vector path; a failed or oversized cache falls back.
+/// Cached pixels and the exact prefix are both bounded by NSCache cost.
+enum JournalTextMaskPrefixCache {
+    private final class Entry:NSObject {
+        let strokes:[JournalTextMaskStroke]
+        let size:CGSize
+        let factor:CGFloat
+        let image:CGImage
+        init(strokes:[JournalTextMaskStroke],size:CGSize,factor:CGFloat,image:CGImage) {
+            self.strokes=strokes;self.size=size;self.factor=factor;self.image=image
+        }
+    }
+    private static let cache:NSCache<NSString,Entry> = {
+        let cache=NSCache<NSString,Entry>()
+        cache.countLimit=4;cache.totalCostLimit=24*1024*1024
+        return cache
+    }()
+    static func image(strokes:[JournalTextMaskStroke],size:CGSize,factor:CGFloat,displayScale:CGFloat)->CGImage? {
+        guard strokes.count>=8, size.width.isFinite,size.height.isFinite,
+              size.width>0,size.height>0,factor.isFinite,factor>0,
+              displayScale.isFinite,displayScale>0 else{return nil}
+        let scale=min(3,max(1,displayScale))
+        let pixelWidth=ceil(size.width*scale),pixelHeight=ceil(size.height*scale)
+        guard pixelWidth<=2048,pixelHeight<=2048,pixelWidth*pixelHeight<=1_500_000 else{return nil}
+        let width=Int(pixelWidth),height=Int(pixelHeight)
+        // Lookup hashes only the boundary commands; exact equality verifies
+        // every command including order, radius, hardness and restore flag.
+        var hash=Hasher()
+        hash.combine(strokes.count)
+        for stroke in [strokes.first,strokes.last].compactMap({$0}) {
+            hash.combine(stroke.radius);hash.combine(stroke.hardness);hash.combine(stroke.restore)
+            for point in stroke.points {hash.combine(point.x);hash.combine(point.y)}
+        }
+        let key="\(width)x\(height)|\(size.width)|\(size.height)|\(factor)|\(hash.finalize())" as NSString
+        if let entry=cache.object(forKey:key),entry.size==size,entry.factor==factor,entry.strokes==strokes{return entry.image}
+        guard let cg=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,
+                              space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{return nil}
+        cg.translateBy(x:0,y:CGFloat(height))
+        cg.scaleBy(x:CGFloat(width)/size.width,y:-CGFloat(height)/size.height)
+        cg.setFillColor(UIColor.white.cgColor)
+        cg.fill(CGRect(origin:.zero,size:size))
+        let transform=CGAffineTransform(a:factor,b:0,c:0,d:factor,tx:size.width/2,ty:size.height/2)
+        let visible=CGRect(origin:.zero,size:size)
+        for stroke in strokes {
+            guard let geometry=JournalTextMaskGeometryCache.geometry(stroke) else{continue}
+            let radius=stroke.radius*factor
+            guard geometry.bounds.applying(transform).insetBy(dx:-radius-1,dy:-radius-1).intersects(visible) else{continue}
+            let path=geometry.path.applying(transform).cgPath
+            let first=geometry.first.applying(transform)
+            cg.saveGState()
+            cg.setBlendMode(stroke.restore ? .normal:.destinationOut)
+            func draw(_ width:CGFloat,_ alpha:Double) {
+                let color=CGColor(gray:1,alpha:alpha)
+                if geometry.points.count>1 {
+                    cg.setStrokeColor(color);cg.setLineWidth(width)
+                    cg.setLineCap(.round);cg.setLineJoin(.round)
+                    cg.addPath(path);cg.strokePath()
+                } else {
+                    cg.setFillColor(color)
+                    cg.fillEllipse(in:CGRect(x:first.x-width/2,y:first.y-width/2,width:width,height:width))
+                }
+            }
+            if stroke.hardness>=0.999 {draw(radius*2,1)}
+            else {
+                // Isolate the soft brush; its overlapping rings are composed
+                // once onto the history just like the vector Canvas renderer.
+                cg.beginTransparencyLayer(auxiliaryInfo:nil)
+                cg.setBlendMode(.normal)
+                var previous=0.0
+                for index in 1...16 {
+                    let progress=Double(index)/16
+                    let r=max(0.02,radius*(1-(1-stroke.hardness)*progress))
+                    draw(r*2,(progress-previous)/max(0.0001,1-previous))
+                    previous=progress
+                }
+                cg.endTransparencyLayer()
+            }
+            cg.restoreGState()
+        }
+        guard let image=cg.makeImage() else{return nil}
+        let cost=width*height*4+strokes.reduce(0){$0+$1.points.count*32+128}
+        if cost<=8*1024*1024 {
+            cache.setObject(Entry(strokes:strokes,size:size,factor:factor,image:image),forKey:key,cost:cost)
+        }
+        return image
+    }
+}
+
 struct JournalTextAlphaMask:View {
     let strokes:[JournalTextMaskStroke]
     let factor:CGFloat
+    var cacheHistory=false
+    @Environment(\.displayScale) private var displayScale
     var body:some View {
         Canvas { context,size in
             context.drawLayer { canvas in
-                canvas.fill(Path(CGRect(origin:.zero,size:size)),with:.color(.white))
-                let transform=CGAffineTransform(a:factor,b:0,c:0,d:factor,tx:size.width/2,ty:size.height/2)
+                var commands=strokes[...]
                 let visible=CGRect(origin:.zero,size:size)
-                for stroke in strokes {
+                if cacheHistory,strokes.count>=9,
+                   let image=JournalTextMaskPrefixCache.image(strokes:Array(strokes.dropLast()),size:size,factor:factor,displayScale:displayScale) {
+                    canvas.draw(Image(decorative:image,scale:1),in:visible)
+                    commands=strokes.suffix(1)
+                } else {
+                    canvas.fill(Path(visible),with:.color(.white))
+                }
+                let transform=CGAffineTransform(a:factor,b:0,c:0,d:factor,tx:size.width/2,ty:size.height/2)
+                for stroke in commands {
                     guard let geometry=JournalTextMaskGeometryCache.geometry(stroke) else{continue}
                     let radius=stroke.radius*factor
                     // Cull only for this render; keep off-bounds paths in the
@@ -446,9 +545,10 @@ struct JournalTextAlphaMask:View {
 struct JournalTextMaskModifier:ViewModifier {
     let layer:PersonalLayer
     let unit:CGFloat
+    var cacheHistory=false
     @ViewBuilder func body(content:Content)->some View {
         if let strokes=layer.textMask,!strokes.isEmpty {
-            content.mask(JournalTextAlphaMask(strokes:strokes,factor:unit*layer.displayScale))
+            content.mask(JournalTextAlphaMask(strokes:strokes,factor:unit*layer.displayScale,cacheHistory:cacheHistory))
         } else {content}
     }
 }
