@@ -2783,7 +2783,20 @@ final class PersonalNavigationTests: XCTestCase {
         for _ in 0..<4 where !eraser.isHittable {tabs.swipeLeft()}
         XCTAssertTrue(eraser.isHittable)
         eraser.tap()
-        XCTAssertTrue(app.descendants(matching:.any)["text-eraser-canvas"].firstMatch.waitForExistence(timeout:5))
+        let canvas=app.descendants(matching:.any)["text-eraser-canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout:5))
+        XCTAssertFalse(handle.exists)
+        XCTAssertTrue(app.sliders["Brush size"].isHittable)
+        XCTAssertTrue(app.sliders["Brush hardness"].isHittable)
+        let backToStyle=app.buttons["editor-tool-Style"].firstMatch
+        XCTAssertTrue(backToStyle.isHittable)
+        backToStyle.tap()
+        XCTAssertTrue(handle.waitForExistence(timeout:5))
+        XCTAssertFalse(canvas.exists)
+        for _ in 0..<4 where !eraser.isHittable {tabs.swipeLeft()}
+        XCTAssertTrue(eraser.isHittable)
+        eraser.tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout:5))
         XCTAssertFalse(handle.exists)
         app.buttons["Done Text eraser"].tap()
         XCTAssertFalse(handle.exists)
