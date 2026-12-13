@@ -1116,6 +1116,21 @@
         "status": "in_progress",
         "previous_failure": "Release unit target could not import MomentsPersonal; UI-only smoke scheme now used"
       }
+    },
+    {
+      "id": "mf-20261213-text-acceptance-delivery",
+      "status": "verification_requested",
+      "owner": "interactive-text-delivery",
+      "failed_source": "b0c946e9efe6d578fddc6cf906b0a71cfad2e35c",
+      "failed_run": 49089820673,
+      "observed": "Native simulator and arm64 compilation failed with nested private declarations after unclosed group-selection scope in arrangementCanvasControls.",
+      "repair": "Closed missing scope without altering group interaction; preserved subsequent parallel editor header changes.",
+      "repair_source": "ac0e51872075e9e0ecba6b4197912dec6aefa527",
+      "verification_source": "03cd8d98b0473185ca989f40cf0094ea935466ee",
+      "verification_run": 49090776011,
+      "release_hold": true,
+      "last_action": "Exact full CI already started by concurrent editor agent; fast feedback passed, device/native jobs running. User explicitly requests installable personal acceptance build, not code checkpoint.",
+      "next": "Consume exact current source native and arm64 plus Release cold-start smoke results. Fix real compile/launch failures immediately; do not cancel a valid latest-source run for duplicate CI. Once all three exact-source jobs succeed and no known P0/data risk, submit one repair-diagnostic TestFlight request (first_green only if exact full gate passed); latest-only, do not bypass crash-prevention preflight. Track archive/upload and Apple eligibility. Text r1 open implementation/visual gaps remain in main:docs/MF-20261213-TEXT.md; do not report full acceptance until verified."
     }
   ],
   "audit": {
@@ -1268,6 +1283,14 @@
       "notification": "Private ChatGPT and owner Gmail both sent",
       "notes_verified_job": 150660302911,
       "notes_verified_at": "2026-12-12T14:03:04Z"
+    },
+    "text_acceptance": {
+      "batch": "MF-20261213-TEXT",
+      "source": "03cd8d98b0473185ca989f40cf0094ea935466ee",
+      "ci_run": 49090776011,
+      "status": "awaiting_exact_source_crash_prevention_gate",
+      "request": null,
+      "next": "User authorized personal TestFlight. Once native build, unsigned arm64 and Release cold-start smoke pass for exact safe latest source, request one internal diagnostic with per-module checks; if full CI passes use first_green. Recheck latest HEAD, do not duplicate or bypass gate."
     }
   }
 }
