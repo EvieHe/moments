@@ -395,6 +395,9 @@ struct PersonalRoot: View {
     @State private var revealReplay:UUID?=nil
     @State private var paperBackgroundImport:PaperBackgroundImportRequest?
     @State private var livePhotoImportOpen=false
+    @State private var livePhotoImportSession:UUID?
+    @State private var livePhotoImportStartEpoch:UUID?
+    @EditorHeapState private var livePhotoImportBaseline:PersonalPage? = nil
     @State private var mixedForegroundImport=false
     @State private var dynamicStickerDay:String?
     private enum DynamicStickerDestination {
@@ -1014,7 +1017,7 @@ struct PersonalRoot: View {
             paperBackgroundImport=nil
             if case .paper = previous {batchTask?.cancel()}
             if case .photo = previous {batchTask?.cancel()}
-            photoReadTask?.cancel();livePhotoImportTask?.cancel();livePhotoImportDay=nil;livePhotoReplacement=nil
+            photoReadTask?.cancel();livePhotoImportTask?.cancel();livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportSession=nil;livePhotoImportStartEpoch=nil;livePhotoImportBaseline=nil
             paperPreview = nil
             cancelPaperPair()
             boardFitting = false
@@ -1552,13 +1555,8 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .startupBoundSheet(isPresented:$livePhotoImportOpen) {
-            LiveForegroundPicker(limit:livePhotoReplacement == nil ? max(1,min(12,explicitFillRemaining ?? 12)):1,mixed:mixedForegroundImport) {providers in
-                let day=livePhotoImportDay,replacement=livePhotoReplacement,mixed=mixedForegroundImport
-                livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false;mixedForegroundImport=false
-                if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement,mixed:mixed)}
-                else {layoutExternalImportDay=nil;layoutImportEpoch=nil;calendarSlotImportTarget=nil;directImportGroup=nil;clearStudioFill()}
-            }
+        .startupBoundSheet(isPresented:$livePhotoImportOpen,onDismiss:finishExistingMediaImport) {
+            existingMediaImportView
         }
         .startupBoundSheet(item:$paperBackgroundImport) { request in
             let extent = store.displayPage(request.day).boardExtent()
@@ -7063,13 +7061,50 @@ struct PersonalRoot: View {
         layoutExternalImportDay=layoutDraftOnly ? day:nil
         layoutImportEpoch=layoutDraftOnly ? arrangementEpoch:nil
         mixedForegroundImport=mixed;livePhotoImportDay=day;palette=false
-        // Present only after the Content drawer has relinquished presentation.
+        let session=UUID()
+        livePhotoImportSession=session;livePhotoImportStartEpoch=arrangementEpoch
+        livePhotoImportBaseline=store.displayPage(day)
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds:300_000_000)
-            guard capture.route == .paper(day),livePhotoImportDay==day else{return}
+            await Task.yield()
+            guard capture.route == .paper(day),livePhotoImportDay==day,livePhotoImportSession==session else{return}
             livePhotoImportOpen=true
         }
     }
+    private var existingMediaImportView:some View {
+        let day=livePhotoImportDay,session=livePhotoImportSession
+        let replacement=livePhotoReplacement,mixed=mixedForegroundImport
+        let limit=replacement == nil ? max(1,min(12,explicitFillRemaining ?? 12)):1
+        return JournalNewPageImportFlow(store:store,request:JournalImportRequest(day:day ?? PersonalDay.today,preferred:nil),
+            commit:{_,_,media in
+                guard let day,let session,livePhotoImportSession==session,
+                      capture.route == .paper(day),editing,scenePhase == .active,(!privacyEnabled || unlocked),
+                      arrangementEpoch==livePhotoImportStartEpoch,store.displayPage(day)==livePhotoImportBaseline else{
+                    throw PersonalStorageError.invalid
+                }
+                if let epoch=layoutImportEpoch {
+                    guard arrangementImportIsCurrent(epoch,day:day),acceptLayoutPhotos(media,day:day) else{throw PersonalStorageError.invalid}
+                } else if let replacement {
+                    guard media.count==1,let picked=media.first,
+                          store.displayPage(day).items.first(where:{$0.id==replacement.id})==replacement else{throw PersonalStorageError.invalid}
+                    try store.replacePhoto(picked.still,objectID:replacement.id,day:day,movie:picked.movie)
+                    selection=replacement.id
+                } else {
+                    let added=try store.keepMediaBatch(media,day:day,automatic:true)
+                    finishOrdinaryImport(added,day:day)
+                }
+                livePhotoImportSession=nil
+            },close:{if livePhotoImportSession==session || livePhotoImportSession==nil {livePhotoImportOpen=false}},
+            requiresNotebook:false,mixed:mixed,limit:limit).tint(theme.ink)
+    }
+
+    private func finishExistingMediaImport() {
+        let cancelled=livePhotoImportSession != nil
+        livePhotoImportSession=nil;livePhotoImportStartEpoch=nil;livePhotoImportBaseline=nil
+        livePhotoImportDay=nil;livePhotoReplacement=nil;mixedForegroundImport=false
+        layoutExternalImportDay=nil;layoutImportEpoch=nil
+        if cancelled {calendarSlotImportTarget=nil;directImportGroup=nil;clearStudioFill()}
+    }
+
     private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil,mixed:Bool=false,
                                 positions:[Int]?=nil,prior:PersonalStore.OrderedLayoutImport = .init()) {
         guard livePhotoImportTask==nil else{return}
