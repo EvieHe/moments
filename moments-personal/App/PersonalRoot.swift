@@ -6144,6 +6144,33 @@ struct PersonalRoot: View {
         }
     }
 
+    @MainActor private func textColorPaper(_ day:String)throws->UIImage {
+        guard capture.route == .paper(day),commitEditorProposal(day),finishInline(day) else{throw PersonalStorageError.invalid}
+        let page=store.displayPage(day)
+        let extent=page.boardExtent()
+        let unit=min(520/max(1,extent.width),1024/max(1,extent.height))
+        let board=PaperBoardGeometry(extent:extent,unit:unit)
+        var keys=Set(page.items.filter{$0.hasMedia && $0.templateStickerTrim==nil}.map(\.sticker))
+        if let background=page.paperBackground {keys.insert(background.still)}
+        var images:[String:UIImage]=[:]
+        var trimmed:[UUID:UIImage]=[:]
+        let maximum=min(768,max(128,Int(sqrt(4_000_000.0/Double(max(1,keys.count+page.items.filter{$0.templateStickerTrim != nil}.count))))))
+        for key in keys {
+            guard let bytes=store.bytes(key) else{throw PersonalStorageError.invalid}
+            images[key]=try StickerShareExport.decode(bytes,maximum:maximum)
+        }
+        for layer in page.items where layer.isSticker && layer.templateStickerTrim != nil {
+            trimmed[layer.id]=try store.exportTrimmedSticker(layer,maximum:maximum)
+        }
+        let content=JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmed,rasterGrade:true)
+            .background {if let color=page.paperColor {color.color}else{PersonalPaper(theme:theme,finish:page.finish)}}
+            .journalGrade(page.pageGrade)
+        let renderer=ImageRenderer(content:content)
+        renderer.scale=1
+        guard let image=renderer.uiImage else{throw PersonalStorageError.invalid}
+        return image
+    }
+
     private func textEraseOverlay(_ target:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
         JournalTextEraseSurface(target:target,center:board.local(target.at),unit:board.unit,
             diameter:textBrushDiameter,hardness:textBrushHardness,restore:textBrushRestore,
@@ -6284,7 +6311,7 @@ struct PersonalRoot: View {
                             guard layer.isText,selection==layer.id,commitEditorProposal(day),finishInline(day) else{return}
                             editorSession.editorInspector = .textErase
                             editorSession.inspectorReveal=UUID()
-                        })
+                        },colorPaper:layer.isText ? {try textColorPaper(day)}:nil)
                     if editorSession.inspectorFailed {
                         HStack {
                             Button("Retry") { commitEditorProposal(day) }
