@@ -1088,11 +1088,25 @@
       "failed_run": 49065683892,
       "build": "54.1",
       "observed": "Device diagnostic: EXC_BAD_ACCESS / Thread stack size exceeded, ___chkstk_darwin at PersonalRoot.directGroupDock prologue; paper -> paperFooter -> paperToolbar -> paperDockContent synchronous chain. Leaf Menu isolation alone failed.",
-      "repair_source": "51857fde58f781e15d7dd84359c14b64fa9088be",
+      "repair_source": "5e3b303188396a1aae0d3c0efbedee96e4596fa5",
       "repair": "Defer paper header/viewport/footer, toolbar, dock branches and inspectors through lazy view nodes; heap-box 34 large editor snapshot states with State-owned lifetime and binding transactions; add root stride test, ARM64 entry-frame audit and persisted-layout repeated Release UI regression. Simulator UI tests additionally enforce a 768 KiB measured main-stack budget at deferred nodes and failing dock entry; actual iPhone behavior remains separate.",
-      "verification_run": 49068216522,
+      "verification_run": 49071498317,
       "release_hold": true,
-      "next": "Only latest source CI; do not reissue 54.1. Native + device binary audit + Release editor smoke must actually pass before any TestFlight request. If any fails read precise logs, fix and revalidate; no duplicate release."
+      "next": "Consume exact Release smoke result; if successful request one latest diagnostic via existing preflight. If failure inspect actual log and repair only affected path. Physical confirmation still required.",
+      "device_audit": {
+        "job": 150945938919,
+        "status": "success",
+        "direct_group_dock_frame_bytes": 576
+      },
+      "native_build": {
+        "job": 150945938944,
+        "status": "success"
+      },
+      "release_smoke": {
+        "job": 150948085267,
+        "status": "in_progress",
+        "previous_failure": "Release unit target could not import MomentsPersonal; UI-only smoke scheme now used"
+      }
     }
   ],
   "audit": {
