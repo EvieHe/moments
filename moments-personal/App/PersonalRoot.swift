@@ -4073,13 +4073,19 @@ struct PersonalRoot: View {
                 directGroupParameters(day,page:page,ids:members)
             } else {
             JournalDirectLayoutLibrary(page:page,ids:members,choose:{choice in
+                guard flushDirectParameter(day) else{return}
+                let source=store.displayPage(day)
                 do {
-                    try store.applyDirectLayout(choice,ids:members,day:day,expected:page)
-                    directLayoutGroupSelection=store.displayPage(day).items.first(where:{members.contains($0.id)})?.directLayoutGroup
-                    paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
-                    selection=nil;directLayoutTool = .layout
-                    layoutFailure=nil
-                } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription)}
+                    let next=try JournalDirectLayout.reflow(source,ids:members,choice:choice)
+                    commitDirectSave(day,source:source,preview:next,action:{
+                        try store.applyDirectLayout(choice,ids:members,day:day,expected:source)
+                    },success:{
+                        directLayoutGroupSelection=store.displayPage(day).items.first(where:{members.contains($0.id)})?.directLayoutGroup
+                        paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
+                        selection=nil;directLayoutTool = .layout
+                        layoutFailure=nil
+                    })
+                } catch {show(error.localizedDescription)}
             })
             }
         }
@@ -4138,7 +4144,14 @@ struct PersonalRoot: View {
                 HStack {
                     ForEach(0..<4,id:\.self) {index in
                         Button {
-                            perform {try store.applyDirectLayoutParameter(.shape,value:Double(index),ids:ids,day:day,expected:source)}
+                            guard flushDirectParameter(day) else{return}
+                            let base=store.displayPage(day)
+                            do {
+                                let next=try JournalDirectLayout.styled(base,ids:ids,parameter:.shape,value:Double(index))
+                                commitDirectSave(day,source:base,preview:next,action:{
+                                    try store.applyDirectLayoutParameter(.shape,value:Double(index),ids:ids,day:day,expected:base)
+                                })
+                            } catch {show(error.localizedDescription)}
                         } label:{
                             VStack {
                                 Image(systemName:["rectangle","square","circle","rectangle.roundedtop"][index])
@@ -4223,10 +4236,11 @@ struct PersonalRoot: View {
             Button(studioText("删除","Delete"),role:.destructive) {
                 guard let group=activeDirectGroup else{return}
                 let source=store.displayPage(day)
-                perform {
+                var next=source
+                next.items.removeAll{$0.directLayoutGroup==group}
+                commitDirectSave(day,source:source,preview:next,action:{
                     try store.removeDirectLayoutGroup(group,day:day,expected:source)
-                    closeEditorInspector(day)
-                }
+                },success:{closeEditorInspector(day)})
             }
             Button(studioText("取消","Cancel"),role:.cancel){}
         } message:{Text(studioText("将删除纸面上的这一组素材，原始收藏不会被删除。可撤销。","Removes this group from the paper, not your collected originals. You can undo."))}
@@ -6005,10 +6019,10 @@ struct PersonalRoot: View {
         let pivot=CGPoint(x:box.midX,y:box.midY)
         let paper=source.fixedBounds ?? source.boardExtent()
         let delta=center ? CGSize(width:paper.midX-box.midX,height:paper.midY-box.midY):.zero
-        perform {
+        do {
             let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta)
-            try store.applySelectionTransform(next,source:source,ids:ids,day:day)
-        }
+            commitDirectSave(day,source:source,preview:next,action:{try store.applySelectionTransform(next,source:source,ids:ids,day:day)})
+        } catch {show(error.localizedDescription)}
     }
 
     private func photoMoreMenu(_ layer:PersonalLayer,day:String,page:PersonalPage)->some View {
@@ -6952,7 +6966,10 @@ struct PersonalRoot: View {
                 if seed.swapping,let hit=seed.hit {
                     let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
                     if let target=directGroupHit(point,page:seed.source),target != hit,seed.ids.contains(target) {
-                        perform {try store.swapDirectLayoutSlots(hit,target,day:day,expected:seed.source)}
+                        do {
+                            let next=try JournalDirectLayout.swapped(seed.source,first:hit,second:target)
+                            commitDirectSave(day,source:seed.source,preview:next,action:{try store.swapDirectLayoutSlots(hit,target,day:day,expected:seed.source)})
+                        } catch {show(error.localizedDescription)}
                     }
                 } else if seed.moving,let proposed {
                     var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
