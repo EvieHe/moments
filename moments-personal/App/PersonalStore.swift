@@ -253,6 +253,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
     var isEmptyPhotoFrame:Bool {isPhoto && emptyPhotoFrame==true}
     var requiresEditorReader:Bool {
+        if authoredPaperOverflow == true {return true}
         if calendarSlotDate != nil || calendarLabelDate != nil || calendarHeaderRole != nil {return true}
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
@@ -3687,7 +3688,7 @@ final class PersonalStore: ObservableObject {
             let old=source.items[i],new=proposed.items[i]
             if ids.contains(old.id),old.locked != true {
                 allowed.items[i].at=new.at;allowed.items[i].scale=new.scale;allowed.items[i].angle=new.angle
-                if ids.count==1,old.supportsAuthoredMediaOverflow {
+                if ids.count==1,old.supportsAuthoredMediaOverflow,old.authoredPaperOverflow != new.authoredPaperOverflow {
                     let expected=PaperBoardGeometry.authoredPlacement(new,in:source.fixedBounds)
                     guard expected.authoredPaperOverflow==new.authoredPaperOverflow else{throw PersonalStorageError.invalid}
                     allowed.items[i].authoredPaperOverflow=new.authoredPaperOverflow
