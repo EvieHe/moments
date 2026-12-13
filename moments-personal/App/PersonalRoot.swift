@@ -4112,37 +4112,7 @@ struct PersonalRoot: View {
             case .size:
                 directParameterSlider(day,ids:ids,parameter:.size,initial:JournalDirectLayout.sizeFraction(source,ids:ids),range:0.25...1)
             case .position:
-                HStack(spacing:12) {
-                    VStack(spacing:4) {
-                        ForEach(0..<3,id:\.self) {row in
-                            HStack(spacing:4) {
-                                ForEach(0..<3,id:\.self) {col in
-                                    Button {
-                                        applyDirectPosition(day,ids:ids,x:Double(col)/2,y:Double(row)/2)
-                                    } label:{
-                                        Image(systemName:"rectangle.fill")
-                                            .font(.system(size:12))
-                                            .frame(width:32,height:32,alignment:alignmentForPosition(row,col))
-                                            .padding(4)
-                                            .background(theme.ink.opacity(0.06),in:RoundedRectangle(cornerRadius:6))
-                                    }.buttonStyle(.plain)
-                                        .accessibilityLabel(studioText("对齐","Align")+" "+String(row+1)+" "+String(col+1))
-                                        .accessibilityIdentifier("direct-position-\(row)-\(col)")
-                                }
-                            }
-                        }
-                    }
-                    VStack(spacing:8) {
-                        HStack {
-                            Button {applyDirectPosition(day,ids:ids,x:max(0,x-0.03),y:nil)} label:{Image(systemName:"chevron.left").frame(minWidth:44,minHeight:44)}
-                            Button {applyDirectPosition(day,ids:ids,x:min(1,x+0.03),y:nil)} label:{Image(systemName:"chevron.right").frame(minWidth:44,minHeight:44)}
-                        }
-                        HStack {
-                            Button {applyDirectPosition(day,ids:ids,x:nil,y:max(0,y-0.03))} label:{Image(systemName:"chevron.up").frame(minWidth:44,minHeight:44)}
-                            Button {applyDirectPosition(day,ids:ids,x:nil,y:min(1,y+0.03))} label:{Image(systemName:"chevron.down").frame(minWidth:44,minHeight:44)}
-                        }
-                    }.buttonStyle(.plain)
-                }
+                directPositionPanel(day,ids:ids,x:x,y:y)
             case .shape:
                 HStack {
                     ForEach(0..<4,id:\.self) {index in
@@ -4166,6 +4136,57 @@ struct PersonalRoot: View {
             case .layout:EmptyView()
             }
         }.id(directLayoutTool)
+    }
+
+    private func directPositionPanel(_ day:String,ids:Set<UUID>,x:Double,y:Double)->some View {
+        HStack(spacing:12) {
+            VStack(spacing:4) {
+                ForEach(0..<3,id:\.self) {row in
+                    directPositionRow(day,ids:ids,row:row)
+                }
+            }
+            VStack(spacing:8) {
+                HStack {
+                    directPositionStep(day,ids:ids,icon:"chevron.left",x:max(0,x-0.03),y:nil)
+                    directPositionStep(day,ids:ids,icon:"chevron.right",x:min(1,x+0.03),y:nil)
+                }
+                HStack {
+                    directPositionStep(day,ids:ids,icon:"chevron.up",x:nil,y:max(0,y-0.03))
+                    directPositionStep(day,ids:ids,icon:"chevron.down",x:nil,y:min(1,y+0.03))
+                }
+            }.buttonStyle(.plain)
+        }
+    }
+    private func directPositionRow(_ day:String,ids:Set<UUID>,row:Int)->some View {
+        HStack(spacing:4) {
+            ForEach(0..<3,id:\.self) {col in
+                directPositionButton(day,ids:ids,row:row,col:col)
+            }
+        }
+    }
+    private func directPositionButton(_ day:String,ids:Set<UUID>,row:Int,col:Int)->some View {
+        let x=Double(col)/2.0
+        let y=Double(row)/2.0
+        let label=studioText("对齐","Align")+" "+String(row+1)+" "+String(col+1)
+        let identifier="direct-position-\(row)-\(col)"
+        let alignment=alignmentForPosition(row,col)
+        return Button {
+            applyDirectPosition(day,ids:ids,x:x,y:y)
+        } label:{
+            Image(systemName:"rectangle.fill")
+                .font(.system(size:12))
+                .frame(width:32,height:32,alignment:alignment)
+                .padding(6)
+                .background(theme.ink.opacity(0.06),in:RoundedRectangle(cornerRadius:6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim:label))
+        .accessibilityIdentifier(identifier)
+    }
+    private func directPositionStep(_ day:String,ids:Set<UUID>,icon:String,x:Double?,y:Double?)->some View {
+        Button {applyDirectPosition(day,ids:ids,x:x,y:y)} label:{
+            Image(systemName:icon).frame(minWidth:44,minHeight:44)
+        }
     }
 
     private func alignmentForPosition(_ row:Int,_ col:Int)->Alignment {
