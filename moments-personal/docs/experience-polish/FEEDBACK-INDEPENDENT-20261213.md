@@ -70,3 +70,19 @@ G03 动态重选、G04/G05 四角/取景位置、G06 黄红图标；B01/B02 背�
 
 ### CI 证据
 临时仅在本独立分支增加现有 CI workflow push filter，触发完整 native 验证 [Run 49120303661](https://github.com/EvieHe/moments/actions/runs/49120303661)，冻结 07c5857b06eed2d332799df3d677117e64d2f758；产品树为 7a7938acec3eb761c155b16216df406baa518c1d。Linux job 151099847742 实际 success，195 Swift 文件语法检查；便携式 capture 3944 assertions、batch/density 2672350 assertions、1600 brush cases、9251/20683 assertions、142 supplemental PNG 检查、艺术 40 边界及5种 HD render；原生完整计划 413 unit/89 UI，不是已跑通过的计数。当前 Mac Native build 151099848322 和 iPhoneOS arm64 Release build 151099848082 在途，尚无原生 XCTest 或启动结果。集成 latest-only job 被跳过，未取消集成 CI。验证后恢复临时 workflow 分支 filter，不把其合入集成。 
+
+
+## 第三轮：继续关闭体验与资源管理缺口
+源码检查点 42412e76bb5004828fddbe087cf68710dc247372；不触碰文字输入/橡皮擦及排版导入的专项逻辑。
+- G01：越界作品复制保留用户几何，不以强制 fit 失败；返回纸面和原图保留不变。
+- G02/M03：旧 Coastal reveal 局部 mask 在动画完成后仍留在渲染树，改为可插值的临时 mask，完成即解除；原有纸面最终裁切不变。该项属于识别并修复的具体风险点，尚无证据证明是用户反馈的唯一旋转误裁根因。
+- G04：选中媒体控点从小型/旋转对象自身 frame 移入独立纸面 overlay，以屏幕点定位，44pt 命中目标，最小中心间隔 88pt；保留四角语义、旋转吸附、对角缩放及底栏等效入口。被中断的媒体变换清理未提交草稿。WorkspaceGeometryTests 新增不同角度下最小距离与中心对称；现有媒体控点 UI 回归增加实际 AX 节点断言，保留原底栏复制/删除断言。
+- I06：三种 Art 入口的 previewTask 显式取消，watchdog 无进度后取消 worker（不再仅隐藏 spinner）；保存阶段 60s 无进度请求取消，批量每完成一项重置计时，保留既有原子保存及取消检查；退出取消所有相关任务。系统原生不可中断调用仍须等待其返回才能保证资源释放，不宣称绝对无阻塞。
+- H04：DailyFlight 增加会话 epoch，旧日期/旧操作取消不能清除新动画；最多12个前景飞行候选，仅有效真实可见目标做落位，缺失目标原位渐隐，拒绝非有限/超出原图范围的 source geometry。回归补正常/非法源矩形、精确 fit。
+- M01：阅读页面统一活动播放负载，分档 24/20/15/12fps 采样（不超过素材原始 fps），不改变播放资格与实际时间轴；原有按显示像素预算与离屏释放保留。新单测覆盖小/大页及低帧率素材。真机实际内存及流畅度仍未证实。
+- M02：整页入场 rank 预计算一次，保留原图层 zIndex，旧 reading 兼容排序与新 layer order 共用实现；新增排序映射断言。
+
+### 上一轮原生证据与限制
+Run 49120303661 的 Linux、Native build (once)（TEST BUILD SUCCEEDED）、Device SDK build (unsigned arm64) 三个 job 均 success。原生 UI/单测运行及 Release cold-start smoke 被 CI job 条件跳过，不能把 build-for-testing 算作测试通过。该结果仅对应 07c5857，不覆盖第三轮新提交。需要独立候选显式触发完整测试 job（处理上游 skipped 对隐式 success() 的影响）；只在独立分支临时修改 workflow，保留集成分支最新优先机制，触发后恢复，不发布、不合并。
+
+剩余验收项：上述新源码原生编译、XCTest/XCUITest 真实结果、旋转像素对比、黄色禁止占位/Live 背景设备复现、真机5/10/30项动态 trace、取贴/控点/翻页录屏及完整需求体验核对。原40条矩阵的其他 Agent 项仍需其对应验收。本分支不能替代最终集成候选测试。
