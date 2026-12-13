@@ -188,6 +188,11 @@ struct EditorV3Inspector: View {
     var comparePhoto:(Bool)->Void={_ in}
     var componentText:Binding<String>?=nil
     var openTextErase:()->Void={}
+    var colorPaper:(() throws -> UIImage)?=nil
+    @State private var paperColorImage:UIImage?
+    @State private var paperColorMutation:((inout PersonalLayer,JournalRGB)->Void)?
+    @State private var paperColorOpen=false
+    @State private var paperColorError=false
     @GestureState private var comparingPhoto=false
     @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
     @State private var showRecentFilters=false
@@ -270,6 +275,16 @@ struct EditorV3Inspector: View {
                 }
                 editorColorButton("Custom color",selected:selected ?? JournalRGB(color:ink) ?? JournalRGB(r:0.18,g:0.17,b:0.16)) { value,rgb in
                     update(&value,rgb)
+                }
+                if let colorPaper,layer.isText {
+                    Button {
+                        guard finish() else{return}
+                        do {
+                            paperColorImage=try colorPaper();paperColorMutation=update;paperColorOpen=true
+                        } catch {paperColorError=true}
+                    } label: {
+                        Image(systemName:"eyedropper").font(.system(size:20)).frame(width:44,height:44)
+                    }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Pick color from paper"))
                 }
             }
         }.scrollIndicators(.hidden)
@@ -758,6 +773,18 @@ struct EditorV3Inspector: View {
                 .presentationDetents([.height(270),.large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented:$paperColorOpen,onDismiss:{paperColorImage=nil;paperColorMutation=nil}) {
+            if let image=paperColorImage {
+                JournalPaperColorSampler(image:image,ink:ink) { rgb in
+                    guard let mutate=paperColorMutation else{return}
+                    var next=layer;mutate(&next,rgb)
+                    if change(next) {remember(rgb);paperColorOpen=false}
+                } cancel:{paperColorOpen=false}
+            }
+        }
+        .alert(MomentL10n.text("Unable to prepare paper colors"),isPresented:$paperColorError) {
+            Button("OK",role:.cancel){}
+        }
         .confirmationDialog("Use a white frame with this shape?",isPresented:Binding(get:{pendingShape != nil},set:{if !$0 { pendingShape=nil }})) {
             Button("Use white frame") { if let shape=pendingShape { set { $0.photoShape=shape; $0.photoContour=nil; $0.photoFrame = .white } }; pendingShape=nil }
             Button("Cancel",role:.cancel) { pendingShape=nil }
@@ -975,5 +1002,74 @@ struct EditorInkTabs<Value: Hashable>: View {
                 }
             }
         }
+    }
+}
+
+
+/// A transient, clean snapshot of the real paper. No editing controls or
+/// screen/system UI can be sampled, and cancel never changes the layer.
+private struct JournalPaperColorSampler:View {
+    let image:UIImage
+    let ink:Color
+    let apply:(JournalRGB)->Void
+    let cancel:()->Void
+    @State private var point:CGPoint?
+    @State private var selected:JournalRGB?
+
+    private func sample(_ location:CGPoint,size:CGSize) {
+        guard let cg=image.cgImage,size.width>0,size.height>0 else{return}
+        let x=min(1,max(0,location.x/size.width)),y=min(1,max(0,location.y/size.height))
+        point=CGPoint(x:x,y:y)
+        let px=min(cg.width-1,Int(x*CGFloat(cg.width)))
+        let py=min(cg.height-1,Int(y*CGFloat(cg.height)))
+        guard let pixel=cg.cropping(to:CGRect(x:px,y:py,width:1,height:1)) else{return}
+        var bytes=[UInt8](repeating:0,count:4)
+        let ok=bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context=CGContext(data:buffer.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{return false}
+            context.draw(pixel,in:CGRect(x:0,y:0,width:1,height:1))
+            return true
+        }
+        guard ok,bytes[3]>0 else{return}
+        let alpha=Double(bytes[3])
+        selected=JournalRGB(r:min(1,Double(bytes[0])/alpha),g:min(1,Double(bytes[1])/alpha),b:min(1,Double(bytes[2])/alpha))
+    }
+
+    var body:some View {
+        VStack(spacing:12) {
+            HStack {
+                Button(MomentL10n.text("Cancel"),action:cancel).frame(minHeight:44)
+                Spacer()
+                Text(MomentL10n.text("Pick color from paper")).font(.headline)
+                Spacer()
+                Button(MomentL10n.text("Done")){if let selected {apply(selected)}}
+                    .disabled(selected==nil).frame(minHeight:44)
+            }
+            Text(MomentL10n.text("Touch or drag on the paper to choose a color")).font(.caption).foregroundStyle(.secondary)
+            GeometryReader { proxy in
+                let ratio=min(proxy.size.width/max(1,image.size.width),proxy.size.height/max(1,image.size.height))
+                let size=CGSize(width:image.size.width*ratio,height:image.size.height*ratio)
+                Image(uiImage:image).resizable().frame(width:size.width,height:size.height)
+                    .overlay {
+                        if let point {
+                            Circle().strokeBorder(.white,lineWidth:2)
+                                .background(Circle().strokeBorder(.black,lineWidth:3))
+                                .frame(width:26,height:26)
+                                .position(x:point.x*size.width,y:point.y*size.height)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance:0).onChanged{sample($0.location,size:size)})
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .accessibilityLabel(MomentL10n.text("Paper color sampling area"))
+            }
+            if let selected {
+                HStack {
+                    Circle().fill(selected.color).frame(width:30,height:30).overlay{Circle().strokeBorder(ink.opacity(0.3))}
+                    Text(JournalColorPalette.hex(selected)).font(.system(.body,design:.monospaced))
+                }.frame(minHeight:44)
+            }
+        }.padding(16).tint(ink)
     }
 }
