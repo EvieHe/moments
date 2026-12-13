@@ -4290,7 +4290,7 @@ final class PersonalStore: ObservableObject {
 
     func placeExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL,
                              libraryOnly: Bool = false, collection: UUID? = nil,
-                             assignDefault: Bool = false, recordDaily: Bool = false) async throws -> BatchReceipt {
+                             assignDefault: Bool = false, recordDaily: Bool = false, expectedRevision:UInt64?=nil) async throws -> BatchReceipt {
         guard !recordDaily || (libraryOnly && PersonalDay.date(day) != nil && day <= PersonalDay.today) else {
             throw PersonalStorageError.invalid
         }
@@ -4302,6 +4302,7 @@ final class PersonalStore: ObservableObject {
             return Self.canEdit(day, in: notebook)
         }
         guard !stagingPlacement, pendingPlacement == nil, openingError == nil,
+              expectedRevision.map({$0==manifestRevision}) ?? true,
               validDestination() else { throw PersonalStorageError.unavailable }
         guard !sources.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
         stagingPlacement = true
@@ -4337,7 +4338,8 @@ final class PersonalStore: ObservableObject {
             try await worker.value
         }, onCancel: { worker.cancel() })
         try Task.checkCancellation()
-        guard pendingPlacement == nil, validDestination(), openingError == nil else {
+        guard pendingPlacement == nil, validDestination(), openingError == nil,
+              expectedRevision.map({$0==manifestRevision}) ?? true else {
             throw PersonalStorageError.unavailable
         }
         guard !prepared.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
@@ -5027,6 +5029,16 @@ extension PersonalPage {
             let sorted=group.sorted { a,b in
                 let x=items[a.index].directLayoutOrder ?? a.index,y=items[b.index].directLayoutOrder ?? b.index
                 return x==y ? a.index<b.index:x<y
+            }
+            // Recipe metadata is repeated for compatibility; use the first
+            // ordered member as canonical without touching artwork geometry.
+            if let first=sorted.first {
+                let canonical=items[first.index]
+                for entry in sorted {
+                    items[entry.index].directLayoutChoice=canonical.directLayoutChoice
+                    items[entry.index].directLayoutGap=canonical.directLayoutGap
+                    items[entry.index].directLayoutMargin=canonical.directLayoutMargin
+                }
             }
             let orders=sorted.compactMap{items[$0.index].directLayoutOrder}
             if orders.count != group.count || Set(orders).count != group.count || orders.contains(where:{$0<0}) {
