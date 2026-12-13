@@ -162,6 +162,48 @@ enum PaperBackgroundLoader {
         guard valid else{throw PersonalStorageError.invalid}
         return PickedPaperBackground(still:still,movie:nil)
     }
+    static func loadForeground(_ provider:NSItemProvider,mixed:Bool) async throws -> PickedPaperBackground {
+        if !mixed {return try await load(provider,kind:.live)}
+        if provider.canLoadObject(ofClass:PHLivePhoto.self) {return try await load(provider,kind:.live)}
+        if provider.hasItemConformingToTypeIdentifier(UTType.livePhoto.identifier) {throw PersonalStorageError.invalid}
+        if let type=provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.movie)==true}) {
+            return try await loadVideo(provider,type:type)
+        }
+        return try await load(provider,kind:.photo)
+    }
+
+    private static func loadVideo(_ provider:NSItemProvider,type:String) async throws -> PickedPaperBackground {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:false)
+        defer {try? FileManager.default.removeItem(at:directory)}
+        let url:URL=try await withCheckedThrowingContinuation { continuation in
+            provider.loadFileRepresentation(forTypeIdentifier:type) { temporary,error in
+                guard let temporary else{continuation.resume(throwing:error ?? PersonalStorageError.invalid);return}
+                do {
+                    let size=try temporary.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+                    guard (24...40_000_000).contains(size) else{throw PersonalStorageError.invalid}
+                    let ext=temporary.pathExtension
+                    let target=directory.appendingPathComponent("original").appendingPathExtension(ext.isEmpty ? "mov":ext)
+                    try FileManager.default.copyItem(at:temporary,to:target)
+                    continuation.resume(returning:target)
+                } catch {continuation.resume(throwing:error)}
+            }
+        }
+        try Task.checkCancellation()
+        let asset=AVURLAsset(url:url)
+        let duration=try await asset.load(.duration).seconds
+        let tracks=try await asset.loadTracks(withMediaType:.video)
+        guard duration.isFinite,duration>0,!tracks.isEmpty else{throw PersonalStorageError.invalid}
+        let generator=AVAssetImageGenerator(asset:asset)
+        generator.appliesPreferredTrackTransform=true
+        generator.maximumSize=CGSize(width:1600,height:1600)
+        let frame=try await generator.image(at:.zero)
+        guard let still=UIImage(cgImage:frame.image).jpegData(compressionQuality:0.92) else{throw PersonalStorageError.invalid}
+        let movie=try await Task.detached(priority:.userInitiated){try Self.bounded(url)}.value
+        guard PaperBackgroundAsset.validMovie(movie),PaperBackgroundAsset.validImage(still) else{throw PersonalStorageError.invalid}
+        return PickedPaperBackground(still:still,movie:movie)
+    }
+
     nonisolated private static func bounded(_ url:URL)throws->Data {
         let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
         guard (1...40_000_000).contains(size) else {throw PersonalStorageError.invalid}
@@ -315,12 +357,13 @@ struct PaperBackgroundImportFlow: View {
 /// Foreground imports have their own ordered multi-select contract. Background
 /// selection remains single and uses the same immutable media loader.
 struct LiveForegroundPicker:UIViewControllerRepresentable {
-    var limit=9
+    var limit=12
+    var mixed=false
     let result:([NSItemProvider])->Void
     func makeUIViewController(context:Context)->PHPickerViewController {
         var config=PHPickerConfiguration(photoLibrary:.shared())
-        config.filter = .livePhotos
-        config.selectionLimit=min(9,max(1,limit))
+        config.filter = mixed ? .any(of:[.images,.livePhotos,.videos]):.livePhotos
+        config.selectionLimit=min(12,max(1,limit))
         config.selection = .ordered
         config.preferredAssetRepresentationMode = .current
         let picker=PHPickerViewController(configuration:config)
@@ -334,7 +377,7 @@ struct LiveForegroundPicker:UIViewControllerRepresentable {
         let result:([NSItemProvider])->Void
         init(_ limit:Int,_ result:@escaping([NSItemProvider])->Void){self.limit=limit;self.result=result}
         func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]) {
-            result(Array(results.prefix(min(9,max(1,limit)))).map(\.itemProvider))
+            result(results.map(\.itemProvider))
         }
     }
 }

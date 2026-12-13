@@ -1848,20 +1848,29 @@ final class PersonalStore: ObservableObject {
     /// Stage all successfully loaded pairs, then insert in one page/undo transaction.
     /// A failure must not leave newly written unreferenced media.
     func keepLivePhotos(_ picked:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil,automatic:Bool=false)throws->[PersonalLayer] {
-        guard (1...9).contains(picked.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
+        guard picked.allSatisfy({$0.movie != nil}) else{throw PersonalStorageError.invalid}
+        return try keepMediaBatch(picked,day:day,cameraAspect:cameraAspect,automatic:automatic)
+    }
+
+    /// Static, Live Photo and ordinary video all share one durable transaction.
+    func keepMediaBatch(_ picked:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil,automatic:Bool=true)throws->[PersonalLayer] {
+        guard (1...12).contains(picked.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
+              picked.reduce(0,{$0+$1.still.count+($1.movie?.count ?? 0)})<=128_000_000 else{throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
         for pair in picked {
-            guard let movie=pair.movie,PaperBackgroundAsset.validMovie(movie),
+            guard pair.movie.map(PaperBackgroundAsset.validMovie) ?? true,
                   pair.still.count<=40_000_000,let image=Self.previewImage(pair.still),image.size.height>0 else{throw PersonalStorageError.invalid}
-            let stillKey=Self.digest(pair.still),movieKey=Self.digest(movie)
-            stills[stillKey]=pair.still;movies[movieKey]=movie
+            let stillKey=Self.digest(pair.still)
+            stills[stillKey]=pair.still
             var layer=PersonalLayer(sticker:stillKey,at:.center,kind:.photo)
             layer.photoAspect=Double(image.size.width/image.size.height)
             if let cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
                 layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
             }
-            layer.photoMovie=movieKey
+            if let movie=pair.movie {
+                let movieKey=Self.digest(movie);movies[movieKey]=movie;layer.photoMovie=movieKey
+            }
             incoming.append(layer)
         }
         var added:[PersonalLayer]=[]
@@ -2007,7 +2016,7 @@ final class PersonalStore: ObservableObject {
             var current=Self.openPage(day,in:value)
             guard current==expected else{throw PersonalStorageError.invalid}
             let members=current.items.filter{$0.directLayoutGroup==group}
-            guard members.count>=2,members.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
+            guard !members.isEmpty,members.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
             current.items.removeAll{$0.directLayoutGroup==group}
             try Self.save(current,day:day,in:&value)
             try Self.validateNotebook(value)
@@ -2046,7 +2055,8 @@ final class PersonalStore: ObservableObject {
     private func insertOrdinaryBatch(_ incoming:[PersonalLayer],page:inout PersonalPage,stickers:Bool=false,automatic:Bool)throws->[PersonalLayer] {
         guard !incoming.isEmpty else{return []}
         let empty = !page.hasContent && page.items.isEmpty
-        if automatic && incoming.count>=2 {
+        if automatic {
+            guard incoming.count<=12 else{throw PersonalStorageError.paperOverflow}
             do {
                 let placed=try JournalDirectLayout.initial(incoming,on:page)
                 if empty && page.paperColor==nil && page.paperBackground==nil && page.compositionPaper==nil {
@@ -3309,6 +3319,21 @@ final class PersonalStore: ObservableObject {
 
     /// A temporary multi-selection transforms only geometry; it does not
     /// create a layout group, update a template, or re-run packing.
+    func applyDirectSlotCrop(_ proposed:PersonalPage,source:PersonalPage,id:UUID,day:String)throws {
+        guard let i=source.items.firstIndex(where:{$0.id==id}),proposed.items.map(\.id)==source.items.map(\.id),
+              source.items[i].isPhoto,source.items[i].locked != true,source.items[i].directLayoutGroup != nil,
+              let crop=proposed.items[i].crop,crop.valid else{throw PersonalStorageError.invalid}
+        var expected=source
+        expected.items[i].crop=crop
+        guard expected==proposed else{throw PersonalStorageError.invalid}
+        try write {value in
+            guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+            guard proposed != source else{return}
+            try Self.save(proposed,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     func applySelectionTransform(_ proposed:PersonalPage,source:PersonalPage,ids:Set<UUID>,day:String)throws {
         guard !ids.isEmpty,proposed.items.map(\.id)==source.items.map(\.id),proposed.fitsPaper else{throw PersonalStorageError.invalid}
         var allowed=source
@@ -5022,7 +5047,7 @@ extension PersonalPage {
         }
         let groups=Dictionary(grouping:items.indices.compactMap{index in items[index].directLayoutGroup.map{(id:$0,index:index)}},by:{ $0.id })
         for group in groups.values {
-            guard group.count>=2 else {
+            guard group.count>=2 || (group.count==1 && group.first.map{items[$0.index].directLayoutChoice?.hasPrefix("L01-01:")==true}==true) else {
                 for entry in group {items[entry.index].clearDirectLayoutGroup()}
                 continue
             }

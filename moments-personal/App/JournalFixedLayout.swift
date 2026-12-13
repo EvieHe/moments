@@ -611,6 +611,11 @@ enum JournalDirectLayout {
         (DirectLayoutCatalog.byCount[count] ?? []).map{Choice(pattern:.balanced,ratio:$0.ratio,recipeID:$0.id)}
     }
     static func recommended(_ items:[PersonalLayer],in paper:CGRect)->Choice? {
+        if items.count==1,let item=items.first {
+            let size=item.logicalSize()
+            let ratio=min(10,max(0.1,Double(size.width/max(0.01,size.height))))
+            return Choice(pattern:.balanced,ratio:ratio,recipeID:"L01-01")
+        }
         let ratio=Double(paper.width/paper.height)
         return ranked(items,in:paper,ratio:ratio).first ?? allCatalogChoices(count:items.count).first
     }
@@ -636,7 +641,7 @@ enum JournalDirectLayout {
         guard frames.count==incoming.count else{throw PersonalStorageError.paperOverflow}
         return try zip(incoming,frames).enumerated().map { index,pair in
             var item=try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:initial)
-            if initial {item.directLayoutGap=Double(gap(for:rect,count:incoming.count));item.directLayoutMargin=11.9}
+            if initial {item.directLayoutGap=Double(gap(for:rect,count:incoming.count));item.directLayoutMargin=13.6}
             return item
         }
     }
@@ -677,6 +682,29 @@ enum JournalDirectLayout {
         return layer
     }
 
+    /// A slot gesture edits the effective source window, never the frame.
+    static func slotCrop(_ page:PersonalPage,id:UUID,anchor:CGPoint,zoom:Double,translation:CGSize)throws->PersonalPage {
+        guard let i=page.items.firstIndex(where:{$0.id==id}),zoom.isFinite,zoom>0,
+              translation.width.isFinite,translation.height.isFinite else{throw PersonalStorageError.invalid}
+        let item=page.items[i]
+        guard item.isPhoto,item.locked != true,item.directLayoutGroup != nil,item.explicitPhotoFrame else{throw PersonalStorageError.invalid}
+        if abs(zoom-1)<0.000001 && abs(translation.width)<0.000001 && abs(translation.height)<0.000001 {return page}
+        let size=CGSize(width:item.photoContentWidth*item.displayScale,height:item.photoContentHeight*item.displayScale)
+        guard size.width>0,size.height>0 else{throw PersonalStorageError.invalid}
+        let center=CGPoint(x:item.at.x*340,y:item.at.y*340)
+        let local=EditorV3Geometry.rotatedVector(CGPoint(x:anchor.x-center.x,y:anchor.y-center.y),angle:-item.angle)
+        let delta=EditorV3Geometry.rotatedVector(CGPoint(x:translation.width,y:translation.height),angle:-item.angle)
+        let window=item.effectivePhotoCrop
+        let original=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+        let focus=CGPoint(x:0.5+local.x/size.width,y:0.5+local.y/size.height)
+        let crop=EditorV3Geometry.focusedCrop(original,dx:Double(delta.x/size.width),dy:Double(delta.y/size.height),zoom:zoom,anchor:focus)
+        guard crop.valid else{throw PersonalStorageError.invalid}
+        if crop==original{return page}
+        var next=page
+        next.items[i].crop=crop
+        return next
+    }
+
     static func swapped(_ page:PersonalPage,first:UUID,second:UUID)throws->PersonalPage {
         guard first != second,
               let a=page.items.firstIndex(where:{$0.id==first}),
@@ -700,12 +728,12 @@ enum JournalDirectLayout {
         return next
     }
     static func initial(_ incoming:[PersonalLayer],on page:PersonalPage)throws->[PersonalLayer] {
-        guard incoming.count>=2 else{return try page.centeredMediaBatch(incoming)}
+        guard !incoming.isEmpty else{return []}
         let paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
-        let preferred=ranked(incoming,in:paper,ratio:Double(paper.width/paper.height))
+        let preferred=incoming.count==1 ? [recommended(incoming,in:paper)].compactMap{$0}:ranked(incoming,in:paper,ratio:Double(paper.width/paper.height))
         let options=preferred.isEmpty ? allCatalogChoices(count:incoming.count).filter{$0.recipe?.isWhitespace != true}:preferred
         guard !options.isEmpty else{throw PersonalStorageError.paperOverflow}
-        let safe=paper.insetBy(dx:11.9,dy:11.9)
+        let safe=paper.insetBy(dx:13.6,dy:13.6)
         let obstacles=page.items.map{PaperBoardGeometry.occupied([$0])}.filter{!$0.isNull}
         let group=UUID()
         // New empty papers fill the safe region. Existing pages search real
@@ -727,7 +755,7 @@ enum JournalDirectLayout {
     }
     static func reflow(_ page:PersonalPage,ids:Set<UUID>,choice:Choice)throws->PersonalPage {
         let picked=page.items.filter{ids.contains($0.id)}
-        guard picked.count==ids.count,picked.count>=2,picked.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
+        guard picked.count==ids.count,!picked.isEmpty,picked.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
         // Explicit multi-select can include only part of an existing group.
         // Reflowing that subset must not silently retain the old group ID,
         // which would make future whole-group edits include unselected peers.
@@ -793,7 +821,7 @@ struct JournalDirectLayoutLibrary:View {
     private var options:[Preview] {
         let items=members
         let count=items.count
-        let available=JournalDirectLayout.allCatalogChoices(count:count)
+        let available=count==1 ? [JournalDirectLayout.recommended(items,in:paper)].compactMap{$0}:JournalDirectLayout.allCatalogChoices(count:count)
         var choices:[JournalDirectLayout.Choice]
         if !available.isEmpty {
             choices=ratioFilter=="all" ? available : available.filter { option in
@@ -842,8 +870,8 @@ struct JournalDirectLayoutLibrary:View {
                     }
                 }
             }
-            if members.count<2 {
-                Text(studioText("选择至少两个素材排版","Choose at least two items")).font(.caption)
+            if members.isEmpty {
+                Text(studioText("选择素材排版","Choose media")).font(.caption)
             } else if options.isEmpty {
                 Text(studioText("此比例没有适合的布局","No layout fits this ratio")).font(.caption)
             } else {
@@ -895,6 +923,7 @@ extension JournalDirectLayout {
         let parts=id.split(separator:":")
         guard parts.count==2,let ratio=Double(parts[1]),ratio.isFinite,(1000...100000).contains(ratio) else{return nil}
         let key=String(parts[0])
+        if key=="L01-01" {return Choice(pattern:.balanced,ratio:ratio/10000,recipeID:key)}
         if let recipe=DirectLayoutCatalog.byID[key],abs(recipe.ratio-ratio/10000)<0.0001 {
             return Choice(pattern:.balanced,ratio:recipe.ratio,recipeID:key)
         }
@@ -922,7 +951,7 @@ extension JournalDirectLayout {
     // never rerun a recipe. Anchor is a fixed logical paper point.
     static func transformGroup(_ page:PersonalPage,ids:Set<UUID>,factor requested:Double=1,translation:CGSize = .zero,anchor:CGPoint?=nil)throws->PersonalPage {
         let moving=page.items.filter{ids.contains($0.id) && $0.hasMedia && $0.locked != true}
-        guard moving.count==ids.count,moving.count>=2,requested.isFinite,requested>0,
+        guard moving.count==ids.count,!moving.isEmpty,requested.isFinite,requested>0,
               translation.width.isFinite,translation.height.isFinite else{throw PersonalStorageError.invalid}
         let box=PaperBoardGeometry.occupied(moving),paper=usablePaper(page)
         guard box.width>0,box.height>0 else{throw PersonalStorageError.invalid}
@@ -953,7 +982,7 @@ extension JournalDirectLayout {
     static func styled(_ page:PersonalPage,ids:Set<UUID>,parameter:Parameter,value:Double)throws->PersonalPage {
         guard value.isFinite else{throw PersonalStorageError.invalid}
         let moving=page.items.filter{ids.contains($0.id) && $0.hasMedia && $0.locked != true}
-        guard moving.count==ids.count,moving.count>=2 else{throw PersonalStorageError.invalid}
+        guard moving.count==ids.count,!moving.isEmpty else{throw PersonalStorageError.invalid}
         if parameter == .size {
             return try transformGroup(page,ids:ids,factor:max(0.01,value)/max(0.01,sizeFraction(page,ids:ids)))
         }

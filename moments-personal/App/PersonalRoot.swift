@@ -212,7 +212,7 @@ struct PersonalRoot: View {
               selection==nil,calendarLayoutDay==nil,calendarDraft==nil,layoutDraft==nil,
               studioDraft==nil,stagedLayoutMedia==nil else{return nil}
         guard let group=directLayoutGroupSelection,case .paper(let day)=capture.route,
-              JournalDirectLayout.members(store.displayPage(day),group:group).count>=2 else{return nil}
+              !JournalDirectLayout.members(store.displayPage(day),group:group).isEmpty else{return nil}
         return group
     }
     private var activeTemplateIDs:Set<UUID> {
@@ -382,6 +382,7 @@ struct PersonalRoot: View {
     @State private var revealReplay:UUID?=nil
     @State private var paperBackgroundImport:PaperBackgroundImportRequest?
     @State private var livePhotoImportOpen=false
+    @State private var mixedForegroundImport=false
     @State private var dynamicStickerDay:String?
     private enum DynamicStickerDestination {
         case paper(String)
@@ -428,6 +429,7 @@ struct PersonalRoot: View {
         let owner:PaperPairGeometry.Owner
         let anchor:CGPoint
         let unit:CGFloat
+        let slotCropID:UUID?
         var ids:Set<UUID> {
             switch owner {
             case .object(let id):return [id]
@@ -1134,7 +1136,7 @@ struct PersonalRoot: View {
     private func editorContentSources(_ day:String)->some View {
         ScrollView {
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:44),spacing:0),count:4),spacing:0) {
-                editorDockButton("photo","Photos","Add original photos") {beginTrayCapture(camera:false,intent:.originals)}
+                editorDockButton("photo","Photos / videos","Add photos, Live Photos or videos") {beginTrayCapture(camera:false,intent:.originals)}
                     .accessibilityIdentifier("tray-add-photo")
                 editorDockButton("livephoto","Live Photos","Add Live Photos") {beginLivePhotoImport()}
                     .accessibilityIdentifier("tray-motion")
@@ -1521,10 +1523,10 @@ struct PersonalRoot: View {
             }
         }
         .startupBoundSheet(isPresented:$livePhotoImportOpen) {
-            LiveForegroundPicker(limit:livePhotoReplacement == nil ? max(1,min(9,explicitFillRemaining ?? 9)):1) {providers in
-                let day=livePhotoImportDay,replacement=livePhotoReplacement
-                livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false
-                if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement)}
+            LiveForegroundPicker(limit:livePhotoReplacement == nil ? max(1,min(12,explicitFillRemaining ?? 12)):1,mixed:mixedForegroundImport) {providers in
+                let day=livePhotoImportDay,replacement=livePhotoReplacement,mixed=mixedForegroundImport
+                livePhotoImportDay=nil;livePhotoReplacement=nil;livePhotoImportOpen=false;mixedForegroundImport=false
+                if let day,!providers.isEmpty {loadLivePhotos(providers,day:day,replacement:replacement,mixed:mixed)}
                 else {layoutExternalImportDay=nil;layoutImportEpoch=nil;calendarSlotImportTarget=nil;clearStudioFill()}
             }
         }
@@ -4048,7 +4050,7 @@ struct PersonalRoot: View {
         let page=store.displayPage(day)
         let ids=Set(added.map(\.id))
         let onPaper=page.items.filter{ids.contains($0.id)}
-        if onPaper.count>=2,let group=onPaper.first?.directLayoutGroup {
+        if !onPaper.isEmpty,let group=onPaper.first?.directLayoutGroup {
             directLayoutGroupSelection=group;directLayoutTool = .layout
             selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             calendarLayoutDay=nil
@@ -4065,7 +4067,7 @@ struct PersonalRoot: View {
         let templateIDs=page.editableTemplateMemberIDs
         let eligible=page.items.filter{$0.hasMedia && $0.locked != true && !$0.isEmptyPhotoFrame && !templateIDs.contains($0.id)}
         let groups=eligible.compactMap(\.directLayoutGroup).reduce(into:[UUID]()){ result,id in
-            if !result.contains(id),eligible.filter({$0.directLayoutGroup==id}).count>=2 {result.append(id)}
+            if !result.contains(id),eligible.contains(where:{$0.directLayoutGroup==id}) {result.append(id)}
         }
         let group=directLayoutGroupSelection.flatMap{groups.contains($0) ? $0:nil} ?? groups.last
         let members:Set<UUID> = explicit.map{$0.intersection(Set(eligible.map(\.id)))} ?? Set(eligible.filter{ item in
@@ -4367,7 +4369,7 @@ struct PersonalRoot: View {
         guard capture.held == nil, transformOwner == nil, editorSession.cropOriginal == nil,
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
-        if tab != .paper,let id=selection,let group=page.items.first(where:{$0.id==id && $0.locked != true})?.directLayoutGroup,JournalDirectLayout.members(page,group:group).count>=2 {
+        if tab != .paper,let id=selection,let group=page.items.first(where:{$0.id==id && $0.locked != true})?.directLayoutGroup,!JournalDirectLayout.members(page,group:group).isEmpty {
             directLayoutGroupSelection=group;directLayoutTool = .layout
             selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             calendarLayoutDay=nil;editorSession.editorInspector = .pageLayout
@@ -4381,7 +4383,7 @@ struct PersonalRoot: View {
         }
         typing=false;selection=nil
         if tab == .paper {beginPageStyle(day,selected:[],paperOnly:true);return}
-        let groups=page.items.filter{$0.hasMedia && $0.locked != true}.compactMap(\.directLayoutGroup).filter{JournalDirectLayout.members(page,group:$0).count>=2}
+        let groups=page.items.filter{$0.hasMedia && $0.locked != true}.compactMap(\.directLayoutGroup).filter{!JournalDirectLayout.members(page,group:$0).isEmpty}
         directLayoutTool = .layout
         if let id=directLayoutGroupSelection,!groups.contains(id) {directLayoutGroupSelection=nil}
         if directLayoutGroupSelection==nil {directLayoutGroupSelection=groups.last}
@@ -4588,13 +4590,20 @@ struct PersonalRoot: View {
         let canEdit=editing && calendarDraft==nil && layoutDraft==nil && studioDraft==nil &&
             stagedLayoutMedia==nil && pageStyleDraft?.hasChanges != true && pageStyleSaveTask==nil
         let editable=Set(source.items.filter{$0.locked != true}.map(\.id))
-        let owner:PaperPairGeometry.Owner = canEdit ?
-            PaperPairGeometry.owner(first:directGroupHit(first,page:visible),second:directGroupHit(second,page:visible),
-                editable:editable,group:group,insideGroup:inside):.viewport
+        var slotCropID:UUID?
+        let owner:PaperPairGeometry.Owner
+        if canEdit,case .layout(let layoutID)=mode {
+            let a=directGroupHit(first,page:source),b=directGroupHit(second,page:source)
+            if let a,a==b,source.items.contains(where:{$0.id==a && $0.directLayoutGroup==layoutID && $0.isPhoto && $0.explicitPhotoFrame && $0.locked != true}) {
+                slotCropID=a;owner = .object(a)
+            } else {owner = .viewport}
+        } else {
+            owner=canEdit ? PaperPairGeometry.owner(first:directGroupHit(first,page:visible),second:directGroupHit(second,page:visible),editable:editable,group:group,insideGroup:inside):.viewport
+        }
         // Restore the selection existing before the tentative first drag.
         if case .single(let id)=mode {selection=id}
         else if case .none=mode {selection=nil}
-        if case .object(let id)=owner {
+        if case .object(let id)=owner,slotCropID==nil {
             paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             templateGroupSelected=false;editorSession.editorInspector=nil;selection=id
         }
@@ -4608,7 +4617,7 @@ struct PersonalRoot: View {
         // Keep an already visible first-finger translation if the same
         // physical target wins; commit it together with the two-finger edit.
         // Corner resizes/crops are excluded from continuation.
-        if pendingCorner==nil {
+        if pendingCorner==nil,slotCropID==nil {
             for i in baseline.items.indices where continued.contains(baseline.items[i].id) {
                 let candidate=visible.items[i]
                 baseline.items[i].at=candidate.at
@@ -4617,7 +4626,7 @@ struct PersonalRoot: View {
             }
             if !baseline.fitsPaper {baseline=source}
         }
-        paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit)
+        paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit,slotCropID:slotCropID)
         if baseline != source {paperPairPreview=baseline}
         if owner == .viewport {
             let local=CGPoint(x:(a.x+b.x)/2+viewport.minX-paper.minX,y:(a.y+b.y)/2+viewport.minY-paper.minY)
@@ -4630,7 +4639,12 @@ struct PersonalRoot: View {
     private func updatePaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double) {
         guard let session=paperPairSession,session.day==day,paperPinching,capture.route == .paper(day) else{return}
         guard session.revision==store.manifestRevision,session.source==store.displayPage(day) else{cancelPaperPair();return}
-        if session.owner == .viewport {
+        if let id=session.slotCropID {
+            if let page=try? JournalDirectLayout.slotCrop(session.source,id:id,anchor:session.anchor,zoom:Double(scale),translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
+                var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                if paperPairPreview != page {withTransaction(transaction){paperPairPreview=page}}
+            }
+        } else if session.owner == .viewport {
             paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
         } else if let page=try? PaperPairGeometry.transformed(session.baseline,ids:session.ids,anchor:session.anchor,
                     factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return 0}(),
@@ -4642,6 +4656,7 @@ struct PersonalRoot: View {
 
     private func endPaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double,cancelled:Bool) {
         guard let session=paperPairSession,session.day==day else{return}
+        if session.slotCropID != nil,!cancelled {updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)}
         let proposed=paperPairPreview
         var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
         withTransaction(transaction) {
@@ -4651,7 +4666,11 @@ struct PersonalRoot: View {
                 paperZoom=session.source.paperRatio != nil ? min(3,max(1,paperZoom*scale)):min(4,max(0.00001,paperZoom*scale))
                 boardScroll.preserveOrigin(delta:CGPoint(x:-translation.width,y:-translation.height))
             } else if let proposed,proposed != session.source {
-                commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day)})
+                if let id=session.slotCropID {
+                    commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applyDirectSlotCrop(proposed,source:session.source,id:id,day:day)})
+                } else {
+                    commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day)})
+                }
             }
         }
         Task { @MainActor in
@@ -6024,7 +6043,7 @@ struct PersonalRoot: View {
                 if page.editableTemplateMemberIDs.contains(layer.id) && page.editableTemplateMemberIDs.count>=2 {
                     editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中模板整体","Select template group")) {selectTemplateGroup(day)}
                         .accessibilityIdentifier("editor-template-group")
-                } else if layer.hasMedia,let group=layer.directLayoutGroup,layer.locked != true,JournalDirectLayout.members(page,group:group).count>=2 {
+                } else if layer.hasMedia,let group=layer.directLayoutGroup,layer.locked != true,!JournalDirectLayout.members(page,group:group).isEmpty {
                     editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中整体","Select layout group")) {requestAutoLayout(day)}
                         .accessibilityIdentifier("editor-layout-selected")
                 }
@@ -6780,7 +6799,7 @@ struct PersonalRoot: View {
             dynamicStickerOpen=true
         }
     }
-    private func beginLivePhotoImport(replacing:UUID?=nil,layoutDraftOnly:Bool=false) {
+    private func beginLivePhotoImport(replacing:UUID?=nil,layoutDraftOnly:Bool=false,mixed:Bool=false) {
         guard case .paper(let day)=capture.route,editing,livePhotoImportTask==nil,
               (layoutDraftOnly || commitEditorProposal(day)),finishInline(day) else{return}
         if let replacing {
@@ -6790,7 +6809,7 @@ struct PersonalRoot: View {
         if !layoutDraftOnly {clearStudioFill()}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
         layoutImportEpoch=layoutDraftOnly ? arrangementEpoch:nil
-        livePhotoImportDay=day;palette=false
+        mixedForegroundImport=mixed;livePhotoImportDay=day;palette=false
         // Present only after the Content drawer has relinquished presentation.
         Task { @MainActor in
             try? await Task.sleep(nanoseconds:300_000_000)
@@ -6798,7 +6817,7 @@ struct PersonalRoot: View {
             livePhotoImportOpen=true
         }
     }
-    private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil,
+    private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil,mixed:Bool=false,
                                 positions:[Int]?=nil,prior:PersonalStore.OrderedLayoutImport = .init()) {
         guard livePhotoImportTask==nil else{return}
         let epoch=layoutImportEpoch,ordinaryEpoch=arrangementEpoch
@@ -6807,7 +6826,10 @@ struct PersonalRoot: View {
         let forFill=studioFillDay==day && forDraft
         let baseline=store.displayPage(day)
         let target=calendarSlotImportTarget
-        let batch=positions == nil ? Array(providers.prefix(replacement == nil ? min(9,explicitFillRemaining ?? 9):1)):providers
+        guard providers.count+prior.entries.count<=(replacement == nil ? min(12,explicitFillRemaining ?? 12):1) else {
+            show(studioText("每次最多导入12项，请分批添加","Import up to 12 items at a time."));return
+        }
+        let batch=providers
         let indices=positions ?? Array(batch.indices)
         guard batch.count==indices.count else{return}
         importTotal=batch.count+prior.entries.count;importDone=prior.entries.count
@@ -6820,9 +6842,9 @@ struct PersonalRoot: View {
                 defer {importDone+=1}
                 guard !Task.isCancelled,editing,capture.route == .paper(day),!forDraft || arrangementImportIsCurrent(epoch,day:day) else{return}
                 do {
-                    let picked=try await PaperBackgroundLoader.load(provider)
+                    let picked=try await PaperBackgroundLoader.loadForeground(provider,mixed:mixed)
                     try Task.checkCancellation()
-                    guard picked.movie != nil,ordered.insert(picked,at:index) else {
+                    guard (mixed || picked.movie != nil),ordered.insert(picked,at:index) else {
                         failed.append(provider);failedPositions.append(index);continue
                     }
                 } catch {
@@ -6838,7 +6860,7 @@ struct PersonalRoot: View {
                     let retained=ordered,missing=failed,missingPositions=failedPositions
                     presentOrderedImport(day:day,epoch:epoch,baseline:baseline,forFill:forFill,target:target,
                         loaded:loaded,missingCount:missing.count,retry:{
-                            loadLivePhotos(missing,day:day,replacement:replacement,positions:missingPositions,prior:retained)
+                            loadLivePhotos(missing,day:day,replacement:replacement,mixed:mixed,positions:missingPositions,prior:retained)
                         })
                 }
                 return
@@ -6854,7 +6876,7 @@ struct PersonalRoot: View {
                         try store.replacePhoto(picked.still,objectID:replacement.id,day:day,movie:movie)
                         selection=replacement.id
                     } else {
-                        let added=try store.keepLivePhotos(loaded,day:day,automatic:true)
+                        let added=try store.keepMediaBatch(loaded,day:day,automatic:true)
                         finishOrdinaryImport(added,day:day)
                     }
                 } catch {show(error.localizedDescription,retry:{commitLoaded()})}
@@ -6863,7 +6885,7 @@ struct PersonalRoot: View {
             let retry:()->Void = {
                 guard capture.route == .paper(day),editing,livePhotoImportTask==nil,!loadingPhoto,
                       arrangementEpoch==ordinaryEpoch,store.displayPage(day)==baseline else{return}
-                loadLivePhotos(missing,day:day,replacement:replacement,positions:missingPositions,prior:retained)
+                loadLivePhotos(missing,day:day,replacement:replacement,mixed:mixed,positions:missingPositions,prior:retained)
             }
             let useLoaded:(()->Void)? = loaded.isEmpty ? nil:{commitLoaded()}
             pendingOrderedImport=PendingOrderedImport(retry:retry,useLoaded:useLoaded,loaded:loaded.count,total:loaded.count+missing.count)
@@ -9449,7 +9471,9 @@ struct PersonalRoot: View {
         libraryImportTarget=nil;globalCaptureDay=nil;picker=[]
         pickerDay=day;replacementID=replacing;typing=false
         editorPhotoImportIntent=replacing == nil ? intent:.choose
-        if fromLibrary {cameraContext=nil;gallery=true} else {takePhoto()}
+        if fromLibrary,replacing==nil,intent == .originals {
+            cameraContext=nil;beginLivePhotoImport(layoutDraftOnly:layoutDraftOnly,mixed:true)
+        } else if fromLibrary {cameraContext=nil;gallery=true} else {takePhoto()}
     }
 
     private func takePhoto() {
