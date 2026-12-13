@@ -1606,6 +1606,40 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testAppliedStudioTemplateFirstTapRestoresIndependentEditing() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        r4FitLegacyPaperIfNeeded(app)
+        let photos=r4MediaIDs(app,label:"Placed photo"),stickers=r4MediaIDs(app)
+        XCTAssertEqual(photos.count,2);XCTAssertEqual(stickers.count,2)
+        let presets=app.buttons["editor-template-menu"]
+        XCTAssertTrue(presets.waitForExistence(timeout:5));presets.tap()
+        let summer=app.buttons["Summer"]
+        XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
+        let apply=app.buttons["studio-apply-preview"]
+        XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
+        let close=app.buttons["Close Presets"]
+        if close.exists {close.tap()}
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertEqual(r4MediaIDs(app),stickers)
+        let photo=app.descendants(matching:.any)[try XCTUnwrap(photos.sorted().first)].firstMatch
+        XCTAssertTrue(photo.isHittable);photo.tap()
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5),"First tap must select only this photo")
+        photo.tap()
+        XCTAssertFalse(app.buttons["Crop photo"].exists)
+        let sticker=app.descendants(matching:.any)[try XCTUnwrap(stickers.sorted().first)].firstMatch
+        XCTAssertTrue(sticker.isHittable);sticker.tap()
+        XCTAssertTrue(app.buttons["editor-sticker-art"].waitForExistence(timeout:5),"First tap must select only this sticker")
+        XCTAssertFalse(app.buttons["Crop photo"].exists)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertEqual(r4MediaIDs(app),stickers)
+    }
+
+    @MainActor
     func testVectorKitTemplateNormalTrayPreviewAndApply() throws {
 
         let run = UUID().uuidString
