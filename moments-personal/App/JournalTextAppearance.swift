@@ -271,6 +271,42 @@ enum JournalTextBackgroundGeometry {
 struct JournalExplicitTextArt:View {
     let layer:PersonalLayer
     let unit:CGFloat
+
+    private func drawGlyphs(in context:GraphicsContext,layout:JournalTextMetrics.ExplicitLayout,
+                            factor:CGFloat,fill:UIColor,stroke:UIColor?=nil,width:Double=0,
+                            outlineOnly:Bool=false) {
+        let effects=layer.textEffects
+        context.withCGContext { cg in
+            cg.saveGState()
+            cg.scaleBy(x:factor,y:factor)
+            cg.translateBy(x:effects.explicitExtent,y:effects.explicitExtent)
+            UIGraphicsPushContext(cg)
+            defer { UIGraphicsPopContext();cg.restoreGState() }
+            var attributes:[NSAttributedString.Key:Any]=[
+                .font:layout.font,.kern:layer.letterSpacing ?? 0,
+                .foregroundColor:fill,
+                .underlineStyle:layer.underlined == true ? NSUnderlineStyle.single.rawValue:0,
+                .strikethroughStyle:layer.struckThrough == true ? NSUnderlineStyle.single.rawValue:0
+            ]
+            if let stroke,width>0 {
+                attributes[.strokeColor]=stroke
+                attributes[.strokeWidth]=(outlineOnly ? 100.0:-100.0)*width/max(1,Double(layout.font.pointSize))
+                if outlineOnly {attributes[.underlineStyle]=0;attributes[.strikethroughStyle]=0}
+            }
+            for run in layout.runs where !run.text.isEmpty {
+                if run.rotated {
+                    cg.saveGState()
+                    cg.translateBy(x:run.rect.maxX,y:run.rect.minY)
+                    cg.rotate(by:.pi/2)
+                    (run.text as NSString).draw(at:.zero,withAttributes:attributes)
+                    cg.restoreGState()
+                } else {
+                    (run.text as NSString).draw(at:run.rect.origin,withAttributes:attributes)
+                }
+            }
+        }
+    }
+
     var body:some View {
         let factor=unit*layer.displayScale
         let effects=layer.textEffects
@@ -280,13 +316,9 @@ struct JournalExplicitTextArt:View {
                 cg.saveGState()
                 cg.scaleBy(x:factor,y:factor)
                 cg.translateBy(x:effects.explicitExtent,y:effects.explicitExtent)
-                UIGraphicsPushContext(cg)
-                defer { UIGraphicsPopContext();cg.restoreGState() }
+                defer {cg.restoreGState()}
                 if effects.backgroundEnabled != false,let color=layer.textBackground {
-                    // Fill the union once, not one translucent box per line.
-                    let rectangles=layout.lines.compactMap { line in
-                        line.backgroundRect?.insetBy(dx:-effects.padding,dy:-effects.padding)
-                    }
+                    let rectangles=layout.lines.compactMap { $0.backgroundRect?.insetBy(dx:-effects.padding,dy:-effects.padding) }
                     cg.addPath(JournalTextBackgroundGeometry.path(rectangles:rectangles,radius:effects.corner,vertical:layer.verticalText == true))
                     cg.setFillColor(UIColor(color.color).withAlphaComponent(effects.opacity).cgColor)
                     cg.fillPath()
@@ -295,63 +327,44 @@ struct JournalExplicitTextArt:View {
                     cg.setFillColor(UIColor(highlight.color).withAlphaComponent(0.35).cgColor)
                     for line in layout.lines where !line.text.isEmpty {cg.fill(line.rect)}
                 }
-                let base:[NSAttributedString.Key:Any]=[
-                    .font:layout.font,.kern:layer.letterSpacing ?? 0,
-                    .underlineStyle:layer.underlined == true ? NSUnderlineStyle.single.rawValue:0,
-                    .strikethroughStyle:layer.struckThrough == true ? NSUnderlineStyle.single.rawValue:0
-                ]
-                func draw(_ color:UIColor,stroke:UIColor?=nil,width:Double=0,outlineOnly:Bool=false) {
-                    var attributes=base
-                    attributes[.foregroundColor]=color
-                    if let stroke,width>0 {
-                        attributes[.strokeColor]=stroke
-                        // Positive stroke width draws only the outline. Keep
-                        // glyph opacity independent from the outline's alpha.
-                        attributes[.strokeWidth] = (outlineOnly ? 100.0:-100.0)*width/max(1,Double(layout.font.pointSize))
-                        if outlineOnly {
-                            attributes[.underlineStyle]=0
-                            attributes[.strikethroughStyle]=0
-                        }
-                    }
-                    for run in layout.runs where !run.text.isEmpty {
-                        if run.rotated {
-                            cg.saveGState()
-                            cg.translateBy(x:run.rect.maxX,y:run.rect.minY)
-                            cg.rotate(by:.pi/2)
-                            (run.text as NSString).draw(at:.zero,withAttributes:attributes)
-                            cg.restoreGState()
-                        } else {
-                            (run.text as NSString).draw(at:run.rect.origin,withAttributes:attributes)
-                        }
-                    }
-                }
-                let ink=UIColor(layer.noteColor).withAlphaComponent(effects.glyphOpacity ?? 1)
-                let outline=UIColor(effects.strokeColor?.color ?? .white).withAlphaComponent(effects.strokeOpacity ?? 1)
-                if effects.activeGlow>0 {
-                    let color=UIColor(effects.glowColor?.color ?? .white).withAlphaComponent(effects.glowOpacity ?? 0.6)
-                    cg.saveGState()
-                    cg.setShadow(offset:.zero,blur:effects.glowBlur ?? 3,color:color.cgColor)
-                    draw(.clear,stroke:color,width:effects.glowWidth ?? 2,outlineOnly:true)
-                    cg.restoreGState()
-                }
-                func drawText() {
-                    if effects.activeStroke>0 {
-                        draw(.clear,stroke:outline,width:effects.activeStroke,outlineOnly:true)
-                    }
-                    draw(ink)
-                }
-                if effects.hasShadow {
-                    let color=UIColor(effects.shadowColor?.color ?? .black).withAlphaComponent(effects.shadowOpacity ?? 0.28)
-                    cg.saveGState()
-                    cg.setShadow(offset:effects.shadowOffset,blur:effects.activeShadow/2,color:color.cgColor)
-                    cg.beginTransparencyLayer(auxiliaryInfo:nil)
-                    drawText()
-                    cg.endTransparencyLayer()
-                    cg.restoreGState()
-                } else {
-                    drawText()
+            }
+            // Effects use an opaque glyph silhouette, not the already
+            // attenuated fill. Draw only the shadow so the source glyph
+            // cannot double-blend or change independent opacity controls.
+            if effects.hasShadow,(effects.shadowOpacity ?? 0.28)>0 {
+                var shadow=context
+                shadow.addFilter(.shadow(color:(effects.shadowColor?.color ?? .black).opacity(effects.shadowOpacity ?? 0.28),
+                    radius:effects.activeShadow*factor/2,x:effects.shadowOffset.width*factor,
+                    y:effects.shadowOffset.height*factor,options:.shadowOnly))
+                shadow.drawLayer { source in
+                    drawGlyphs(in:source,layout:layout,factor:factor,fill:.white,
+                        stroke:.white,width:effects.activeStroke)
                 }
             }
+            if effects.activeGlow>0,(effects.glowOpacity ?? 0.6)>0 {
+                context.drawLayer { glow in
+                    var effect=glow
+                    effect.addFilter(.shadow(color:(effects.glowColor?.color ?? .white).opacity(effects.glowOpacity ?? 0.6),
+                        radius:(effects.glowBlur ?? 3)*factor,options:.shadowOnly))
+                    effect.drawLayer { source in
+                        drawGlyphs(in:source,layout:layout,factor:factor,fill:.white,
+                            stroke:.white,width:effects.glowWidth ?? 2)
+                    }
+                    // Outer glow must not turn transparent glyph interiors
+                    // into a second opaque text fill.
+                    glow.blendMode = .destinationOut
+                    glow.drawLayer { source in
+                        drawGlyphs(in:source,layout:layout,factor:factor,fill:.white)
+                    }
+                }
+            }
+            let ink=UIColor(layer.noteColor).withAlphaComponent(effects.glyphOpacity ?? 1)
+            let outline=UIColor(effects.strokeColor?.color ?? .white).withAlphaComponent(effects.strokeOpacity ?? 1)
+            if effects.activeStroke>0 {
+                drawGlyphs(in:context,layout:layout,factor:factor,fill:.clear,
+                    stroke:outline,width:effects.activeStroke,outlineOnly:true)
+            }
+            drawGlyphs(in:context,layout:layout,factor:factor,fill:ink)
         }
         .frame(width:(layout.size.width+effects.explicitExtent*2)*factor,height:(layout.size.height+effects.explicitExtent*2)*factor)
         .accessibilityElement(children:.ignore)
@@ -359,7 +372,6 @@ struct JournalExplicitTextArt:View {
         .accessibilityAddTraits(.isStaticText)
     }
 }
-
 
 /// One non-destructive brush command in the element's unscaled, unrotated
 /// center-relative logical coordinate system. It is a value, not shared art.
