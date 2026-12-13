@@ -321,6 +321,7 @@ struct PersonalRoot: View {
     private struct PaperPairSession {
         let day:String
         let source:PersonalPage
+        let baseline:PersonalPage
         let owner:PaperPairGeometry.Owner
         let anchor:CGPoint
         let unit:CGFloat
@@ -3556,7 +3557,7 @@ struct PersonalRoot: View {
             }
         }
         .onChange(of: selection) { previous, next in
-            if previous != next { placementActions = nil }
+            if previous != next { placementActions = nil; if next != nil {templateGroupSelected=false} }
             let keepDecorLibrary = editorSession.editorInspector == .decorLibrary && next != nil && next == decorInsertedSelection
             decorInsertedSelection=nil
             // Drafts own selection until explicitly applied or discarded.
@@ -4329,6 +4330,10 @@ struct PersonalRoot: View {
 
     private func beginPaperPair(_ day:String,board:PaperBoardGeometry,a:CGPoint,b:CGPoint) {
         let mode=selectionModeBeforeTouch
+        let pendingGroup=multiTransformPreview
+        let pendingMove=objectMoveSession
+        let pendingTranslation=move
+        let pendingCorner=widthProposal
         // Revoke uncommitted single-finger previews. The saved page is the
         // sole transform baseline; neither late drag end nor a third finger
         // can change the owner of this physical pair.
@@ -4337,6 +4342,14 @@ struct PersonalRoot: View {
               let viewport=capture.frames[.viewport],let paper=capture.frames[.paper(day)],
               paper.width>0,paper.height>0,board.unit>0 else{return}
         let source=store.displayPage(day)
+        var visible=source
+        if let pendingGroup,pendingGroup.items.map(\.id)==source.items.map(\.id) {visible=pendingGroup}
+        if let pendingMove,pendingMove.day==day,
+           let index=source.items.firstIndex(where:{$0.id==pendingMove.original.id && $0==pendingMove.original}) {
+            visible.items[index].at=pendingMove.board.logical(CGPoint(x:pendingMove.center.x+pendingTranslation.width,y:pendingMove.center.y+pendingTranslation.height))
+        } else if let pendingCorner,let index=source.items.firstIndex(where:{$0.id==pendingCorner.id}) {
+            visible.items[index]=pendingCorner
+        }
         func logical(_ p:CGPoint)->CGPoint {
             CGPoint(x:(viewport.minX+p.x-paper.minX)/board.unit+board.extent.minX,
                     y:(viewport.minY+p.y-paper.minY)/board.unit+board.extent.minY)
@@ -4349,13 +4362,13 @@ struct PersonalRoot: View {
         case .multi(let ids):group=ids.intersection(Set(source.items.filter{$0.locked != true}.map(\.id)))
         default:break
         }
-        let bounds=group.map{ids in PaperBoardGeometry.occupied(source.items.filter{ids.contains($0.id)})}
+        let bounds=group.map{ids in PaperBoardGeometry.occupied(visible.items.filter{ids.contains($0.id)})}
         let inside=bounds.map{$0.contains(first) && $0.contains(second)} ?? false
         let canEdit=editing && calendarDraft==nil && layoutDraft==nil && studioDraft==nil &&
             stagedLayoutMedia==nil && pageStyleDraft?.hasChanges != true && pageStyleSaveTask==nil
         let editable=Set(source.items.filter{$0.locked != true}.map(\.id))
         let owner:PaperPairGeometry.Owner = canEdit ?
-            PaperPairGeometry.owner(first:directGroupHit(first,page:source),second:directGroupHit(second,page:source),
+            PaperPairGeometry.owner(first:directGroupHit(first,page:visible),second:directGroupHit(second,page:visible),
                 editable:editable,group:group,insideGroup:inside):.viewport
         // Restore the selection existing before the tentative first drag.
         if case .single(let id)=mode {selection=id}
@@ -4364,7 +4377,27 @@ struct PersonalRoot: View {
             paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             templateGroupSelected=false;editorSession.editorInspector=nil;selection=id
         }
-        paperPairSession=PaperPairSession(day:day,source:source,owner:owner,anchor:center,unit:board.unit)
+        var baseline=source
+        let continued:Set<UUID>
+        switch owner {
+        case .object(let id):continued=[id]
+        case .group(let ids):continued=ids
+        case .viewport:continued=[]
+        }
+        // Keep an already visible first-finger translation if the same
+        // physical target wins; commit it together with the two-finger edit.
+        // Corner resizes/crops are excluded from continuation.
+        if pendingCorner==nil {
+            for i in baseline.items.indices where continued.contains(baseline.items[i].id) {
+                let candidate=visible.items[i]
+                baseline.items[i].at=candidate.at
+                baseline.items[i].scale=candidate.scale
+                baseline.items[i].angle=candidate.angle
+            }
+            if !baseline.fitsPaper {baseline=source}
+        }
+        paperPairSession=PaperPairSession(day:day,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit)
+        if baseline != source {paperPairPreview=baseline}
         if owner == .viewport {
             let local=CGPoint(x:(a.x+b.x)/2+viewport.minX-paper.minX,y:(a.y+b.y)/2+viewport.minY-paper.minY)
             paperPinchAnchor=board.logical(local)
@@ -4378,8 +4411,8 @@ struct PersonalRoot: View {
         guard session.source==store.displayPage(day) else{cancelPaperPair();return}
         if session.owner == .viewport {
             paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
-        } else if let page=try? PaperPairGeometry.transformed(session.source,ids:session.ids,anchor:session.anchor,
-                    factor:Double(scale),rotation:rotation,
+        } else if let page=try? PaperPairGeometry.transformed(session.baseline,ids:session.ids,anchor:session.anchor,
+                    factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return 0}(),
                     translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             withTransaction(transaction){paperPairPreview=page}
@@ -4998,7 +5031,7 @@ struct PersonalRoot: View {
                 if chosen && !detachedChrome {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
                         style: StrokeStyle(lineWidth: 0.85, dash: layer.isText ? [4, 3] : [])).allowsHitTesting(false)
-                    if layer.locked != true {
+                    if layer.locked != true && !paperPinching {
                         transformHandles(layer, day: day, size: size, aspect: aspect, center: center, board: board)
                     }
                 }
@@ -5079,7 +5112,7 @@ struct PersonalRoot: View {
                     if multi {
                         Image(systemName:"checkmark.circle.fill").font(.system(size:18)).foregroundStyle(theme.ink).background(.white,in:Circle())
                             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing).allowsHitTesting(false)
-                    } else if layer.locked != true {
+                    } else if layer.locked != true && !paperPinching {
                         transformHandles(layer,day:day,size:size,aspect:aspect,center:center,board:board)
                     }
                 }.frame(width:logical.width*board.unit,height:logical.height*board.unit)
@@ -6652,6 +6685,13 @@ struct PersonalRoot: View {
             if ids.count>=2 {directGroupCanvas(day,source:source,ids:ids,board:board)}
         } else if editing,!paperPinching,!activeTemplateIDs.isEmpty {
             directGroupCanvas(day,source:store.displayPage(day),ids:activeTemplateIDs,board:board)
+        } else if editing,paperPinching,let session=paperPairSession,case .group(let ids)=session.owner {
+            let bounds=PaperBoardGeometry.occupied((paperPairPreview ?? session.baseline).items.filter{ids.contains($0.id)})
+            if !bounds.isNull {
+                let center=board.local(LayerPoint(x:bounds.midX/340,y:bounds.midY/340))
+                RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)
+                    .frame(width:bounds.width*board.unit,height:bounds.height*board.unit).position(center).allowsHitTesting(false)
+            }
         }
         if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
             ForEach(draft.proposed.items.filter{$0.calendarSlotDate != nil && $0.locked != true}) {layer in
