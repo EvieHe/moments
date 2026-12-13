@@ -159,6 +159,23 @@ struct PersonalRoot: View {
     }
     @State private var directGroupGesture:DirectGroupGesture?
     @GestureState private var directGroupGestureActive=false
+    private struct DirectParameterCommit {
+        let day:String
+        let ids:Set<UUID>
+        let parameter:JournalDirectLayout.Parameter
+        let revision:UInt64
+    }
+    private struct PendingDirectSave {
+        let day:String
+        let source:PersonalPage
+        let revision:UInt64
+        let preview:PersonalPage?
+        let action:() throws -> Void
+        let success:()->Void
+        var message:String
+    }
+    @State private var pendingDirectSave:PendingDirectSave?
+    @State private var directParameterCommit:DirectParameterCommit?
     @State private var directParameterSource:PersonalPage?
     @State private var directParameterValue:Double?
     @State private var directParameterPreview:PersonalPage?
@@ -190,8 +207,65 @@ struct PersonalRoot: View {
         if case .single(let id)=next {selection=id}else{selection=nil}
     }
     private func clearDirectGroupInteraction() {
-        directGroupGesture=nil;directParameterSource=nil;directParameterValue=nil;directParameterPreview=nil
+        directGroupGesture=nil;directParameterCommit=nil;directParameterSource=nil;directParameterValue=nil;directParameterPreview=nil
         multiTransformPreview=nil;calendarSlotDragID=nil;calendarSlotDragOffset = .zero
+    }
+    // One durable command per completed interaction. Failed persistence never
+    // becomes an untracked preview or silently overwrites a newer revision.
+    @discardableResult
+    private func commitDirectSave(_ day:String,source:PersonalPage,preview:PersonalPage?=nil,
+                                  action:@escaping () throws -> Void,success:@escaping ()->Void={}) -> Bool {
+        guard pendingDirectSave==nil,capture.route == .paper(day),editing,
+              store.displayPage(day)==source else{return false}
+        let revision=store.manifestRevision
+        do {try action();success();return true}
+        catch {
+            pendingDirectSave=PendingDirectSave(day:day,source:source,revision:revision,preview:preview,
+                action:action,success:success,message:error.localizedDescription)
+            return false
+        }
+    }
+    private func retryDirectSave() {
+        guard var pending=pendingDirectSave else{return}
+        guard capture.route == .paper(pending.day),editing,
+              store.manifestRevision==pending.revision,store.displayPage(pending.day)==pending.source else {
+            pending.message=studioText("作品已变化，不能覆盖新版本。请放弃旧操作。","The page changed. Discard this edit to preserve the newer version.")
+            pendingDirectSave=pending;return
+        }
+        do {
+            try pending.action()
+            pendingDirectSave=nil
+            pending.success()
+        } catch {pending.message=error.localizedDescription;pendingDirectSave=pending}
+    }
+    private func flushDirectParameter(_ day:String)->Bool {
+        guard pendingDirectSave==nil else{return false}
+        guard let source=directParameterSource,let command=directParameterCommit else{return true}
+        let value=directParameterValue,preview=directParameterPreview
+        directParameterSource=nil;directParameterCommit=nil;directParameterValue=nil;directParameterPreview=nil
+        guard let value else{return true}
+        guard command.day==day,command.revision==store.manifestRevision else{
+            show(studioText("作品已变化，请重新调整","The page changed. Adjust again."));return false
+        }
+        return commitDirectSave(day,source:source,preview:preview,action:{
+            try store.applyDirectLayoutParameter(command.parameter,value:value,ids:command.ids,day:day,expected:source)
+        })
+    }
+    @ViewBuilder private func directSaveRecovery(_ day:String)->some View {
+        if let pending=pendingDirectSave {
+            VStack(alignment:.leading,spacing:6) {
+                Text(studioText("未能保存编辑","Edit could not be saved")).font(.caption.weight(.semibold))
+                Text(pending.message).font(.caption2).foregroundStyle(.secondary)
+                HStack {
+                    Button(studioText("重试","Retry")){retryDirectSave()}
+                        .disabled(pending.day != day || store.manifestRevision != pending.revision)
+                        .accessibilityIdentifier("direct-save-retry")
+                    Spacer()
+                    Button(studioText("放弃本次编辑","Discard this edit"),role:.cancel){pendingDirectSave=nil}
+                        .accessibilityIdentifier("direct-save-discard")
+                }.font(.caption).frame(minHeight:44)
+            }.padding(12).background(theme.tint,in:RoundedRectangle(cornerRadius:12))
+        }
     }
     @State private var stagedLayoutMedia:PersonalStore.StagedLayoutMedia?
     @State private var layoutExternalImportDay:String?
@@ -957,7 +1031,8 @@ struct PersonalRoot: View {
                 targetListScroll.stopHeldPan()
                 boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
-                if case .paper(let day) = capture.route { _ = finishInline(day) }
+                if case .paper(let day) = capture.route { _ = flushDirectParameter(day);_ = finishInline(day) }
+                clearDirectGroupInteraction()
                 cancelArrangementGesture()
                 cancelPaperPair()
                 resetTransform()
@@ -3489,7 +3564,8 @@ struct PersonalRoot: View {
 
     private func paper(_ day: String) -> AnyView {
         let stagedSource = editorSession.editorInspector == .pageLayout ? layoutBaseline(day) : store.displayPage(day)
-        var page=paperPairPreview ?? directParameterPreview ?? multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
+        let failedPreview=pendingDirectSave.flatMap{ $0.day==day && $0.revision==store.manifestRevision && $0.source==store.displayPage(day) ? $0.preview:nil }
+        var page=failedPreview ?? paperPairPreview ?? directParameterPreview ?? multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
@@ -3523,6 +3599,7 @@ struct PersonalRoot: View {
             VStack(spacing: 0) {
                 paperHeader(day,page:page,activePaper:activePaper)
                 paperViewport(day,page:page,activePaper:activePaper,fitViewport:fitViewport)
+                    .allowsHitTesting(pendingDirectSave==nil)
                 paperFooter(day,page:page,activePaper:activePaper)
             }
             .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.editorInspector != nil)
@@ -3904,7 +3981,8 @@ struct PersonalRoot: View {
             if editing {
                 Group {
                     if activePaper {
-                        AnyView(paperToolbar(day, page: page))
+                        if pendingDirectSave != nil {AnyView(directSaveRecovery(day))}
+                        else {AnyView(paperToolbar(day, page: page))}
                     } else {
                         // Keep the paper's viewport height and the source
                         // anchor, but not any invisible buttons or menus.
@@ -3968,6 +4046,7 @@ struct PersonalRoot: View {
                     HStack {
                         ForEach(Array(groups.enumerated()),id:\.element) { index,id in
                             Button {
+                                guard flushDirectParameter(day) else{return}
                                 clearDirectGroupInteraction();directLayoutGroupSelection=id;directLayoutTool = .layout
                             } label:{
                                 HStack(spacing:5) {
@@ -4079,7 +4158,10 @@ struct PersonalRoot: View {
     }
     private func applyDirectPosition(_ day:String,ids:Set<UUID>,x:Double?,y:Double?) {
         let source=store.displayPage(day)
-        perform {try store.applyDirectLayoutPosition(x:x,y:y,ids:ids,day:day,expected:source)}
+        do {
+            let next=try JournalDirectLayout.positioned(source,ids:ids,x:x,y:y)
+            commitDirectSave(day,source:source,preview:next,action:{try store.applyDirectLayoutPosition(x:x,y:y,ids:ids,day:day,expected:source)})
+        } catch {show(error.localizedDescription)}
     }
     private func directParameterSlider(_ day:String,ids:Set<UUID>,parameter:JournalDirectLayout.Parameter,initial:Double,range:ClosedRange<Double>)->some View {
         VStack(spacing:6) {
@@ -4100,17 +4182,16 @@ struct PersonalRoot: View {
                     // VoiceOver and keyboard step adjustments may not issue
                     // a drag begin/end pair. Commit that discrete step directly.
                     let source=store.displayPage(day)
-                    perform {try store.applyDirectLayoutParameter(parameter,value:value,ids:ids,day:day,expected:source)}
-                }
-            }),in:range,onEditingChanged:{active in
-                if active {directParameterSource=store.displayPage(day)}
-                else {
-                    let source=directParameterSource,value=directParameterValue
-                    directParameterSource=nil;directParameterValue=nil;directParameterPreview=nil
-                    if let source,let value {
-                        perform {try store.applyDirectLayoutParameter(parameter,value:value,ids:ids,day:day,expected:source)}
+                    if let next=try? JournalDirectLayout.styled(source,ids:ids,parameter:parameter,value:value) {
+                        commitDirectSave(day,source:source,preview:next,action:{try store.applyDirectLayoutParameter(parameter,value:value,ids:ids,day:day,expected:source)})
                     }
                 }
+            }),in:range,onEditingChanged:{active in
+                if active {
+                    guard pendingDirectSave==nil else{return}
+                    directParameterSource=store.displayPage(day)
+                    directParameterCommit=DirectParameterCommit(day:day,ids:ids,parameter:parameter,revision:store.manifestRevision)
+                } else {_ = flushDirectParameter(day)}
             }).accessibilityIdentifier("direct-parameter-"+directLayoutTool.rawValue)
         }.padding(.horizontal,8)
     }
@@ -4119,6 +4200,7 @@ struct PersonalRoot: View {
         HStack(spacing:2) {
             ForEach(DirectGroupTool.allCases.filter{$0 != .shape},id:\.self) {tool in
                 Button {
+                    guard flushDirectParameter(day) else{return}
                     clearDirectGroupInteraction();directLayoutTool=tool
                 } label:{
                     EditorV3DockGlyph(icon:tool.icon,title:tool.title,active:directLayoutTool==tool,ink:theme.ink).frame(width:58,height:48)
@@ -4126,7 +4208,7 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("direct-group-tool-"+tool.rawValue)
             }
             Menu {
-                Button {clearDirectGroupInteraction();directLayoutTool = .shape} label:{
+                Button {guard flushDirectParameter(day) else{return};clearDirectGroupInteraction();directLayoutTool = .shape} label:{
                     Label(studioText("形状","Shape"),systemImage:"square.on.circle")
                 }
                 Button(role:.destructive){directGroupDeleteConfirm=true} label:{
@@ -4340,7 +4422,7 @@ struct PersonalRoot: View {
         // sole transform baseline; neither late drag end nor a third finger
         // can change the owner of this physical pair.
         cancelArrangementGesture();clearDirectGroupInteraction();resetTransform()
-        guard !typing,inlineText==nil,editorSession.inspectorProposal==nil,
+        guard pendingDirectSave==nil,!typing,inlineText==nil,editorSession.inspectorProposal==nil,
               let viewport=capture.frames[.viewport],let paper=capture.frames[.paper(day)],
               paper.width>0,paper.height>0,board.unit>0 else{return}
         let source=store.displayPage(day)
@@ -4432,11 +4514,7 @@ struct PersonalRoot: View {
                 paperZoom=session.source.paperRatio != nil ? min(3,max(1,paperZoom*scale)):min(4,max(0.00001,paperZoom*scale))
                 boardScroll.preserveOrigin(delta:CGPoint(x:-translation.width,y:-translation.height))
             } else if let proposed,proposed != session.source {
-                do {try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day)}
-                catch {show(error.localizedDescription,retry:{
-                    guard capture.route == .paper(day),store.displayPage(day)==session.source else{return}
-                    perform {try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day)}
-                })}
+                commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day)})
             }
         }
         Task { @MainActor in
@@ -5406,7 +5484,14 @@ struct PersonalRoot: View {
         guard revised != previous else { return true }
         do {
             let next = revised.isText && revised.at == previous.at && revised.scale == previous.scale && revised.angle == previous.angle ? previous.anchoredLayout(revised) : revised
-            try store.update(next, day: day)
+            if store.historyActive && editing {
+                let source=store.displayPage(day)
+                guard source.items.contains(previous) else{return false}
+                var preview=source
+                if let index=preview.items.firstIndex(where:{$0.id==next.id}) {preview.items[index]=next}
+                return commitDirectSave(day,source:source,preview:preview,action:{try store.update(next,day:day,expected:previous)})
+            }
+            try store.update(next, day: day,expected:previous)
             // The editing history is the single source of truth. A second
             // inverse write from the toast would itself create a new command.
             if !store.historyActive {show(MomentL10n.text("Updated."), undo: { try store.update(previous, day: day) })}
@@ -6871,7 +6956,7 @@ struct PersonalRoot: View {
                     }
                 } else if seed.moving,let proposed {
                     var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-                    withTransaction(transaction){perform {try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day)}}
+                    withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day)})}
                 } else if body {
                     if let hit=seed.hit {selectDirectObject(hit,day:day)}
                     else {templateGroupSelected=false;editorSession.editorInspector=nil;selection=nil}
@@ -7045,7 +7130,7 @@ struct PersonalRoot: View {
                     let proposed=multiTransformPreview
                     arrangementGesture=nil;multiTransformPreview=nil
                     if let source=seed.multiSource,let proposed,!paperTouches.blocked,!paperPinching,capture.route == .paper(day) {
-                        perform {try store.applySelectionTransform(proposed,source:source,ids:seed.multiIDs,day:day)}
+                        commitDirectSave(day,source:source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:source,ids:seed.multiIDs,day:day)})
                     }
                 })
             .onChange(of:arrangementHandleActive){was,active in
@@ -7389,6 +7474,7 @@ struct PersonalRoot: View {
 
     private func closeEditorInspector(_ day: String) {
         if editorSession.editorInspector == .pageLayout || editorSession.editorInspector == .studio {
+            guard flushDirectParameter(day),pendingDirectSave==nil else{return}
             let layout=editorSession.editorInspector == .pageLayout
             discardArrangementDraft()
             if layout {leaveLayoutGroup()}
@@ -7419,6 +7505,7 @@ struct PersonalRoot: View {
     }
     @discardableResult
     private func commitEditorProposal(_ day: String,applyArrangement:Bool=false) -> Bool {
+        guard flushDirectParameter(day),pendingDirectSave==nil else{return false}
         // Generic selection, gestures and immediate inspectors must never apply a draft.
         guard applyArrangement || (studioDraft == nil && calendarDraft == nil && layoutDraft == nil && stagedLayoutMedia == nil) else{return false}
         if stagedLayoutMedia != nil && calendarDraft == nil && layoutDraft == nil {return false}
@@ -8965,7 +9052,7 @@ struct PersonalRoot: View {
                 typing = false
                 if !store.page(day).hasContent && !PageRef.isCustom(day) { capture.reset() }
             }
-            if store.page(day).hasContent { show(MomentL10n.text("Journal saved.")) }
+            // Successful ordinary editing is intentionally silent.
         }
     }
 
