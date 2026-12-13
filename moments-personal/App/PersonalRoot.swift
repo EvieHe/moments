@@ -5599,16 +5599,18 @@ struct PersonalRoot: View {
             let handleSize=proxy.size
             if layer.isText {
                 if textInspectorOpen && editorSession.editorInspector != .textErase {
+                    let xPad=max(0,(54-handleSize.width)/2)
+                    let yPad=max(0,(54-handleSize.height)/2)
                     textActionHandle("xmark",label:"Delete") {
                         guard commitEditorProposal(day),finishInline(day) else{return}
                         perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
-                    }.position(x:handleSize.width,y:0)
+                    }.position(x:handleSize.width+xPad,y:-yPad)
                     textActionHandle("plus.square.on.square",label:"Duplicate") {
                         guard commitEditorProposal(day),finishInline(day) else{return}
                         perform {selection=try store.duplicateLayer(layer,day:day).id}
-                    }.position(x:0,y:handleSize.height)
+                    }.position(x:-xPad,y:handleSize.height+yPad)
                     textTransformHandle(layer,day:day,anchor:anchor)
-                        .position(x:handleSize.width,y:handleSize.height)
+                        .position(x:handleSize.width+xPad,y:handleSize.height+yPad)
                 }
             } else if layer.decoration?.kind == .curve {
                 curveEndpointHandles(layer, day: day, size: handleSize, board: board)
@@ -5644,16 +5646,11 @@ struct PersonalRoot: View {
                           layer.locked != true,transformOwner==nil,editorSession.inspectorProposal==nil else{return}
                     if widthOriginal==nil {widthOriginal=store.displayPage(day).items.first{$0.id==layer.id}}
                     guard let original=widthOriginal,original.id==layer.id else{return}
-                    let x0=value.startLocation.x-anchor.x,y0=value.startLocation.y-anchor.y
-                    let x=value.location.x-anchor.x,y=value.location.y-anchor.y
-                    let initial=hypot(x0,y0),distance=hypot(x,y)
-                    guard initial>2,distance>2 else{return}
-                    let delta=atan2(sin(atan2(y,x)-atan2(y0,x0)),cos(atan2(y,x)-atan2(y0,x0)))
+                    guard let transformed=JournalTextTransform.resolve(start:value.startLocation,current:value.location,center:anchor,
+                        scale:original.displayScale,angle:original.angle,previousAngle:widthProposal?.angle) else{return}
                     var next=original
-                    next.scale=min(2.5,max(0.25,original.displayScale*Double(distance/initial)))
-                    next.angle=original.angle+Double(delta)*180/Double.pi
-                    let snap=(next.angle/90).rounded()*90
-                    if abs(next.angle-snap)<2 {next.angle=snap}
+                    next.scale=transformed.scale
+                    next.angle=transformed.angle
                     if let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
                     widthProposal=next
                 }.onEnded {_ in
