@@ -1088,11 +1088,11 @@
       "failed_run": 49065683892,
       "build": "54.1",
       "observed": "Device diagnostic: EXC_BAD_ACCESS / Thread stack size exceeded, ___chkstk_darwin at PersonalRoot.directGroupDock prologue; paper -> paperFooter -> paperToolbar -> paperDockContent synchronous chain. Leaf Menu isolation alone failed.",
-      "repair_source": "bc094e851cbbfe38d354b79336a489158c2663fd",
-      "repair": "Defer paper header/viewport/footer, toolbar, dock branches and inspectors through lazy view nodes; heap-box 34 large editor snapshot states with State-owned lifetime and binding transactions; add root stride test, ARM64 entry-frame audit and persisted-layout repeated Release UI regression.",
-      "verification_run": 49068055468,
+      "repair_source": "51857fde58f781e15d7dd84359c14b64fa9088be",
+      "repair": "Defer paper header/viewport/footer, toolbar, dock branches and inspectors through lazy view nodes; heap-box 34 large editor snapshot states with State-owned lifetime and binding transactions; add root stride test, ARM64 entry-frame audit and persisted-layout repeated Release UI regression. Simulator UI tests additionally enforce a 768 KiB measured main-stack budget at deferred nodes and failing dock entry; actual iPhone behavior remains separate.",
+      "verification_run": 49068216522,
       "release_hold": true,
-      "next": "Do not reissue 54.1 or request any new diagnostic until exact-source Native build, Device SDK stack audit and Release editor smoke are actually successful. TestFlight preflight now enforces this. Inspect failures and fix before releasing; exact physical device remains unverified. Do not use prior-source CI as evidence."
+      "next": "Only latest source CI; do not reissue 54.1. Native + device binary audit + Release editor smoke must actually pass before any TestFlight request. If any fails read precise logs, fix and revalidate; no duplicate release."
     }
   ],
   "audit": {
