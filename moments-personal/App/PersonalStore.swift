@@ -2577,6 +2577,39 @@ final class PersonalStore: ObservableObject {
         return staged.records.map{$0.0}.filter{seen.insert($0).inserted}
     }
 
+    @discardableResult
+    func recordCreationStickers(_ prepared:[JournalLayoutPreparedMedia],day:String,
+                                metadata:[DailyPhotoMetadata?])throws->Int {
+        guard PersonalDay.date(day) != nil,canOpen(day),(1...30).contains(prepared.count),
+              prepared.count==metadata.count,!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
+        let staged=try prepareCreationMedia(prepared)
+        guard staged.records.count==prepared.count else{throw PersonalStorageError.invalid}
+        var added=0
+        try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
+            try write(record:false) { value in
+                let newRecords=staged.records.filter{value.retainedDailyStickers?[$0.0]==nil}
+                try registerCreationStickers(newRecords,in:&value,scope:nil,day:day)
+                var records=value.dailyStickers ?? []
+                var seen=Set(records.filter{$0.day==day}.map{$0.asset+":"+$0.source})
+                for (index,entry) in staged.records.enumerated() {
+                    let (key,source,motion)=entry
+                    if let retained=value.retainedDailyStickers?[key] {
+                        guard retained.dynamicSticker==motion,motion==nil || retained.sourcePhoto==source else {
+                            throw PersonalStorageError.invalid
+                        }
+                    }
+                    guard seen.insert(key+":"+source).inserted,let bytes=staged.stills[source] else{continue}
+                    records.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:.now,
+                        metadata:DailyPhotoMetadata.read(bytes,override:metadata[index])))
+                    added+=1
+                }
+                value.dailyStickers=records
+                try Self.validateNotebook(value)
+            }
+        }
+        return added
+    }
+
     func appendCreationMedia(_ prepared:[JournalLayoutPreparedMedia],stickerIDs:[String],day:String,
                              expected:PersonalPage,automatic:Bool,template:MomentTemplate?=nil,collect:Bool=false)throws->[PersonalLayer] {
         guard canOpen(day),displayPage(day)==expected,
@@ -3813,8 +3846,8 @@ final class PersonalStore: ObservableObject {
         let restored=selected.filter{!originalIDs.contains($0.id)}.compactMap{byID[$0.id]}
         let ornaments=next.items.filter{!originalIDs.contains($0.id)}
         next.items=next.items.filter(\.isLamplightGrid) + (paperItems+restored+ornaments).filter { !$0.isLamplightGrid }
-        next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)}+
-            source.offPaperMedia.filter{participating != nil && !candidateIDs.contains($0.id)}
+        let retainedShelf=source.offPaperMedia.filter{participating != nil && !candidateIDs.contains($0.id)}
+        next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)} + retainedShelf
         let allMedia=source.studioMediaCandidates
         next.studioMediaOrder=allMedia.isEmpty ? nil:allMedia.map(\.id)
         if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}

@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import ImageIO
 @testable import MomentsPersonal
 
 final class JournalImportExperienceTests:XCTestCase {
@@ -345,6 +346,43 @@ final class JournalImportExperienceTests:XCTestCase {
         try store.undoEdit()
         XCTAssertEqual(store.displayPage(result.key),source)
         XCTAssertNotNil(store.notebook.stickers[id])
+    }
+
+    @MainActor
+    func testCreationDailyRecordingKeepsDateIdentityWithoutCreatingPage() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day="2026-10-07"
+        let data=creationPhoto(CGSize(width:70,height:100))
+        let input=JournalLayoutPreparedMedia.sticker(.still(original:data,cutout:data))
+        XCTAssertEqual(try store.recordCreationStickers([input],day:day,metadata:[nil]),1)
+        XCTAssertEqual(try store.recordCreationStickers([input],day:day,metadata:[nil]),0)
+        XCTAssertTrue(store.pageKeys(.diary).isEmpty)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.notebook.dailyStickers?.map(\.day),[day])
+        XCTAssertTrue(reopened.pageKeys(.diary).isEmpty)
+    }
+
+    @MainActor
+    func testMotionStickerShareExportsActualAnimatedFrames() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        let frames=try [UIColor.systemRed,UIColor.systemBlue].enumerated().map {index,color in
+            let bytes=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:20,height:20)).image { context in
+                color.setFill()
+                context.fill(CGRect(x:CGFloat(index*3),y:0,width:12,height:14))
+            }.pngData())
+            let url=root.appendingPathComponent("\(index).png")
+            try bytes.write(to:url,options:.atomic)
+            return url
+        }
+        let files=try BatchStickerMotionExport.write([.init(frames:frames,fps:4)],in:root.appendingPathComponent("Export"))
+        let url=try XCTUnwrap(files.first)
+        let source=try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL,nil))
+        XCTAssertEqual(CGImageSourceGetCount(source),2)
+        for index in 0..<2 {XCTAssertNotNil(CGImageSourceCreateImageAtIndex(source,index,nil))}
     }
 
     @MainActor

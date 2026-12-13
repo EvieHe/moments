@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum JournalCreationEntry {
-    case global, journal, date, collection, reuse
+    case global, journal, date, dailyRecord, collection, reuse
 }
 
 enum JournalCreationPurpose: String, CaseIterable, Identifiable {
@@ -29,7 +29,7 @@ enum JournalCreationPurpose: String, CaseIterable, Identifiable {
         case .daily: "calendar"
         }
     }
-    var extracts: Bool { self == .extract || self == .collect || self == .readySticker }
+    var extracts: Bool { self == .extract || self == .collect || self == .readySticker || self == .daily }
 }
 
 struct JournalCreationSubmission {
@@ -43,6 +43,7 @@ struct JournalCreationSubmission {
     var extracted: [JournalLayoutPreparedMedia] = []
     var template: MomentTemplate?
     var alsoCollect = false
+    var dailyMetadata:[DailyPhotoMetadata?]=[]
 }
 
 @MainActor
@@ -144,5 +145,102 @@ struct JournalCreationStickerSelection: View {
             if phase != .active, let restored = sweep.cancel() { selected = restored }
         }
         .onDisappear { sweep.abandon() }
+    }
+}
+
+/// Preview and commit use the same placement solver and the same selection.
+@MainActor
+struct JournalNaturalCompositionPicker: View {
+    let page: PersonalPage
+    let ids: Set<UUID>
+    let choose: (JournalNaturalLayout.Composition) -> Void
+    @State private var expanded = false
+    @State private var candidates: [JournalNaturalLayout.Composition: [CGRect]] = [:]
+    @State private var solved = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private struct Input: Equatable {
+        let page: PersonalPage
+        let ids: Set<UUID>
+        let expanded: Bool
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                withAnimation(JournalMotion.local(reduced: reduceMotion)) { expanded.toggle() }
+            } label: {
+                Label(studioText("自由", "Free"), systemImage: "rectangle.on.rectangle")
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("layout-natural-compositions")
+            .accessibilityAddTraits(expanded ? .isSelected : [])
+            if expanded {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(JournalNaturalLayout.Composition.allCases) { option in
+                            candidate(option)
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            }
+        }
+        .task(id: Input(page: page, ids: ids, expanded: expanded)) {
+            guard expanded else { return }
+            candidates = [:]
+            solved = false
+            await Task.yield()
+            var found: [JournalNaturalLayout.Composition: [CGRect]] = [:]
+            for option in JournalNaturalLayout.Composition.allCases {
+                guard !Task.isCancelled else { return }
+                if let proposed = try? JournalNaturalLayout.reflow(page, ids: ids, composition: option) {
+                    found[option] = proposed.items.filter { ids.contains($0.id) }.map { PaperBoardGeometry.occupied([$0]) }
+                }
+                await Task.yield()
+            }
+            guard !Task.isCancelled else { return }
+            candidates = found
+            solved = true
+        }
+    }
+
+    private func candidate(_ option: JournalNaturalLayout.Composition) -> some View {
+        let frames = candidates[option]
+        return Button { choose(option) } label: {
+            VStack(spacing: 4) {
+                if let frames {
+                    geometryPreview(frames)
+                } else if solved {
+                    Image(systemName: "rectangle.slash")
+                        .frame(width: 64, height: 55)
+                        .accessibilityHidden(true)
+                } else {
+                    ProgressView().frame(width: 64, height: 55)
+                }
+                Text(option.title).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(6)
+            .frame(minWidth: 76, minHeight: 44)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .disabled(frames == nil)
+        .accessibilityHint(solved && frames == nil ? studioText("选中的素材无法放入当前空区。", "The selection does not fit the available space.") : "")
+        .accessibilityIdentifier("layout-natural-" + option.id)
+    }
+
+    private func geometryPreview(_ frames: [CGRect]) -> some View {
+        let paper = page.fixedBounds ?? page.boardExtent()
+        return Canvas { context, size in
+            let scale = min(size.width / max(1, paper.width), size.height / max(1, paper.height))
+            let x = (size.width - paper.width * scale) / 2
+            let y = (size.height - paper.height * scale) / 2
+            let bounds = CGRect(x: x, y: y, width: paper.width * scale, height: paper.height * scale)
+            context.stroke(Path(roundedRect: bounds, cornerRadius: 3), with: .color(Color.primary.opacity(0.24)))
+            for frame in frames {
+                let rect = CGRect(x: x + (frame.minX - paper.minX) * scale, y: y + (frame.minY - paper.minY) * scale,
+                                  width: frame.width * scale, height: frame.height * scale)
+                context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(Color.accentColor.opacity(0.64)))
+            }
+        }.frame(width: 64, height: 55).accessibilityHidden(true)
     }
 }

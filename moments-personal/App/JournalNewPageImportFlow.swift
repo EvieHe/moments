@@ -248,7 +248,7 @@ struct JournalNewPageImportFlow:View {
         .presentationDetents(creationDetents)
         .interactiveDismissDisabled(true)
         .fullScreenCover(isPresented:$camera) {
-            JournalCaptureCamera(allowLive:!photosOnly && !(inCreation && purpose == .daily),onGallery:{camera=false},onCancel:{camera=false},onPhoto:acceptShot)
+            JournalCaptureCamera(allowLive:!photosOnly,onGallery:{camera=false},onCancel:{camera=false},onPhoto:acceptShot)
         }
         .sheet(item:$subjectEdit) { editor in
             if editor.source.movie != nil {
@@ -287,6 +287,7 @@ struct JournalNewPageImportFlow:View {
                 switch request.creation {
                 case .journal:creationScreens=[.journal]
                 case .reuse:creationScreens=[.reuse];stickerIDs=request.reuseIDs
+                case .dailyRecord:creationScreens=[.album];purpose = .daily
                 default:creationScreens=[.entry]
                 }
             }
@@ -803,7 +804,8 @@ struct JournalNewPageImportFlow:View {
         return JournalCreationSubmission(purpose:action,notebook:creationRef,newBook:newBook,page:existingPage,
             baseline:existingBaseline,originals:originals,stickers:includeSelection ? stickerIDs:[],
             extracted:action.extracts ? preparedSubjects.sorted{$0.key<$1.key}.map(\.value):[],
-            template:action == .template ? recipe:nil,alsoCollect:action == .extract && alsoCollect)
+            template:action == .template ? recipe:nil,alsoCollect:action == .extract && alsoCollect,
+            dailyMetadata:action == .daily ? preparedSubjects.keys.sorted().map{originalSubjectSet[$0]?.importMetadata}:[])
     }
 
     private func submitCreation(_ submission:JournalCreationSubmission) {
@@ -961,7 +963,8 @@ struct JournalNewPageImportFlow:View {
                     targetChip
                     Toggle(studioText("同时收藏贴纸","Also collect stickers"),isOn:$alsoCollect).frame(minHeight:44)
                 }
-                Button(purpose == .extract ? studioText("贴到手帐","Add to journal"):studioText("收藏","Collect")) {
+                Button(purpose == .daily ? studioText("记录当日","Record this day"):
+                    (purpose == .extract ? studioText("贴到手帐","Add to journal"):studioText("收藏","Collect"))) {
                     submitCreation(creationSubmission())
                 }.buttonStyle(.borderedProminent)
                     .frame(minHeight:44).disabled(preparedSubjects.isEmpty || busy)
@@ -1167,7 +1170,7 @@ struct JournalNewPageImportFlow:View {
                     var picked:PickedPaperBackground
                     switch pickedSource {
                     case .provider(let source):
-                        if photosOnly || (inCreation && purpose == .daily) {
+                        if photosOnly {
                             picked=try await PaperBackgroundLoader.load(source.provider,kind:.photo)
                         } else {picked=try await PaperBackgroundLoader.loadForeground(source.provider,mixed:mixed)}
                         if request.recordsDaily || (inCreation && purpose == .daily),let id=source.assetID,

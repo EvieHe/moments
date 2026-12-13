@@ -4368,25 +4368,20 @@ struct PersonalRoot: View {
     }
 
     private func naturalLayoutMenu(_ day:String,page:PersonalPage,ids:Set<UUID>)->some View {
-        HStack(spacing:12) {
-            Menu {
-                ForEach(JournalNaturalLayout.Composition.allCases) { composition in
-                    Button(composition.title) {
-                        guard flushDirectParameter(day) else{return}
-                        let base=store.displayPage(day)
-                        do {
-                            try store.applyNaturalComposition(composition,ids:ids,day:day,expected:base)
-                            directLayoutGroupSelection=nil
-                            if ids.count==1 {selection=ids.first}
-                            else {
-                                paperMultiSelection=ids
-                                paperMultiOrder=base.items.filter{ids.contains($0.id)}.map(\.id)
-                            }
-                        } catch {show(error.localizedDescription)}
+        VStack(alignment:.leading,spacing:4) {
+            JournalNaturalCompositionPicker(page:page,ids:ids) { composition in
+                guard flushDirectParameter(day) else{return}
+                let base=store.displayPage(day)
+                do {
+                    try store.applyNaturalComposition(composition,ids:ids,day:day,expected:base)
+                    directLayoutGroupSelection=nil
+                    if ids.count==1 {selection=ids.first}
+                    else {
+                        paperMultiSelection=ids
+                        paperMultiOrder=base.items.filter{ids.contains($0.id)}.map(\.id)
                     }
-                }
-            } label:{Label(studioText("自由","Free"),systemImage:"rectangle.on.rectangle").frame(minHeight:44)}
-                .accessibilityIdentifier("layout-natural-compositions")
+                } catch {show(error.localizedDescription)}
+            }
             if page.items.filter({ids.contains($0.id)}).allSatisfy({$0.previousCollage != nil}) {
                 Button(studioText("恢复上次拼图","Restore previous collage")) {
                     guard flushDirectParameter(day) else{return}
@@ -4399,7 +4394,6 @@ struct PersonalRoot: View {
                     } catch {show(error.localizedDescription)}
                 }.frame(minHeight:44).accessibilityIdentifier("layout-restore-collage")
             }
-            Spacer(minLength:0)
         }
     }
 
@@ -10049,6 +10043,12 @@ struct PersonalRoot: View {
                     detail=nil
                     beginCreation(.reuse,day:PersonalDay.today,reuse:[sticker.id])
                 }
+                if current.dynamicSticker?.valid == true {
+                    Button(studioText("分享动贴","Share moving sticker")) {
+                        detail=nil
+                        batchStickerShare=BatchStickerShareRequest(keys:[sticker.id])
+                    }
+                }
                 if store.notebook.pages[sticker.day] != nil && store.canOpen(sticker.day) {
                     Button("View source journal") { detail = nil; open(sticker.day) }
                 }
@@ -10666,7 +10666,7 @@ struct PersonalRoot: View {
         guard capture.route == .home,activeBook==nil,newPageImport==nil,importedDailyReceipt==nil,
               !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
               PersonalDay.date(day) != nil,day<=PersonalDay.today else{return}
-        newPageImport=JournalImportRequest(day:day,preferred:nil,recordsDaily:true)
+        newPageImport=JournalImportRequest(day:day,preferred:nil,creation:.dailyRecord)
     }
 
     private func newPageImportView(_ request:JournalImportRequest)->some View {
@@ -10690,7 +10690,7 @@ struct PersonalRoot: View {
         },close:{
             if newPageImport?.id==request.id {newPageImport=nil}
         },requiresNotebook:request.creation==nil && !request.collectsStickers && !request.recordsDaily,
-           mixed:true,limit:(request.creation == .collection || request.collectsStickers || request.recordsDaily) ? 30:12,
+           mixed:true,limit:(request.creation == .collection || request.creation == .dailyRecord || request.collectsStickers || request.recordsDaily) ? 30:12,
            photosOnly:request.collectsStickers || request.recordsDaily,
            onCreation:{submission in try commitCreation(submission,request:request)}).tint(theme.ink)
     }
@@ -10700,10 +10700,9 @@ struct PersonalRoot: View {
               !privacyEnabled || unlocked,importedPageReceipt==nil else{throw PersonalStorageError.invalid}
         switch submission.purpose {
         case .daily:
-            guard tab == .time,activeBook==nil,importedDailyReceipt==nil,
-                  submission.originals.allSatisfy({$0.movie==nil}) else{throw PersonalStorageError.invalid}
-            let media=submission.originals
-            importedDailyReceipt=DailyCaptureDraft(day:request.day,preparedData:media.map(\.still),preparedMetadata:media.map(\.importMetadata))
+            guard tab == .time,activeBook==nil else{throw PersonalStorageError.invalid}
+            let added=try store.recordCreationStickers(submission.extracted,day:request.day,metadata:submission.dailyMetadata)
+            show(added>0 ? studioText("已记录","Recorded"):studioText("这些贴纸已记录在当日","These stickers are already recorded for this day."))
         case .collect,.readySticker:
             guard request.collectionScope==nil || validCollectionScope(request.collectionScope)==request.collectionScope else {
                 throw PersonalStorageError.invalid

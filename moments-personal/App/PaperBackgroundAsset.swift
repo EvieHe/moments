@@ -412,13 +412,39 @@ struct PaperBackgroundImportFlow: View {
     @State private var framing = PaperBackgroundFraming.initial
     @State private var transientFraming: PaperBackgroundFraming? = nil
     @State private var saveFailed = false
+    @State private var camera = false
+    @State private var requestingCamera = false
+    @State private var cameraError: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        content
+            .fullScreenCover(isPresented:$camera) {
+                JournalCaptureCamera(allowLive:kind != .photo,onGallery:{camera=false},onCancel:{camera=false},onPhoto:useCapture)
+            }
+            .alert(studioText("相机不可用","Camera unavailable"),isPresented:Binding(
+                get:{cameraError != nil},set:{if !$0 {cameraError=nil}})) {
+                    Button(MomentL10n.text("OK")){cameraError=nil}
+                } message:{Text(cameraError ?? "")}
+    }
+
+    @ViewBuilder private var content:some View {
         switch phase {
         case .picker:
-            PaperBackgroundPicker(kind:kind) { provider in
-                if let provider { phase = .loading(provider) }
-                else { close() }
+            VStack(spacing:0) {
+                HStack {
+                    Text(MomentL10n.text(kind.title)).font(.headline)
+                    Spacer(minLength:8)
+                    Button(action:requestCamera) {
+                        Image(systemName:"camera").frame(width:44,height:44)
+                    }.disabled(requestingCamera)
+                        .accessibilityLabel(MomentL10n.text("Camera"))
+                        .accessibilityIdentifier("paper-background-camera")
+                }.padding(.horizontal,16)
+                PaperBackgroundPicker(kind:kind) { provider in
+                    if let provider { phase = .loading(provider) }
+                    else { close() }
+                }
             }
         case .loading(let provider):
             NavigationStack {
@@ -480,6 +506,33 @@ struct PaperBackgroundImportFlow: View {
                 }
             }
         }
+    }
+
+    private func requestCamera() {
+        guard !requestingCamera,!camera else{return}
+        guard AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back) != nil else {
+            cameraError=MomentL10n.text("Camera unavailable. Choose a photo from your library.")
+            return
+        }
+        requestingCamera=true
+        Task { @MainActor in
+            let allowed=await AVCaptureDevice.requestAccess(for:.video)
+            requestingCamera=false
+            guard scenePhase == .active,case .picker=phase else{return}
+            if allowed {camera=true}
+            else {cameraError=MomentL10n.text("Camera access is off. Choose a photo instead.")}
+        }
+    }
+
+    private func useCapture(_ shot:JournalCameraResult) {
+        camera=false
+        guard kind != .live || shot.movie != nil else {
+            cameraError=studioText("请开启实况照片来拍摄动态背景。","Turn on Live Photo to capture a moving background.")
+            return
+        }
+        guard let image=PersonalStore.previewImage(shot.still) else{phase = .failure;return}
+        framing = .initial;transientFraming=nil;saveFailed=false
+        phase = .preview(PickedPaperBackground(still:shot.still,movie:shot.movie),image)
     }
 
     private func preview(_ image: UIImage) -> some View {
