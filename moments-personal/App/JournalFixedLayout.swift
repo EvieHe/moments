@@ -7,7 +7,12 @@ import UIKit
 enum JournalFixedLayout {
     static func fit(_ page:PersonalPage,ratio:JournalPaperRatio) throws -> PersonalPage {
         var result=page;result.paperRatio=ratio
-        if result.fitsPaper {return result}
+        // Explicit Fit adapts the whole sheet; unlike free object edits it
+        // retains the previous full-containment rule for photo/sticker art.
+        if result.fitsPaper {
+            let occupied=PaperBoardGeometry.occupied(result.items.filter{!$0.permitsTextPaperClipping})
+            if occupied.isNull || ratio.extent.insetBy(dx:-0.01,dy:-0.01).contains(occupied) {return result}
+        }
         guard !page.items.contains(where:{$0.locked == true}) else {throw PersonalStorageError.invalid}
         let occupied=PaperBoardGeometry.occupied(page.items)
         guard !occupied.isNull,occupied.width>0,occupied.height>0 else {return result}
@@ -24,7 +29,8 @@ enum JournalFixedLayout {
             let fittedY = target.midY + (originalY - occupied.midY) * factor
             result.items[i].at = LayerPoint(x:Double(fittedX / 340.0), y:Double(fittedY / 340.0))
         }
-        guard result.fitsPaper else {throw PersonalStorageError.invalid}
+        let fittedBounds=PaperBoardGeometry.occupied(result.items.filter{!$0.permitsTextPaperClipping})
+        guard result.fitsPaper,fittedBounds.isNull || ratio.extent.insetBy(dx:-0.01,dy:-0.01).contains(fittedBounds) else {throw PersonalStorageError.invalid}
         return result
     }
 
@@ -879,6 +885,8 @@ struct JournalDirectLayoutLibrary:View {
     @Binding var ratioFilter:String
     @Binding var scrollID:String?
     @State private var recommendation:JournalDirectLayout.Choice?
+    @State private var expanded=false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var recommendationKey:String {
         let items=members.map{item in
             let size=item.logicalSize()
@@ -960,9 +968,24 @@ struct JournalDirectLayoutLibrary:View {
         let options=ordered(choices,keys:keys)
         let selectedID=members.first?.directLayoutChoice
         return VStack(alignment:.leading,spacing:6) {
-            ScrollView(.horizontal,showsIndicators:false) {
-                HStack(spacing:4) {
-                    ForEach(["all"]+keys,id:\.self) {key in ratioButton(key)}
+            HStack(spacing:4) {
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:4) {
+                        ForEach(["all"]+keys,id:\.self) {key in ratioButton(key)}
+                    }
+                }
+                if options.count>10 {
+                    Button {
+                        withAnimation(JournalMotion.panel(reduced:reduceMotion)) {expanded.toggle()}
+                    } label:{
+                        Image(systemName:expanded ? "chevron.down":"chevron.up")
+                            .font(.system(size:13,weight:.medium))
+                            .foregroundStyle(ink)
+                            .frame(width:44,height:44)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(expanded ? studioText("收起版式","Collapse layouts"):studioText("展开版式","Expand layouts"))
+                        .accessibilityIdentifier("layout-gallery-expand")
                 }
             }
             if members.isEmpty {
@@ -976,7 +999,7 @@ struct JournalDirectLayoutLibrary:View {
                             tile(option,selected:selectedID==option.id,count:members.count,index:index).id(option.id)
                         }
                     }.scrollTargetLayout()
-                }.scrollPosition(id:$scrollID).frame(maxHeight:108)
+                }.scrollPosition(id:$scrollID).frame(maxHeight:expanded && options.count>10 ? 214:108)
                     .accessibilityIdentifier("layout-gallery")
             }
         }.task(id:recommendationKey) {
