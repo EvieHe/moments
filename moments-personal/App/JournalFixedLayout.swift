@@ -704,6 +704,14 @@ enum JournalDirectLayout {
                 layer.templateStickerBaseEdge=resized;layer.scale=0.25
             } else {
                 guard scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+                if layer.isSticker && scale>2.5 {
+                    // A dense slot may have reduced the base edge earlier.
+                    // Re-expanding into a roomy slot must recover that size,
+                    // not cap an already shrunken edge permanently.
+                    let edge=layer.templateStickerBaseEdge ?? 108.8
+                    let restored=min(108.8,edge*scale/2.5)
+                    if restored != edge {layer.templateStickerBaseEdge=restored}
+                }
                 layer.scale=min(2.5,scale)
             }
         }
@@ -1143,28 +1151,27 @@ extension JournalDirectLayout {
                     default:layer.photoShape = .original
                     }
                     layer.cornerFraction=Int(value.rounded())==3 ? 0.12:0
-                    if !layer.displayPhotoShape.squareAspect && next.items[i].displayPhotoShape.squareAspect {
-                        // Restore the uncropped source aspect inside the current
-                        // frame budget; preserve authored crop and center.
-                        let w=layer.photoContentWidth,h=layer.photoContentHeight
-                        let aspect=min(100,max(0.01,layer.photoAspect ?? 1))
-                        let newWidth=min(w,h*aspect),newHeight=newWidth/aspect
-                        if newWidth>=12,newHeight>=12 {
-                            layer.photoFrameWidth=newWidth;layer.photoFrameHeight=newHeight
+                    let fit=oldFit ?? CGSize(width:1,height:1)
+                    // The slot budget is independent of the current silhouette.
+                    // Reuse it even after repeated circle/square/rectangle edits.
+                    let budget=CGSize(width:oldSize.width*fit.width,height:oldSize.height*fit.height)
+                    let wasSquare=next.items[i].displayPhotoShape.squareAspect
+                    if layer.displayPhotoShape.squareAspect || wasSquare {
+                        if layer.displayPhotoShape.squareAspect && layer.photoFrame?.requiresRectangle == true {
+                            layer.photoFrame = .white
                         }
-                    }
-                    if layer.displayPhotoShape.squareAspect {
-                        let side=min(layer.photoContentWidth,layer.photoContentHeight)
-                        guard side>=12 else{throw PersonalStorageError.paperOverflow}
-                        layer.photoFrameWidth=side;layer.photoFrameHeight=side
-                        if layer.photoFrame?.requiresRectangle == true {layer.photoFrame = .white}
+                        let pad=layer.photoPadding,scale=layer.displayScale
+                        let width=Double(budget.width)/scale-2*Double(pad.side)
+                        let height=Double(budget.height)/scale-Double(pad.side+pad.bottom)
+                        let w=layer.displayPhotoShape.squareAspect ? min(width,height):width
+                        let h=layer.displayPhotoShape.squareAspect ? w:height
+                        guard (12...680).contains(w),(12...680).contains(h) else{throw PersonalStorageError.paperOverflow}
+                        layer.photoFrameWidth=w;layer.photoFrameHeight=h
                     }
                     layer.layoutPhotoShapePinned=true
-                    if let oldFit {
-                        let newSize=layer.logicalSize()
-                        layer.directLayoutSlotFit=CGSize(width:max(1,oldSize.width*oldFit.width/max(0.001,newSize.width)),
-                            height:max(1,oldSize.height*oldFit.height/max(0.001,newSize.height)))
-                    }
+                    let newSize=layer.logicalSize()
+                    layer.directLayoutSlotFit=CGSize(width:max(1,budget.width/max(0.001,newSize.width)),
+                        height:max(1,budget.height/max(0.001,newSize.height)))
                 }
                 next.items[i]=layer
             }
@@ -1182,9 +1189,16 @@ extension JournalDirectLayout {
         let oldSafe=paper.insetBy(dx:CGFloat(oldMargin),dy:CGFloat(oldMargin))
         let full=fit(choice.ratio,in:safe),oldFull=fit(choice.ratio,in:oldSafe)
         let scale=min(1,max(old.width/max(1,oldFull.width),old.height/max(1,oldFull.height)))
-        let w=full.width*scale,h=full.height*scale
-        let cx=min(safe.maxX-w/2,max(safe.minX+w/2,old.midX)),cy=min(safe.maxY-h/2,max(safe.minY+h/2,old.midY))
-        let rect=CGRect(x:cx-w/2,y:cy-h/2,width:w,height:h)
+        let rect:CGRect
+        if parameter == .gap {
+            // Gap changes the slots within the authored outer frame only.
+            // Do not reapply a stale margin after a manual size/position edit.
+            rect=old
+        } else {
+            let w=full.width*scale,h=full.height*scale
+            let cx=min(safe.maxX-w/2,max(safe.minX+w/2,old.midX)),cy=min(safe.maxY-h/2,max(safe.minY+h/2,old.midY))
+            rect=CGRect(x:cx-w/2,y:cy-h/2,width:w,height:h)
+        }
         let ordered=moving.enumerated().sorted{a,b in
             (a.element.directLayoutOrder ?? a.offset)<(b.element.directLayoutOrder ?? b.offset)
         }.map(\.element)

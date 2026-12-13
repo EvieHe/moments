@@ -475,6 +475,7 @@ struct PaperBackgroundImportFlow: View {
                             do { try save(picked, framing); close() }
                             catch { saveFailed = true }
                         }.accessibilityIdentifier("save-imported-background")
+                            .disabled(transientFraming != nil)
                     }
                 }
             }
