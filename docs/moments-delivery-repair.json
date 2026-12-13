@@ -1178,10 +1178,10 @@
             "observed": "Paper sampling area absent after opening picker; canvas geometry not exercised."
           }
         ],
-        "verification_source": "c58a016fe1e43148b640be5dbcaa66da420f0919",
-        "verification_run": 49116869446,
-        "state": "pending_verification",
-        "note": "49116869446 and 49118016728 were superseded. 49118577872 stopped at compile; 49119256760 is draft diagnostics only (all iOS jobs skipped). Original two UI cases have no fresh pass."
+        "verification_source": "9ccdda2e3eb55476f3fe558c0e694857cd3857c6",
+        "verification_run": 49123079663,
+        "state": "in_progress",
+        "note": "Actual push CI only; parallel draft PR is not native validation. Await original two cases and Release; earlier checkpoints superseded."
       }
     },
     {
@@ -1210,7 +1210,9 @@
       "job": 151103003416,
       "observed": "DynamicStickerEditor.swift:313 compiler type-check timeout on unsigned arm64.",
       "repair_source": "51c9827262ef95d0e13e20eb759ab79c91ad00ce",
-      "next": "Resume latest only after active editors checkpoint; reuse exact new CI if present. No package pending device and Release prerequisites."
+      "next": "In-progress exact cumulative ARM64 job 151108744022; check raw result and original failure before closing. Do not repeat.",
+      "verification_source": "9ccdda2e3eb55476f3fe558c0e694857cd3857c6",
+      "verification_run": 49123079663
     }
   ],
   "audit": {
