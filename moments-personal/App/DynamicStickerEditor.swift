@@ -310,6 +310,24 @@ struct JournalLayoutStaticSubjectPicker:View {
         let image:UIImage
         let data:Data
     }
+    // Concrete leaf views keep the manual recovery screen within both the
+    // Debug and iPhoneOS Release compiler's type-check budget.
+    private func subjectTile(_ option:Option)->some View {
+        let chosen=selected==option.id
+        let tint:Color=chosen ? Color.accentColor.opacity(0.15):Color.secondary.opacity(0.08)
+        return Button {selected=option.id} label:{
+            Image(uiImage:option.image).resizable().scaledToFit()
+                .frame(height:92).frame(maxWidth:.infinity)
+                .padding(8).background(tint,in:RoundedRectangle(cornerRadius:12))
+        }.buttonStyle(.plain)
+            .accessibilityLabel(studioText("主体","Subject")+" "+String(option.id+1))
+            .accessibilityAddTraits(chosen ? .isSelected:[])
+    }
+    private var subjectGrid:some View {
+        LazyVGrid(columns:[GridItem(.adaptive(minimum:100),spacing:12)],spacing:12) {
+            ForEach(options) {option in subjectTile(option)}
+        }
+    }
     var body:some View {
         NavigationStack {
             ScrollView {
@@ -319,18 +337,7 @@ struct JournalLayoutStaticSubjectPicker:View {
                     }
                     if busy {ProgressView();Text(studioText("正在寻找主体","Finding subjects")).font(.caption)}
                     if !options.isEmpty {
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:100),spacing:12)],spacing:12) {
-                            ForEach(options) {option in
-                                Button {selected=option.id} label:{
-                                    Image(uiImage:option.image).resizable().scaledToFit()
-                                        .frame(height:92).frame(maxWidth:.infinity)
-                                        .padding(8)
-                                        .background(selected==option.id ? Color.accentColor.opacity(0.15):Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
-                                }.buttonStyle(.plain)
-                                    .accessibilityLabel(studioText("主体","Subject")+" "+String(option.id+1))
-                                    .accessibilityAddTraits(selected==option.id ? .isSelected:[])
-                            }
-                        }
+                        subjectGrid
                         Button {
                             guard let option=options.first(where:{$0.id==selected}) else{return}
                             do {try save(option.data);dismiss()} catch {message=error.localizedDescription}
