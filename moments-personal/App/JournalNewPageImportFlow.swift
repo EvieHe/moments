@@ -78,6 +78,9 @@ struct JournalNewPageImportFlow:View {
     let request:JournalImportRequest
     let commit:(NotebookRef,JournalBook?,[PickedPaperBackground])throws->Void
     let close:()->Void
+    var requiresNotebook=true
+    var mixed=true
+    var limit=12
     @State private var providers:[NSItemProvider]=[]
     @State private var shots:[PickedPaperBackground]=[]
     @State private var step=0
@@ -96,7 +99,6 @@ struct JournalNewPageImportFlow:View {
     @State private var loadError=false
     @State private var token=UUID()
     @State private var finished=false
-    private let limit=12
     private var count:Int {providers.count+shots.count}
     private var busy:Bool {task != nil}
     private var refs:[NotebookRef] {
@@ -147,7 +149,7 @@ struct JournalNewPageImportFlow:View {
     }
     private var pickerPage:some View {
         VStack(spacing:8) {
-            JournalInlinePhotoPicker(limit:max(1,limit-shots.count),mixed:true,changed:{providers=$0})
+            JournalInlinePhotoPicker(limit:max(1,limit-shots.count),mixed:mixed,changed:{providers=$0})
                 .allowsHitTesting(shots.count<limit)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if !shots.isEmpty {
@@ -169,7 +171,9 @@ struct JournalNewPageImportFlow:View {
             HStack {
                 Text("\(count) / \(limit)").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
-                Button("Next") {step=1}
+                Button(requiresNotebook ? "Next":"Add") {
+                    if requiresNotebook {step=1} else {select(.diary,new:nil)}
+                }
                     .buttonStyle(.borderedProminent)
                     .disabled(count==0 || count>limit || permission)
                     .accessibilityIdentifier("import-next")
@@ -243,8 +247,10 @@ struct JournalNewPageImportFlow:View {
     private func acceptShot(_ shot:JournalCameraResult) {
         camera=false
         guard count<limit else{return}
+        guard mixed || shot.movie != nil else {loadError=false;errorMessage="Turn on Live Photo to add a moving photo.";return}
         do {
-            let bytes=try shot.movie == nil ? shot.aspect.staticData(shot.still):shot.still
+            let bytes:Data
+            if shot.movie==nil {bytes=try shot.aspect.staticData(shot.still)} else {bytes=shot.still}
             shots.append(PickedPaperBackground(still:bytes,movie:shot.movie))
         } catch {loadError=false;errorMessage=error.localizedDescription}
     }
@@ -266,8 +272,8 @@ struct JournalNewPageImportFlow:View {
                 guard !Task.isCancelled,token==epoch else{return}
                 do {
                     let picked:PickedPaperBackground
-                    if index<frozen.count {picked=try await PaperBackgroundLoader.loadForeground(frozen[index],mixed:true)}
-                    else {picked=photos[index-frozen.count]}
+                    if frozen.indices.contains(index) {picked=try await PaperBackgroundLoader.loadForeground(frozen[index],mixed:mixed)}
+                    else {guard photos.indices.contains(index-frozen.count) else{throw PersonalStorageError.invalid};picked=photos[index-frozen.count]}
                     guard !Task.isCancelled,token==epoch else{return}
                     if !loaded.insert(picked,at:index) {failures.append(index)}
                 } catch {if Task.isCancelled || token != epoch{return};failures.append(index)}
