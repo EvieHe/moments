@@ -3833,10 +3833,117 @@ struct PersonalRoot: View {
 
     // Keep large editor branches out of the root's generic value and stack
     // frame. Layout order, gestures, bindings and accessibility remain unchanged.
+    // Keep the primary completion action uncompressed, and move secondary
+    // actions into the existing page menu before they crowd the date or Done.
+    private func paperEditingHeader(_ day:String,page:PersonalPage)->AnyView {
+        let canSelect = !typing && inlineText==nil && editorSession.cropOriginal==nil &&
+            page.items.contains(where:{$0.locked != true})
+        return AnyView(
+            ViewThatFits(in:.horizontal) {
+                paperEditingHeaderRow(day,page:page,showSelect:canSelect,showShare:true,menuSelect:false,minimumTitleWidth:44)
+                paperEditingHeaderRow(day,page:page,showSelect:canSelect,showShare:false,menuSelect:false,minimumTitleWidth:44)
+                paperEditingHeaderRow(day,page:page,showSelect:false,showShare:false,menuSelect:canSelect,minimumTitleWidth:0)
+                // Accessibility text sizes or unusually narrow windows: preserve
+                // the full touch targets rather than force the label to wrap.
+                VStack(spacing:0) {
+                    HStack(spacing:4) {
+                        tool("chevron.left","Back") {leavePaper(day)}.accessibilityIdentifier("journal-back")
+                        Text(store.pageLabel(day)).font(.callout.weight(.semibold)).lineLimit(1)
+                            .frame(maxWidth:.infinity)
+                    }
+                    HStack(spacing:0) {
+                        Spacer(minLength:0)
+                        paperEditingActions(day,page:page,showSelect:false,showShare:false,menuSelect:canSelect)
+                    }
+                }.padding(.horizontal,10)
+            }
+        )
+    }
+
+    private func paperEditingHeaderRow(_ day:String,page:PersonalPage,showSelect:Bool,showShare:Bool,menuSelect:Bool,minimumTitleWidth:CGFloat)->some View {
+        HStack(spacing:4) {
+            tool("chevron.left","Back") {leavePaper(day)}.accessibilityIdentifier("journal-back")
+            Text(store.pageLabel(day)).font(.callout.weight(.semibold)).lineLimit(1)
+                .truncationMode(.tail)
+                .frame(minWidth:minimumTitleWidth,maxWidth:.infinity)
+            paperEditingActions(day,page:page,showSelect:showSelect,showShare:showShare,menuSelect:menuSelect)
+        }
+        .padding(.horizontal,10)
+        .frame(minHeight:49)
+    }
+
+    private func paperEditingActions(_ day:String,page:PersonalPage,showSelect:Bool,showShare:Bool,menuSelect:Bool)->AnyView {
+        AnyView(
+            HStack(spacing:0) {
+                if showSelect {
+                    tool("checkmark.circle","Select stickers") {enterPaperMulti(day)}
+                        .accessibilityIdentifier("paper-multi-open")
+                }
+                tool("arrow.uturn.backward","Undo edit") {
+                    guard commitEditorProposal(day),finishInline(day) else {return}
+                    let target=textInspectorOpen ? selection:nil
+                    perform {try store.undoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Undone."))}
+                }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
+                tool("arrow.uturn.forward","Redo edit") {
+                    guard commitEditorProposal(day),finishInline(day) else {return}
+                    let target=textInspectorOpen ? selection:nil
+                    perform {try store.redoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Redone."))}
+                }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
+                Menu {
+                    if menuSelect {
+                        Button {enterPaperMulti(day)} label: {
+                            Label(MomentL10n.text("Select stickers"),systemImage:"checkmark.circle")
+                        }.accessibilityIdentifier("paper-multi-open")
+                    }
+                    if !showShare {
+                        Button {exportJournal(day,pdf:false)} label: {
+                            Label(MomentL10n.text("Share journal"),systemImage:"square.and.arrow.up")
+                        }.accessibilityIdentifier("journal-share-editing")
+                    }
+                    if page.paperRatio == nil {
+                        Button(studioText("适应手帐纸张","Fit to notebook paper")) {
+                            guard commitEditorProposal(day),finishInline(day) else{return}
+                            legacyPaperPrompt=day
+                        }.accessibilityIdentifier("studio-fit-legacy-paper")
+                    }
+                    Button(page.paperBackground == nil ? studioText("导出为模板","Export as template") : studioText("导出模板（包含背景）","Export with background")) {exportStudio(day)}
+                        .accessibilityIdentifier("studio-export")
+                    if store.hasVisibleContent(day) || PageRef.isCustom(day) {
+                        Button("Delete journal",role:.destructive) {
+                            guard commitEditorProposal(day),finishInline(day) else{return}
+                            deleteDay=day
+                        }.accessibilityIdentifier("editor-delete-page")
+                    }
+                } label: {
+                    Image(systemName:showShare && !menuSelect ? "bookmark":"ellipsis").frame(width:44,height:44)
+                }.accessibilityLabel(Text(showShare && !menuSelect ? studioText("模板与页面","Template and page"):studioText("更多页面操作","More page actions")))
+                .accessibilityIdentifier("studio-page-menu")
+                if showShare {
+                    tool("square.and.arrow.up","Share journal") {exportJournal(day,pdf:false)}
+                        .accessibilityIdentifier("journal-share-editing")
+                }
+                Button {finishPaper(day)} label: {
+                    Text(MomentL10n.text("Done")).font(.callout.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal:true,vertical:true)
+                        .padding(.horizontal,12)
+                        .frame(minWidth:68,minHeight:34)
+                        .foregroundStyle(Color.white).background(theme.ink,in:Capsule())
+                        .frame(minHeight:44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("journal-done")
+            }.fixedSize(horizontal:true,vertical:false)
+        )
+    }
+
     private func paperHeader(_ day:String,page:PersonalPage,activePaper:Bool)->AnyView {
         AnyView(
             Group {
-            if activePaper {
+            if activePaper && capture.held == nil && editing && paperMultiSelection == nil {
+                paperEditingHeader(day,page:page)
+            } else if activePaper {
             bar(capture.held != nil && !capture.selectingPlacement
                 ? MomentL10n.text("↑ Other pages") : store.pageLabel(day),
                 emphasize: capture.held != nil && !capture.selectingPlacement, back: {
@@ -3851,57 +3958,6 @@ struct PersonalRoot: View {
                                 .accessibilityIdentifier("paper-multi-count")
                             Button(MomentL10n.text("Cancel")) {exitPaperMulti(day)}
                                 .frame(minHeight:44).accessibilityIdentifier("paper-multi-cancel")
-                        }
-                    } else if editing {
-                        HStack(spacing: 0) {
-                            if !typing && inlineText==nil && editorSession.cropOriginal==nil &&
-                                page.items.contains(where:{$0.locked != true}) {
-                                tool("checkmark.circle", "Select stickers") {enterPaperMulti(day)}
-                                    .accessibilityIdentifier("paper-multi-open")
-                            }
-                            tool("arrow.uturn.backward", "Undo edit") {
-                                guard commitEditorProposal(day),finishInline(day) else { return }
-                                let target=textInspectorOpen ? selection:nil
-                                perform { try store.undoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Undone.")) }
-                            }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
-                            tool("arrow.uturn.forward", "Redo edit") {
-                                guard commitEditorProposal(day),finishInline(day) else { return }
-                                let target=textInspectorOpen ? selection:nil
-                                perform { try store.redoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Redone.")) }
-                            }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
-                            Menu {
-                                if page.paperRatio == nil {
-                                    Button(studioText("适应手帐纸张","Fit to notebook paper")) {
-                                        guard commitEditorProposal(day),finishInline(day) else{return}
-                                        legacyPaperPrompt=day
-                                    }.accessibilityIdentifier("studio-fit-legacy-paper")
-                                }
-                                Button(page.paperBackground == nil ? studioText("导出为模板","Export as template") : studioText("导出模板（包含背景）","Export with background")) {exportStudio(day)}
-                                    .accessibilityIdentifier("studio-export")
-                                if store.hasVisibleContent(day) || PageRef.isCustom(day) {
-                                    Button("Delete journal",role:.destructive) {
-                                        guard commitEditorProposal(day),finishInline(day) else{return}
-                                        deleteDay=day
-                                    }.accessibilityIdentifier("editor-delete-page")
-                                }
-                            } label: {
-                                Image(systemName:"bookmark").frame(width:44,height:44)
-                            }.accessibilityLabel(Text(studioText("模板与页面","Template and page")))
-                            .accessibilityIdentifier("studio-page-menu")
-                            tool("square.and.arrow.up", "Share journal") {
-                                exportJournal(day,pdf:false)
-                            }.accessibilityIdentifier("journal-share-editing")
-                            Button {
-                                finishPaper(day)
-                            } label: {
-                                Text(MomentL10n.text("Done")).font(.callout.weight(.semibold))
-                                    .padding(.horizontal,12).frame(minHeight:34)
-                                    .foregroundStyle(Color.white).background(theme.ink,in:Capsule())
-                                    .frame(minWidth:44,minHeight:44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("journal-done")
                         }
                     } else {
                         HStack(spacing: 0) {
