@@ -1478,6 +1478,15 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(PaperBackgroundAsset.validMovie(movie))
         let still=try png(.brown),frames=[try png(.red),try png(.blue)]
         let result=DynamicStickerResult(frames:frames,still:still,movie:movie,fps:2)
+        let movieKey=PersonalStore.digest(movie)
+        let occupied=root.appendingPathComponent("Media").appendingPathComponent(movieKey)
+        try Data([1,2,3]).write(to:occupied)
+        let before=store.notebook
+        XCTAssertThrowsError(try store.keepDynamicStickers([result,result],day:day))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertEqual(store.bytes(movieKey),Data([1,2,3]))
+        XCTAssertNil(store.bytes(PersonalStore.digest(frames[0])))
+        try FileManager.default.removeItem(at:occupied)
         let added=try store.keepDynamicStickers([result,result],day:day)
         XCTAssertEqual(added.count,2,"An explicit duplicate import creates two placements")
         XCTAssertEqual(store.displayPage(day).items.filter{$0.dynamicSticker != nil}.count,2)
@@ -2733,6 +2742,40 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(restored.bytes(try XCTUnwrap(first.sourcePhoto)), original)
         XCTAssertThrowsError(try reopened.preparePending(id: UUID(), data: nil, original: nil, key: first.sticker,
                                                          day: day, point: LayerPoint(x: 1001, y: 0)))
+    }
+
+    func testCorruptPlacementMediaNeverCommitsAndCanRetrySameID() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),fm=FileManager.default
+        let data=try png(.red),original=try png(.brown)
+        let key=PersonalStore.digest(data),originalKey=PersonalStore.digest(original)
+        let media=root.appendingPathComponent("Media")
+        let target=media.appendingPathComponent(key),source=media.appendingPathComponent(originalKey)
+        let corrupt=try png(.blue),id=UUID()
+        try corrupt.write(to:target)
+        let before=store.notebook
+        XCTAssertThrowsError(try store.place(data,original:original,day:day,at:.center))
+        XCTAssertThrowsError(try store.preparePending(id:id,data:data,original:original,key:nil,day:day,point:.center))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertNil(store.pendingPlacement)
+        XCTAssertEqual(try Data(contentsOf:target),corrupt)
+        try fm.removeItem(at:target)
+        let pending=try store.preparePending(id:id,data:data,original:original,key:nil,day:day,point:.center)
+        try corrupt.write(to:source,options:.atomic)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.pendingPlacement,pending)
+        XCTAssertThrowsError(try reopened.commitPending(pending))
+        XCTAssertEqual(reopened.notebook,before)
+        XCTAssertEqual(reopened.pendingPlacement,pending)
+        try original.write(to:source,options:.atomic)
+        let receipt=try reopened.commitPending(pending)
+        XCTAssertEqual(receipt.layer.id,id)
+        XCTAssertNil(reopened.pendingPlacement)
+        try corrupt.write(to:target,options:.atomic)
+        let saved=reopened.notebook
+        XCTAssertThrowsError(try reopened.reuse(key,day:day,at:.center))
+        XCTAssertEqual(reopened.notebook,saved)
     }
 
     func testPendingPlacementSurvivesProcessRestartAndCommitsOnce() throws {

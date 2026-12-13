@@ -1129,6 +1129,7 @@ final class PersonalStore: ObservableObject {
             let source = try original.map { try Self.stageImmutable($0, in: directory) }
             return (media, source)
         }.value
+        try Task.checkCancellation()
         guard pendingPlacement == nil, Self.canEdit(day, in: notebook) else { throw PersonalStorageError.unavailable }
         return try recordPending(PendingPlacement(id: id, day: day, point: point, media: staged.0,
                                                   original: staged.1, reuse: false))
@@ -1140,11 +1141,42 @@ final class PersonalStore: ObservableObject {
               CGImageSourceGetCount(source) > 0 else { throw PersonalStorageError.invalid }
         let key = digest(data)
         let url = directory.appendingPathComponent(key)
-        if !FileManager.default.fileExists(atPath: url.path) { try data.write(to: url, options: .atomic) }
+        try writeImmutableBytes(data,to:url)
         return key
     }
 
+    /// A content-addressed filename is not evidence that its bytes are intact.
+    /// Never overwrite a corrupt destination or follow a symbolic link.
+    nonisolated private static func writeImmutableBytes(_ data:Data,to url:URL) throws {
+        let fm=FileManager.default
+        if (try? fm.destinationOfSymbolicLink(atPath:url.path)) != nil {
+            throw PersonalStorageError.invalid
+        }
+        if fm.fileExists(atPath:url.path) {
+            let values=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard values.isRegularFile==true,values.isSymbolicLink != true,
+                  values.fileSize==data.count,
+                  try Data(contentsOf:url,options:.mappedIfSafe)==data else{throw PersonalStorageError.invalid}
+        } else {
+            try data.write(to:url,options:.atomic)
+        }
+    }
+
+    private func verifyPlacementImage(_ key:String)throws {
+        guard WorkPackageCodec.validDigest(key) else{throw PersonalStorageError.invalid}
+        let url=mediaDirectory.appendingPathComponent(key)
+        let values=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+        guard values.isRegularFile==true,values.isSymbolicLink != true,
+              let size=values.fileSize,(1...40_000_000).contains(size) else{throw PersonalStorageError.invalid}
+        let data=try Data(contentsOf:url,options:.mappedIfSafe)
+        guard data.count==size,Self.digest(data)==key,
+              let image=CGImageSourceCreateWithData(data as CFData,nil),
+              CGImageSourceGetCount(image)>0 else{throw PersonalStorageError.invalid}
+    }
+
     private func recordPending(_ value: PendingPlacement) throws -> PendingPlacement {
+        try verifyPlacementImage(value.media)
+        if let original=value.original {try verifyPlacementImage(original)}
         try JSONEncoder().encode(value).write(to: pendingURL, options: .atomic)
         pendingPlacement = value
         return value
@@ -1172,7 +1204,9 @@ final class PersonalStore: ObservableObject {
     }
 
     func commitPending(_ value: PendingPlacement) throws -> Placement {
-        guard pendingPlacement == value, Self.canEdit(value.day, in: notebook), bytes(value.media) != nil else { throw PersonalStorageError.invalid }
+        guard pendingPlacement == value, Self.canEdit(value.day, in: notebook) else { throw PersonalStorageError.invalid }
+        try verifyPlacementImage(value.media)
+        if let original=value.original {try verifyPlacementImage(original)}
         let result: Placement
         if let existing = page(value.day).layers.first(where: { $0.id == value.id }) {
             guard (existing.collectionStickerID ?? existing.sticker) == value.media else { throw PersonalStorageError.invalid }
@@ -1977,7 +2011,7 @@ final class PersonalStore: ObservableObject {
         }
         let key = Self.digest(data)
         let url = mediaDirectory.appendingPathComponent(key)
-        if !FileManager.default.fileExists(atPath: url.path) { try data.write(to: url, options: .atomic) }
+        try Self.writeImmutableBytes(data,to:url)
         return key
     }
 
@@ -2226,7 +2260,9 @@ final class PersonalStore: ObservableObject {
                       PaperBackgroundAsset.validMovie(result.movie) else{throw PersonalStorageError.invalid}
                 let keys=try result.frames.map(staged),still=try staged(result.still)
                 let movie=Self.digest(result.movie),url=mediaDirectory.appendingPathComponent(movie)
-                if !FileManager.default.fileExists(atPath:url.path){try result.movie.write(to:url,options:.atomic);created.append(url)}
+                let existed=FileManager.default.fileExists(atPath:url.path)
+                try Self.writeImmutableBytes(result.movie,to:url)
+                if !existed {created.append(url)}
                 let sequence=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:movie)
                 guard sequence.valid,let key=keys.first,let image=UIImage(data:result.frames[0]),image.size.height>0 else{throw PersonalStorageError.invalid}
                 var layer=PersonalLayer(sticker:key,at:.center,sourcePhoto:still)
@@ -2660,6 +2696,11 @@ final class PersonalStore: ObservableObject {
     private func insert(_ key: String, source: String?, day: String, at: LayerPoint, id: UUID) throws -> Placement {
         var layer = notebook.stickers[key]?.snapshotLayer(id:id,source:source,at:at)
             ?? PersonalLayer(id:id,sticker:key,at:at,sourcePhoto:source)
+        // Reuse can select an edited collection asset distinct from the
+        // original sticker key. Validate both, plus its retained source.
+        for asset in Set([key,layer.sticker,source,layer.sourcePhoto].compactMap{$0}) {
+            try verifyPlacementImage(asset)
+        }
         layer.stickerAspect = mediaAspect(layer.sticker).map { min(100,max(0.01,$0)) }
         let newlyCollected=notebook.stickers[key]==nil
         let page=Self.openPage(day,in:notebook)
@@ -2961,12 +3002,12 @@ final class PersonalStore: ObservableObject {
             guard Self.digest(data)==key else {throw PersonalStorageError.invalid}
             let path=mediaDirectory.appendingPathComponent(key)
             if FileManager.default.fileExists(atPath:path.path) {
-                guard bytes(key)==data else {throw PersonalStorageError.invalid}
+                try Self.writeImmutableBytes(data,to:path)
             } else {
                 if recoverableImport && prevalidatedStills {
                     // The immutable original was already decoded and checked
                     // by prepareImportedMedia; avoid decoding it again here.
-                    try data.write(to:path,options:.atomic)
+                    try Self.writeImmutableBytes(data,to:path)
                 } else {_=try stage(data)}
                 created.append(path)
             }
@@ -2974,12 +3015,9 @@ final class PersonalStore: ObservableObject {
         for (key,data) in movies {
             guard Self.digest(data)==key else {throw PersonalStorageError.invalid}
             let path=mediaDirectory.appendingPathComponent(key)
-            if FileManager.default.fileExists(atPath:path.path) {
-                guard bytes(key)==data else {throw PersonalStorageError.invalid}
-            } else {
-                try data.write(to:path,options:.atomic)
-                created.append(path)
-            }
+            let existed=FileManager.default.fileExists(atPath:path.path)
+            try Self.writeImmutableBytes(data,to:path)
+            if !existed {created.append(path)}
         }
         try operation()
         committed=true
