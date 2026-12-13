@@ -284,6 +284,89 @@ enum JournalLayoutPreparedSticker {
     }
 }
 
+enum JournalLayoutPreparedMedia {
+    case photo(PickedPaperBackground)
+    case sticker(JournalLayoutPreparedSticker)
+    var byteCount:Int {
+        switch self {
+        case .photo(let item):return item.still.count+(item.movie?.count ?? 0)
+        case .sticker(let item):return item.byteCount
+        }
+    }
+}
+
+/// An exceptional recovery path, not a second picker. The original item
+/// stays fixed and choosing a subject returns bytes to the pending import.
+struct JournalLayoutStaticSubjectPicker:View {
+    let source:PickedPaperBackground
+    let save:(Data)throws->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var options:[Option]=[]
+    @State private var selected:Int?
+    @State private var busy=true
+    @State private var message:String?
+    private struct Option:Identifiable {
+        let id:Int
+        let image:UIImage
+        let data:Data
+    }
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing:16) {
+                    if let preview=JournalImportPreview.thumbnail(source.still,maxPixel:512) {
+                        Image(uiImage:UIImage(cgImage:preview)).resizable().scaledToFit().frame(maxHeight:200)
+                    }
+                    if busy {ProgressView();Text(studioText("正在寻找主体","Finding subjects")).font(.caption)}
+                    if !options.isEmpty {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:100),spacing:12)],spacing:12) {
+                            ForEach(options) {option in
+                                Button {selected=option.id} label:{
+                                    Image(uiImage:option.image).resizable().scaledToFit()
+                                        .frame(height:92).frame(maxWidth:.infinity)
+                                        .padding(8)
+                                        .background(selected==option.id ? Color.accentColor.opacity(0.15):Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
+                                }.buttonStyle(.plain)
+                                    .accessibilityLabel(studioText("主体","Subject")+" "+String(option.id+1))
+                                    .accessibilityAddTraits(selected==option.id ? .isSelected:[])
+                            }
+                        }
+                        Button {
+                            guard let option=options.first(where:{$0.id==selected}) else{return}
+                            do {try save(option.data);dismiss()} catch {message=error.localizedDescription}
+                        } label:{Text(studioText("使用选中主体","Use selected subject")).frame(maxWidth:.infinity,minHeight:44)}
+                            .buttonStyle(.borderedProminent).disabled(selected==nil)
+                    }
+                    if let message {Text(message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)}
+                }.padding(20)
+            }.navigationTitle(studioText("选择主体","Choose subject"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {ToolbarItem(placement:.cancellationAction){Button(MomentL10n.text("Cancel")){dismiss()}}}
+        }.task {
+            let dir=FileManager.default.temporaryDirectory.appendingPathComponent("LayoutManual-"+UUID().uuidString,isDirectory:true)
+            defer {try? FileManager.default.removeItem(at:dir)}
+            do {
+                guard let result=try await JournalSubjectLiftService.extractAll(source.still,into:dir,filterFragments:false),
+                      !result.cutouts.isEmpty else{throw JournalLiftError.noSubjects}
+                try Task.checkCancellation()
+                var next:[Option]=[]
+                var bytes=0
+                for (index,url) in result.cutouts.enumerated() {
+                    try Task.checkCancellation()
+                    let data=try await Task.detached(priority:.userInitiated){try Data(contentsOf:url)}.value
+                    guard data.count<=40_000_000-bytes,let cg=JournalImportPreview.thumbnail(data,maxPixel:200) else{continue}
+                    bytes+=data.count;next.append(Option(id:index,image:UIImage(cgImage:cg),data:data))
+                }
+                guard !next.isEmpty else{throw JournalLiftError.noSubjects}
+                options=next;selected=next.count==1 ? next.first?.id:nil;busy=false
+            } catch {
+                guard !Task.isCancelled else{return}
+                busy=false;message=studioText("未找到可分离主体。返回后可以改为原图导入。","No separable subject. Go back to import the original instead.")
+            }
+        }
+    }
+}
+
 /// Production multi-selection path. The same tracking session used by the
 /// manual editor processes one source at a time and rejects ambiguous tracks.
 struct DynamicStickerBatchEditor:View {
