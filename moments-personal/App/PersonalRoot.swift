@@ -4767,6 +4767,7 @@ struct PersonalRoot: View {
                 baseline.items[i].at=candidate.at
                 baseline.items[i].scale=candidate.scale
                 baseline.items[i].angle=candidate.angle
+                if case .object=owner {baseline.items[i]=PaperBoardGeometry.authoredPlacement(baseline.items[i],in:source.fixedBounds)}
             }
             JournalDirectLayout.updateOuterBounds(source:source,proposed:&baseline,ids:continued)
             if !baseline.fitsPaper {baseline=source}
@@ -4793,7 +4794,8 @@ struct PersonalRoot: View {
             paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
         } else if let page=try? PaperPairGeometry.transformed(session.baseline,ids:session.ids,anchor:session.anchor,
                     factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return 0}(),
-                    translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
+                    translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit),
+                    allowIndividualOverflow:{if case .object=session.owner{return true};return false}()) {
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             if paperPairPreview != page {withTransaction(transaction){paperPairPreview=page}}
         }
@@ -5401,7 +5403,7 @@ struct PersonalRoot: View {
                     let page=store.displayPage(day)
                     if revised.permitsTextPaperClipping,let point=page.clampedFixedPosition(for:revised,near:revised.at) {
                         revised.at=point
-                    } else if let paper=page.fixedBounds {
+                    } else if !revised.supportsAuthoredMediaOverflow,let paper=page.fixedBounds {
                         let box=PaperBoardGeometry.occupied([revised])
                         revised.at.x += Double(max(0,paper.minX-box.minX)+min(0,paper.maxX-box.maxX))/340
                         revised.at.y += Double(max(0,paper.minY-box.minY)+min(0,paper.maxY-box.maxY))/340
@@ -5720,7 +5722,7 @@ struct PersonalRoot: View {
                     let snap=(raw/45).rounded()*45
                     var next=original
                     next.angle=abs(raw-snap)<3 ? snap:raw
-                    if let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
+                    if !next.supportsAuthoredMediaOverflow,let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
                     if next.angle==snap,widthProposal?.angle != snap {UISelectionFeedbackGenerator().selectionChanged()}
                     widthProposal=next
                 }.onEnded {_ in
@@ -5806,6 +5808,7 @@ struct PersonalRoot: View {
             func fits(_ candidate: PersonalLayer) -> Bool {
                 guard PaperBoardGeometry.limit.contains(candidate.at.x), PaperBoardGeometry.limit.contains(candidate.at.y) else { return false }
                 guard let fixedBounds else { return true }
+                if candidate.supportsAuthoredMediaOverflow {return PaperBoardGeometry.validAuthoredPlacement(candidate,in:fixedBounds)}
                 return fixedBounds.insetBy(dx:-0.005,dy:-0.005).contains(PaperBoardGeometry.occupied([candidate]))
             }
             var next = proposal(1)
@@ -5822,7 +5825,7 @@ struct PersonalRoot: View {
             let scale = CGFloat(original.displayScale)
             let result = EditorV3Geometry.anchoredCornerScale(center:originalCenter,size:before,
                 angle:original.angle,corner:corner,translation:delta,
-                minScale:0.25/scale,maxScale:2.5/scale,bounds:fixedBounds)
+                minScale:0.25/scale,maxScale:2.5/scale,bounds:original.supportsAuthoredMediaOverflow ? nil:fixedBounds)
             var next = original
             next.scale = min(2.5,max(0.25,original.displayScale*Double(result.scale)))
             next.at = LayerPoint(x:result.center.x/340,y:result.center.y/340)
@@ -5835,15 +5838,19 @@ struct PersonalRoot: View {
     private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) -> Bool {
         guard revised != previous else { return true }
         do {
-            let next = revised.isText && revised.at == previous.at && revised.scale == previous.scale && revised.angle == previous.angle ? previous.anchoredLayout(revised) : revised
+            var next = revised.isText && revised.at == previous.at && revised.scale == previous.scale && revised.angle == previous.angle ? previous.anchoredLayout(revised) : revised
+            if next.supportsAuthoredMediaOverflow, next.at != previous.at || next.scale != previous.scale || next.angle != previous.angle || next.logicalSize() != previous.logicalSize() {
+                next=PaperBoardGeometry.authoredPlacement(next,in:store.displayPage(day).fixedBounds)
+            }
+            let committed=next
             if store.historyActive && editing {
                 let source=store.displayPage(day)
                 guard source.items.contains(previous) else{return false}
                 var preview=source
-                if let index=preview.items.firstIndex(where:{$0.id==next.id}) {preview.items[index]=next}
-                return commitDirectSave(day,source:source,preview:preview,action:{try store.update(next,day:day,expected:previous)})
+                if let index=preview.items.firstIndex(where:{$0.id==committed.id}) {preview.items[index]=committed}
+                return commitDirectSave(day,source:source,preview:preview,action:{try store.update(committed,day:day,expected:previous)})
             }
-            try store.update(next, day: day,expected:previous)
+            try store.update(committed, day: day,expected:previous)
             // The editing history is the single source of truth. A second
             // inverse write from the toast would itself create a new command.
             if !store.historyActive {show(MomentL10n.text("Updated."), undo: { try store.update(previous, day: day) })}
