@@ -3372,12 +3372,18 @@ final class PersonalStore: ObservableObject {
                 }
             }
         }
+        // The store owns outer-frame metadata. Older callers and a combined
+        // one-/two-finger preview may omit it or derive it in two steps.
+        var geometryOnly=proposed
+        for i in source.items.indices where ids.contains(source.items[i].id) {
+            geometryOnly.items[i].directLayoutOuterBounds=source.items[i].directLayoutOuterBounds
+        }
+        guard ids.isSubset(of:Set(source.items.filter{$0.locked != true}.map(\.id))),allowed==geometryOnly,allowed.items.allSatisfy(\.editorPropertiesValid) else{throw PersonalStorageError.invalid}
         JournalDirectLayout.updateOuterBounds(source:source,proposed:&allowed,ids:ids)
-        guard ids.isSubset(of:Set(source.items.filter{$0.locked != true}.map(\.id))),allowed==proposed,proposed.items.allSatisfy(\.editorPropertiesValid) else{throw PersonalStorageError.invalid}
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
-            guard proposed != source else{return}
-            try Self.save(proposed,day:day,in:&value)
+            guard allowed != source else{return}
+            try Self.save(allowed,day:day,in:&value)
             try Self.validateNotebook(value)
         }
     }
@@ -5100,7 +5106,8 @@ extension PersonalPage {
                         [b.minX,b.minY,b.width,b.height].allSatisfy(\.isFinite) && b.width>0 && b.height>0 &&
                         b.width<=10000 && b.height<=10000 && abs(b.minX)<=10000 && abs(b.minY)<=10000
                     } ?? false
-                    items[entry.index].directLayoutOuterBounds=(valid && choice?.recipe?.count==sorted.count) ? bounds:nil
+                    let sameRecipeCount=choice?.recipe.map{$0.count==sorted.count} ?? true
+                    items[entry.index].directLayoutOuterBounds=(valid && sameRecipeCount) ? bounds:nil
                 }
             }
             let orders=sorted.compactMap{items[$0.index].directLayoutOrder}
