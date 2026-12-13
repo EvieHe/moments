@@ -502,25 +502,46 @@ enum JournalTextMaskPrefixCache {
         let pixelWidth=ceil(size.width*scale),pixelHeight=ceil(size.height*scale)
         guard pixelWidth<=2048,pixelHeight<=2048,pixelWidth*pixelHeight<=1_500_000 else{return nil}
         let width=Int(pixelWidth),height=Int(pixelHeight)
-        // Lookup hashes only the boundary commands; exact equality verifies
-        // every command including order, radius, hardness and restore flag.
-        var hash=Hasher()
-        hash.combine(strokes.count)
-        for stroke in [strokes.first,strokes.last].compactMap({$0}) {
-            hash.combine(stroke.radius);hash.combine(stroke.hardness);hash.combine(stroke.restore)
-            for point in stroke.points {hash.combine(point.x);hash.combine(point.y)}
+        // A cache key is only a lookup hint. Exact ordered command equality
+        // still guards both complete and incrementally extended masks.
+        func key(_ commands:[JournalTextMaskStroke])->NSString {
+            var hash=Hasher()
+            hash.combine(commands.count)
+            for stroke in [commands.first,commands.last].compactMap({$0}) {
+                hash.combine(stroke.radius);hash.combine(stroke.hardness);hash.combine(stroke.restore)
+                for point in stroke.points {hash.combine(point.x);hash.combine(point.y)}
+            }
+            return "\(width)x\(height)|\(size.width)|\(size.height)|\(factor)|\(hash.finalize())" as NSString
         }
-        let key="\(width)x\(height)|\(size.width)|\(size.height)|\(factor)|\(hash.finalize())" as NSString
-        if let entry=cache.object(forKey:key),entry.size==size,entry.factor==factor,entry.strokes==strokes{return entry.image}
+        let cacheKey=key(strokes)
+        if let entry=cache.object(forKey:cacheKey),entry.size==size,entry.factor==factor,entry.strokes==strokes{return entry.image}
         guard let cg=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,
                               space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{return nil}
+        var commands=strokes[...]
+        // The previous brush prefix is normally already rasterized. Copy its
+        // pixels before installing the top-left coordinate transform and
+        // replay only the next immutable command. Undo/edit/resize falls
+        // back to full replay if exact history or dimensions do not match.
+        var reused=false
+        if strokes.count>8 {
+            let prefix=Array(strokes.dropLast())
+            if let entry=cache.object(forKey:key(prefix)),entry.size==size,entry.factor==factor,entry.strokes==prefix {
+                cg.setBlendMode(.copy)
+                cg.draw(entry.image,in:CGRect(x:0,y:0,width:width,height:height))
+                cg.setBlendMode(.normal)
+                commands=strokes.suffix(1)
+                reused=true
+            }
+        }
         cg.translateBy(x:0,y:CGFloat(height))
         cg.scaleBy(x:CGFloat(width)/size.width,y:-CGFloat(height)/size.height)
-        cg.setFillColor(UIColor.white.cgColor)
-        cg.fill(CGRect(origin:.zero,size:size))
+        if !reused {
+            cg.setFillColor(UIColor.white.cgColor)
+            cg.fill(CGRect(origin:.zero,size:size))
+        }
         let transform=CGAffineTransform(a:factor,b:0,c:0,d:factor,tx:size.width/2,ty:size.height/2)
         let visible=CGRect(origin:.zero,size:size)
-        for stroke in strokes {
+        for stroke in commands {
             guard let geometry=JournalTextMaskGeometryCache.geometry(stroke) else{continue}
             let radius=stroke.radius*factor
             guard geometry.bounds.applying(transform).insetBy(dx:-radius-1,dy:-radius-1).intersects(visible) else{continue}
@@ -559,7 +580,7 @@ enum JournalTextMaskPrefixCache {
         guard let image=cg.makeImage() else{return nil}
         let cost=width*height*4+strokes.reduce(0){$0+$1.points.count*32+128}
         if cost<=8*1024*1024 {
-            cache.setObject(Entry(strokes:strokes,size:size,factor:factor,image:image),forKey:key,cost:cost)
+            cache.setObject(Entry(strokes:strokes,size:size,factor:factor,image:image),forKey:cacheKey,cost:cost)
         }
         return image
     }
