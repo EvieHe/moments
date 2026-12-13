@@ -1,4 +1,4 @@
-# MF-20261214-TEMPLATE-TECH · 模板基础能力与日历适配技术调研（r1）
+# MF-20261214-TEMPLATE-TECH · 模板基础能力与日历适配技术调研（r2）
 - 配套产品：[MF-20261214-TEMPLATE.md](MF-20261214-TEMPLATE.md)。日期2026-12-14；设计/源码静态调研，不是代码实施、CI或真机验收。
 - 审查基线：integration/ios-v1 @ [1e1364881e7685a8014a87a44659105aada715d9](https://github.com/EvieHe/moments/commit/1e1364881e7685a8014a87a44659105aada715d9)。多次回读均为该SHA；实现前再核 HEAD/并行改动，以下行号以基线为准。main 仅维护文档。
 - 实读：PersonalRoot、PersonalStore 的模板/日历、选择/手势、补槽、换期和存储调用链；MomentTemplate、StudioControls、JournalCalendarRecipe、CalendarLayoutPanel、JournalFixedLayout、PageLayoutPanel、DirectLayoutCatalog、JournalTemplateComposition、MomentTemplateTests、MF20261211CalendarTests、DirectLayoutCatalogTests；LAYOUT、CREATION、M04、MF-20261211-03、MF-20261212-01、REPAIR-HANDOFF及runbook相关规范；另查矢量/组合模板历史文档。未逐行审查全仓、实际渲染器/所有导入回调、CI日志或运行原生测试；以下静态结论及待验证假设分列。
@@ -35,14 +35,14 @@
 以上为静态源码缺口或风险，未声称设备已复现。B01–05优先做可执行最小复现；后续若最新源码已修，保留原验收并核实，不重复开发。
 
 ## 3. 最小架构方案（建议而非硬性实现名称）
-保留 MomentTemplate、JournalCalendarRecipe、StudioPackage、旧Calendar JSON和原资产。新增薄的 TemplateDefinitionAdapter/TemplateInstanceGeometry 值接口（可采用更合适命名），共用槽、选择、事务和fill，不建第二套EditorSession。先用纯函数验证契约再接UI。
+以现有 MomentTemplate/Studio 模板主链为改造基座，形成一套通用模板实例与操作契约；JournalCalendarRecipe 仅作为期间驱动的模板结构生成器及历史解码来源，不再承担新作品独立编辑生命周期。保留 StudioPackage、旧Calendar JSON和原资产的兼容读取。可新增薄的 TemplateDefinitionAdapter/TemplateInstanceGeometry 值接口（名称非强制），但不可让两个adapter各自继续维护填充、预览、选择、保存链路。先用纯函数验证契约再接UI。
 - Definition：kind/family/period、stable logical slot IDs、基准纸坐标、frame/angle/shape/contain、模板自有标签/格线/主题、支持的结构参数、capacity。普通固定槽可用ordinal；日历映射也按视觉ordinal而非真实媒体日期，日期key只是标签。无槽定义返回空集合。
 - Instance：独立instanceID/definition reference或快照、整体相似变换 T（平移、等比缩放、旋转；明确anchor坐标）、结构参数、slot→layerID的唯一显式绑定、局部覆盖、删除tombstone、未上纸顺序。优先复用现有studioSlotIndex/calendarSlotDate/studioInstanceMember/calendarGeometryEdited/offPaperMedia；必要时加可选版本化元数据，不为抽象漂亮全量重写。使用当前实际paper逻辑坐标（340宽），不是屏幕坐标。
 - Geometry：P_actual = T(P_base) + 局部覆盖（明确覆盖在模板局部坐标系或实际坐标，推荐局部；旋转/缩放不可重复）；slot frame通过同一T变换中心、角度与等比尺寸。结构重算先生成新基准，再应用T，再合成各对象的显式局部覆盖。对已有对象的单独移动写局部覆盖，整体移动只更新T和实际层一次；不要把整体变化误标每张独立编辑。实际渲染仍用已存层几何，避免为每帧重算整页。
 - Selection：现有 activeTemplateIDs / directSelection / directGroupCanvas / PaperPairGeometry / object controls；结构外框来自全部有效逻辑槽（空槽也有坐标）与可编辑主题成员；无槽模板从可编辑成员得边界。整体操作要处理0/1实际成员，不能假造layer。背景和无关自由对象不动；锁定成员与结构约束冲突时限制明确，不偷偷修改。复用排版的参数控件与可用性判定，规则模板才给gap/margin；任意轮廓预设不强行套N图求解。
 - Fill：TemplateFillIntent(pageRef, session/revision, instanceID, targetSlotIDs, purpose=fill/replace/swap, ordered media) → 当前通用选择与 StagedLayoutMedia → 验证目标尚有效 → 根据实例实际槽几何安排媒体 → 原子提交。已占槽/超容量给可理解恢复，补入不重排旧成员。统一直接从本页素材区恢复、相册/相机/收藏；保持原ID、源文件和适配crop。替换和交换不是普通导入；普通导入永远自由。空槽作为编辑overlay，不落伪媒体；历史emptyPhotoFrame允许读，逐步兼容。
 - Occupancy：显式 binding 为唯一事实，独立移动保持绑定，解除/删除显式释放。锁定自由对象只是空间约束（如确有交叠风险提示），不是自动占槽。仅在明确旧版识别路径允许空间推断，并标记低置信；不能凭位置将新自由对象纳入模板。
-- Period：同一适配器求新基准slot/label/weekday/grid，按视觉ordinal迁移，超容量进入offPaperMedia，恢复容量时只填可恢复空槽，不抢占手工填入的新项。日期标签样式与几何覆盖分别记录；默认内容更新、手改内容保留、删除tombstone保持，格线独立layer不重复生成。日历两种engine先并存、统一应用/期间契约；灯下月历保留原布局与装饰，不强行套成Blue hour。
+- Period：同一适配器求新基准slot/label/weekday/grid，按视觉ordinal迁移，超容量进入offPaperMedia，恢复容量时只填可恢复空槽，不抢占手工填入的新项。日期标签样式与几何覆盖分别记录；默认内容更新、手改内容保留、删除tombstone保持，格线独立layer不重复生成。原日历算法可复用为配方生成器，统一输出通用模板结构；新作品统一应用、补槽、整体及单体编辑、期间更新事务。灯下月历保留原布局与装饰，不强行套成Blue hour。
 - Ownership：新实例主题自有背景/文字/装饰需显式身份；换主题从不可变baseline建立proposal，仅替换旧主题所有内容及显式参与媒体；自由组/文字/锁定层不动。背景被用户替换后的归属明确。避免先写detach再apply造成半提交；普通↔Calendar在同一proposal中转换并清理旧元数据。
 - 保存：复用 PersonalStore.write、Self.save、validateNotebook、withDurableLayoutFiles/withDurableMediaFiles、staged资源、pendingDirectSave/commitEditorProposal。所有失败均保留旧成功状态与可重试意图；滑杆/手势在内存preview，完成一次历史；读/导出flush有效提交；显式主题替换取消零写入。新建仍沿CREATION临时会话/目标归属，不提前落页。
 - 自定义库：统一列表外观和基本CRUD，允许内部payload按family分支，优先复用savedCalendars/StudioPackage及AppStorage旧单值的兼容迁移；不迁移私人媒体。保存结构包含空槽与主题，不复制页面的媒体ID、私人资源或默认未经选择的用户文字。检查背景资产导入/导出合法性及现有包校验，不绕过。
@@ -55,7 +55,7 @@
 | PersonalStore.swift | 优先修B01/B02：统一fill、swap、occupancy与实际槽geometry；更新applySelectionTransform/save区分整体与局部；studioProposal/calendarProposal共享互切与换期契约；保留staged事务。尽量将纯逻辑提取出大文件。 |
 | PersonalRoot.swift | 复用现有directSelection、group canvas、pair routing、object dock、selection/gesture/viewport；统一template preview/fill intent路由；控制大View/inline footprint，勿再堆嵌套state。 |
 | StudioControls.swift | 统一模板卡片、分类、容量、期间、fill入口；当前StudioPicker作为复用基座，分离轻量子View。 |
-| CalendarLayoutPanel.swift | 保留必要日历参数/期间控件，逐步删除与统一模板面板重复的Start/Assign菜单/独立工具；兼容旧草稿直到测试覆盖。 |
+| CalendarLayoutPanel.swift | 仅提取期间控件/日期配方相关能力；新作品删除独立Start/Assign菜单及独立草稿编辑入口，统一走模板主链；旧作品兼容读取直至无损转换得到验证。 |
 | JournalFixedLayout.swift / PageLayoutPanel.swift | 复用最新JournalDirectLayout几何/库UI以及通用spacing/position控件；旧PageLayoutPanel仅取经过核实的共通部件，不恢复已淘汰的普通排版Apply。 |
 | JournalTemplateComposition.swift / vector相关 | 保留原有无槽/多区段生成及导出，接统一发现及普通对象编辑；不做容量型重写。 |
 | StudioPackage.swift / archive/export/render/schema | 实施前追完整调用链；新增元数据可选Codable，保留备份、复制、阅读/静态动态导出及资源清理；空槽overlay不渲染。 |
@@ -86,7 +86,10 @@
 ## 7. 实现顺序和技术取舍
 S1（普通模板基座，阻塞后续）：复现B01/B02/B07，建立instance几何/绑定契约，补槽与整体调整共用实际slot，含空/单槽及事务、兼容；完成G1/G2基础。
 S2（通用模板体验）：统一入口与preview/fill/replace/swap、工具栏和结构参数、模板库，修B03/B06/B09/B10；先验证普通模板端到端，再适配日历。独立UI和测试可并行。
-S3（日历特有逻辑）：B04/B05/B08、日期/格线独立与容量恢复；两种日历adapter共享实例接口；四套r6+灯下月历逐一真实视觉核对。若现有资产/授权字体不完整明确缺口，不以替代样式冒充。
+S3（日历特有逻辑）：B04/B05/B08、日期/格线独立与容量恢复；日历配方生成统一模板定义，复用S1/S2完整实例与操作链；四套r6+灯下月历逐一真实视觉核对。若现有资产/授权字体不完整明确缺口，不以替代样式冒充。
 S4：集成与全链路验收A01–32、原生CI及个人内测；不删旧入口行为测试直至新路径等价。文档中发现的疑点由实施者独立评估合理性，已修/不成立记录证据。
 - 明确不做：第三套日历引擎、重写通用编辑器、强行合并所有schema、全量历史数据迁移、将空槽伪造成媒体、普通导入自动填槽、绑定素材真实日期、擅改已确认视觉或全局手势。
 - 尚需实施时调查：完整媒体属性保真/渲染导出调用链、StudioPackage/归档字段、最新CREATION并行提交、CI原始结果及原生设备复现。没有运行结果，当前实现/验收百分比不作虚构。
+
+## r2 架构收敛决策
+原始 M04 已有 MomentTemplate.kind.lamp，capacity=days，slot(i)按月份生成几何，placeFixed生成主题文字/装饰；这证明日历可以直接由模板结构表达。当前 MomentTemplate.kind 仅三种且 CalendarRecipe 四套单独存储/编辑，才需要此次通用模板改造。推荐实现为「模板定义（固定/期间驱动）→同一实例→同一预览/填充/编辑/保存」，而非「Studio 和 Calendar 两套并列运行时 + 公共UI」。日期计算代码无需重写；将其输出的基准槽、日期标签、标题/格线描述转为通用模板结构，期间变更统一在实例事务中重算。可使用带family/period的版本化可选payload或复用现有字段，实施者选最小安全方案；历史 calendarSheet 仅保留读取/无损转换兼容，不强行全量迁移、不删除原资源、不牺牲原有可编辑日期与动态媒体能力。验收需证明新建日历不再走 CalendarDraft/CalendarLayoutPanel 的独立编辑状态、普通与日历补槽调用同一事务。原文如有仅建议两套并列适配的表述，以本节为准。
