@@ -617,27 +617,39 @@ enum JournalDirectLayout {
             return Choice(pattern:.balanced,ratio:ratio,recipeID:"L01-01")
         }
         let ratio=Double(paper.width/paper.height)
-        return ranked(items,in:paper,ratio:ratio).first ?? allCatalogChoices(count:items.count).first(where:{$0.recipe?.isWhitespace != true})
+        return preferred(items,in:paper,ratio:ratio).first
+    }
+    static func preferred(_ items:[PersonalLayer],in paper:CGRect,ratio:Double)->[Choice] {
+        let exact=candidates(count:items.count,ratio:ratio,in:paper)
+        let options=items.count<=12 ? allCatalogChoices(count:items.count):exact
+        return rank(items,in:paper,options:options)
     }
     static func ranked(_ items:[PersonalLayer],in paper:CGRect,ratio:Double)->[Choice] {
-        let options=candidates(count:items.count,ratio:ratio,in:paper).filter{$0.recipe?.isWhitespace != true}
+        rank(items,in:paper,options:candidates(count:items.count,ratio:ratio,in:paper))
+    }
+    private static func rank(_ items:[PersonalLayer],in paper:CGRect,options:[Choice])->[Choice] {
+        let options=options.filter{$0.recipe?.isWhitespace != true}
         // Prefer low crop cost, with a small bias toward balanced grids.
         func cost(_ choice:Choice)->Double {
-            let b=fit(choice.ratio,in:paper.insetBy(dx:11.9,dy:11.9))
+            let safe=paper.insetBy(dx:13.6,dy:13.6)
+            let b=fit(choice.ratio,in:safe)
             let slots=choice.frames(count:items.count,in:b,gap:gap(for:b,count:items.count))
-            return zip(items,slots).reduce(0.0){sum,pair in
+            guard slots.count==items.count,slots.allSatisfy({$0.width>=12 && $0.height>=12}) else{return .infinity}
+            let coverage=Double(b.width*b.height/max(1,safe.width*safe.height))
+            let cropCost=zip(items,slots).reduce(0.0){sum,pair in
                 let (item,slot)=pair
                 let size=item.logicalSize()
                 let aspect=item.isPhoto ? item.logicalAspect:Double(size.width/max(0.01,size.height))
                 return sum+abs(log(max(0.01,aspect)/Double(slot.width/slot.height)))
-            } + (choice.pattern == .balanced ? 0 : 0.12)
+            }
+            return cropCost/Double(max(1,items.count)) + (1-coverage)*0.8 + (choice.pattern == .balanced ? 0 : 0.02)
         }
         typealias RankedChoice = (index: Int, choice: Choice, cost: Double)
         var rankedOptions: [RankedChoice] = []
         rankedOptions.reserveCapacity(options.count)
         for (index, choice) in options.enumerated() {
             let score: Double = cost(choice)
-            rankedOptions.append((index: index, choice: choice, cost: score))
+            if score.isFinite {rankedOptions.append((index: index, choice: choice, cost: score))}
         }
         rankedOptions.sort { (a: RankedChoice, b: RankedChoice) -> Bool in
             let delta: Double = abs(a.cost - b.cost)
@@ -743,7 +755,7 @@ enum JournalDirectLayout {
     static func initial(_ incoming:[PersonalLayer],on page:PersonalPage)throws->[PersonalLayer] {
         guard !incoming.isEmpty else{return []}
         let paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
-        let preferred=incoming.count==1 ? [recommended(incoming,in:paper)].compactMap{$0}:ranked(incoming,in:paper,ratio:Double(paper.width/paper.height))
+        let preferred=incoming.count==1 ? [recommended(incoming,in:paper)].compactMap{$0}:preferred(incoming,in:paper,ratio:Double(paper.width/paper.height))
         let options=preferred.isEmpty ? allCatalogChoices(count:incoming.count).filter{$0.recipe?.isWhitespace != true}:preferred
         guard !options.isEmpty else{throw PersonalStorageError.paperOverflow}
         let safe=paper.insetBy(dx:13.6,dy:13.6)
@@ -818,77 +830,85 @@ enum JournalDirectLayout {
 struct JournalDirectLayoutLibrary:View {
     let page:PersonalPage
     let ids:Set<UUID>
+    var ink:Color = .primary
     let choose:(JournalDirectLayout.Choice)->Void
     @State private var ratioFilter="all"
-    @State private var expanded=false
     private var ratios:[(String,Double)] {[
-        ("paper",Double(paper.width/paper.height)),("3:4",0.75),("1:1",1),("4:3",4.0/3),
+        ("3:4",0.75),("1:1",1),("4:3",4.0/3),
         ("2:3",2.0/3),("4:5",0.8),("3:2",1.5),("16:9",16.0/9),("9:16",9.0/16)]}
     private var paper:CGRect {page.fixedBounds ?? page.boardExtent()}
     private var members:[PersonalLayer] {page.items.filter{ids.contains($0.id) && $0.locked != true && $0.hasMedia}}
-    private struct Preview:Identifiable {
-        let choice:JournalDirectLayout.Choice
-        let rectangles:[CGRect]
-        let bounds:CGRect
-        var id:String {choice.id}
-    }
-    private var visibleRatioKeys:[String] {
-        let count=members.count
-        if count>12 {return ratios.map{$0.0}}
-        let available=JournalDirectLayout.allCatalogChoices(count:count)
-        return count==1 ? [] : ratios.filter{pair in pair.0 != "paper" && available.contains{abs($0.ratio-pair.1)<0.0001}}.map{$0.0}
-    }
-    private var options:[Preview] {
+    private var available:[JournalDirectLayout.Choice] {
         let items=members
-        let count=items.count
-        let available=count==1 ? [JournalDirectLayout.recommended(items,in:paper)].compactMap{$0}:JournalDirectLayout.allCatalogChoices(count:count)
-        var choices:[JournalDirectLayout.Choice]
-        if !available.isEmpty {
-            let showAll=ratioFilter=="all" || !visibleRatioKeys.contains(ratioFilter)
-            choices=showAll ? available : available.filter { option in
-                ratios.contains { $0.0==ratioFilter && abs($0.1-option.ratio)<0.0001 }
-            }
-            if showAll,let recommended=JournalDirectLayout.recommended(items,in:paper),
-               let index=choices.firstIndex(of:recommended) {choices.remove(at:index);choices.insert(recommended,at:0)}
-        } else {
-            let active=ratioFilter=="all" ? ratios : ratios.filter{$0.0==ratioFilter}
-            var seen=Set<String>()
-            choices=active.flatMap{JournalDirectLayout.ranked(items,in:paper,ratio:$0.1)}.filter{seen.insert($0.id).inserted}
-        }
-        // Geometry only; never reflow or copy the entire page for a glyph.
-        return choices.compactMap { choice in
-            let bounds=JournalDirectLayout.fit(choice.ratio,in:CGRect(x:0,y:0,width:340,height:340))
-            let frames=choice.frames(count:count,in:bounds,gap:JournalDirectLayout.gap(for:bounds,count:count))
-            guard frames.count==count else{return nil}
-            return Preview(choice:choice,rectangles:frames,bounds:bounds)
-        }
+        if items.count==1 {return [JournalDirectLayout.recommended(items,in:paper)].compactMap{$0}}
+        if items.count<=12 {return JournalDirectLayout.allCatalogChoices(count:items.count)}
+        return ratios.flatMap{JournalDirectLayout.ranked(items,in:paper,ratio:$0.1)}
     }
-    private func thumbnail(_ preview:Preview,selected:Bool)->some View {
-        Canvas {context,size in
-            let bounds=preview.bounds
-            if bounds.width>0,bounds.height>0 {
-                let b=JournalDirectLayout.fit(Double(bounds.width/bounds.height),in:CGRect(origin:.zero,size:size).insetBy(dx:3,dy:3))
-                let scale=b.width/bounds.width
-                for frame in preview.rectangles {
-                    let slot=CGRect(x:b.minX+(frame.minX-bounds.minX)*scale,y:b.minY+(frame.minY-bounds.minY)*scale,width:frame.width*scale,height:frame.height*scale)
-                    context.stroke(Path(roundedRect:slot,cornerRadius:2),with:.color(.primary.opacity(selected ? 0.95:0.5)),lineWidth:selected ? 1.6:1)
+    private func ratioKey(_ choice:JournalDirectLayout.Choice)->String? {
+        ratios.first{abs($0.1-choice.ratio)<0.0001}?.0
+    }
+    private func ordered(_ choices:[JournalDirectLayout.Choice],keys:[String])->[JournalDirectLayout.Choice] {
+        if ratioFilter != "all",keys.contains(ratioFilter) {
+            return choices.filter{ratioKey($0)==ratioFilter}
+        }
+        var result=keys.flatMap{key in choices.filter{ratioKey($0)==key}}
+        result += choices.filter{ratioKey($0)==nil}
+        if let recommended=JournalDirectLayout.recommended(members,in:paper),let index=result.firstIndex(of:recommended) {
+            result.remove(at:index);result.insert(recommended,at:0)
+        }
+        return result
+    }
+    private func ratioButton(_ key:String)->some View {
+        let ratio=ratios.first(where:{$0.0==key})?.1 ?? 1
+        let selected=ratioFilter==key
+        return Button {ratioFilter=key} label:{
+            VStack(spacing:3) {
+                if key=="all" {Image(systemName:"square.grid.2x2").font(.system(size:17))}
+                else {
+                    let rect=JournalDirectLayout.fit(ratio,in:CGRect(x:0,y:0,width:23,height:21))
+                    RoundedRectangle(cornerRadius:2).strokeBorder(lineWidth:1.3)
+                        .frame(width:rect.width,height:rect.height).frame(width:23,height:21)
                 }
+                Text(key=="all" ? studioText("全部","All"):key).font(.caption2)
+            }.foregroundStyle(selected ? ink:Color.secondary)
+                .frame(minWidth:44,minHeight:44)
+                .background(selected ? ink.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:8))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected:[])
+    }
+    private func thumbnail(_ choice:JournalDirectLayout.Choice,selected:Bool,count:Int)->some View {
+        Canvas {context,size in
+            let bounds=JournalDirectLayout.fit(choice.ratio,in:paper.insetBy(dx:13.6,dy:13.6))
+            guard bounds.width>0,bounds.height>0 else{return}
+            let frames=choice.frames(count:count,in:bounds,gap:JournalDirectLayout.gap(for:bounds,count:count))
+            let b=JournalDirectLayout.fit(choice.ratio,in:CGRect(origin:.zero,size:size).insetBy(dx:5,dy:5))
+            let scale=b.width/bounds.width
+            for frame in frames {
+                let slot=CGRect(x:b.minX+(frame.minX-bounds.minX)*scale,y:b.minY+(frame.minY-bounds.minY)*scale,width:frame.width*scale,height:frame.height*scale)
+                let radius=min(slot.width,slot.height)*0.09
+                context.stroke(Path(roundedRect:slot,cornerRadius:radius),with:.color(selected ? ink:Color.secondary),lineWidth:selected ? 1.4:0.85)
             }
         }.frame(height:48)
     }
+    private func tile(_ option:JournalDirectLayout.Choice,selected:Bool,count:Int)->some View {
+        Button {choose(option)} label:{
+            thumbnail(option,selected:selected,count:count)
+                .frame(maxWidth:.infinity,minHeight:44)
+                .background(selected ? ink.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:8))
+                .overlay(RoundedRectangle(cornerRadius:8).stroke(selected ? ink.opacity(0.65):Color.clear,lineWidth:1))
+        }.buttonStyle(.plain)
+            .accessibilityLabel(studioText("版式","Layout")+" "+(ratioKey(option) ?? "")+" "+option.title)
+            .accessibilityAddTraits(selected ? .isSelected:[])
+            .accessibilityIdentifier("direct-layout-"+option.id)
+    }
     var body:some View {
-        let options=self.options
-        return VStack(alignment:.leading,spacing:8) {
+        let choices=available
+        let keys=members.count==1 ? []:ratios.filter{pair in choices.contains{abs($0.ratio-pair.1)<0.0001}}.map{$0.0}
+        let options=ordered(choices,keys:keys)
+        let selectedID=members.first?.directLayoutChoice
+        return VStack(alignment:.leading,spacing:6) {
             ScrollView(.horizontal,showsIndicators:false) {
-                HStack(spacing:8) {
-                    ForEach(["all"]+visibleRatioKeys,id:\.self) { key in
-                        Button {ratioFilter=key;expanded=false} label:{
-                            Text(key=="all" ? studioText("全部","All"):key=="paper" ? studioText("纸幅","Paper"):key)
-                                .font(.caption.weight(ratioFilter==key ? .semibold:.regular))
-                                .padding(.horizontal,10).frame(minHeight:36)
-                                .background(ratioFilter==key ? Color.primary.opacity(0.12):Color.clear,in:RoundedRectangle(cornerRadius:8))
-                        }.buttonStyle(.plain)
-                    }
+                HStack(spacing:4) {
+                    ForEach(["all"]+keys,id:\.self) {key in ratioButton(key)}
                 }
             }
             if members.isEmpty {
@@ -897,26 +917,12 @@ struct JournalDirectLayoutLibrary:View {
                 Text(studioText("此比例没有适合的布局","No layout fits this ratio")).font(.caption)
             } else {
                 ScrollView {
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:4),spacing:8) {
-                        ForEach(Array(options.prefix(expanded ? options.count:8))) { preview in
-                            let option=preview.choice
-                            let selected=members.allSatisfy{$0.directLayoutChoice==option.id}
-                            Button {choose(option)} label:{
-                                VStack(spacing:3) {
-                                    thumbnail(preview,selected:selected)
-                                    Text(option.title).font(.system(size:10)).lineLimit(1)
-                                }.frame(maxWidth:.infinity).padding(4)
-                                .background(selected ? Color.primary.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:8))
-                                .overlay(RoundedRectangle(cornerRadius:8).stroke(selected ? Color.primary.opacity(0.6):Color.clear,lineWidth:1))
-                            }.buttonStyle(.plain).accessibilityLabel(option.title+" "+String(format:"%.2f",option.ratio))
-                                .accessibilityAddTraits(selected ? .isSelected : [])
-                                .accessibilityIdentifier("direct-layout-"+option.id)
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:44),spacing:5),count:5),spacing:5) {
+                        ForEach(options) { option in
+                            tile(option,selected:selectedID==option.id,count:members.count)
                         }
                     }
-                }.frame(maxHeight:expanded ? 270:152)
-                if options.count>8 {
-                    Button(expanded ? studioText("收起","Less"):studioText("更多布局","More layouts")){expanded.toggle()}.font(.caption)
-                }
+                }.frame(maxHeight:108)
             }
         }
     }
