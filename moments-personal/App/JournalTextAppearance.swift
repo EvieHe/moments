@@ -369,21 +369,47 @@ struct JournalTextMaskStroke:Codable,Equatable {
     var hardness:Double
     var restore:Bool
     static let maxPoints=2048
-    static let maxStrokes=256
+    static let maxStrokes=1024
+    // Keep the previous worst-case point budget (256 × 2048). Typical
+    // short strokes get more room without quadrupling manifest size.
+    static let maxTotalPoints=256*2048
+    static func remainingPoints(_ strokes:[Self])->Int {
+        max(0,maxTotalPoints-strokes.reduce(0){$0+$1.points.count})
+    }
+    static func canStart(_ strokes:[Self])->Bool {
+        strokes.count<maxStrokes && remainingPoints(strokes)>=16
+    }
+    static func validHistory(_ strokes:[Self])->Bool {
+        strokes.count<=maxStrokes &&
+        strokes.reduce(0){$0+$1.points.count}<=maxTotalPoints &&
+        strokes.allSatisfy(\.valid)
+    }
     var valid:Bool {
         !points.isEmpty && points.count<=Self.maxPoints &&
         radius.isFinite && (0.1...500).contains(radius) &&
         hardness.isFinite && (0...1).contains(hardness) &&
         points.allSatisfy { $0.x.isFinite && $0.y.isFinite && abs($0.x)<=20_000 && abs($0.y)<=20_000 }
     }
-    @discardableResult mutating func append(_ point:LayerPoint, force:Bool=false)->Bool {
+    @discardableResult mutating func append(_ point:LayerPoint, force:Bool=false,pointLimit:Int=Self.maxPoints)->Bool {
         guard point.x.isFinite,point.y.isFinite,abs(point.x)<=20_000,abs(point.y)<=20_000 else{return false}
         if let last=points.last {
             let distance=hypot(last.x-point.x,last.y-point.y)
             if distance==0 || (!force && distance<max(0.1,radius*0.12)) {return false}
         }
-        if points.count>=Self.maxPoints {
-            points=points.enumerated().compactMap { $0.offset.isMultiple(of:2) ? $0.element:nil }
+        let limit=min(Self.maxPoints,max(3,pointLimit))
+        if points.count>=limit {
+            // Only remove non-neighboring interior samples with the lowest
+            // geometric error; retain both endpoints and preferentially
+            // preserve corners instead of dropping every other point.
+            let candidates=stride(from:1,to:points.count-1,by:2).map { index -> (Int,Double) in
+                let a=points[index-1],b=points[index],c=points[index+1]
+                let dx=c.x-a.x,dy=c.y-a.y
+                let length=dx*dx+dy*dy
+                let t=length>0 ? min(1,max(0,((b.x-a.x)*dx+(b.y-a.y)*dy)/length)):0
+                return (index,hypot(b.x-a.x-t*dx,b.y-a.y-t*dy))
+            }.sorted { $0.1 == $1.1 ? $0.0<$1.0 : $0.1<$1.1 }
+            let remove=Set(candidates.prefix(max(1,candidates.count/2)).map{$0.0})
+            points=points.enumerated().compactMap{remove.contains($0.offset) ? nil:$0.element}
         }
         points.append(point)
         return true
@@ -636,26 +662,26 @@ struct JournalTextEraseSurface:View {
                 .onChanged { value in
                     guard canDraw() else {if active != nil {cancel();clear()};return}
                     if baseline==nil {
-                        guard (target.textMask?.count ?? 0)<JournalTextMaskStroke.maxStrokes else {return}
+                        guard JournalTextMaskStroke.canStart(target.textMask ?? []) else {return}
                         baseline=target
                         active=JournalTextMaskStroke(points:[],radius:max(0.1,min(500,diameter/(2*max(0.001,unit*target.displayScale)))),hardness:hardness,restore:restore)
                     }
                     guard let baseline,var stroke=active else{return}
                     cursor=value.location
-                    guard stroke.append(local(value.location)) else{return}
+                    guard stroke.append(local(value.location),pointLimit:JournalTextMaskStroke.remainingPoints(baseline.textMask ?? [])) else{return}
                     active=stroke
                     var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
                     preview(next)
                 }.onEnded { value in
                     if let baseline,var stroke=active {
                         if canDraw(){
-                            stroke.append(local(value.location),force:true)
+                            stroke.append(local(value.location),force:true,pointLimit:JournalTextMaskStroke.remainingPoints(baseline.textMask ?? []))
                             if stroke.valid {
                                 var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
                                 preview(next);finish()
                             } else {cancel()}
                         }else{cancel()}
-                    } else if (target.textMask?.count ?? 0)>=JournalTextMaskStroke.maxStrokes {limit()}
+                    } else if !JournalTextMaskStroke.canStart(target.textMask ?? []) {limit()}
                     clear()
                 })
             .onChange(of:tracking){was,now in
