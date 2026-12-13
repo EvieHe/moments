@@ -260,11 +260,11 @@ enum JournalDeviceFonts {
 /// previously unsnapped angle; an arc keeps scale independent of rotation.
 enum JournalTextTransform {
     static func resolve(start:CGPoint,current:CGPoint,center:CGPoint,
-                        scale:Double,angle:Double,previousAngle:Double?=nil)->(scale:Double,angle:Double)? {
+                        scale:Double,angle:Double,previousAngle:Double?=nil)->(scale:Double,angle:Double,snapped:Bool)? {
         let x0=start.x-center.x,y0=start.y-center.y
         let x=current.x-center.x,y=current.y-center.y
         let initial=hypot(x0,y0),distance=hypot(x,y)
-        guard initial>2,distance>2,scale.isFinite,angle.isFinite else{return nil}
+        guard initial.isFinite,distance.isFinite,initial>2,distance>2,scale.isFinite,angle.isFinite else{return nil}
         let delta=atan2(sin(atan2(y,x)-atan2(y0,x0)),cos(atan2(y,x)-atan2(y0,x0)))*180/Double.pi
         let principal=angle+Double(delta)
         // Unwrap against the last preview. Crossing ±180° must not jump
@@ -272,11 +272,20 @@ enum JournalTextTransform {
         let reference=previousAngle.flatMap{$0.isFinite ? $0:nil} ?? angle
         let raw=principal+((reference-principal)/360).rounded()*360
         var rotation=raw
+        var snapped=false
         if abs(raw-angle)>0.5 {
             let snap=(raw/90).rounded()*90
             let wasSnapped=previousAngle.map{abs($0-snap)<0.001} ?? false
-            if abs(raw-snap)<(wasSnapped ? 3.5:2) {rotation=snap}
+            if abs(raw-snap)<(wasSnapped ? 4.5:3) {rotation=snap;snapped=true}
         }
-        return (min(2.5,max(0.25,scale*Double(distance/initial))),rotation)
+        return (min(2.5,max(0.25,scale*Double(distance/initial))),rotation,snapped)
+    }
+
+    static func containedScale(_ proposed:Double,rotatedSize:CGSize,center:CGPoint,paper:CGRect)->Double? {
+        let width=2*min(center.x-paper.minX,paper.maxX-center.x)
+        let height=2*min(center.y-paper.minY,paper.maxY-center.y)
+        guard rotatedSize.width>0,rotatedSize.height>0,width>0,height>0 else{return nil}
+        let fitted=proposed*min(1,min(Double(width/rotatedSize.width),Double(height/rotatedSize.height)))
+        return fitted>=0.25 ? fitted:nil
     }
 }

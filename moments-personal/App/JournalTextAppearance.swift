@@ -130,9 +130,9 @@ struct JournalSpecialStyledText:View {
     private var effects:JournalTextAppearance {layer.textEffects}
     @ViewBuilder private func glyph(_ value:PersonalLayer)->some View {
         if value.compositionTextCurve != nil {
-            CompositionArcTextArt(layer:value,unit:unit)
+            CompositionArcTextArt(layer:value,unit:unit,rendersBackground:false)
         } else {
-            JournalCompactTextArt(layer:value,unit:unit)
+            JournalCompactTextArt(layer:value,unit:unit,rendersBackground:false)
         }
     }
     private var outline:PersonalLayer {

@@ -3729,7 +3729,8 @@ struct PersonalRoot: View {
         if let proposal = editorSession.cropDraft, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
-        if let proposal = editorSession.inspectorProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
+        if editorSession.inspectorDay == day, let proposal = editorSession.inspectorProposal,
+           let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
         if let proposal = widthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
@@ -4000,13 +4001,11 @@ struct PersonalRoot: View {
                 }
                 tool("arrow.uturn.backward","Undo edit") {
                     guard commitEditorProposal(day),finishInline(day) else {return}
-                    let target=textInspectorOpen ? selection:nil
-                    perform {try store.undoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Undone."))}
+                    updatePaperHistory(day,redo:false)
                 }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
                 tool("arrow.uturn.forward","Redo edit") {
                     guard commitEditorProposal(day),finishInline(day) else {return}
-                    let target=textInspectorOpen ? selection:nil
-                    perform {try store.redoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Redone."))}
+                    updatePaperHistory(day,redo:true)
                 }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
                 Menu {
                     if menuSelect {
@@ -4723,7 +4722,8 @@ struct PersonalRoot: View {
         .scrollBounceBehavior(.always)
         .background {
             InteractionTouchProbe(gate:paperTouches,
-                enabled:!framingPaper && capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil,
+                enabled:!framingPaper && !typing && inlineText == nil && capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil && pendingDirectSave == nil,
+                pairStartsInBounds:true,
                 first:{
                     selectionBeforeTouch=selection
                     selectionModeBeforeTouch=directSelection
@@ -4756,9 +4756,8 @@ struct PersonalRoot: View {
         let pendingMove=objectMoveSession
         let pendingTranslation=move
         let pendingCorner=widthProposal
-        // Revoke uncommitted single-finger previews. The saved page is the
-        // sole transform baseline; neither late drag end nor a third finger
-        // can change the owner of this physical pair.
+        // Use the saved page for the eventual write. Continue any visible
+        // first-finger translation only when the pair owns that same object.
         cancelArrangementGesture();clearDirectGroupInteraction();resetTransform()
         guard pendingDirectSave==nil,!typing,inlineText==nil,editorSession.inspectorProposal==nil,
               let viewport=capture.frames[.viewport],let paper=capture.frames[.paper(day)],
@@ -4859,7 +4858,7 @@ struct PersonalRoot: View {
 
     private func endPaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double,cancelled:Bool) {
         guard let session=paperPairSession,session.day==day else{return}
-        if session.slotCropID != nil,!cancelled {updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)}
+        if !cancelled {updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)}
         let proposed=paperPairPreview
         var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
         withTransaction(transaction) {
@@ -5521,12 +5520,7 @@ struct PersonalRoot: View {
                     if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
                 }
             }
-            .onLongPressGesture(minimumDuration: 0.4) {
-                guard !paperTouches.blocked,!paperPinching else { return }
-                if editing && !(layer.content ?? "").isEmpty && layer.isPrimary {
-                    typing = false; selection = layer.id
-                }
-            })
+            )
         let observed = AnyView(tapped.onChange(of: objectGestureActive) { wasActive, active in
                 guard wasActive, !active, transformOwner == layer.id else { return }
                 // onEnded commits synchronously; interruption has no commit.
@@ -5685,20 +5679,11 @@ struct PersonalRoot: View {
                     let xPad=max(0,(54-handleSize.width)/2)
                     let yPad=max(0,(54-handleSize.height)/2)
                     textActionHandle("xmark",label:"Delete") {
-                        guard commitEditorProposal(day),finishInline(day) else{return}
-                        perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
-                    }.position(x:handleSize.width+xPad,y:-yPad)
+                        deleteSelectedText(layer.id,day:day)
+                    }.accessibilityIdentifier("text-delete-handle").position(x:handleSize.width+xPad,y:-yPad)
                     textActionHandle("plus.square.on.square",label:"Duplicate") {
-                        guard commitEditorProposal(day),finishInline(day) else{return}
-                        perform {
-                            guard let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
-                            let copy=try store.duplicateLayer(current,day:day)
-                            if let checkpoint=textEditCheckpoint,checkpoint.id==current.id,checkpoint.day==day {
-                                textEditCheckpoint=checkpoint.followingDuplicate(copy.id)
-                            }
-                            selection=copy.id
-                        }
-                    }.position(x:-xPad,y:handleSize.height+yPad)
+                        duplicateSelectedText(layer.id,day:day)
+                    }.accessibilityIdentifier("text-duplicate-handle").position(x:-xPad,y:handleSize.height+yPad)
                     textTransformHandle(layer,day:day,anchor:anchor)
                         .position(x:handleSize.width+xPad,y:handleSize.height+yPad)
                 }
@@ -5725,6 +5710,45 @@ struct PersonalRoot: View {
         }.buttonStyle(.plain).accessibilityLabel(label)
     }
 
+    private func deleteSelectedText(_ id:UUID,day:String) {
+        guard selection==id,commitEditorProposal(day),finishInline(day) else{return}
+        let source=store.displayPage(day)
+        guard source.items.contains(where:{$0.id==id && $0.isText && $0.locked != true}) else{return}
+        commitDirectSave(day,source:source,action:{try store.remove(id,day:day)},success:{
+            selection=nil;editorSession.editorInspector=nil;textEditCheckpoint=nil
+        })
+    }
+
+    private func duplicateSelectedText(_ id:UUID,day:String) {
+        guard selection==id,commitEditorProposal(day),finishInline(day) else{return}
+        let source=store.displayPage(day)
+        guard let current=source.items.first(where:{$0.id==id && $0.isText && $0.locked != true}) else{return}
+        commitDirectSave(day,source:source,action:{
+            let copy=try store.duplicateLayer(current,day:day)
+            if let checkpoint=textEditCheckpoint,checkpoint.id==id,checkpoint.day==day {
+                textEditCheckpoint=checkpoint.followingDuplicate(copy.id)
+            }
+            selection=copy.id
+        })
+    }
+
+    private func updatePaperHistory(_ day:String,redo:Bool) {
+        let current=selection
+        let keepText=current.map { id in store.displayPage(day).items.contains{$0.id==id && $0.isText} } ?? false
+        perform {
+            if redo {try store.redoEdit()} else {try store.undoEdit()}
+            let page=store.displayPage(day)
+            if textInspectorOpen,let checkpoint=textEditCheckpoint,checkpoint.day==day,
+               let active=checkpoint.withPresentTarget(in:page) {
+                textEditCheckpoint=active
+                selection=active.id
+            } else {
+                selection=keepText ? current.flatMap { id in page.items.contains{$0.id==id} ? id:nil } : nil
+            }
+            show(MomentL10n.text(redo ? "Redone.":"Undone."))
+        }
+    }
+
     private func textTransformHandle(_ layer:PersonalLayer,day:String,anchor:CGPoint)->some View {
         Image(systemName:"rotate.right").font(.system(size:10,weight:.semibold))
             .foregroundStyle(theme.ink).frame(width:22,height:22)
@@ -5732,22 +5756,18 @@ struct PersonalRoot: View {
             .highPriorityGesture(DragGesture(minimumDistance:3,coordinateSpace:.named("personalCapture"))
                 .updating($objectHandleActive){_,active,transaction in active=true;transaction.animation=nil}
                 .onChanged {value in
-                    guard !paperTouches.blocked,!paperPinching,selection==layer.id,capture.route == .paper(day),
-                          layer.locked != true,transformOwner==nil,editorSession.inspectorProposal==nil else{return}
-                    if widthOriginal==nil {widthOriginal=store.displayPage(day).items.first{$0.id==layer.id}}
-                    guard let original=widthOriginal,original.id==layer.id else{return}
-                    guard let transformed=JournalTextTransform.resolve(start:value.startLocation,current:value.location,center:anchor,
-                        scale:original.displayScale,angle:original.angle,previousAngle:widthProposal?.angle) else{return}
-                    var next=original
-                    next.scale=transformed.scale
-                    next.angle=transformed.angle
-                    if !next.permitsTextPaperClipping,let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
-                    widthProposal=next
-                }.onEnded {_ in
-                    guard !paperTouches.blocked,!paperPinching,let old=widthOriginal,let next=widthProposal,
-                          old.id==layer.id,capture.route == .paper(day),
-                          store.displayPage(day).items.first(where:{$0.id==old.id})==old else{resetTransform();return}
-                    resetTransform();_ = changeSticker(next,previous:old,day:day)
+                    if widthOriginal==nil,
+                       canTransformText(layer.id,day:day) {
+                        widthOriginal=store.displayPage(day).items.first{$0.id==layer.id && $0.locked != true}
+                    }
+                    previewTextHandle(value,layerID:layer.id,day:day,anchor:anchor)
+                }.onEnded {value in
+                    guard canTransformText(layer.id,day:day),let old=widthOriginal,old.id==layer.id,
+                          store.displayPage(day).items.contains(old) else{resetTransform();return}
+                    previewTextHandle(value,layerID:layer.id,day:day,anchor:anchor)
+                    let next=widthProposal
+                    resetTransform()
+                    if let next {_ = changeSticker(next,previous:old,day:day)}
                 })
             .onChange(of:objectHandleActive) { was,active in
                 if was && !active && widthOriginal?.id==layer.id {
@@ -5759,6 +5779,30 @@ struct PersonalRoot: View {
             }
             .accessibilityLabel(studioText("缩放与旋转文字","Scale and rotate text"))
             .accessibilityIdentifier("text-transform-handle")
+    }
+
+    private func canTransformText(_ id:UUID,day:String)->Bool {
+        editing && capture.route == .paper(day) && selection==id && textInspectorOpen &&
+        editorSession.editorInspector != .textErase && inlineText==nil && !paperTouches.blocked &&
+        !paperPinching && transformOwner==nil && editorSession.inspectorProposal==nil && pendingDirectSave==nil
+    }
+
+    private func previewTextHandle(_ value:DragGesture.Value,layerID:UUID,day:String,anchor:CGPoint) {
+        guard canTransformText(layerID,day:day),let original=widthOriginal,original.id==layerID,
+              let resolved=JournalTextTransform.resolve(start:value.startLocation,current:value.location,center:anchor,
+                scale:original.displayScale,angle:original.angle,previousAngle:widthProposal?.angle) else{return}
+        var next=original
+        next.scale=resolved.scale;next.angle=resolved.angle
+        if !next.permitsTextPaperClipping,let paper=store.displayPage(day).fixedBounds {
+            let center=CGPoint(x:original.at.x*340,y:original.at.y*340)
+            guard let scale=JournalTextTransform.containedScale(next.displayScale,
+                rotatedSize:next.rotatedSize(next.logicalSize()),center:center,paper:paper) else{return}
+            next.scale=scale
+        }
+        if resolved.snapped && widthProposal?.angle != resolved.angle && original.angle != resolved.angle {
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+        widthProposal=next
     }
 
     private func objectRotationHandle(_ layer:PersonalLayer,day:String,anchor:CGPoint)->some View {
@@ -6269,7 +6313,7 @@ struct PersonalRoot: View {
             }
             if layer.locked != true {
                 if !textInspectorOpen {
-                    Button {guard commitEditorProposal(day),finishInline(day) else{return};perform {selection=try store.duplicateLayer(layer,day:day).id}} label:{Label(MomentL10n.text("Duplicate"),systemImage:"plus.square.on.square")}
+                    Button {duplicateSelectedText(layer.id,day:day)} label:{Label(MomentL10n.text("Duplicate"),systemImage:"plus.square.on.square")}
                 }
                 Button {
                     guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
@@ -6282,8 +6326,7 @@ struct PersonalRoot: View {
             Button {guard commitEditorProposal(day),finishInline(day) else{return};selection=nil;editorSession.editorInspector=nil} label:{Label(MomentL10n.text("Deselect"),systemImage:"xmark.circle")}
             if !textInspectorOpen {
                 Button(role:.destructive) {
-                    guard commitEditorProposal(day),finishInline(day) else{return}
-                    perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
+                    deleteSelectedText(layer.id,day:day)
                 } label:{Label(MomentL10n.text("Delete"),systemImage:"trash")}
             }
         } label:{
@@ -6334,9 +6377,15 @@ struct PersonalRoot: View {
         JournalTextEraseSurface(target:target,center:board.local(target.at),unit:board.unit,
             diameter:textBrushDiameter,hardness:textBrushHardness,restore:textBrushRestore,
             canDraw:{capture.route == .paper(day) && selection==target.id && editorSession.editorInspector == .textErase && !paperTouches.blocked && !paperPinching && !editorSession.inspectorFailed},
-            preview:{value in stageEditorStyle(value,day:day,expected:target)},
-            finish:{_ = commitEditorProposal(day)},
-            cancel:{if editorSession.inspectorProposal?.id==target.id && !editorSession.inspectorFailed {editorSession.discardProposal()}},
+            preview:{value in
+                guard canEditTextInspector(target.id,day:day,section:.textErase) else{return}
+                stageEditorStyle(value,day:day,expected:target)
+            },
+            finish:{if canEditTextInspector(target.id,day:day,section:.textErase) {_ = commitEditorProposal(day)}},
+            cancel:{
+                if canEditTextInspector(target.id,day:day,section:.textErase),
+                   editorSession.inspectorProposal?.id==target.id {editorSession.discardProposal()}
+            },
             limit:{show(studioText("笔迹已达上限，可撤销或恢复全部后继续","Brush limit reached. Undo or restore all to continue."))})
             .id(target.id)
     }
@@ -6471,10 +6520,21 @@ struct PersonalRoot: View {
                 EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && [.style,.font,.textPreset].contains(section),fixedTextTabs:layer.isText && section == .style,textWorkspaceHeight:layer.isText ? paperWorkspaceSize.height:nil,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
                     if layer.isText && editorSession.inspectorFailed {textSaveRecovery(day)}
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
-                        change: { commitEditorStyle($0, day: day,expected:layer) },
-                        preview: { stageEditorStyle($0, day: day,expected:layer) },
-                        finish: { commitEditorProposal(day) },
-                        discard: { editorSession.discardProposal() },comparePhoto:{active in
+                        change: {
+                            guard !layer.isText || canEditTextInspector(layer.id,day:day,section:section) else{return false}
+                            return commitEditorStyle($0,day:day,expected:layer)
+                        },
+                        preview: {
+                            guard !layer.isText || canEditTextInspector(layer.id,day:day,section:section) else{return}
+                            stageEditorStyle($0,day:day,expected:layer)
+                        },
+                        finish: {
+                            guard !layer.isText || canEditTextInspector(layer.id,day:day,section:section) else{return false}
+                            return commitEditorProposal(day)
+                        },
+                        discard: {
+                            if !layer.isText || canEditTextInspector(layer.id,day:day,section:section) {editorSession.discardProposal()}
+                        },comparePhoto:{active in
                             comparingPhotoID=active ? layer.id:nil
                         },componentText:Binding(get:{
                             store.displayPage(day).items.first(where:{$0.id==layer.id})?.decoration?.kitText ?? ""
@@ -6493,6 +6553,7 @@ struct PersonalRoot: View {
                             editorSession.editorInspector = .textErase
                             editorSession.inspectorReveal=UUID()
                         },colorPaper:layer.isText ? {try textColorPaper(day)}:nil)
+                    .id(layer.id)
                     .disabled(layer.isText && editorSession.inspectorFailed)
                     if !layer.isText && editorSession.inspectorFailed {
                         HStack {
@@ -8601,6 +8662,11 @@ struct PersonalRoot: View {
         editorSession.inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
         editorSession.inspectorFailed = false
     }
+
+    private func canEditTextInspector(_ id:UUID,day:String,section:EditorV3Section)->Bool {
+        editing && capture.route == .paper(day) && selection==id && editorSession.editorInspector==section &&
+        inlineText==nil && pendingDirectSave==nil && !editorSession.inspectorFailed
+    }
     @discardableResult
     private func commitEditorProposal(_ day: String,applyArrangement:Bool=false) -> Bool {
         guard flushDirectParameter(day),pendingDirectSave==nil else{return false}
@@ -8688,7 +8754,7 @@ struct PersonalRoot: View {
                 inlineText = next
                 inlineWasNew = false
             } else if previous != nil {
-                try store.update(next, day: day)
+                try store.update(next,day:day,expected:previous)
             } else { throw PersonalStorageError.invalid }
             store.closeDraftGroup()
             editorSession.discardProposal()

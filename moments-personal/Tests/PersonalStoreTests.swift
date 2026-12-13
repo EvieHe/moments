@@ -134,6 +134,68 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(store.canUndoEdit)
     }
 
+    func testTextStyleWriteFailurePreservesHistoryAndCanRetryExactlyOnce() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var original=PersonalLayer(sticker:"",at:.center,kind:.text)
+        original.content="Title";original.explicitTextLines=true
+        try store.editIndependentText(original,day:day,index:0)
+        original=try XCTUnwrap(store.displayPage(day).items.first)
+        store.beginHistory()
+        var styled=original
+        styled.bold=true;styled.italic=true;styled.underlined=true;styled.struckThrough=true
+        styled.fontSize=32;styled.customInk=JournalRGB(r:0.1,g:0.3,b:0.6)
+        styled.changeTextEffects{$0.glyphOpacity=0.4;$0.opacity=0.2}
+        let manifest=root.appendingPathComponent("Notebook.json")
+        let saved=root.appendingPathComponent("Notebook.saved")
+        let fm=FileManager.default
+        try fm.moveItem(at:manifest,to:saved)
+        try fm.createDirectory(at:manifest,withIntermediateDirectories:false)
+        try Data([1]).write(to:manifest.appendingPathComponent("block-write"))
+        let revision=store.manifestRevision
+        XCTAssertThrowsError(try store.update(styled,day:day,expected:original))
+        XCTAssertEqual(store.manifestRevision,revision)
+        XCTAssertEqual(store.displayPage(day).items,[original])
+        XCTAssertFalse(store.canUndoEdit)
+        try fm.removeItem(at:manifest)
+        try fm.moveItem(at:saved,to:manifest)
+        try store.update(styled,day:day,expected:original)
+        XCTAssertEqual(store.displayPage(day).items,[styled])
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items,[original])
+        XCTAssertFalse(store.canUndoEdit)
+        try store.redoEdit()
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day).items,[styled])
+    }
+
+    func testTextCopyUndoRedoAndDeletePreserveDistinctMasksAndSessionTarget() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let stroke=JournalTextMaskStroke(points:[.center],radius:5,hardness:1,restore:false)
+        var original=PersonalLayer(sticker:"",at:.center,kind:.text)
+        original.content="Text";original.explicitTextLines=true;original.textMask=[stroke]
+        try store.editIndependentText(original,day:day,index:0)
+        original=try XCTUnwrap(store.displayPage(day).items.first)
+        store.beginHistory()
+        let checkpoint=store.textSessionCheckpoint(original.id,day:day)
+        let copy=try store.duplicateLayer(original,day:day)
+        let copySession=checkpoint.followingDuplicate(copy.id)
+        XCTAssertNotEqual(copy.id,original.id)
+        XCTAssertEqual(copy.textMask,original.textMask)
+        try store.undoEdit()
+        XCTAssertEqual(copySession.withPresentTarget(in:store.displayPage(day))?.id,original.id)
+        try store.redoEdit()
+        XCTAssertEqual(copySession.withPresentTarget(in:store.displayPage(day))?.id,copy.id)
+        var edited=copy;edited.textMask=nil
+        try store.update(edited,day:day,expected:copy)
+        try store.remove(copy.id,day:day)
+        XCTAssertEqual(store.displayPage(day).items,[original])
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items,[original,edited])
+    }
+
     func testExplicitTitlePartiallyOutsidePaperPersistsAndUndoRestoresPosition() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

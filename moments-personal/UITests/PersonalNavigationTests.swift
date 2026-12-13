@@ -3055,6 +3055,72 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testTextStyleHistoryAndSpecialistCopyDeleteKeepNormalSelection() {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let primary=app.descendants(matching:.any)["journal-text"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.tap();primary.typeText("Memory")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        tapEditorTool(app,"Write text")
+        let input=app.descendants(matching:.any)["inline-object-text"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        input.tap();input.typeText("Weekend notes")
+        app.buttons["Done editing text"].tap()
+        let target=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@ AND label == %@","paper-object-","Weekend notes"))
+        let original=target.firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout:5))
+        let copy=app.buttons["text-duplicate-handle"]
+        let delete=app.buttons["text-delete-handle"]
+        let transform=app.descendants(matching:.any)["text-transform-handle"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout:5))
+        XCTAssertTrue(delete.exists)
+        XCTAssertTrue(transform.exists)
+
+        let bold=app.buttons["Bold"]
+        let italic=app.buttons["Italic"]
+        let underline=app.buttons["Underline"]
+        let strike=app.buttons["Strike"]
+        for chip in [bold,italic,underline,strike] {
+            XCTAssertTrue(chip.waitForExistence(timeout:5))
+            chip.tap()
+            XCTAssertTrue(chip.isSelected)
+        }
+        let opacity=app.sliders["Opacity"]
+        XCTAssertTrue(opacity.isHittable)
+        let before=opacity.value as? String
+        opacity.adjust(toNormalizedSliderPosition:0.45)
+        let after=opacity.value as? String
+        XCTAssertNotEqual(before,after)
+        app.buttons["Undo edit"].tap()
+        XCTAssertEqual(opacity.value as? String,before)
+        app.buttons["Redo edit"].tap()
+        XCTAssertEqual(opacity.value as? String,after)
+
+        copy.tap()
+        XCTAssertEqual(target.count,2)
+        app.buttons["Undo edit"].tap()
+        XCTAssertEqual(target.count,1)
+        XCTAssertTrue(copy.exists)
+        app.buttons["Redo edit"].tap()
+        XCTAssertEqual(target.count,2)
+        delete.tap()
+        XCTAssertEqual(target.count,1)
+        XCTAssertFalse(transform.exists)
+        app.buttons["Undo edit"].tap()
+        XCTAssertEqual(target.count,2)
+        XCTAssertFalse(copy.exists)
+        original.tap()
+        let open=app.buttons["editor-text-open"]
+        XCTAssertTrue(open.waitForExistence(timeout:5))
+        XCTAssertFalse(transform.exists)
+        original.tap()
+        XCTAssertFalse(open.exists)
+    }
+
+    @MainActor
     func testPrimaryTextSpecialistUsesSameCancelableInput() {
         continueAfterFailure=false
         let app=app(run:UUID().uuidString)

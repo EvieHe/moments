@@ -1206,6 +1206,11 @@ final class PersonalStore: ObservableObject {
         func followingDuplicate(_ copy:UUID)->Self {
             Self(day:day,id:copy,affectedIDs:affectedIDs.union([copy]),before:before,undo:undo,redo:redo)
         }
+
+        func withPresentTarget(in page:PersonalPage)->Self? {
+            guard let active=page.items.last(where:{affectedIDs.contains($0.id) && $0.isText && $0.locked != true}) else{return nil}
+            return Self(day:day,id:active.id,affectedIDs:affectedIDs,before:before,undo:undo,redo:redo)
+        }
     }
 
     func textSessionCheckpoint(_ id:UUID,day:String)->TextSessionCheckpoint {

@@ -23,6 +23,37 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertNil(JournalTextTransform.resolve(start:start,current:center,center:center,scale:1,angle:0))
     }
 
+    func testTextHandleKeepsContinuousRotationSnapAndFixedCenterBounds() throws {
+        let center=CGPoint(x:100,y:100),start=CGPoint(x:140,y:100)
+        func handle(_ degrees:Double,radius:Double=60,previous:Double?=nil)throws->(scale:Double,angle:Double,snapped:Bool) {
+            let angle=degrees*Double.pi/180
+            return try XCTUnwrap(JournalTextTransform.resolve(start:start,
+                current:CGPoint(x:center.x+radius*cos(angle),y:center.y+radius*sin(angle)),
+                center:center,scale:1,angle:0,previousAngle:previous))
+        }
+        let combined=try handle(88)
+        XCTAssertEqual(combined.scale,1.5,accuracy:0.0001)
+        XCTAssertEqual(combined.angle,90)
+        XCTAssertTrue(combined.snapped)
+        XCTAssertEqual(try handle(94,previous:90).angle,90)
+        XCTAssertEqual(try handle(96,previous:90).angle,96,accuracy:0.0001)
+        XCTAssertEqual(try handle(188,previous:177).angle,188,accuracy:0.0001)
+        XCTAssertEqual(try handle(370,previous:355).angle,370,accuracy:0.0001)
+        let fitted=try XCTUnwrap(JournalTextTransform.containedScale(2,rotatedSize:CGSize(width:120,height:40),
+            center:CGPoint(x:30,y:100),paper:CGRect(x:0,y:0,width:340,height:450)))
+        XCTAssertEqual(fitted,1,accuracy:0.0001)
+    }
+
+    func testPaperPairRejectsCrossObjectLockedOrEmptyTextTouches() {
+        let text=UUID(),photo=UUID(),locked=UUID()
+        let editable:Set<UUID>=[text,photo]
+        XCTAssertEqual(PaperPairGeometry.owner(first:text,second:text,editable:editable,group:nil,insideGroup:false),.object(text))
+        XCTAssertEqual(PaperPairGeometry.owner(first:text,second:photo,editable:editable,group:nil,insideGroup:false),.viewport)
+        XCTAssertEqual(PaperPairGeometry.owner(first:locked,second:locked,editable:editable,group:nil,insideGroup:false),.viewport)
+        XCTAssertEqual(PaperPairGeometry.owner(first:text,second:nil,editable:editable,group:nil,insideGroup:false),.viewport)
+        XCTAssertEqual(PaperPairGeometry.owner(first:nil,second:nil,editable:editable,group:nil,insideGroup:false),.viewport)
+    }
+
     func testAuthoredTextPairTransformAllowsVisibleEdgeCropWithoutMovingCenterBack() throws {
         var page=PersonalPage()
         page.paperRatio = .portrait
@@ -267,6 +298,33 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertGreaterThan(try alphaSum(item),1000)
         item.changeTextEffects{$0.shadowOpacity=0}
         XCTAssertEqual(try alphaSum(item),0)
+    }
+
+    @MainActor func testGlyphAndBackgroundOpacityStayIndependentForAuthoredAndCompactText() throws {
+        func maximumAlpha(_ value:PersonalLayer)throws->UInt8 {
+            let content=PaperObjectArt(layer:value,image:nil,unit:1)
+            let renderer=ImageRenderer(content:content)
+            let image=try XCTUnwrap(renderer.uiImage?.cgImage)
+            let width=image.width,height=image.height
+            var bytes=[UInt8](repeating:0,count:width*height*4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context=try XCTUnwrap(CGContext(data:buffer.baseAddress,width:width,height:height,bitsPerComponent:8,
+                    bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(image,in:CGRect(x:0,y:0,width:width,height:height))
+            }
+            return stride(from:3,to:bytes.count,by:4).map{bytes[$0]}.max() ?? 0
+        }
+        for compact in [false,true] {
+            var item=note("Moments")
+            item.fontSize=32;item.templateCompactText=compact
+            item.textBackground=JournalRGB(r:0.7,g:0.8,b:0.9)
+            item.changeTextEffects{$0.glyphOpacity=0;$0.opacity=0.25;$0.padding=3}
+            XCTAssertEqual(Double(try maximumAlpha(item)),64,accuracy:2)
+            item.changeTextEffects{$0.backgroundEnabled=false}
+            XCTAssertEqual(try maximumAlpha(item),0)
+            item.changeTextEffects{$0.glyphOpacity=1}
+            XCTAssertGreaterThan(try maximumAlpha(item),200)
+        }
     }
 
     @MainActor func testCachedMaskHistoryMatchesVectorAndInvalidatesOnEdit() throws {
