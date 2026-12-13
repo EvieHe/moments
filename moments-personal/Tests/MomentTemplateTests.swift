@@ -475,7 +475,23 @@ extension MomentTemplateTests {
         let newGroup=try XCTUnwrap(next.items[0].directLayoutGroup)
         XCTAssertNotEqual(newGroup,originalGroup)
         XCTAssertEqual(next.items[1].directLayoutGroup,newGroup)
-        XCTAssertEqual(Array(next.items.suffix(2)),Array(source.items.suffix(2)))
+        // Moving a selected subset leaves the other objects visually intact.
+        // A four-slot recipe and the corresponding authored four-slot
+        // frame can no longer describe the two objects left in that group.
+        let remainderBefore=Array(source.items.suffix(2))
+        let remainderAfter=Array(next.items.suffix(2))
+        XCTAssertEqual(remainderAfter.count,remainderBefore.count)
+        for (before,after) in zip(remainderBefore,remainderAfter) {
+            let previousRecipe=try XCTUnwrap(JournalDirectLayout.choice(before.directLayoutChoice))
+            XCTAssertEqual(previousRecipe.recipe?.count,4)
+            XCTAssertNotNil(before.directLayoutOuterBounds)
+            XCTAssertEqual(after.directLayoutChoice,JournalDirectLayout.Choice(pattern:.balanced,ratio:previousRecipe.ratio).id)
+            XCTAssertNil(after.directLayoutOuterBounds)
+            var unchanged=after
+            unchanged.directLayoutChoice=before.directLayoutChoice
+            unchanged.directLayoutOuterBounds=before.directLayoutOuterBounds
+            XCTAssertEqual(unchanged,before,"Unselected objects must retain all authored attributes and membership")
+        }
         XCTAssertEqual(Set(JournalDirectLayout.members(next,group:newGroup).map(\.id)),selected)
         XCTAssertEqual(Set(JournalDirectLayout.members(next,group:originalGroup).map(\.id)),Set(source.items.suffix(2).map(\.id)))
         XCTAssertEqual(next.items.map(\.id),source.items.map(\.id))
