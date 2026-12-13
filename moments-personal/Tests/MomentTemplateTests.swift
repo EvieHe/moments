@@ -668,8 +668,24 @@ extension MomentTemplateTests {
         let paper=CGRect(x:0,y:0,width:340,height:500)
         let ranked=JournalDirectLayout.preferred(items,in:paper,ratio:Double(paper.width/paper.height))
         let recommended=try XCTUnwrap(JournalDirectLayout.recommended(items,in:paper))
-        XCTAssertEqual(recommended,ranked.first)
+        XCTAssertEqual(recommended,try XCTUnwrap(ranked.first))
         XCTAssertFalse(ranked.isEmpty)
         XCTAssertFalse(ranked.contains{$0.recipe?.isWhitespace==true})
+    }
+}
+
+
+extension MomentTemplateTests {
+    func testDirectOuterBoundsTracksWholeGroupScale() throws {
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(4).items,on:source)
+        let ids=Set(source.items.map(\.id))
+        let original=try XCTUnwrap(source.items.first?.directLayoutOuterBounds)
+        let scaled=try JournalDirectLayout.transformGroup(source,ids:ids,factor:0.75)
+        let bounds=try XCTUnwrap(scaled.items.first?.directLayoutOuterBounds)
+        XCTAssertEqual(bounds.width,original.width*0.75,accuracy:0.01)
+        XCTAssertEqual(bounds.height,original.height*0.75,accuracy:0.01)
+        XCTAssertTrue(scaled.items.allSatisfy{$0.directLayoutOuterBounds==bounds})
+        XCTAssertEqual(scaled.items.map(\.id),source.items.map(\.id))
     }
 }
