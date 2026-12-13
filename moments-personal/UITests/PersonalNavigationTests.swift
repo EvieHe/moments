@@ -1635,8 +1635,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
         let apply=app.buttons["studio-apply-preview"]
         XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
-        let close=app.buttons["Close Presets"]
-        if close.exists {close.tap()}
+        XCTAssertFalse(app.buttons["studio-choose-media"].exists,
+                       "Applying a preset must return to the editable paper")
         XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
         XCTAssertEqual(r4MediaIDs(app),stickers)
         let photo=app.descendants(matching:.any)[try XCTUnwrap(photos.sorted().first)].firstMatch
@@ -2316,9 +2316,18 @@ final class PersonalNavigationTests: XCTestCase {
         let more=app.buttons["paper-object-more-actions"]
         XCTAssertTrue(more.isHittable)
         more.tap()
-        XCTAssertTrue(app.buttons["Live Photo"].waitForExistence(timeout:5))
+        let livePhoto=app.buttons["Live Photo"]
+        XCTAssertTrue(livePhoto.waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["Lock"].exists)
-        app.buttons["Cancel"].tap()
+        let cornerCancel=app.buttons["Cancel"]
+        if cornerCancel.isHittable {cornerCancel.tap()}
+        else {
+            // A popover that adapts a confirmation dialog has no Cancel
+            // button; dismiss it outside without changing the selected photo.
+            app.coordinate(withNormalizedOffset:CGVector(dx:0.95,dy:0.15)).tap()
+        }
+        let dismissed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:livePhoto)
+        XCTAssertEqual(XCTWaiter.wait(for:[dismissed],timeout:5),.completed)
 
         let crop=app.buttons["object-crop-handle"]
         XCTAssertTrue(crop.isHittable)
