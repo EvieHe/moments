@@ -1245,6 +1245,52 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.dailyRecords(day).map{$0.id},store.dailyRecords(day).map{$0.id})
     }
 
+    func testMixedExtractedLayoutKeepsSourceOrderMotionAndRejectsStaleCommit() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let baseline=store.displayPage(day)
+        let movie=Data([0,0,0,8,102,116,121,112,0,0,0,8,109,111,111,118,0,0,0,9,109,100,97,116,1])
+        let a=try png(.red),b=try png(.blue),c=try png(.green)
+        let sourceA=try png(.brown),sourceB=try png(.yellow),sourceC=try png(.purple)
+        let prepared:[JournalLayoutPreparedSticker]=[
+            .still(original:sourceA,cutout:a),
+            .motion(.init(frames:[b,try png(.cyan)],still:sourceB,movie:movie,fps:2)),
+            .still(original:sourceC,cutout:c)
+        ]
+        store.beginHistory()
+        let added=try store.commitImportedLayoutStickers(prepared,day:day,group:nil,expected:baseline)
+        XCTAssertEqual(added.count,3)
+        let page=store.displayPage(day)
+        let group=try XCTUnwrap(added.first?.directLayoutGroup)
+        let members=JournalDirectLayout.members(page,group:group)
+        XCTAssertEqual(members.sorted{($0.directLayoutOrder ?? 0)<($1.directLayoutOrder ?? 0)}.map(\.sticker),
+                       [a,b,c].map(PersonalStore.digest))
+        XCTAssertEqual(members.filter{$0.dynamicSticker != nil}.count,1)
+        let animated=try XCTUnwrap(members.first(where:{$0.dynamicSticker != nil}))
+        XCTAssertEqual(animated.dynamicSticker?.sourceMovie,PersonalStore.digest(movie))
+        XCTAssertEqual(store.bytes(PersonalStore.digest(movie)),movie)
+        XCTAssertEqual(store.bytes(PersonalStore.digest(sourceB)),sourceB)
+        XCTAssertThrowsError(try store.commitImportedLayoutStickers(prepared,day:day,group:group,expected:baseline))
+        XCTAssertEqual(store.displayPage(day),page)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day),page)
+        XCTAssertEqual(reopened.bytes(PersonalStore.digest(movie)),movie)
+    }
+
+    func testInvalidExtractedBatchDoesNotWritePartialPage() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),baseline=store.displayPage(day)
+        let source=try png(.red),cutout=try png(.blue)
+        let input:[JournalLayoutPreparedSticker]=[.still(original:source,cutout:cutout),.still(original:source,cutout:Data([0,1,2]))]
+        XCTAssertThrowsError(try store.commitImportedLayoutStickers(input,day:day,group:nil,expected:baseline))
+        XCTAssertEqual(store.displayPage(day),baseline)
+        XCTAssertNil(store.bytes(PersonalStore.digest(cutout)))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),baseline)
+    }
+
     func testDynamicStickerProbeMatchesSubjectNotInstanceNumber() {
         let previous=CGRect(x:0.1,y:0.1,width:0.5,height:0.5)
         let near=CGRect(x:0.15,y:0.1,width:0.5,height:0.5)
