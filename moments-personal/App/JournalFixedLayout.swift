@@ -614,7 +614,9 @@ enum JournalDirectLayout {
         let frames=choice.frames(count:incoming.count,in:rect,gap:gap(for:rect,count:incoming.count))
         guard frames.count==incoming.count else{throw PersonalStorageError.paperOverflow}
         return try zip(incoming,frames).enumerated().map { index,pair in
-            try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:initial)
+            var item=try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:initial)
+            if initial {item.directLayoutGap=Double(gap(for:rect,count:incoming.count));item.directLayoutMargin=11.9}
+            return item
         }
     }
     static func placed(_ original:PersonalLayer,in frame:CGRect,group:UUID,choiceID:String,index:Int,initial:Bool)throws->PersonalLayer {
@@ -715,10 +717,13 @@ enum JournalDirectLayout {
         let rect=CGRect(x:cx-sized.width/2,y:cy-sized.height/2,width:sized.width,height:sized.height)
         // An ungrouped explicit selection may be a tiny overlapping stack.
         let target=sameGroup ? rect:fit(choice.ratio,in:safe)
-        let slots=choice.frames(count:members.count,in:target,gap:CGFloat(members.first?.directLayoutGap ?? Double(gap(for:target,count:members.count))))
+        let actualGap=members.first?.directLayoutGap ?? Double(gap(for:target,count:members.count))
+        let slots=choice.frames(count:members.count,in:target,gap:CGFloat(actualGap))
         guard slots.count==members.count else{throw PersonalStorageError.paperOverflow}
         let changed=try zip(members,slots).enumerated().map { index,pair in
-            try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:false)
+            var item=try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:false)
+            item.directLayoutGap=actualGap;item.directLayoutMargin=margin
+            return item
         }
         let byID=Dictionary(uniqueKeysWithValues:changed.map{($0.id,$0)})
         var result=page
@@ -835,14 +840,19 @@ extension JournalDirectLayout {
               translation.width.isFinite,translation.height.isFinite else{throw PersonalStorageError.invalid}
         let box=PaperBoardGeometry.occupied(moving),paper=usablePaper(page)
         guard box.width>0,box.height>0 else{throw PersonalStorageError.invalid}
-        let lower=moving.map{0.25/$0.displayScale}.max() ?? 1
-        let upper=min(moving.map{2.5/$0.displayScale}.min() ?? 1,Double(paper.width/box.width),Double(paper.height/box.height))
+        let lower=max(0.25,moving.map{0.25/$0.displayScale}.max() ?? 1)
+        let upper=min(2.5,moving.map{2.5/$0.displayScale}.min() ?? 1,Double(paper.width/box.width),Double(paper.height/box.height))
         guard lower<=upper+0.000001 else{throw PersonalStorageError.paperOverflow}
         let factor=min(upper,max(lower,requested))
         let pivot=anchor ?? CGPoint(x:box.midX,y:box.midY)
         let shift=CGSize(width:translation.width+(pivot.x-box.midX)*(1-CGFloat(factor)),
                          height:translation.height+(pivot.y-box.midY)*(1-CGFloat(factor)))
-        return try JournalFixedLayout.transformDraft(page,ids:ids,translation:shift,rotation:0,scale:factor)
+        // Clamp translation with the same bounds for fixed and legacy papers.
+        let scaled=CGRect(x:box.midX-box.width*CGFloat(factor)/2,y:box.midY-box.height*CGFloat(factor)/2,
+                          width:box.width*CGFloat(factor),height:box.height*CGFloat(factor))
+        let bounded=CGSize(width:min(paper.maxX-scaled.maxX,max(paper.minX-scaled.minX,shift.width)),
+                           height:min(paper.maxY-scaled.maxY,max(paper.minY-scaled.minY,shift.height)))
+        return try JournalFixedLayout.transformDraft(page,ids:ids,translation:bounded,rotation:0,scale:factor)
     }
     static func positioned(_ page:PersonalPage,ids:Set<UUID>,x:Double?,y:Double?)throws->PersonalPage {
         let bounds=groupBounds(page,ids:ids),paper=usablePaper(page)
@@ -873,10 +883,17 @@ extension JournalDirectLayout {
                     default:layer.photoShape = .original
                     }
                     layer.cornerFraction=Int(value.rounded())==3 ? 0.12:0
+                    if layer.displayPhotoShape.squareAspect {
+                        let side=min(layer.photoContentWidth,layer.photoContentHeight)
+                        guard side>=12 else{throw PersonalStorageError.paperOverflow}
+                        layer.photoFrameWidth=side;layer.photoFrameHeight=side
+                        if layer.photoFrame?.requiresRectangle == true {layer.photoFrame = .white}
+                    }
                     layer.layoutPhotoShapePinned=true
                 }
                 next.items[i]=layer
             }
+            guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
             return next
         }
         let paper=usablePaper(page),old=groupBounds(page,ids:ids)
