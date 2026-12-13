@@ -188,6 +188,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     // Optional, page-local grouping for direct layout. Older manifests decode unchanged.
     var directLayoutGroup:UUID?
     var directLayoutChoice:String?
+    var directLayoutOrder:Int?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
