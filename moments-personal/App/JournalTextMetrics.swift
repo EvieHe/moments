@@ -39,32 +39,114 @@ enum JournalTextMetrics {
         let text:String
         let rect:CGRect
     }
+    struct ExplicitRun {
+        let text:String
+        let rect:CGRect
+        let rotated:Bool
+    }
     struct ExplicitLayout {
         let font:UIFont
         let size:CGSize
         let lines:[ExplicitLine]
+        let runs:[ExplicitRun]
     }
+    private final class ExplicitLayoutBox:NSObject {
+        let value:ExplicitLayout
+        init(_ value:ExplicitLayout){self.value=value}
+    }
+    private static let explicitCache:NSCache<NSString,ExplicitLayoutBox> = {
+        let cache=NSCache<NSString,ExplicitLayoutBox>()
+        cache.countLimit=96;cache.totalCostLimit=4*1024*1024
+        return cache
+    }()
 
-    /// Measure and draw from the same logical line geometry, without wrapping.
+    /// Measure and draw from one shared result. Explicit breaks are never
+    /// inferred from the paper width. Vertical columns keep grapheme clusters.
     static func explicitLayout(_ layer:PersonalLayer)->ExplicitLayout {
+        let text=layer.content ?? ""
+        let key="\(layer.noteSize)|\(layer.typeface?.rawValue ?? "")|\(layer.fontPostScriptName ?? "")|\(layer.bold == true)|\(layer.italic == true)|\(layer.letterSpacing ?? 0)|\(layer.lineSpacing ?? 0)|\(layer.alignment?.rawValue ?? "")|\(layer.verticalText == true)|\(layer.reverseTextColumns == true)|\(text)" as NSString
+        if let box=explicitCache.object(forKey:key){return box.value}
         let font=font(size:layer.noteSize,typeface:layer.typeface ?? .system,bold:layer.bold == true,italic:layer.italic == true,postScriptName:layer.fontPostScriptName)
-        let strings=(layer.content ?? "").components(separatedBy:"\n")
+        let strings=text.components(separatedBy:"\n")
         let kern=layer.letterSpacing ?? 0
-        let widths=strings.map { max(0,ceil(($0 as NSString).size(withAttributes:[.font:font,.kern:kern]).width)) }
-        let width=max(36,(widths.max() ?? 0)+12)
-        let advance=max(0,font.lineHeight+(layer.lineSpacing ?? 0))
-        let height=max(40,ceil(font.lineHeight+Double(max(0,strings.count-1))*advance)+12)
-        let lines=strings.indices.map { index -> ExplicitLine in
-            let w=widths[index]
-            let x:CGFloat
-            switch layer.alignment ?? .leading {
-            case .leading:x=6
-            case .center:x=(width-w)/2
-            case .trailing:x=width-w-6
-            }
-            return ExplicitLine(text:strings[index],rect:CGRect(x:x,y:6+CGFloat(index)*advance,width:w,height:font.lineHeight))
+        func measure(_ string:String)->CGFloat {
+            max(0,ceil((string as NSString).size(withAttributes:[.font:font,.kern:kern]).width))
         }
-        return ExplicitLayout(font:font,size:CGSize(width:width,height:height),lines:lines)
+        let value:ExplicitLayout
+        if layer.verticalText == true {
+            // Upright CJK/emoji; grouped Latin/numeric runs rotate as a unit.
+            // Common CJK punctuation uses its vertical presentation form.
+            let verticalPunctuation:[Character:String]=["，":"︐","、":"︑","。":"︒","：":"︓","；":"︔","！":"︕","？":"︖","（":"︵","）":"︶","【":"︻","】":"︼","《":"︽","》":"︾","〈":"︿","〉":"﹀","「":"﹁","」":"﹂","『":"﹃","』":"﹄","…":"︙","—":"︱"]
+            func sideways(_ character:Character)->Bool {
+                character.unicodeScalars.allSatisfy{scalar in
+                    scalar.value<0x0250 && !CharacterSet.whitespacesAndNewlines.contains(scalar)
+                }
+            }
+            struct Segment {
+                let text:String
+                let rotated:Bool
+                let length:CGFloat
+            }
+            let columns=strings.map { string -> [Segment] in
+                var result:[Segment]=[];var latin=""
+                func flush() {
+                    if !latin.isEmpty {result.append(Segment(text:latin,rotated:true,length:max(1,measure(latin))));latin=""}
+                }
+                for character in string {
+                    if sideways(character) {latin.append(character)}
+                    else {
+                        flush()
+                        result.append(Segment(text:verticalPunctuation[character] ?? String(character),rotated:false,length:max(1,font.lineHeight+kern)))
+                    }
+                }
+                flush()
+                return result
+            }
+            let lengths=columns.map{$0.reduce(CGFloat.zero){$0+$1.length}}
+            let cell=max(font.lineHeight,columns.flatMap{$0}.filter{!$0.rotated}.map{measure($0.text)}.max() ?? 0)
+            let advance=max(0,cell+(layer.lineSpacing ?? 0))
+            let width=max(36,cell+CGFloat(max(0,columns.count-1))*advance+12)
+            let height=max(40,(lengths.max() ?? 0)+12)
+            var lines:[ExplicitLine]=[];var runs:[ExplicitRun]=[]
+            for index in columns.indices {
+                let column=layer.reverseTextColumns == true ? index:columns.count-1-index
+                let x=(width-(cell+CGFloat(max(0,columns.count-1))*advance))/2+CGFloat(column)*advance
+                let length=lengths[index]
+                let y:CGFloat
+                switch layer.alignment ?? .leading {
+                case .leading:y=6
+                case .center:y=(height-length)/2
+                case .trailing:y=height-length-6
+                }
+                lines.append(ExplicitLine(text:strings[index],rect:CGRect(x:x,y:y,width:cell,height:length)))
+                var position=y
+                for segment in columns[index] {
+                    let runWidth=segment.rotated ? cell:measure(segment.text)
+                    let left=x+(cell-runWidth)/2
+                    runs.append(ExplicitRun(text:segment.text,rect:CGRect(x:left,y:position,width:runWidth,height:segment.length),rotated:segment.rotated))
+                    position+=segment.length
+                }
+            }
+            value=ExplicitLayout(font:font,size:CGSize(width:width,height:height),lines:lines,runs:runs)
+        } else {
+            let widths=strings.map(measure)
+            let width=max(36,(widths.max() ?? 0)+12)
+            let advance=max(0,font.lineHeight+(layer.lineSpacing ?? 0))
+            let height=max(40,ceil(font.lineHeight+CGFloat(max(0,strings.count-1))*advance)+12)
+            let lines=strings.indices.map { index -> ExplicitLine in
+                let w=widths[index]
+                let x:CGFloat
+                switch layer.alignment ?? .leading {
+                case .leading:x=6
+                case .center:x=(width-w)/2
+                case .trailing:x=width-w-6
+                }
+                return ExplicitLine(text:strings[index],rect:CGRect(x:x,y:6+CGFloat(index)*advance,width:w,height:font.lineHeight))
+            }
+            value=ExplicitLayout(font:font,size:CGSize(width:width,height:height),lines:lines,runs:lines.map{ExplicitRun(text:$0.text,rect:$0.rect,rotated:false)})
+        }
+        explicitCache.setObject(ExplicitLayoutBox(value),forKey:key,cost:text.utf16.count*4+value.runs.count*128+256)
+        return value
     }
     static func explicitSize(_ layer:PersonalLayer)->CGSize { explicitLayout(layer).size }
 
