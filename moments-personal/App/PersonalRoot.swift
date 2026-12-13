@@ -3962,7 +3962,7 @@ struct PersonalRoot: View {
                             legacyPaperPrompt=day
                         }.accessibilityIdentifier("studio-fit-legacy-paper")
                     }
-                    if page.items.contains(where:{$0.permitsAuthoredMediaOverflow && $0.locked != true}) {
+                    if page.authoredClippedItems.contains(where:{$0.locked != true}) {
                         Button(studioText("纸外素材","Artwork outside paper")) { openClippedArtwork(day) }
                             .accessibilityIdentifier("paper-clipped-artwork")
                     }
@@ -6963,7 +6963,7 @@ struct PersonalRoot: View {
     @inline(never)
     private func openClippedArtwork(_ day:String) {
         guard commitEditorProposal(day),finishInline(day),capture.route == .paper(day),
-              let item=store.displayPage(day).items.reversed().first(where:{$0.permitsAuthoredMediaOverflow && $0.locked != true}) else{return}
+              let item=store.displayPage(day).authoredClippedItems.reversed().first(where:{$0.locked != true}) else{return}
         leaveLayoutGroup();typing=false;selection=item.id;editorSession.editorInspector = .layers
     }
 
@@ -7024,9 +7024,9 @@ struct PersonalRoot: View {
                     .onAppear { proxy.scrollTo(selected.id,anchor:.center) }
                     .onChange(of:selected.id) { _, id in proxy.scrollTo(id,anchor:.center) }
             }
-            if selected.permitsAuthoredMediaOverflow && selected.locked != true {
+            if page.authoredClippedItems.contains(where:{$0.id==selected.id}) && selected.locked != true {
                 Button {recoverClippedArtwork(day,id:selected.id)} label:{
-                    Label(studioText("移回纸面","Return to paper"),systemImage:"viewfinder")
+                    Label(studioText("移至纸面中央","Move to paper center"),systemImage:"viewfinder")
                         .font(.caption).frame(maxWidth:.infinity,minHeight:44)
                 }.buttonStyle(.plain).accessibilityIdentifier("paper-return-clipped-artwork")
             }
