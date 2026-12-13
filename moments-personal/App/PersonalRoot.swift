@@ -147,6 +147,7 @@ struct PersonalRoot: View {
     private struct DirectGroupGesture {
         let token=UUID()
         let day:String
+        let revision:UInt64
         let source:PersonalPage
         let ids:Set<UUID>
         let box:CGRect
@@ -394,6 +395,7 @@ struct PersonalRoot: View {
     @State private var paperPinching = false
     private struct PaperPairSession {
         let day:String
+        let revision:UInt64
         let source:PersonalPage
         let baseline:PersonalPage
         let owner:PaperPairGeometry.Owner
@@ -4188,6 +4190,7 @@ struct PersonalRoot: View {
             }
             Slider(value:Binding(get:{min(range.upperBound,max(range.lowerBound,directParameterValue ?? initial))},set:{value in
                 if let source=directParameterSource {
+                    guard directParameterCommit?.day==day,directParameterCommit?.ids==ids,directParameterCommit?.parameter==parameter else{return}
                     if let next=try? JournalDirectLayout.styled(source,ids:ids,parameter:parameter,value:value) {
                         directParameterValue=value;directParameterPreview=next
                     }
@@ -4204,7 +4207,7 @@ struct PersonalRoot: View {
                     guard pendingDirectSave==nil else{return}
                     directParameterSource=store.displayPage(day)
                     directParameterCommit=DirectParameterCommit(day:day,ids:ids,parameter:parameter,revision:store.manifestRevision)
-                } else {_ = flushDirectParameter(day)}
+                } else if directParameterCommit?.day==day,directParameterCommit?.ids==ids,directParameterCommit?.parameter==parameter {_ = flushDirectParameter(day)}
             }).accessibilityIdentifier("direct-parameter-"+directLayoutTool.rawValue)
         }.padding(.horizontal,8)
     }
@@ -4427,6 +4430,7 @@ struct PersonalRoot: View {
     }
 
     private func beginPaperPair(_ day:String,board:PaperBoardGeometry,a:CGPoint,b:CGPoint) {
+        guard flushDirectParameter(day),pendingDirectSave==nil else{return}
         let mode=selectionModeBeforeTouch
         let pendingGroup=multiTransformPreview
         let pendingMove=objectMoveSession
@@ -4494,7 +4498,7 @@ struct PersonalRoot: View {
             }
             if !baseline.fitsPaper {baseline=source}
         }
-        paperPairSession=PaperPairSession(day:day,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit)
+        paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit)
         if baseline != source {paperPairPreview=baseline}
         if owner == .viewport {
             let local=CGPoint(x:(a.x+b.x)/2+viewport.minX-paper.minX,y:(a.y+b.y)/2+viewport.minY-paper.minY)
@@ -4506,7 +4510,7 @@ struct PersonalRoot: View {
 
     private func updatePaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double) {
         guard let session=paperPairSession,session.day==day,paperPinching,capture.route == .paper(day) else{return}
-        guard session.source==store.displayPage(day) else{cancelPaperPair();return}
+        guard session.revision==store.manifestRevision,session.source==store.displayPage(day) else{cancelPaperPair();return}
         if session.owner == .viewport {
             paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
         } else if let page=try? PaperPairGeometry.transformed(session.baseline,ids:session.ids,anchor:session.anchor,
@@ -4523,7 +4527,7 @@ struct PersonalRoot: View {
         var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
         withTransaction(transaction) {
             defer {paperPairSession=nil;paperPairPreview=nil;paperFeedback.reset();paperPinching=false}
-            guard !cancelled,capture.route == .paper(day),session.source==store.displayPage(day) else{return}
+            guard !cancelled,capture.route == .paper(day),session.revision==store.manifestRevision,session.source==store.displayPage(day) else{return}
             if session.owner == .viewport {
                 paperZoom=session.source.paperRatio != nil ? min(3,max(1,paperZoom*scale)):min(4,max(0.00001,paperZoom*scale))
                 boardScroll.preserveOrigin(delta:CGPoint(x:-translation.width,y:-translation.height))
@@ -6927,11 +6931,11 @@ struct PersonalRoot: View {
                       unit>0,(activeDirectGroup != nil || !activeTemplateIDs.isEmpty),directParameterSource==nil else{return}
                 if directGroupGesture==nil {
                     let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
-                    directGroupGesture=DirectGroupGesture(day:day,source:source,ids:ids,box:box,unit:unit,
+                    directGroupGesture=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
                         started:value.time,hit:body ? directGroupHit(point,page:source):nil,corner:corner)
                 }
                 guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,
-                      store.displayPage(day)==seed.source else{return}
+                      seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
                 let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
                 if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=5 {
                     if body,activeDirectGroup != nil,let hit=seed.hit,seed.ids.contains(hit),value.time.timeIntervalSince(seed.started)>=0.35 {
@@ -6962,7 +6966,7 @@ struct PersonalRoot: View {
                 let proposed=multiTransformPreview
                 clearDirectGroupInteraction()
                 guard !paperTouches.blocked,!paperPinching,capture.route == .paper(day),
-                      store.displayPage(day)==seed.source else{return}
+                      seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
                 if seed.swapping,let hit=seed.hit {
                     let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
                     if let target=directGroupHit(point,page:seed.source),target != hit,seed.ids.contains(target) {
