@@ -698,5 +698,7 @@
   "Text outline": "描边",
   "Horizontal text": "横排",
   "Vertical text": "竖排",
-  "Some characters use fallback": "部分字符使用替代字体"
+  "Some characters use fallback": "部分字符使用替代字体",
+  "Choose another notebook": "选择其他手帐本",
+  "This notebook is unavailable. Choose another notebook.": "此手帐本已不可用，请选择其他手帐本。"
 }
