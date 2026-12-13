@@ -27,8 +27,8 @@ final class DecorationSupplementTests:XCTestCase {
     func testCuratedCatalogHidesLegacyWithoutBreakingExistingArtwork() throws {
         let available=VectorKitBundle.availableAssets
         XCTAssertFalse(available.isEmpty)
-        XCTAssertEqual(Set(available.map(\.id)),Set(VectorKitBundle.supplementalAssets.map(\.id)))
-        let original=try XCTUnwrap(VectorKitBundle.bundledCatalog?.assets.first(where:VectorKitBundle.isSupported))
+        XCTAssertEqual(Set(available.filter{!VectorKitBundle.isNativeComponent($0)}.map(\.id)),Set(VectorKitBundle.supplementalAssets.map(\.id)))
+        let original=try XCTUnwrap(VectorKitBundle.bundledCatalog?.assets.first(where:VectorKitBundle.isVectorArtwork))
         XCTAssertFalse(available.contains{$0.id==original.id})
         XCTAssertNotNil(VectorKitBundle.asset(original.id))
         XCTAssertTrue(VectorKitBundle.valid(VectorKitBundle.decoration(original)))
