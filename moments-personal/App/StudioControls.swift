@@ -18,12 +18,14 @@ struct StudioBookmarks: View {
     let active: StudioTool?
     let theme: PaperTheme
     var offPaperCount=0
+    var decorActive=false
+    var decor: (() -> Void)? = nil
     let choose: (StudioTool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var marker
     var body: some View {
         HStack(spacing:0) {
-            ForEach(StudioTool.allCases,id:\.self) { tool in
+            ForEach(decor == nil ? StudioTool.allCases:[.media,.layout,.template,.background,.text,.style,.motion],id:\.self) { tool in
                 let selected = active == tool
                 Button {
                     if active != tool {UISelectionFeedbackGenerator().selectionChanged()}
@@ -57,6 +59,18 @@ struct StudioBookmarks: View {
                 .accessibilityValue(Text(verbatim:tool == .media && offPaperCount>0 ? String(offPaperCount):""))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier(tool.identifier)
+                if tool == .text,let decor {
+                    Button(action:decor) {
+                        VStack(spacing:3) {
+                            Image(systemName:"sparkles").font(.system(size:17)).frame(height:21)
+                            Text(verbatim:studioText("装饰","Decor")).font(.caption2).lineLimit(1).minimumScaleFactor(0.78)
+                        }.padding(.horizontal,2).frame(minWidth:44,minHeight:54)
+                            .background(decorActive ? theme.ink.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:10))
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(studioText("添加装饰","Add decoration"))
+                        .accessibilityAddTraits(decorActive ? .isSelected:[])
+                        .accessibilityIdentifier("editor-direct-decor")
+                }
             }
         }.foregroundStyle(theme.ink)
         .animation(JournalMotion.panel(reduced:reduced),value:active)
