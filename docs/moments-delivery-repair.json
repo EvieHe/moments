@@ -1323,7 +1323,10 @@
       "observed": "XCTest reports specialized MomentsPersonalApp.init() crash during launch, before any group interaction. Same source Release three standard cold starts and 3 focused edit cases pass; they do not exercise this launch fixture. Exact failure class unknown.",
       "artifact": 16682203140,
       "release_hold": true,
-      "next": "Read crash report from UI-3 xcresult; inspect three-group fixture decode, schema and bounds and the explicit test-only fatal on fixture restore before changing production. Reproduce with original group-selection and undo assertions. No release until distinguished from product startup and verified."
+      "repair_source": "71bb140ef76948dac5cb34424f0987680f9e1d0c",
+      "repair_run": 49132511269,
+      "diagnosis": "Source establishes an invalid fixture: setting paperRatio activates requiresCaptureReader, which rejects the inherited v2 backup before restore; the simulator-only startup fixture handler fatally traps on restore errors. Changed only this fixture to v4 and preserved all assertions. Original crash attachment not read; native retest pending.",
+      "next": "Follow focused run 49132511269 to the exact test result. If application still crashes, extract xcresult evidence and investigate the next failure. Keep release hold pending native verification; other text, crop and CI failures remain open."
     }
   ],
   "audit": {
